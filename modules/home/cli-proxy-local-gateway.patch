@@ -53,16 +53,32 @@
  		if s.managementRoutesEnabled.CompareAndSwap(false, true) {
 --- a/internal/api/handlers/management/handler.go
 +++ b/internal/api/handlers/management/handler.go
-@@ -377,6 +377,12 @@
- 		secretHash = cfg.RemoteManagement.SecretKey
+@@ -391,6 +391,8 @@
+ 	allowRemote bool
+ 	secretHash  string
+ 	serverID    string
++	// This Nix build binds only to loopback; see nixlocal.
++	loopbackOnly bool
+ }
+ 
+ func (h *Handler) managementAuthSnapshot() managementAuthConfig {
+@@ -406,6 +408,7 @@
+ 		allowRemote: h.cfg.RemoteManagement.AllowRemote,
+ 		secretHash:  h.cfg.RemoteManagement.SecretKey,
+ 		serverID:    h.cfg.ServerID,
++		loopbackOnly: h.cfg.Host == "127.0.0.1",
  	}
- 	h.mu.Unlock()
-+	// This Nix build is restricted to loopback by the HTTP server wrapper.
-+	// After the unlock: 8.0.47 reads cfg under h.mu, and returning above it
-+	// left the lock held, so every later management request hung.
-+	if cfg != nil && cfg.Host == "127.0.0.1" && localClient {
+ }
+ 
+@@ -424,6 +427,11 @@
+ 	}
+ 	allowRemote := cfg.allowRemote || h.allowRemoteOverride
+ 	secretHash := cfg.secretHash
++	// This Nix build listens only on 127.0.0.1 (nixlocal.RequireAddress), so
++	// a local client of a loopback-bound server needs no management key.
++	if cfg.loopbackOnly && localClient {
 +		return true, http.StatusOK, ""
 +	}
- 	if h.allowRemoteOverride {
- 		allowRemote = true
- 	}
+ 	envSecret := h.envSecret
+ 
+ 	now := time.Now()

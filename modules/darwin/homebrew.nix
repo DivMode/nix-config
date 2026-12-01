@@ -108,6 +108,11 @@
       # here; it was installed once (2026-12-01) to check firmware and enable
       # Onboard Memory Mode, then removed. When firmware needs checking again,
       # add "logitech-g-hub" here, activate, update in G HUB, then remove it.
+      # launchd still holds "disabled" overrides from that install, inert
+      # while G HUB is absent: com.logi.ghub (gui/<uid> domain) and
+      # com.logi.ghub.updater (system domain). Clear both with
+      # `launchctl enable` in the same change that re-adds the cask, or its
+      # agent and updater will not load.
       # See docs/research/2026-12-01-g502-lightspeed-receiver-empty-reports.md.
 
       # DeepSeek Harness, the chat and agent app used with the local oMLX

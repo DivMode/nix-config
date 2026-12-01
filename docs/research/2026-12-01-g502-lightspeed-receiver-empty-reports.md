@@ -20,8 +20,11 @@ minute (0.7% CPU, log capped at 4 × 256 KB).
 Two separate measurements, not one: the receiver sends 125 raw reports a
 second (three per ~24 ms cycle); Karabiner logged 41–42 lines a second (one
 per cycle). Which of the three report IDs produces the unmatched key_up was not
-traced. When re-checking after a firmware update, measure both: the raw rate
-with the probe below and the log rate in `core_service.log`.
+traced. When re-checking after a firmware update, measure both, and note that
+the deployed ignore rule hides the second: the raw rate needs no change (the
+probe reads the interface ungrabbed), but the log rate is only comparable with
+the 41–42/s baseline while Karabiner grabs the receiver, so remove the
+`devices` rule for that one measurement and restore it afterwards.
 
 **Fix in this repository:** `modules/home/karabiner.nix` ignores that one
 interface (`is_keyboard`, vendor 1133, product 50503). The mouse interface is a
@@ -100,8 +103,20 @@ LinearMouse only changes pointer and scroll handling on the Mac and never
 writes the mouse's memory, and G HUB (whose agent had put the mouse in host
 mode) was removed after Onboard Memory Mode was set. The active DPI changes
 only when the mouse's own DPI buttons are pressed, and returns to 3200 on any
-reset. To change the default again: temporarily install G HUB (G502 X →
-Sensitivity, set the default level) or repeat the HID++ write above.
+reset. To change the default again, use the `g502-onboard` tool, or repeat
+the HID++ write above. Through G HUB it is easy to change only G HUB's host
+profile: per Logitech, Onboard Memory Mode must be on and the profile must be
+saved to the mouse's onboard slot
+(support.logi.com/hc/en-us/articles/6505257646743). Either way, verify by
+reading the profile back with G HUB closed after a power cycle.
+
+DPI buttons, same day: the profile bound slot 5 to DPI shift (800 while held),
+slot 10 to DPI up and slot 11 to DPI down (the owner found the G6 and G7
+buttons changing DPI; the exact G-label-to-slot mapping was not traced).
+Accidental presses had left the live DPI
+at 1200. All three were set to binding type 0xFF (disabled; libratbag
+`HIDPP20_BUTTON_DISABLED`) with the same CRC-gated write (`3fde` → `3ced`),
+so the DPI now changes only through a deliberate profile write.
 
 ## Things that looked related and were not
 

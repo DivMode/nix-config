@@ -79,18 +79,30 @@ configuration cannot register an SDK hook. Under managed-only mode, Claude's
 plugin is force-enabled in managed `enabledPlugins`. None are force-enabled
 here. `/pursue` is the replacement for `/goal`; see below.
 
-An `observe` handler never blocks. A `deny` handler is allowed only on
-PreToolUse and may refuse a specific forbidden command only through
-`permissionDecision: "deny"` JSON with exit 0. SubagentStop, PreCompact, and
-UserPromptSubmit handlers are forbidden because they can force or stall model
-turns. Broken input or a handler's own failure must never become a denial.
+For both clients, UserPromptSubmit and SubagentStop admit only `observe`
+handlers, Stop admits observers, and PreCompact remains forbidden. The
+supervisor discards observers' stdout and always exits 0. An observer can delay
+a turn until the supervisor's deadline (`timeout` less up to one second) but
+cannot force or block it. A `deny` handler is allowed only
+on PreToolUse and may refuse a specific forbidden command only through
+`permissionDecision: "deny"` JSON with exit 0. Broken input or a handler's own
+failure must never become a denial.
 
-Stop admits exactly one handler, of the `continue` kind: the session goal
+The `agentdeck-*` observers feed AgentDeck's Stream Deck daemon (#323). For
+every event they POST the whole hook payload, prompts and tool input and output
+included, to the loopback daemon named in `~/.agentdeck/daemon.json`, after its
+`/health` answer matches that file's port and pid. They never send
+`X-AgentDeck-Inbox`, which would hand the daemon Claude's messaging socket and
+with it a way to put messages into a session. AgentDeck's own installers
+(`agentdeck daemon install`, `agentdeck codex` without `--no-codex-hooks`)
+rewrite Claude's and Codex's settings and must not be run; these declarations
+replace them.
+
+Stop also admits at most one Claude-only `continue` handler, the session goal
 (`ai/hooks/goal`, a Rust binary, armed by the `/pursue` skill, inspected and ended with
 `claude-goal`). That reverses part of the 2026-10-31 ban, when a repository
 hook that exited 2 on a missing dependency looped Stop across six sessions.
-The contract admits it only as a Claude handler, at most one, and only with
-the `continue` kind. The supervisor forwards only an exact
+The supervisor forwards only an exact
 `{"decision":"block","reason":…}` from a clean exit; any failure lets the
 session stop. The handler is inert unless a goal was armed for the exact
 `session_id` that is stopping. It blocks only before the goal's deadline
@@ -114,8 +126,8 @@ Both managed files are outputs of the hook-contract derivation. Before writing
 them, it runs each real command with malformed, empty, null, and harmless event
 payloads under `env -i`, a bare PATH and no HOME tools. It checks exit
 status, output controls, and deliberate guard denials; separate flake checks
-prove rejection of an exit-2 hook, a SubagentStop declaration and a Stop
-handler of any kind but `continue`, including the expected failure reason.
+prove rejection of an exit-2 hook, `deny` handlers on SubagentStop and Stop,
+and a PreCompact observer, each with the expected failure reason.
 `agent-hooks-goal` builds the goal binary, which runs its `cargo test`.
 
 Claude's validated JSON is installed atomically at

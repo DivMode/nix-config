@@ -1,0 +1,12 @@
+{
+  "daemon": {
+    "tag": "npm-v2.1.6",
+    "hash": "sha256-klIU45xKkj8qFQcX7zp6+ZaBhJfVmSBJt84syMbVZzg=",
+    "pnpmDepsHash": "sha256-yJ+Qzde+KGS9AsVnG1apEMRaUfOtjeBri4RsoOVEArI="
+  },
+  "plugin": {
+    "tag": "streamdeck-v2.1.0",
+    "asset": "bound.serendipity.agentdeck.streamDeckPlugin",
+    "hash": "sha256-srGfo/bxXHhpv677+SVqQjYauf6QEfm9C400lR49FG8="
+  }
+}

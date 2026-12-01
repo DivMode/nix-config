@@ -22,6 +22,7 @@
 #   nixup cli-proxy          # upstream gateway and Manager Full source releases
 #   nixup herdr              # Herdr: the llm-agents input that packages it
 #   nixup opendeck           # OpenDeck's prebuilt macOS release
+#   nixup agentdeck          # AgentDeck's daemon source and Stream Deck plugin releases
 #   nixup homebrew-cask      # any flake input by its name in flake.nix
 #   nixup --dry-run          # move the versions and build, do not activate
 #
@@ -64,6 +65,7 @@ dryRun=false
 cliProxyUpdate=false
 goUpdate=false
 opendeckUpdate=false
+agentdeckUpdate=false
 inputs=()
 # Every direct flake input, from the lock rather than a hand-kept list, so a
 # new input is accepted the moment it is locked.
@@ -96,6 +98,7 @@ for argument in "$@"; do
     cli-proxy|cliproxyapi|cpa-manager-plus) cliProxyUpdate=true ;;
     go) goUpdate=true ;;
     opendeck) opendeckUpdate=true ;;
+    agentdeck) agentdeckUpdate=true ;;
     -*)
       echo "error: unknown option $argument" >&2
       exit 1
@@ -103,7 +106,7 @@ for argument in "$@"; do
     *)
       if ! grep -qx -- "$argument" <<<"$knownInputs"; then
         echo "error: '$argument' is neither an application name nor a flake input." >&2
-        echo "applications: cli-proxy, codex, gcx, go, herdr, opendeck" >&2
+        echo "applications: agentdeck, cli-proxy, codex, gcx, go, herdr, opendeck" >&2
         echo "flake inputs: $(tr '\n' ' ' <<<"$knownInputs")" >&2
         exit 1
       fi
@@ -115,7 +118,7 @@ done
 # No arguments at all means everything: every lock input AND every pin. An
 # explicit list moves exactly what it names.
 fullUpdate=false
-if (( ${#inputs[@]} == 0 )) && [[ "$cliProxyUpdate" == false && "$goUpdate" == false && "$opendeckUpdate" == false ]]; then
+if (( ${#inputs[@]} == 0 )) && [[ "$cliProxyUpdate" == false && "$goUpdate" == false && "$opendeckUpdate" == false && "$agentdeckUpdate" == false ]]; then
   fullUpdate=true
 fi
 
@@ -280,6 +283,10 @@ opendeckPin="modules/home/opendeck-pin.json"
 if [[ "$fullUpdate" == true || "$opendeckUpdate" == true ]]; then
   versionFiles+=("$opendeckPin")
 fi
+agentdeckPin="modules/home/agentdeck-pin.json"
+if [[ "$fullUpdate" == true || "$agentdeckUpdate" == true ]]; then
+  versionFiles+=("$agentdeckPin")
+fi
 for file in "${versionFiles[@]}"; do
   if ! git diff --quiet HEAD -- "$file"; then
     echo "error: $file has uncommitted changes; not updating or committing over them." >&2
@@ -442,6 +449,75 @@ if [[ "$fullUpdate" == true || "$opendeckUpdate" == true ]]; then
   fi
 fi
 
+agentdeckMoveLines=()
+agentdeckDaemonVersion=""
+if [[ "$fullUpdate" == true || "$agentdeckUpdate" == true ]]; then
+  agentdeckRepo="puritysb/AgentDeck"
+  releases="repos/$agentdeckRepo/releases?per_page=100"
+  releasePages="$before/agentdeck-releases.json"
+  if ! command -v gh >/dev/null 2>&1 || ! gh api --paginate "$releases" > "$releasePages" 2>/dev/null; then
+    # Discard partial output (or an error body) from gh before falling back.
+    : > "$releasePages"
+    page=1
+    while :; do
+      release_json="$(curl -fsSL --max-time 10 "https://api.github.com/$releases&page=$page")"
+      printf '%s\n' "$release_json" >> "$releasePages"
+      count="$(jq -er 'if type == "array" then length else error("expected release list") end' <<<"$release_json")"
+      if (( count < 100 )); then
+        break
+      fi
+      page=$((page + 1))
+    done
+  fi
+  updatedAgentdeckPin="$before/agentdeck-pin.json"
+  cp "$agentdeckPin" "$updatedAgentdeckPin"
+  for spec in 'daemon:npm-v' 'plugin:streamdeck-v'; do
+    IFS=: read -r component prefix <<<"$spec"
+    release_json="$(jq -cs --arg prefix "$prefix" '
+      add
+      | map(select(.draft == false and .prerelease == false)
+            | select(.tag_name | test("^" + $prefix + "[0-9]+\\.[0-9]+\\.[0-9]+$")))
+      | max_by(.tag_name | ltrimstr($prefix) | split(".") | map(tonumber))
+    ' "$releasePages")"
+    if [[ "$release_json" == null ]]; then
+      echo "error: $agentdeckRepo has no stable ${prefix}X.Y.Z release" >&2
+      exit 1
+    fi
+    tag="$(jq -er '.tag_name' <<<"$release_json")"
+    version="${tag#"$prefix"}"
+    oldTag="$(jq -er --arg component "$component" '.[$component].tag' "$agentdeckPin")"
+    oldVersion="${oldTag#"$prefix"}"
+    if [[ "$version" == "$oldVersion" ]]; then
+      echo "==> AgentDeck $component: $version (current)"
+      continue
+    fi
+    if ! versionNewer "$version" "$oldVersion"; then
+      echo "==> AgentDeck $component: keeping $oldVersion (upstream: $version)"
+      continue
+    fi
+    if [[ "$component" == daemon ]]; then
+      url="https://codeload.github.com/$agentdeckRepo/tar.gz/refs/tags/$tag"
+      agentdeckDaemonVersion="$version"
+    else
+      asset="$(jq -er '.plugin.asset' "$agentdeckPin")"
+      if ! jq -e --arg asset "$asset" 'any(.assets[]; .name == $asset)' <<<"$release_json" >/dev/null; then
+        echo "error: $agentdeckRepo release $tag does not provide $asset" >&2
+        exit 1
+      fi
+      url="https://github.com/$agentdeckRepo/releases/download/$tag/$asset"
+    fi
+    hash="$(nix store prefetch-file --json "$url" | jq -er '.hash')"
+    jq --arg component "$component" --arg tag "$tag" --arg hash "$hash" \
+      '.[$component] += { tag: $tag, hash: $hash }' \
+      "$updatedAgentdeckPin" > "$before/agentdeck-release-pin.json"
+    cat "$before/agentdeck-release-pin.json" > "$updatedAgentdeckPin"
+    agentdeckMoveLines+=("    agentdeck $component: $oldVersion -> $version")
+  done
+  if (( ${#agentdeckMoveLines[@]} > 0 )); then
+    cat "$updatedAgentdeckPin" > "$agentdeckPin"
+  fi
+fi
+
 unchanged=true
 for file in "${versionFiles[@]}"; do
   /usr/bin/cmp -s "$before/$file" "$file" || unchanged=false
@@ -459,6 +535,7 @@ if command -v jq >/dev/null 2>&1; then
   (( ${#tagMoveLines[@]} > 0 )) && printf '%s\n' "${tagMoveLines[@]}"
   (( ${#sourceMoveLines[@]} > 0 )) && printf '%s\n' "${sourceMoveLines[@]}"
   (( ${#opendeckMoveLines[@]} > 0 )) && printf '%s\n' "${opendeckMoveLines[@]}"
+  (( ${#agentdeckMoveLines[@]} > 0 )) && printf '%s\n' "${agentdeckMoveLines[@]}"
 else
   git --no-pager diff --stat -- "${versionFiles[@]}" || true
 fi
@@ -476,7 +553,7 @@ nix flake check --impure
 
 # Source release updates may change fixed-output dependency hashes. Refresh
 # only known dependency derivations for pins moved by this run, using Nix's
-# verified go.sum/package-lock downloads. Four bounded attempts cover the
+# verified dependency lockfile downloads. Four bounded attempts cover the
 # panel dependency, Manager's dependent Go fetch, and a final checked build.
 # Patch failures and all other build errors remain fatal.
 buildSystem() {
@@ -500,24 +577,33 @@ for attempt in 1 2 3 4; do
     jq -n --arg vendorHash "$gcxVendorHash" '{ vendorHash: $vendorHash }' > "$gcxPin"
     movedHash=true
   fi
+  dependencySpecs=()
   if (( ${#sourceMoveLines[@]} > 0 )); then
-    for spec in 'gateway:vendorHash:cli-proxy-api-local:go-modules' \
-                'manager:vendorHash:cpa-manager-plus-local:go-modules' \
-                'manager:npmDepsHash:cpa-manager-plus-local-panel:npm-deps' \
-                'manager:lockHash:cpa-manager-plus-local:npm-lock'; do
-      IFS=: read -r component field package suffix <<<"$spec"
-      version=$(jq -er --arg component "$component" '.[$component].version' "$cliProxyPin")
-      dependencyHash=$(/usr/bin/awk -v pattern="-${package}-${version}-${suffix}.drv" '
-        /hash mismatch in fixed-output derivation/ { found = index($0, pattern) > 0 }
-        found && $1 == "got:" { print $2; exit }' "$before/build.log")
-      if [[ "$dependencyHash" =~ ^sha256-[A-Za-z0-9+/]{43}=$ ]]; then
-        jq --arg component "$component" --arg field "$field" --arg hash "$dependencyHash" \
-          '.[$component][$field] = $hash' "$cliProxyPin" > "$before/dependency-pin.json"
-        cat "$before/dependency-pin.json" > "$cliProxyPin"
-        movedHash=true
-      fi
-    done
+    dependencySpecs+=(
+      "$cliProxyPin:gateway:vendorHash:cli-proxy-api-local:go-modules"
+      "$cliProxyPin:manager:vendorHash:cpa-manager-plus-local:go-modules"
+      "$cliProxyPin:manager:npmDepsHash:cpa-manager-plus-local-panel:npm-deps"
+      "$cliProxyPin:manager:lockHash:cpa-manager-plus-local:npm-lock"
+    )
   fi
+  if [[ -n "$agentdeckDaemonVersion" ]]; then
+    dependencySpecs+=("$agentdeckPin:daemon:pnpmDepsHash:agentdeck:pnpm-deps:$agentdeckDaemonVersion")
+  fi
+  for spec in "${dependencySpecs[@]}"; do
+    IFS=: read -r pinFile component field package suffix version <<<"$spec"
+    if [[ -z "$version" ]]; then
+      version=$(jq -er --arg component "$component" '.[$component].version' "$pinFile")
+    fi
+    dependencyHash=$(/usr/bin/awk -v pattern="-${package}-${version}-${suffix}.drv" '
+      /hash mismatch in fixed-output derivation/ { found = index($0, pattern) > 0 }
+      found && $1 == "got:" { print $2; exit }' "$before/build.log")
+    if [[ "$dependencyHash" =~ ^sha256-[A-Za-z0-9+/]{43}=$ ]]; then
+      jq --arg component "$component" --arg field "$field" --arg hash "$dependencyHash" \
+        '.[$component][$field] = $hash' "$pinFile" > "$before/dependency-pin.json"
+      cat "$before/dependency-pin.json" > "$pinFile"
+      movedHash=true
+    fi
+  done
   if [[ "$movedHash" != true || "$attempt" == 4 ]]; then
     exit 1
   fi
@@ -591,6 +677,7 @@ if command -v jq >/dev/null 2>&1; then
     (( ${#tagMoveLines[@]} > 0 )) && printf '%s\n' "${tagMoveLines[@]}"
     (( ${#sourceMoveLines[@]} > 0 )) && printf '%s\n' "${sourceMoveLines[@]}"
     (( ${#opendeckMoveLines[@]} > 0 )) && printf '%s\n' "${opendeckMoveLines[@]}"
+    (( ${#agentdeckMoveLines[@]} > 0 )) && printf '%s\n' "${agentdeckMoveLines[@]}"
     (( ${#heldLines[@]} > 0 )) && printf '%s\n' "${heldLines[@]}"
     describeLockMoves "$headLock" || echo "    (listing failed)"
   )"

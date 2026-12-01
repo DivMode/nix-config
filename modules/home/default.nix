@@ -35,6 +35,7 @@ in
     }
   ];
   imports = [
+    ./agentdeck.nix
     ./agent-reach
     ./ai
     ./android.nix

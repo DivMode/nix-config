@@ -61,6 +61,7 @@ in
     ./network-shares.nix
     ./omlx.nix
     ./opendeck.nix
+    ./opendeck-deck.nix
     ./orbstack.nix
     ./privacy.nix
     ./projects.nix

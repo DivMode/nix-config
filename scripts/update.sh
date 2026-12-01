@@ -21,7 +21,7 @@
 #   nixup go                 # Go toolchain for source-built Go programs (go-pin.json)
 #   nixup cli-proxy          # upstream gateway and Manager Full source releases
 #   nixup herdr              # Herdr: the llm-agents input that packages it
-#   nixup opendeck           # OpenDeck's prebuilt macOS release
+#   nixup opendeck           # OpenDeck's prebuilt macOS release and its Stream Deck plugins
 #   nixup homebrew-cask      # any flake input by its name in flake.nix
 #   nixup --dry-run          # move the versions and build, do not activate
 #
@@ -277,8 +277,10 @@ if [[ "$fullUpdate" == true || "$cliProxyUpdate" == true ]]; then
   versionFiles+=("$cliProxyPin")
 fi
 opendeckPin="modules/home/opendeck-pin.json"
+opendeckPluginsPin="modules/home/opendeck-plugins-pin.json"
 if [[ "$fullUpdate" == true || "$opendeckUpdate" == true ]]; then
   versionFiles+=("$opendeckPin")
+  versionFiles+=("$opendeckPluginsPin")
 fi
 for file in "${versionFiles[@]}"; do
   if ! git diff --quiet HEAD -- "$file"; then
@@ -440,6 +442,46 @@ if [[ "$fullUpdate" == true || "$opendeckUpdate" == true ]]; then
   else
     echo "==> OpenDeck: ${opendeckVersion} (current)"
   fi
+
+  # The Stream Deck plugins move with OpenDeck: each entry in
+  # opendeck-plugins-pin.json tracks its repository's latest stable release.
+  pluginPinUpdate="$before/opendeck-plugins-pin.json.next"
+  cp "$opendeckPluginsPin" "$pluginPinUpdate"
+  for plugin in $(jq -r 'keys[]' "$opendeckPluginsPin"); do
+    repo="$(jq -er --arg p "$plugin" '.[$p].repo' "$opendeckPluginsPin")"
+    asset="$(jq -er --arg p "$plugin" '.[$p].asset' "$opendeckPluginsPin")"
+    oldTag="$(jq -er --arg p "$plugin" '.[$p].tag' "$opendeckPluginsPin")"
+    release_json=""
+    if command -v gh >/dev/null 2>&1; then
+      release_json="$(gh api "repos/$repo/releases/latest" 2>/dev/null)" || release_json=""
+    fi
+    if [[ -z "$release_json" ]]; then
+      release_json="$(curl -fsSL --max-time 10 "https://api.github.com/repos/$repo/releases/latest")"
+    fi
+    tag="$(jq -er '.tag_name' <<<"$release_json")"
+    if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+      echo "error: $repo latest release is not a stable version: $tag" >&2
+      exit 1
+    fi
+    if [[ "$tag" == "$oldTag" ]]; then
+      echo "==> OpenDeck plugin $plugin: ${tag#v} (current)"
+      continue
+    fi
+    if ! versionNewer "${tag#v}" "${oldTag#v}"; then
+      echo "==> OpenDeck plugin $plugin: keeping ${oldTag#v} (upstream: ${tag#v})"
+      continue
+    fi
+    if ! jq -e --arg asset "$asset" 'any(.assets[]; .name == $asset)' <<<"$release_json" >/dev/null; then
+      echo "error: $repo release $tag does not provide $asset" >&2
+      exit 1
+    fi
+    hash="$(nix store prefetch-file --json "https://github.com/$repo/releases/download/$tag/$asset" | jq -er '.hash')"
+    jq --arg p "$plugin" --arg tag "$tag" --arg hash "$hash" '.[$p] += { tag: $tag, hash: $hash }' \
+      "$pluginPinUpdate" > "$pluginPinUpdate.new"
+    mv "$pluginPinUpdate.new" "$pluginPinUpdate"
+    opendeckMoveLines+=("    opendeck plugin $plugin: ${oldTag#v} -> ${tag#v}")
+  done
+  cmp -s "$pluginPinUpdate" "$opendeckPluginsPin" || cat "$pluginPinUpdate" > "$opendeckPluginsPin"
 fi
 
 unchanged=true

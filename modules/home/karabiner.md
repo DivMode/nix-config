@@ -35,21 +35,28 @@ than editing the immutable Karabiner UI state.
 
 ## First run
 
-Two permissions must be granted by hand. TCC state never survives a fresh
-install and cannot be scripted: `tccutil` has no grant verb, the TCC database is
-SIP-protected, and PPPC configuration profiles are rejected unless they come
-from a user-approved MDM server. One click each, once per machine.
+These approvals must be given by hand. TCC and background-item state never
+survive a fresh install and cannot be scripted: `tccutil` has no grant verb,
+the TCC database is SIP-protected, and PPPC configuration profiles are rejected
+unless they come from a user-approved MDM server. One click each, once per
+machine, in this order (Karabiner 17's setup screen gates the rest on the
+first).
 
-1. **Driver Extension** — System Settings > General > Login Items & Extensions >
-   Driver Extensions.
-2. **Accessibility** — grant it to **Karabiner-Core-Service**, at
+1. **Background items** — System Settings > General > Login Items &
+   Extensions: allow both `Karabiner-Elements Privileged Daemons v3` (the root
+   core service and virtual HID daemon) and `Karabiner-Elements Non-Privileged
+   Agents v3` (the console user server). Until they are allowed, `sfltool
+   dumpbtm` shows them `[enabled, disallowed]` and nothing is remapped. An
+   upgrade from 16.x needs this again: after the 16 → 17 upgrade on 2026-11-30
+   the privileged daemons stayed disallowed and the keyboard was not remapped.
+2. **Driver Extension** — same pane > Driver Extensions.
+3. **Accessibility** — grant it to **Karabiner-Core-Service**, at
    `/Applications/Karabiner-Elements.app/Contents/Helpers/Karabiner-Core-Service.app`
    (Karabiner 17; 16.x kept it under `/Library/Application Support/org.pqrs/`).
-3. **Background items** — Karabiner 17 registers its root daemons as
-   `Karabiner-Elements Privileged Daemons v3`; until it is allowed in System
-   Settings > General > Login Items & Extensions they stay
-   `[enabled, disallowed]` in `sfltool dumpbtm` and nothing is remapped
-   (observed after the 16 → 17 upgrade, 2026-11-30).
+   Open the pane with
+   `open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"`,
+   the URL Karabiner 17's own setup screen uses, so its name on a given macOS
+   version does not matter.
 
    Granting it to `Karabiner-Elements.app` does nothing. That bundle is
    `org.pqrs.Karabiner-Elements.Settings` — only the settings window. The

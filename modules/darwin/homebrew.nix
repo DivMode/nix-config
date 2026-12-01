@@ -97,6 +97,12 @@
       # any version mismatch as outdated, so activation would downgrade it.
       "t3-code"
 
+      # Elgato's Stream Deck app, for the Stream Deck MK.2 and its firmware
+      # updates. An auto_updates cask like chatgpt: its own updater keeps it
+      # current, so no `greedy`. It ships a .pkg, which installs under the
+      # SUDO_ASKPASS that extraEnv below passes to brew.
+      "elgato-stream-deck"
+
       # DeepSeek Harness, the chat and agent app used with the local oMLX
       # server (modules/home/omlx.nix). Like chatgpt: an auto_updates cask of
       # DeepSeek's own zip, kept current by the app's electron-builder updater.

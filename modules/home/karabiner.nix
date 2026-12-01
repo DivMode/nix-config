@@ -50,7 +50,7 @@ let
         # The mouse interface is a separate device Karabiner does not modify,
         # and the typing keyboard is the Bluetooth Magic Keyboard, which stays
         # grabbed and remapped. Full evidence, the bisection, and how to
-        # re-measure after a G HUB firmware update:
+        # re-measure after a firmware update:
         # docs/research/2026-12-01-g502-lightspeed-receiver-empty-reports.md
         devices = [
           {

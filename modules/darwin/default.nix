@@ -12,7 +12,6 @@
     ./github-ssh.nix
     ./homebrew.nix
     ./log-rotation.nix
-    ./logitech-g-hub.nix
     ./membrake.nix
     ./macos-defaults.nix
     ./nix.nix

@@ -33,9 +33,10 @@ this Logitech composite device too, so this is the second time it was needed.
 
 **The only lever at the source** is Logitech firmware, which only Logitech
 G HUB delivers (it updates mouse and LIGHTSPEED receiver together; the old
-Firmware Update Tool is unmaintained). G HUB is declared in
-`modules/darwin/homebrew.nix`. Nothing found says any firmware version stops
-these reports. After a firmware update, re-measure with the probe below before
+Firmware Update Tool is unmaintained). On 2026-12-01 G HUB reported the
+firmware up to date, and it was then removed (see the note at the
+`elgato-stream-deck` entry in `modules/darwin/homebrew.nix` for how to bring it
+back temporarily). Nothing found says any firmware version stops these reports. After a firmware update, re-measure with the probe below before
 changing the Karabiner rule.
 
 ## Evidence (each observed, 2026-11-30 / 12-01)
@@ -91,11 +92,16 @@ over 253 bytes, stored big-endian in the last two of 255) recomputed
 (`a498` → `3fde`), read back identical, profile reloaded. The write was gated on
 the computed CRC of the read sector equalling the stored one. Gotcha: every
 HID++ reply arrives on BOTH `0xff00` handles (usage 1 and 2); read replies from
-one handle only or each answer is consumed by the next request. To change DPI
-defaults again without code: G HUB → G502 X → Sensitivity, set the default level.
+one handle only or each answer is consumed by the next request.
 
-G HUB's login agent (`com.logi.ghub`, `RunAtLoad`) is disabled by
-`modules/darwin/logitech-g-hub.nix`; open G HUB only for firmware or profile edits.
+The onboard profile lives in the mouse: it needs no software running, survives
+power cycles, and works on any computer. Nothing on this Mac writes it —
+LinearMouse only changes pointer and scroll handling on the Mac and never
+writes the mouse's memory, and G HUB (whose agent had put the mouse in host
+mode) was removed after Onboard Memory Mode was set. The active DPI changes
+only when the mouse's own DPI buttons are pressed, and returns to 3200 on any
+reset. To change the default again: temporarily install G HUB (G502 X →
+Sensitivity, set the default level) or repeat the HID++ write above.
 
 ## Things that looked related and were not
 

@@ -101,14 +101,14 @@ The onboard profile lives in the mouse: it needs no software running, survives
 power cycles, and works on any computer. Nothing on this Mac writes it —
 LinearMouse only changes pointer and scroll handling on the Mac and never
 writes the mouse's memory, and G HUB (whose agent had put the mouse in host
-mode) was removed after Onboard Memory Mode was set. The active DPI changes
-only when the mouse's own DPI buttons are pressed, and returns to 3200 on any
-reset. To change the default again, repeat the HID++ write above, or use
-G HUB as follows. Through G HUB it is easy to change only G HUB's host
-profile: per Logitech, Onboard Memory Mode must be on and the profile must be
-saved to the mouse's onboard slot
-(support.logi.com/hc/en-us/articles/6505257646743). Either way, verify by
-reading the profile back with G HUB closed after a power cycle.
+mode) was removed after Onboard Memory Mode was set. NOTE: the default-index
+write described above did NOT survive power-on — see "Correction" below for
+the procedure that works (every DPI level set to the target, `g502-onboard
+set-dpi`). Whatever method is used, verify the LIVE DPI after switching the
+mouse off and on, not only the profile bytes. Through G HUB it is easy to
+change only G HUB's host profile: per Logitech, Onboard Memory Mode must be on
+and the profile must be saved to the mouse's onboard slot
+(support.logi.com/hc/en-us/articles/6505257646743).
 
 DPI buttons, same day: the profile bound slot 5 to DPI shift (800 while held),
 slot 10 to DPI up and slot 11 to DPI down (the owner found the G6 and G7

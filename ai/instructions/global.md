@@ -432,9 +432,10 @@ then report" (owner, 2026-11-08, 2026-11-10, 2026-11-29):
 - **Signed-in accounts.** Never end the owner's own signed-in session, or
   replace it by signing in as someone else, through any interface: browser,
   computer use, CLI or API. Ending a session you opened yourself (a headless
-  proof browser, say) is fine when it leaves the owner's sessions untouched. Check which
-  account is signed in before writing a brief that touches one; when it
-  differs from the brief, stop and report.
+  proof browser, say) is fine when it leaves the owner's sessions untouched.
+  Before acting in a signed-in account, directly or through a brief, check
+  which account it is; when it is not the one the task names, stop and
+  report.
 
 The owner's credentials are not the repository's. Never invoke the 1Password
 CLI (`op`) directly or through an improvised wrapper; the owner-approved

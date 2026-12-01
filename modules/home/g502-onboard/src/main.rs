@@ -119,6 +119,13 @@ impl Receiver {
                     && reply[3] == feature
                     && reply[4] == function_and_id
                 {
+                    // 0x08: the receiver has no connected device (the mouse is
+                    // off or asleep) — say so instead of a bare code.
+                    if reply[5] == 0x08 {
+                        return Err(format!(
+                            "{operation}: the mouse is not connected (off or asleep); move it and retry"
+                        ));
+                    }
                     return Err(format!("{operation}: HID++ error 0x{:02x}", reply[5]));
                 }
                 if reply[..4] == [0x11, DEVICE_INDEX, feature, function_and_id] {
@@ -215,7 +222,11 @@ impl Receiver {
                 "Disabled directory entries",
                 plan.entries.iter().map(DirectoryEntry::description),
             );
-            println!("Profile 0x{sector:04x} reloaded.");
+            // Reselecting the active profile did not change the running DPI on
+            // this mouse (observed 2026-12-01), so do not claim the change is live.
+            println!(
+                "Saved to profile 0x{sector:04x}. Switch the mouse off and on before testing the buttons."
+            );
         }
         Ok(())
     }
@@ -503,6 +514,13 @@ fn run(command: Command) -> Result<(), String> {
             "does not verify"
         };
         println!("CRC: {result} (stored 0x{stored:04x}, computed 0x{computed:04x})");
+        // The running DPI, read without writing: after a power cycle this is
+        // what shows whether the stored levels took effect.
+        let dpi_feature = receiver.call(0, 0, &[0x22, 0x01], "get AdjustableDPI feature")?[0];
+        if dpi_feature != 0 {
+            let live = receiver.call(dpi_feature, 2, &[0], "getSensorDpi")?;
+            println!("Live DPI: {}", u16::from_be_bytes([live[1], live[2]]));
+        }
         let directory = receiver.read_sector(feature, DIRECTORY_SECTOR, size)?;
         print_list(
             "Enabled directory entries",

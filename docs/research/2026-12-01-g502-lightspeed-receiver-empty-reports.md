@@ -102,7 +102,8 @@ power cycles, and works on any computer. Nothing on this Mac writes it —
 LinearMouse only changes pointer and scroll handling on the Mac and never
 writes the mouse's memory, and G HUB (whose agent had put the mouse in host
 mode) was removed after Onboard Memory Mode was set. NOTE: the default-index
-write described above did NOT survive power-on — see "Correction" below for
+write described above persisted (byte 1 read back as 4 after power-on), but the
+firmware did not start at that level — see "Correction" below for
 the procedure that works (every DPI level set to the target, `g502-onboard
 set-dpi`). Whatever method is used, verify the LIVE DPI after switching the
 mouse off and on, not only the profile bytes. Through G HUB it is easy to

@@ -131,6 +131,19 @@ disabled (CRC `3ced` → `309f`) and directory entry 2's enabled flag `01` → `
 that changes DPI or profile. Bindings disabled in profile 1: slots 5 (DPI
 shift), 9 (profile cycle), 10 (DPI up), 11 (DPI down).
 
+## Correction: the default byte is NOT what the firmware applies
+
+Changing byte 1 (default index 2 → 4) did not fix the drops. Logged on
+2026-12-01: after every profile write, and after switching the mouse off and on
+(off 01:11:00, on 01:11:06), the live DPI was 1200 even with byte 1 = 4 and
+every DPI/profile button disabled. Why the firmware lands on 1200 is not known.
+What works, verified by a power cycle (off 01:14:41, on 01:14:46, woke at
+3200): set all five DPI levels to 3200 (bytes 3..13 = `80 0c` × 5) and byte 1
+back to the factory 2 (profile CRC `309f` → `2aea`). Whatever level the
+firmware starts at is 3200. With the DPI buttons disabled the other levels
+have no use. The `g502-onboard` CLI (modules/home/g502-onboard) does this with
+`set-dpi <DPI>`, and the button/profile lock with `lock`.
+
 ## Things that looked related and were not
 
 - The Stream Deck MK.2 was plugged in at 23:12:09, about when this was first

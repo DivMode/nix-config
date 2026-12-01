@@ -414,22 +414,23 @@ nothing else.
 
 ## Credentials
 
-**Three things need the owner's explicit yes for that exact use.** They
-override "act, then report" (owner, 2026-11-08, 2026-11-10, 2026-11-29):
+**Purchases, paid API keys and signed-in accounts.** These override "act,
+then report" (owner, 2026-11-08, 2026-11-10, 2026-11-29):
 
-- **Purchases.** Never buy anything billable for the owner's companies, such
-  as a phone number or a domain, without a yes for that exact item. Search and
-  recommend freely. Before buying, state the item, price and account, and
-  wait. A general "buy it" or a plan that says you will buy it later is not
-  that yes.
-- **Paid API keys.** Never send requests with a paid API key from the vault
-  (a model provider's, for example), copy it into a CI secret, or wire it into
-  a workflow, not even for a small test. Build the design without the key and
-  state as a fact that it waits on the owner's permission.
-- **Signed-in accounts.** A browser or computer-use job never signs out of,
-  switches or re-signs-in the owner's accounts. Check which account is
-  signed in before writing the brief; when it differs from the brief, stop
-  and report.
+- **Purchases.** Never buy anything billable, on any account (a phone number,
+  a domain, a subscription), without the owner's explicit yes for that exact
+  item. Search and recommend freely. Before buying, state the item, price and
+  account, and wait. A general "buy it", or a plan that says you will buy it
+  later, is not that yes.
+- **Paid API keys.** Never send requests with a paid API key, whatever its
+  source (vault, environment, CI secret, config file), copy one into a CI
+  secret, or wire one into a workflow, not even for a small test, without the
+  owner's explicit permission for that exact use. Build the design without
+  the key and state as a fact that it waits on that permission.
+- **Signed-in accounts.** Never sign out of, switch or re-sign-in an account
+  the owner is signed in to, through any interface: browser, computer use,
+  CLI or API. Check which account is signed in before writing a brief that
+  touches one; when it differs from the brief, stop and report.
 
 The owner's credentials are not the repository's. Never invoke the 1Password
 CLI (`op`) directly or through an improvised wrapper; the owner-approved

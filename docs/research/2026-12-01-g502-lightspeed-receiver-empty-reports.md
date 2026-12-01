@@ -12,11 +12,16 @@ mouse, not macOS, and not a fault in this unit.
 
 macOS handles it correctly: an empty report changes no key state, so nothing
 happens and nothing is stored. The only cost was Karabiner-Elements 17, which
-grabbed that interface, turned each report into a "key_up" with no matching
-key_down, dropped it, and logged
+grabbed that interface and logged
 `drop unmatched momentary switch key_up before merged_input_event_queue insertion`
 41–42 times a second, rotating `/var/log/karabiner/core_service.log` every
 minute (0.7% CPU, log capped at 4 × 256 KB).
+
+Two separate measurements, not one: the receiver sends 125 raw reports a
+second (three per ~24 ms cycle); Karabiner logged 41–42 lines a second (one
+per cycle). Which of the three report IDs produces the unmatched key_up was not
+traced. When re-checking after a firmware update, measure both: the raw rate
+with the probe below and the log rate in `core_service.log`.
 
 **Fix in this repository:** `modules/home/karabiner.nix` ignores that one
 interface (`is_keyboard`, vendor 1133, product 50503). The mouse interface is a
@@ -64,6 +69,33 @@ changing the Karabiner rule.
 - **Bisected, not guessed.** Ignoring the receiver's keyboard interface → 0/s.
   Ignoring the Stream Deck → no change. `ignore_vendor_events = true` on the
   receiver → no change (the reports are on standard pages, not vendor pages).
+
+## Mouse speed "dropping sometimes" (separate problem, same mouse)
+
+Root cause, read from the mouse: the G502 X keeps DPI in onboard profiles.
+Profile 1 (sector `0x0001`, HID++ OnboardProfiles `0x8100`, profile format 3)
+had DPI table `[800, 1200, 1600, 2400, 3200]` with **default index 2 = 1600**,
+while the owner runs at 3200. Every reset to the profile (power cycle, deep
+sleep, reconnect, a new computer) came back at 1600 — half speed. macOS and
+LinearMouse store no pointer speed here (`com.apple.mouse.scaling` unset;
+`linearmouse.json` only reverses wheel direction), so nothing on the Mac reset it.
+
+Also found: with G HUB running and its Onboard Memory Mode off, the mouse was in
+**host** mode (onboard mode byte 2), i.e. driven by software on this Mac rather
+than its own memory.
+
+Fixed 2026-12-01: Onboard Memory Mode on in G HUB (mode byte 1), then profile 1's
+byte 1 (default DPI index) written 2 → 4 (3200) over HID++ `memoryAddrWrite` /
+`memoryWrite` / `memoryWriteEnd`, sector CRC-CCITT (poly 0x1021, init 0xFFFF,
+over 253 bytes, stored big-endian in the last two of 255) recomputed
+(`a498` → `3fde`), read back identical, profile reloaded. The write was gated on
+the computed CRC of the read sector equalling the stored one. Gotcha: every
+HID++ reply arrives on BOTH `0xff00` handles (usage 1 and 2); read replies from
+one handle only or each answer is consumed by the next request. To change DPI
+defaults again without code: G HUB → G502 X → Sensitivity, set the default level.
+
+G HUB's login agent (`com.logi.ghub`, `RunAtLoad`) is disabled by
+`modules/darwin/logitech-g-hub.nix`; open G HUB only for firmware or profile edits.
 
 ## Things that looked related and were not
 

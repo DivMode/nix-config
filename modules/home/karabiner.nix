@@ -42,10 +42,10 @@ let
         # receiver (046d:c547) to macOS. The receiver exposes it so the
         # mouse's extra buttons can send keystrokes; nothing here remaps them.
         # The receiver's own firmware sends three EMPTY reports on this
-        # interface every ~24 ms (125/s), even with the mouse switched off.
-        # While Karabiner grabbed it, each became an unmatched key_up and the
-        # core service logged "drop unmatched momentary switch key_up" 41-42
-        # times a second, rotating the whole log every minute. Ignoring this
+        # interface every ~24 ms (125 reports/s), even with the mouse switched
+        # off. While Karabiner grabbed it, the core service logged "drop
+        # unmatched momentary switch key_up" 41-42 times a second (one per
+        # cycle), rotating the whole log every minute. Ignoring this
         # one interface took it to 0 a second; ignore_vendor_events did not.
         # The mouse interface is a separate device Karabiner does not modify,
         # and the typing keyboard is the Bluetooth Magic Keyboard, which stays

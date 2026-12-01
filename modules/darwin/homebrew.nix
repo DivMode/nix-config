@@ -110,9 +110,14 @@
       # add "logitech-g-hub" here, activate, update in G HUB, then remove it.
       # launchd still holds "disabled" overrides from that install, inert
       # while G HUB is absent: com.logi.ghub (gui/<uid> domain) and
-      # com.logi.ghub.updater (system domain). Clear both with
-      # `launchctl enable` in the same change that re-adds the cask, or its
-      # agent and updater will not load.
+      # com.logi.ghub.updater (system domain). launchd refuses to load a
+      # disabled label, and `launchctl enable` only permits a future load, so
+      # the re-adding change must clear both BEFORE the cask installs: an
+      # activation entry that runs `launchctl enable gui/<uid>/com.logi.ghub`
+      # and, as root, `launchctl enable system/com.logi.ghub.updater`. If the
+      # cask is already installed by then, also `launchctl bootstrap` both
+      # plists (/Library/LaunchAgents, /Library/LaunchDaemons) or log out and
+      # back in.
       # See docs/research/2026-12-01-g502-lightspeed-receiver-empty-reports.md.
 
       # DeepSeek Harness, the chat and agent app used with the local oMLX

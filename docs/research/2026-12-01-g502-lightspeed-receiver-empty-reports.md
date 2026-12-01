@@ -103,8 +103,8 @@ LinearMouse only changes pointer and scroll handling on the Mac and never
 writes the mouse's memory, and G HUB (whose agent had put the mouse in host
 mode) was removed after Onboard Memory Mode was set. The active DPI changes
 only when the mouse's own DPI buttons are pressed, and returns to 3200 on any
-reset. To change the default again, use the `g502-onboard` tool, or repeat
-the HID++ write above. Through G HUB it is easy to change only G HUB's host
+reset. To change the default again, repeat the HID++ write above, or use
+G HUB as follows. Through G HUB it is easy to change only G HUB's host
 profile: per Logitech, Onboard Memory Mode must be on and the profile must be
 saved to the mouse's onboard slot
 (support.logi.com/hc/en-us/articles/6505257646743). Either way, verify by

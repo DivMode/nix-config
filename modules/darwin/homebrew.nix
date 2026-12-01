@@ -115,9 +115,10 @@
       # the re-adding change must clear both BEFORE the cask installs: an
       # activation entry that runs `launchctl enable gui/<uid>/com.logi.ghub`
       # and, as root, `launchctl enable system/com.logi.ghub.updater`. If the
-      # cask is already installed by then, also `launchctl bootstrap` both
-      # plists (/Library/LaunchAgents, /Library/LaunchDaemons) or log out and
-      # back in.
+      # cask is already installed by then, also `launchctl bootstrap
+      # gui/<uid> /Library/LaunchAgents/com.logi.ghub.plist` and, as root,
+      # `launchctl bootstrap system /Library/LaunchDaemons/com.logi.ghub.updater.plist`
+      # (or reboot: launch daemons load at startup, not at login).
       # See docs/research/2026-12-01-g502-lightspeed-receiver-empty-reports.md.
 
       # DeepSeek Harness, the chat and agent app used with the local oMLX

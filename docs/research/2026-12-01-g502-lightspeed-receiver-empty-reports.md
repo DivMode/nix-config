@@ -147,10 +147,14 @@ A throwaway Rust probe (crate `hidapi` 2 with feature `macos-shared-device`)
 opens every `046d:c547` interface with `HidApi::device_list()` filtered on
 vendor/product and `usage_page()/usage()`, sets non-blocking mode, and counts
 or prints `read()` results per second. 125/s on usage page 1 usage 6 with the
-mouse off means the receiver still does it. HID++ queries go to usage page
-`0xff00` usage 1 as short reports `[0x10, device, feature, fn<<4|swid, p0, p1, p2]`;
-replies arrive as `0x11` long reports on either `0xff00` interface. Build any
-such probe under `membrake exec`.
+mouse off means the receiver still does it. HID++ requests with up to three
+parameter bytes go to usage page `0xff00` usage 1 as short reports
+`[0x10, device, feature, fn<<4|swid, p0, p1, p2]`. Requests with more —
+`memoryRead` (sector BE16 + offset BE16) and the memory writes — go to usage 2
+as 20-byte long reports `[0x11, device, feature, fn<<4|swid, p0..p15]`
+(libratbag `src/hidpp20.c`, onboard profiles). Replies arrive as `0x11` long
+reports on BOTH `0xff00` interfaces; read only usage 2. Build any such probe
+under `membrake exec`.
 
 Sources: Logitech G502 X LIGHTSPEED specification
 (support.logi.com/hc/en-au/articles/7639086777111); Logitech G HUB and

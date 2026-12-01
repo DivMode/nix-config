@@ -49,6 +49,7 @@ in
     ./development.nix
     ./downloads.nix
     ./fluidvoice.nix
+    ./g502-onboard.nix
     ./herdr
     ./karabiner.nix
     ./launchers.nix

@@ -21,8 +21,26 @@ let
     dontConfigure = true;
     dontBuild = true;
     dontFixup = true;
+    # The deck's bottom row shows only the weekly Claude and Codex limits, not
+    # the 5-hour ones (the owner's choice, 2026-12-01). AgentDeck has no setting
+    # for this: session-slot-manager.ts `allUsageGauges` seats every window it
+    # knows. --replace-fail stops the build if a release moves this code.
+    #
+    # The plugin also exits when OpenDeck's connection closes. Elgato's app
+    # kills its plugins, so the Elgato SDK never handles that close; OpenDeck
+    # 2.14.3 ties plugin lifetime to its own only on Linux
+    # (plugins/mod.rs attach_parent_death_signal, cfg linux), so on macOS each
+    # quit of OpenDeck left this Node process running, still connected to the
+    # daemon (two found on 2026-12-01, parent pid 1).
     installPhase = ''
       runHook preInstall
+      substituteInPlace bin/plugin.js \
+        --replace-fail 'webSocket.onmessage = (ev) => this.tryEmit(ev);' \
+          'webSocket.onmessage = (ev) => this.tryEmit(ev); webSocket.onclose = () => process.exit(0);' \
+        --replace-fail 'if (this._fiveHourKnown) {' 'if (false) {' \
+        --replace-fail \
+          'for (const w of this._codexLunaReserve || this._codexCredits ? [] : codexWindows) {' \
+          'for (const w of this._codexLunaReserve || this._codexCredits ? [] : codexWindows.filter((w) => usageWindowKind(w.windowMinutes) === "7d")) {'
       mkdir -p "$out"
       cp -R . "$out/"
       runHook postInstall
@@ -111,11 +129,14 @@ in
 
   # The SDK writes cwd()/logs. OpenDeck's plugins/webserver.rs rejects
   # property inspector files whose real paths leave its configuration directory.
-  # Copy the release files into place. Updates take effect at OpenDeck's next launch.
+  # Copy the release files into place. OpenDeck restarts the plugin only when it
+  # starts itself, so a change here restarts OpenDeck below.
   home.activation.installAgentDeckPlugin = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
     agentDeckPlugin=${lib.escapeShellArg pluginTarget}
+    agentDeckPluginChanged=0
     if [[ ! -d "$agentDeckPlugin" ]] || ! /usr/bin/diff -rq -x logs -x ${ownerMarker} \
         ${plugin} "$agentDeckPlugin" >/dev/null; then
+      agentDeckPluginChanged=1
       if [[ ! -d "$agentDeckPlugin" ]]; then
         run /bin/mkdir -p "$agentDeckPlugin"
         run /usr/bin/touch "$agentDeckPlugin/${ownerMarker}"
@@ -136,7 +157,7 @@ in
   # activation rather than being overwritten. OpenDeck keeps profiles in
   # memory (store/profiles.rs caches each one after its first load), so it is
   # quit before the write and reopened after, with the standard quit Apple
-  # event as in ./shottr.nix.
+  # event as in ./shottr.nix; the same restart picks up a changed plugin.
   home.activation.installAgentDeckLayout = lib.hm.dag.entryAfter [ "installAgentDeckPlugin" ] ''
     jq=${lib.getExe pkgs.jq}
     layoutStamp=${lib.escapeShellArg "${sessionLayout}"}
@@ -152,7 +173,7 @@ in
       fi
       pendingDecks+=("$device")
     done
-    if (( ''${#pendingDecks[@]} > 0 )); then
+    if (( ''${#pendingDecks[@]} > 0 || agentDeckPluginChanged )); then
       openDeckWasRunning=0
       if [[ -n "$(/usr/bin/lsappinfo find bundleid=opendeck)" ]]; then
         openDeckWasRunning=1

@@ -38,6 +38,27 @@ let
         # this must remain empty for Logitech-specific Fn keys to work.
         fn_function_keys = [ ];
 
+        # Leave the keyboard interface of the Logitech G502's LIGHTSPEED
+        # receiver (046d:c547) to macOS. The receiver exposes it so the
+        # mouse's extra buttons can send keystrokes; nothing here remaps them.
+        # While Karabiner grabbed it, the core service logged "drop unmatched
+        # momentary switch key_up" 41-42 times a second with no input at all
+        # (HIDIdleTime kept rising), rotating the whole log every minute.
+        # Ignoring this one interface took it to 0 a second on 2026-11-30;
+        # ignore_vendor_events alone did not. The mouse interface is a
+        # separate device Karabiner does not modify, and the typing keyboard
+        # is the Bluetooth Magic Keyboard, which stays grabbed and remapped.
+        devices = [
+          {
+            identifiers = {
+              is_keyboard = true;
+              vendor_id = 1133;
+              product_id = 50503;
+            };
+            ignore = true;
+          }
+        ];
+
         complex_modifications.rules = [
           {
             description = "Use Hyper+I/J/K/L as arrow keys";

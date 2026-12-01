@@ -427,7 +427,8 @@ then report" (owner, 2026-11-08, 2026-11-10, 2026-11-29):
   workflow, script or file, without the owner's explicit permission for that
   exact use. Build the design without the key and state as a fact that it
   waits on that permission. Storing a key the owner hands you in the vault, as
-  described below and including its temporary staging file, is not a use.
+  described below, including its temporary staging file, is neither a use nor
+  a copy and needs no further permission.
 - **Signed-in accounts.** Never sign out of an account the owner is signed in
   to, or replace its session by signing in as someone else, through any
   interface: browser, computer use, CLI or API. Choosing between accounts that

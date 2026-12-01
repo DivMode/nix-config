@@ -414,6 +414,29 @@ nothing else.
 
 ## Credentials
 
+**Purchases, paid API keys and signed-in accounts.** These override "act,
+then report" (owner, 2026-11-08, 2026-11-10, 2026-11-29):
+
+- **Purchases.** Never buy anything billable, on any account (a phone number,
+  a domain, a subscription), without the owner's explicit yes for that exact
+  item. Search and recommend freely. Unless the owner has already said yes to
+  that item, state the item, price and account, and wait. A general "buy it",
+  or a plan that says you will buy it later, is not that yes.
+- **Paid API keys.** Never use or test a paid API key, whatever its source
+  (vault, environment, CI secret, config file), or copy one into a CI secret,
+  workflow, script or file, without the owner's explicit permission for that
+  exact use. Build the design without the key and state as a fact that it
+  waits on that permission. Storing a key in the vault through the Connect
+  procedure below, including its temporary staging file, is neither a use nor
+  a copy and needs no further permission.
+- **Signed-in accounts.** Never end the owner's own signed-in session, or
+  replace it by signing in as someone else, through any interface: browser,
+  computer use, CLI or API. Ending a session you opened yourself (a headless
+  proof browser, say) is fine when it leaves the owner's sessions untouched.
+  Before acting in a signed-in account, directly or through a brief, check
+  which account it is; when it is not the one the task expects, named or
+  not, stop and report.
+
 The owner's credentials are not the repository's. Never invoke the 1Password
 CLI (`op`) directly or through an improvised wrapper; the owner-approved
 administration below runs only through its declared commands. Never unset, strip or

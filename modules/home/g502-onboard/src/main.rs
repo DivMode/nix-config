@@ -107,6 +107,7 @@ impl Receiver {
 
         let start = Instant::now();
         let mut reply = [0; 64];
+        let mut receiver_unknown_device = false;
         while start.elapsed() < Duration::from_secs(2) {
             // Replies arrive on both handles. Reading both lets a duplicate
             // from this request get mistaken for the next request's reply.
@@ -119,12 +120,18 @@ impl Receiver {
                     && reply[3] == feature
                     && reply[4] == function_and_id
                 {
-                    // 0x08: the receiver has no connected device (the mouse is
-                    // off or asleep) — say so instead of a bare code.
-                    if reply[5] == 0x08 {
-                        return Err(format!(
-                            "{operation}: the mouse is not connected (off or asleep); move it and retry"
-                        ));
+                    // Receiver (HID++ 1.0, 0x8f) error 0x08 = unknown device.
+                    // This receiver can send it provisionally before the real
+                    // reply (seen on macOS by the Squeak project), so keep
+                    // waiting and only report it if no reply follows.
+                    if reply[2] == 0x8f && reply[5] == 0x08 {
+                        receiver_unknown_device = true;
+                        thread::sleep(Duration::from_millis(2));
+                        continue;
+                    }
+                    // Device (HID++ 2.0, 0xff) error 0x08 = busy.
+                    if reply[2] == 0xff && reply[5] == 0x08 {
+                        return Err(format!("{operation}: the mouse is busy; retry"));
                     }
                     return Err(format!("{operation}: HID++ error 0x{:02x}", reply[5]));
                 }
@@ -138,6 +145,11 @@ impl Receiver {
                 }
             }
             thread::sleep(Duration::from_millis(2));
+        }
+        if receiver_unknown_device {
+            return Err(format!(
+                "{operation}: the mouse is not connected (off or asleep); move it and retry"
+            ));
         }
         Err(format!(
             "{operation}: mouse is not answering (it may be off or asleep)"

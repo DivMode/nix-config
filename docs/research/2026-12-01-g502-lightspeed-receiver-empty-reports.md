@@ -134,8 +134,9 @@ so the DPI now changes only through a deliberate profile write.
 
 Second profile, same day: the DPI dropped to 1200 again with those buttons
 disabled. Observed: the live DPI does not change on a profile reload
-(`setCurrentProfile`) and held 3200 for 60 s untouched, and no profile slot had
-a 1200 default, so neither a reset nor the Mac caused it. The profile directory
+(`setCurrentProfile`) and held 3200 for 60 s untouched. The trigger of this drop
+was not captured; the later power-cycle measurement (see "Correction") shows
+a profile load can itself start at 1200, so it may have been that. The profile directory
 (sector `0x0000`, 4-byte entries: sector BE16, enabled flag, `ff`) had factory
 profiles 1 and 2 enabled, and both bound slot 9 to "profile cycle" (special
 `0x0a`). Profile 2 (500 Hz, default 1600) still had DPI up/down active, and a

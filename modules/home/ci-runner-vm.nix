@@ -441,7 +441,28 @@ let
           cat "$daemon_config"
         else
           echo '{}'
-        fi | jq -S '.features.cdi = true | .features["containerd-snapshotter"] = true' > "$desired_config"
+        fi | jq -S '
+          .features.cdi = true
+          | .features["containerd-snapshotter"] = true
+          # The free space in a machine is the free space of the internal Mac volume
+          # (/System/Volumes/Data) that holds the data of OrbStack: on 2026-12-01
+          # `df /` in a guest showed 6.1G free while `btrfs filesystem usage /` showed
+          # 701 GiB unallocated, and that volume had 6.3 GiB free. With no builder
+          # settings, BuildKit sized its policy from that disk ("docker buildx
+          # inspect": reserved 17.7 GiB, max used 138.8 GiB), and the reserved floor
+          # let the build cache hold 22.5 GB while gates failed with ENOSPC. Bound it:
+          # keep at most 12 GiB, trim towards 4 GiB whenever less than 20 GiB is free
+          # (the sizes below are binary units). Cache records shared with a tagged
+          # image are never pruned, so this caps growth rather than shrinking them.
+          | .builder.gc.enabled = true
+          | .builder.gc.defaultReservedSpace = "4GB"
+          | .builder.gc.defaultMaxUsedSpace = "12GB"
+          | .builder.gc.defaultMinFreeSpace = "20GB"
+          # Restarting dockerd to apply a change here must not stop the CI job
+          # containers running in it. This takes effect from the restart that
+          # first applies it, so that one restart still stops running jobs.
+          | .["live-restore"] = true
+        ' > "$desired_config"
         if ! cmp -s "$desired_config" "$daemon_config"; then
           install -D -m 644 "$desired_config" "$daemon_config"
           systemctl restart docker.service

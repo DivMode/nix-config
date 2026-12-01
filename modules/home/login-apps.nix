@@ -1,4 +1,9 @@
-{ lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
   # Applications that must be running after every login, by bundle id and
   # path. Their own "Start at login" switches are SMAppService registrations,
@@ -8,6 +13,9 @@ let
   # mouse scrolled the trackpad's way until then.
   apps = {
     "com.lujjjh.LinearMouse" = "/Applications/LinearMouse.app";
+    # OpenDeck owns the Stream Deck MK.2 (#323); its bundle id is literally
+    # "opendeck" (Contents/Info.plist), and Home Manager copies it here.
+    "opendeck" = "${config.home.homeDirectory}/Applications/Home Manager Apps/OpenDeck.app";
   };
 
   # Launched through LaunchServices with `open`, never by exec'ing the binary.

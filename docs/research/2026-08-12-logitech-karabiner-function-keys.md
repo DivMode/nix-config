@@ -8,7 +8,7 @@ Remove the recovered `fn_function_keys` table and keep the new configuration fre
 
 This is not merely a simplification. Karabiner's own Logitech compatibility guidance says an MX Keys keyboard can lose Logitech-specific function-key behavior while Karabiner is running, and recommends an empty `fn_function_keys` array. It specifically calls out Fn+Esc mode switching and the F1-F3 input-switching keys. [Karabiner-Elements: Logitech Logi Options+ compatibility](https://karabiner-elements.pqrs.org/docs/help/troubleshooting/logitech-logi-options-plus-compatibility/)
 
-The currently connected USB device is a Logitech receiver. Its receiver identifier is consistent with a Logi Bolt receiver, but macOS exposes only `USB Receiver`; it does not reveal which paired keyboard model is in use. A receiver can support multiple paired devices, so the receiver alone is not evidence that the keyboard is a particular MX Keys model. The implementation should therefore not encode a model-specific assumption.
+The currently connected USB device is a Logitech receiver. (Correction, 2026-12-01: it is `046d:c547`, the G502 X LIGHTSPEED mouse's receiver, not a Bolt receiver; see 2026-12-01-g502-lightspeed-receiver-empty-reports.md.) Its receiver identifier is consistent with a Logi Bolt receiver, but macOS exposes only `USB Receiver`; it does not reveal which paired keyboard model is in use. A receiver can support multiple paired devices, so the receiver alone is not evidence that the keyboard is a particular MX Keys model. The implementation should therefore not encode a model-specific assumption.
 
 ## What the five recovered device entries were
 

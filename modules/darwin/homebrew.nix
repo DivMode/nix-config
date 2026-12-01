@@ -103,6 +103,28 @@
       # SUDO_ASKPASS that extraEnv below passes to brew.
       "elgato-stream-deck"
 
+      # Logitech G HUB is deliberately NOT declared. The G502 X runs from its
+      # onboard memory and LinearMouse handles the rest, so G HUB has no job
+      # here; it was installed once (2026-12-01) to check firmware and enable
+      # Onboard Memory Mode, then removed. When firmware needs checking again,
+      # add "logitech-g-hub" here, activate, update in G HUB, turn G HUB's
+      # Onboard Memory Mode back ON (G HUB put the mouse in host mode before,
+      # and g502-onboard refuses to write in host mode), then remove it, switch
+      # the mouse off and on, and confirm `g502-onboard status` shows onboard
+      # mode and the expected live DPI.
+      # launchd still holds "disabled" overrides from that install, inert
+      # while G HUB is absent: com.logi.ghub (gui/<uid> domain) and
+      # com.logi.ghub.updater (system domain). launchd refuses to load a
+      # disabled label, and `launchctl enable` only permits a future load, so
+      # the re-adding change must clear both BEFORE the cask installs: an
+      # activation entry that runs `launchctl enable gui/<uid>/com.logi.ghub`
+      # and, as root, `launchctl enable system/com.logi.ghub.updater`. If the
+      # cask is already installed by then, also `launchctl bootstrap
+      # gui/<uid> /Library/LaunchAgents/com.logi.ghub.plist` and, as root,
+      # `launchctl bootstrap system /Library/LaunchDaemons/com.logi.ghub.updater.plist`
+      # (or reboot: launch daemons load at startup, not at login).
+      # See docs/research/2026-12-01-g502-lightspeed-receiver-empty-reports.md.
+
       # DeepSeek Harness, the chat and agent app used with the local oMLX
       # server (modules/home/omlx.nix). Like chatgpt: an auto_updates cask of
       # DeepSeek's own zip, kept current by the app's electron-builder updater.

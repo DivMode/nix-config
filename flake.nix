@@ -116,7 +116,7 @@
     # is a tag rather than the default branch because gcx's version string and
     # release notes are derived from it.
     gcx-src = {
-      url = "github:grafana/gcx/v1.7.1";
+      url = "github:grafana/gcx/v1.9.1";
       flake = false;
     };
 

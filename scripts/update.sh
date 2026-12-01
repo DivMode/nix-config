@@ -411,7 +411,8 @@ if [[ "$fullUpdate" == true || "$opendeckUpdate" == true ]]; then
   opendeckAsset="OpenDeck_aarch64.app.tar.gz"
   release_json=""
   if command -v gh >/dev/null 2>&1; then
-    release_json="$(gh api "repos/$opendeckRepo/releases/latest" 2>/dev/null || true)"
+    # gh can print an error body before failing; only a success counts.
+    release_json="$(gh api "repos/$opendeckRepo/releases/latest" 2>/dev/null)" || release_json=""
   fi
   if [[ -z "$release_json" ]]; then
     release_json="$(curl -fsSL --max-time 10 "https://api.github.com/repos/$opendeckRepo/releases/latest")"
@@ -427,7 +428,9 @@ if [[ "$fullUpdate" == true || "$opendeckUpdate" == true ]]; then
   fi
   opendeckVersion="${tag#v}"
   oldOpendeckVersion="$(jq -er '.version' "$opendeckPin")"
-  if [[ "$opendeckVersion" != "$oldOpendeckVersion" ]]; then
+  if [[ "$opendeckVersion" != "$oldOpendeckVersion" ]] && ! versionNewer "$opendeckVersion" "$oldOpendeckVersion"; then
+    echo "==> OpenDeck: pinned ${oldOpendeckVersion} is ahead of upstream's latest release ${opendeckVersion} — not moving it backwards"
+  elif [[ "$opendeckVersion" != "$oldOpendeckVersion" ]]; then
     opendeckHash="$(nix store prefetch-file --json \
       "https://github.com/$opendeckRepo/releases/download/$tag/$opendeckAsset" | jq -er '.hash')"
     jq -n --arg version "$opendeckVersion" --arg hash "$opendeckHash" \

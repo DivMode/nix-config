@@ -432,10 +432,7 @@ then report" (owner, 2026-11-08, 2026-11-10, 2026-11-29):
 - **Signed-in accounts.** Never end the owner's own signed-in session, or
   replace it by signing in as someone else, through any interface: browser,
   computer use, CLI or API. Ending a session you opened yourself (a headless
-  proof browser, say) is fine when it leaves the owner's sessions untouched.
-  Choosing between accounts that are already signed in, without ending any
-  session, is fine in an interface you may otherwise use (never the
-  1Password app or CLI). Check which
+  proof browser, say) is fine when it leaves the owner's sessions untouched. Check which
   account is signed in before writing a brief that touches one; when it
   differs from the brief, stop and report.
 

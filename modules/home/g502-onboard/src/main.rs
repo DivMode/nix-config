@@ -193,26 +193,28 @@ impl Receiver {
         let plan = LockPlan::new(sector, profile, &directory, button_count)?;
         if !plan.bindings.is_empty() {
             self.write_sector(feature, sector, &plan.profile)?;
-            print_list(
-                "Disabled bindings",
-                plan.bindings.iter().map(LockBinding::description),
-            );
         }
         if !plan.entries.is_empty() {
             self.write_sector(feature, DIRECTORY_SECTOR, &plan.directory)?;
-            print_list(
-                "Disabled directory entries",
-                plan.entries.iter().map(DirectoryEntry::description),
-            );
         }
 
         // Reload even after a no-op so a prior run that saved both sectors
         // but failed to reload can be retried.
         self.call(feature, 3, &sector.to_be_bytes(), "setCurrentProfile")
             .map_err(|error| format!("could not reload profile 0x{sector:04x}: {error}"))?;
+        // Output only after every write and the reload: a failed stdout write
+        // panics, and must not interrupt the sequence halfway.
         if plan.bindings.is_empty() && plan.entries.is_empty() {
             println!("Nothing needed changing.");
         } else {
+            print_list(
+                "Disabled bindings",
+                plan.bindings.iter().map(LockBinding::description),
+            );
+            print_list(
+                "Disabled directory entries",
+                plan.entries.iter().map(DirectoryEntry::description),
+            );
             println!("Profile 0x{sector:04x} reloaded.");
         }
         Ok(())
@@ -523,23 +525,45 @@ fn run(command: Command) -> Result<(), String> {
             "profile CRC does not verify (stored 0x{stored:04x}, computed 0x{computed:04x})"
         ));
     }
-    // The G502 X sensor range (HERO 25K); refuse anything the firmware could reject.
-    if !(100..=25_600).contains(&dpi) {
-        return Err(format!("{dpi} DPI is outside the sensor range 100-25600"));
+    // The G502 X sensor (HERO 25K) runs 100-25600 DPI in 50-DPI steps.
+    if !(100..=25_600).contains(&dpi) || dpi % 50 != 0 {
+        return Err(format!(
+            "{dpi} DPI is not supported: use 100-25600 in steps of 50"
+        ));
     }
-    if profile.dpis.iter().all(|&level| level == dpi) {
-        println!("Every DPI level is already {dpi}.");
-        return Ok(());
+    let previous = profile.dpis;
+    if previous.iter().any(|&level| level != dpi) {
+        let updated = set_dpi_table(&data, dpi);
+        receiver.write_sector(feature, sector, &updated)?;
+        receiver
+            .call(feature, 3, &sector.to_be_bytes(), "setCurrentProfile")
+            .map_err(|error| {
+                format!("profile was written and verified, but reload failed: {error}")
+            })?;
     }
-    let updated = set_dpi_table(&data, dpi);
-    receiver.write_sector(feature, sector, &updated)?;
-    receiver
-        .call(feature, 3, &sector.to_be_bytes(), "setCurrentProfile")
-        .map_err(|error| format!("profile was written and verified, but reload failed: {error}"))?;
-    println!(
-        "Profile 0x{sector:04x} reloaded. DPI levels changed from {:?} to {dpi} at every level.",
-        profile.dpis
-    );
+    // A profile reload does not change the running DPI (observed 2026-12-01),
+    // so apply it live with AdjustableDPI (0x2201) and confirm what the sensor
+    // now reports. The stored levels take effect at the next power-on.
+    let dpi_feature = receiver.call(0, 0, &[0x22, 0x01], "get AdjustableDPI feature")?[0];
+    if dpi_feature == 0 {
+        return Err("mouse does not support AdjustableDPI (0x2201)".into());
+    }
+    let [hi, lo] = dpi.to_be_bytes();
+    receiver.call(dpi_feature, 3, &[0, hi, lo], "setSensorDpi")?;
+    let live = receiver.call(dpi_feature, 2, &[0], "getSensorDpi")?;
+    let live = u16::from_be_bytes([live[1], live[2]]);
+    if live != dpi {
+        return Err(format!(
+            "stored levels are {dpi}, but the sensor reports {live} DPI"
+        ));
+    }
+    if previous.iter().all(|&level| level == dpi) {
+        println!("Every DPI level was already {dpi}; live DPI confirmed {live}.");
+    } else {
+        println!(
+            "Profile 0x{sector:04x}: DPI levels changed from {previous:?} to {dpi} at every level; live DPI confirmed {live}."
+        );
+    }
     Ok(())
 }
 

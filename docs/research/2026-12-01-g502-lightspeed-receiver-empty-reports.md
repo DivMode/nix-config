@@ -76,19 +76,32 @@ changing the Karabiner rule.
 
 ## Mouse speed "dropping sometimes" (separate problem, same mouse)
 
-Root cause, read from the mouse: the G502 X keeps DPI in onboard profiles.
-Profile 1 (sector `0x0001`, HID++ OnboardProfiles `0x8100`, profile format 3)
-had DPI table `[800, 1200, 1600, 2400, 3200]` with **default index 2 = 1600**,
-while the owner runs at 3200. Every reset to the profile (power cycle, deep
-sleep, reconnect, a new computer) came back at 1600 — half speed. macOS and
-LinearMouse store no pointer speed here (`com.apple.mouse.scaling` unset;
-`linearmouse.json` only reverses wheel direction), so nothing on the Mac reset it.
+**What works (measured):** all five DPI levels in onboard profile 1 set to 3200
+(default index left at the factory 2), the DPI-shift/up/down and profile-cycle
+buttons disabled, and profile 2 disabled. Switched off and on (01:14:41 → 01:14:46)
+the mouse woke at a live 3200 DPI, and held 3200 for all 198 readings of a
+20-minute log. Check it with `g502-onboard status` ("Live DPI").
 
-Also found: with G HUB running and its Onboard Memory Mode off, the mouse was in
-**host** mode (onboard mode byte 2), i.e. driven by software on this Mac rather
-than its own memory.
+**Measured causes of the drops:** the profile's DPI up/down and DPI-shift
+buttons (live DPI found at 1200 after presses), a profile-cycle button into a
+second factory profile whose DPI buttons were still active, and, after every
+profile write and every power-on, the firmware starting at a level other than
+the one the default-index byte names (it woke at 1200 with that byte reading 4).
+Why the firmware starts at 1200 is unknown. With every level at 3200, it does
+not matter. macOS and LinearMouse store no pointer speed here
+(`com.apple.mouse.scaling` unset; `linearmouse.json` only reverses wheel
+direction), so nothing on the Mac changed it.
 
-Fixed 2026-12-01: Onboard Memory Mode on in G HUB (mode byte 1), then profile 1's
+The profile as found: sector `0x0001` (HID++ OnboardProfiles `0x8100`, format 3),
+DPI table `[800, 1200, 1600, 2400, 3200]`, default index 2 (1600). While G HUB ran
+with Onboard Memory Mode off, the mouse was in **host** mode (mode byte 2),
+driven by software on this Mac rather than its own memory.
+
+The steps below are the record of the experiments, in order. The first one,
+the default-index write, persisted but did NOT set the live DPI; see
+"Correction" below.
+
+First experiment, 2026-12-01: Onboard Memory Mode on in G HUB (mode byte 1), then profile 1's
 byte 1 (default DPI index) written 2 → 4 (3200) over HID++ `memoryAddrWrite` /
 `memoryWrite` / `memoryWriteEnd`, sector CRC-CCITT (poly 0x1021, init 0xFFFF,
 over 253 bytes, stored big-endian in the last two of 255) recomputed

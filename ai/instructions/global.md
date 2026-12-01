@@ -424,10 +424,10 @@ then report" (owner, 2026-11-08, 2026-11-10, 2026-11-29):
   or a plan that says you will buy it later, is not that yes.
 - **Paid API keys.** Never use or test a paid API key, whatever its source
   (vault, environment, CI secret, config file), or copy one into a CI secret,
-  workflow, script or file, without the
-  owner's explicit permission for that exact use. Build the design without
-  the key and state as a fact that it waits on that permission. Storing a key
-  the owner hands you in the vault, as described below, is not a use.
+  workflow, script or file, without the owner's explicit permission for that
+  exact use. Build the design without the key and state as a fact that it
+  waits on that permission. Storing a key the owner hands you in the vault, as
+  described below and including its temporary staging file, is not a use.
 - **Signed-in accounts.** Never sign out of an account the owner is signed in
   to, or replace its session by signing in as someone else, through any
   interface: browser, computer use, CLI or API. Choosing between accounts that

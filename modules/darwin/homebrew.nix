@@ -103,6 +103,18 @@
       # SUDO_ASKPASS that extraEnv below passes to brew.
       "elgato-stream-deck"
 
+      # Logitech G HUB: the only supported way to update the G502 X LIGHTSPEED
+      # mouse and its receiver (046d:c547) firmware (Logitech support: G HUB
+      # updates device and LIGHTSPEED receiver firmware together; the old
+      # Firmware Update Tool is unmaintained). Its installer runs as root under
+      # the SUDO_ASKPASS below. The cask URL is unversioned with no checksum,
+      # so, like the Adobe entry, greedy is stated false: activation must never
+      # re-download it, and G HUB's own updater keeps it current.
+      {
+        name = "logitech-g-hub";
+        greedy = false;
+      }
+
       # DeepSeek Harness, the chat and agent app used with the local oMLX
       # server (modules/home/omlx.nix). Like chatgpt: an auto_updates cask of
       # DeepSeek's own zip, kept current by the app's electron-builder updater.

@@ -118,6 +118,19 @@ at 1200. All three were set to binding type 0xFF (disabled; libratbag
 `HIDPP20_BUTTON_DISABLED`) with the same CRC-gated write (`3fde` → `3ced`),
 so the DPI now changes only through a deliberate profile write.
 
+Second profile, same day: the DPI dropped to 1200 again with those buttons
+disabled. Observed: the live DPI does not change on a profile reload
+(`setCurrentProfile`) and held 3200 for 60 s untouched, and no profile slot had
+a 1200 default, so neither a reset nor the Mac caused it. The profile directory
+(sector `0x0000`, 4-byte entries: sector BE16, enabled flag, `ff`) had factory
+profiles 1 and 2 enabled, and both bound slot 9 to "profile cycle" (special
+`0x0a`). Profile 2 (500 Hz, default 1600) still had DPI up/down active, and a
+DPI level set there carries back into profile 1. Fix: profile 1 slot 9
+disabled (CRC `3ced` → `309f`) and directory entry 2's enabled flag `01` → `00`
+(directory CRC `8232` → `4037`). The mouse now has one profile and no button
+that changes DPI or profile. Bindings disabled in profile 1: slots 5 (DPI
+shift), 9 (profile cycle), 10 (DPI up), 11 (DPI down).
+
 ## Things that looked related and were not
 
 - The Stream Deck MK.2 was plugged in at 23:12:09, about when this was first

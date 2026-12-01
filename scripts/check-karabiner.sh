@@ -23,7 +23,9 @@ failures=0
 pass() { printf '  %sok%s   %s\n' "$GREEN" "$RESET" "$1"; }
 fail() { printf '  %sFAIL%s %s\n       %s→ %s%s\n' "$RED" "$RESET" "$1" "$YELLOW" "$2" "$RESET"; failures=$((failures + 1)); }
 
-CORE_SERVICE="/Library/Application Support/org.pqrs/Karabiner-Elements/Karabiner-Core-Service.app"
+# Karabiner 17 runs it from inside the app bundle (its registered daemon's
+# executable path, `sfltool dumpbtm`, 2026-11-30).
+CORE_SERVICE="/Applications/Karabiner-Elements.app/Contents/Helpers/Karabiner-Core-Service.app"
 CONFIG_DIR="$HOME/.config/karabiner"
 
 printf '%sKarabiner-Elements health%s\n' "$BOLD" "$RESET"

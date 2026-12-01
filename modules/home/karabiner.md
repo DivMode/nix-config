@@ -43,7 +43,13 @@ from a user-approved MDM server. One click each, once per machine.
 1. **Driver Extension** — System Settings > General > Login Items & Extensions >
    Driver Extensions.
 2. **Accessibility** — grant it to **Karabiner-Core-Service**, at
-   `/Library/Application Support/org.pqrs/Karabiner-Elements/Karabiner-Core-Service.app`.
+   `/Applications/Karabiner-Elements.app/Contents/Helpers/Karabiner-Core-Service.app`
+   (Karabiner 17; 16.x kept it under `/Library/Application Support/org.pqrs/`).
+3. **Background items** — Karabiner 17 registers its root daemons as
+   `Karabiner-Elements Privileged Daemons v3`; until it is allowed in System
+   Settings > General > Login Items & Extensions they stay
+   `[enabled, disallowed]` in `sfltool dumpbtm` and nothing is remapped
+   (observed after the 16 → 17 upgrade, 2026-11-30).
 
    Granting it to `Karabiner-Elements.app` does nothing. That bundle is
    `org.pqrs.Karabiner-Elements.Settings` — only the settings window. The

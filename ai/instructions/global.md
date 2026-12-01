@@ -414,6 +414,23 @@ nothing else.
 
 ## Credentials
 
+**Three things need the owner's explicit yes for that exact use.** They
+override "act, then report" (owner, 2026-11-08, 2026-11-10, 2026-11-29):
+
+- **Purchases.** Never buy anything billable for the owner's companies, such
+  as a phone number or a domain, without a yes for that exact item. Search and
+  recommend freely. Before buying, state the item, price and account, and
+  wait. A general "buy it" or a plan that says you will buy it later is not
+  that yes.
+- **Paid API keys.** Never send requests with a paid API key from the vault
+  (a model provider's, for example), copy it into a CI secret, or wire it into
+  a workflow, not even for a small test. Build the design without the key and
+  state as a fact that it waits on the owner's permission.
+- **Signed-in accounts.** A browser or computer-use job never signs out of,
+  switches or re-signs-in the owner's accounts. Check which account is
+  signed in before writing the brief; when it differs from the brief, stop
+  and report.
+
 The owner's credentials are not the repository's. Never invoke the 1Password
 CLI (`op`) directly or through an improvised wrapper; the owner-approved
 administration below runs only through its declared commands. Never unset, strip or

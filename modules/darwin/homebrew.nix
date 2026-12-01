@@ -107,7 +107,11 @@
       # onboard memory and LinearMouse handles the rest, so G HUB has no job
       # here; it was installed once (2026-12-01) to check firmware and enable
       # Onboard Memory Mode, then removed. When firmware needs checking again,
-      # add "logitech-g-hub" here, activate, update in G HUB, then remove it.
+      # add "logitech-g-hub" here, activate, update in G HUB, turn G HUB's
+      # Onboard Memory Mode back ON (G HUB put the mouse in host mode before,
+      # and g502-onboard refuses to write in host mode), then remove it, switch
+      # the mouse off and on, and confirm `g502-onboard status` shows onboard
+      # mode and the expected live DPI.
       # launchd still holds "disabled" overrides from that install, inert
       # while G HUB is absent: com.logi.ghub (gui/<uid> domain) and
       # com.logi.ghub.updater (system domain). launchd refuses to load a

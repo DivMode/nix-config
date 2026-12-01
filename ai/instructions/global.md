@@ -422,16 +422,17 @@ then report" (owner, 2026-11-08, 2026-11-10, 2026-11-29):
   item. Search and recommend freely. Unless the owner has already said yes to
   that item, state the item, price and account, and wait. A general "buy it",
   or a plan that says you will buy it later, is not that yes.
-- **Paid API keys.** Never send requests with a paid API key, whatever its
-  source (vault, environment, CI secret, config file), copy one into a CI
-  secret, or wire one into a workflow, not even for a small test, without the
+- **Paid API keys.** Never use or test a paid API key, whatever its source
+  (vault, environment, CI secret, config file), or copy one into a CI secret,
+  workflow, script or file, without the
   owner's explicit permission for that exact use. Build the design without
   the key and state as a fact that it waits on that permission. Storing a key
   the owner hands you in the vault, as described below, is not a use.
 - **Signed-in accounts.** Never sign out of an account the owner is signed in
   to, or replace its session by signing in as someone else, through any
   interface: browser, computer use, CLI or API. Choosing between accounts that
-  are already signed in, without ending any session, is fine. Check which
+  are already signed in, without ending any session, is fine in an interface
+  you may otherwise use (never the 1Password app or CLI). Check which
   account is signed in before writing a brief that touches one; when it
   differs from the brief, stop and report.
 

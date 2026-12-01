@@ -23,7 +23,9 @@ failures=0
 pass() { printf '  %sok%s   %s\n' "$GREEN" "$RESET" "$1"; }
 fail() { printf '  %sFAIL%s %s\n       %s→ %s%s\n' "$RED" "$RESET" "$1" "$YELLOW" "$2" "$RESET"; failures=$((failures + 1)); }
 
-CORE_SERVICE="/Library/Application Support/org.pqrs/Karabiner-Elements/Karabiner-Core-Service.app"
+# Karabiner 17 runs it from inside the app bundle (its registered daemon's
+# executable path, `sfltool dumpbtm`, 2026-11-30).
+CORE_SERVICE="/Applications/Karabiner-Elements.app/Contents/Helpers/Karabiner-Core-Service.app"
 CONFIG_DIR="$HOME/.config/karabiner"
 
 printf '%sKarabiner-Elements health%s\n' "$BOLD" "$RESET"
@@ -73,10 +75,14 @@ fi
 # 5. Accessibility must be granted to Karabiner-Core-Service — NOT to
 #    Karabiner-Elements.app, which is only the settings window. Granting the
 #    wrong one looks correct in System Settings and changes nothing.
-if pgrep -f "Karabiner-Core-Service" >/dev/null 2>&1; then
-  pass "core service running"
+#    The per-user agent runs the same executable as the root daemon, so a
+#    process match passes while the daemon is blocked. Ask launchd for the
+#    root job itself (Karabiner 17's label).
+if /bin/launchctl print system/org.pqrs.service.daemon.Karabiner-Core-Service-v3 2>/dev/null | grep -q "state = running"; then
+  pass "core service daemon running"
 else
-  fail "core service not running" "launch Karabiner-Elements once to start its background services"
+  fail "core service daemon not running" \
+       "allow 'Karabiner-Elements Privileged Daemons v3' in System Settings > General > Login Items & Extensions"
 fi
 
 # 6. The definitive check: is the keyboard actually grabbed?
@@ -91,7 +97,7 @@ if [[ -r "$log" ]] && tail -50 "$log" 2>/dev/null | grep -q "monitor is started 
   pass "keyboard grabbed — remapping is live"
 elif [[ -r "$log" ]] && tail -50 "$log" 2>/dev/null | grep -q "required permissions are not granted"; then
   fail "device_grabber not started — permissions" \
-       "grant Accessibility to $CORE_SERVICE (NOT Karabiner-Elements.app)"
+       "grant Accessibility to $CORE_SERVICE (NOT Karabiner-Elements.app): open 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility'"
 else
   fail "cannot confirm keyboard is grabbed" "check $log"
 fi

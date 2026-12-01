@@ -86,11 +86,22 @@
       "orbstack"
 
       # T3 Code, the agent control plane (./t3code.nix holds its machine
-      # policy: telemetry off, providers pinned to this Mac's launchers). An
-      # auto_updates cask like chatgpt: the app's own updater keeps it current,
-      # so no `greedy`. The lock's definition must be v0.1.12 or later; earlier
-      # releases sent hashes of the Claude and Codex account IDs.
+      # policy: telemetry off, providers pinned to this Mac's launchers). The
+      # lock's definition must be v0.1.12 or later; earlier releases sent
+      # hashes of the Claude and Codex account IDs.
+      #
+      # Updated by hand with the app's own Update button: its updater checks
+      # every 4 hours and installs only when the user asks (ManagedUpdatesMode
+      # in pingdotgg/t3code packages/contracts/src/managedPolicy.ts). Never
+      # `greedy`: the app runs releases ahead of this pin, and greedy treats
+      # any version mismatch as outdated, so activation would downgrade it.
       "t3-code"
+
+      # Elgato's Stream Deck app, for the Stream Deck MK.2 and its firmware
+      # updates. An auto_updates cask like chatgpt: its own updater keeps it
+      # current, so no `greedy`. It ships a .pkg, which installs under the
+      # SUDO_ASKPASS that extraEnv below passes to brew.
+      "elgato-stream-deck"
 
       # DeepSeek Harness, the chat and agent app used with the local oMLX
       # server (modules/home/omlx.nix). Like chatgpt: an auto_updates cask of

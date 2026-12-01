@@ -99,6 +99,12 @@ in
     # hm-session-vars.sh with only cacheHome set).
     xdg.enable = true;
     xdg.cacheHome = cacheDir "xdg";
+    # Home Manager's xdg module declares `home.file."${cacheHome}/.keep"`, and
+    # file-type.nix strips only a "$HOME/" prefix from a target, so a cacheHome
+    # outside home is linked under it: ~/Volumes/Data/Caches/xdg/.keep. That
+    # stray ~/Volumes is what an app's folder picker shows when it starts at
+    # home (T3 Code, 2026-11-30). The cache directory itself is on the volume.
+    home.file."${cacheDir "xdg"}/.keep".enable = false;
 
     home.sessionVariables = {
       BUN_INSTALL_CACHE_DIR = cacheDir "bun";

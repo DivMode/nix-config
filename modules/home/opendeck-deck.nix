@@ -130,10 +130,10 @@ let
       provider = "claudeAgent";
       window = "weekly";
     })
-    (turnkey "limits" {
-      provider = "antigravity";
-      window = "weekly";
-    })
+    # Empty: T3 Code reads Gemini limits only through a CLIProxyAPI usage
+    # source (apps/server/src/usage/UsageLimitSources.ts), and there is no
+    # Antigravity account yet.
+    null
   ];
 
   # Built in OpenDeck's profile format (store/simplified_profile.rs). OpenDeck
@@ -146,7 +146,9 @@ let
     pkgs.runCommand "opendeck-layout.json"
       {
         nativeBuildInputs = [ pkgs.jq ];
-        keys = builtins.toJSON (map (key: key // { plugin = directoryOf key.plugin; }) keys);
+        keys = builtins.toJSON (
+          map (key: if key == null then null else key // { plugin = directoryOf key.plugin; }) keys
+        );
         passAsFile = [ "keys" ];
       }
       ''
@@ -166,7 +168,7 @@ let
           if ($keys[0] | length) != 15 then error("the MK.2 has 15 keys") else . end
           | {
               keys: [$keys[0] | to_entries[] | .key as $position | .value as $key
-                | $all[0][$key.plugin] as $plugin
+                | if $key == null then null else ($all[0][$key.plugin] as $plugin
                 | ("plugins/" + $key.plugin) as $root
                 | [$plugin.manifest.Actions[] | select(.UUID == $key.action)] as $found
                 | if ($found | length) != 1 then error("no action " + $key.action) else . end
@@ -182,7 +184,7 @@ let
                       }]
                     }) as $action
                 | { action: $action, context: "Keypad.\($position).0", states: $action.States,
-                    current_state: 0, settings: $key.settings, children: null }],
+                    current_state: 0, settings: $key.settings, children: null }) end],
               sliders: [],
               infobars: []
             }' > $out
@@ -206,6 +208,15 @@ let
     "diagnostics:read"
     "source-control:write"
   ];
+  # Turnkey's global settings that nix-config owns, merged into the file that
+  # also holds its token. `motion` defaults to "full", which redraws every
+  # running, waiting, finished or failed thread's key ten times a second
+  # (plugin.js `frameMs: {full: 100, reduced: 250}`): measured 2026-12-01 as
+  # 14 KB/s of images sent to OpenDeck with nothing changing. "off" draws
+  # each state once.
+  turnkeyGlobals = {
+    motion = "off";
+  };
 in
 {
   home.activation.installOpenDeckDeck = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
@@ -264,6 +275,13 @@ in
       (( turnkeyToken )) && changed+=("Turnkey token")
     else
       echo "warning: T3 Code's t3 command is missing ($t3); open T3 Code once, then rebuild, to sign the Stream Deck plugins in" >&2
+    fi
+    turnkeyGlobals=${lib.escapeShellArg (builtins.toJSON turnkeyGlobals)}
+    turnkeyGlobalsChanged=0
+    if ! ${jq} -e --argjson want "$turnkeyGlobals" '. as $s | $want | to_entries | all(.value == $s[.key])' \
+        ${lib.escapeShellArg turnkeySettings} >/dev/null 2>&1; then
+      turnkeyGlobalsChanged=1
+      changed+=("Turnkey settings")
     fi
 
     if (( ''${#changed[@]} > 0 )); then
@@ -324,6 +342,16 @@ in
                   }' > ${lib.escapeShellArg turnkeySettings}.new
             /bin/mv ${lib.escapeShellArg turnkeySettings}.new ${lib.escapeShellArg turnkeySettings}
           fi
+        )
+      fi
+      if [[ -z "''${DRY_RUN:-}" ]] && (( turnkeyGlobalsChanged )); then
+        (
+          umask 077
+          /bin/mkdir -p "$openDeckDirectory/settings"
+          [[ -f ${lib.escapeShellArg turnkeySettings} ]] || echo '{}' > ${lib.escapeShellArg turnkeySettings}
+          ${jq} --argjson want "$turnkeyGlobals" '. + $want' ${lib.escapeShellArg turnkeySettings} \
+            > ${lib.escapeShellArg turnkeySettings}.new
+          /bin/mv ${lib.escapeShellArg turnkeySettings}.new ${lib.escapeShellArg turnkeySettings}
         )
       fi
 

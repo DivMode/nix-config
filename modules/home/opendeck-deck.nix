@@ -26,6 +26,8 @@ let
   # longer the OpenDeck that started it.
   hostWatch = codeFile: ''
     const host = process.ppid;
+    // OpenDeck quit before this started: launchd has already adopted it.
+    if (host === 1) process.exit(0);
     setInterval(() => {
       if (process.ppid !== host) process.exit(0);
     }, 2000).unref();
@@ -474,6 +476,12 @@ in
           if (( openDeckWasRunning )); then
             run /usr/bin/open -gj ${lib.escapeShellArg openDeckApp}
           fi
+        fi
+        # First install (no version recorded yet): the login item may have run
+        # before the app was copied in, so start OpenDeck here. Later
+        # rebuilds leave a deliberately quit OpenDeck alone.
+        if [[ ! -f "$appStamp" && -z "$(/usr/bin/lsappinfo find bundleid=opendeck)" ]]; then
+          run /usr/bin/open -gj ${lib.escapeShellArg openDeckApp}
         fi
         if [[ -z "''${DRY_RUN:-}" && -n "$appVersion" ]]; then printf '%s\n' "$appVersion" > "$appStamp"; fi
       '';

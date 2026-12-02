@@ -14,10 +14,10 @@ import tomllib
 from supervisor import permission_denial, stop_continuation
 
 
-# Stop is allowed for exactly one handler, of the `continue` kind (the session
-# goal, ai/hooks/goal). Everything else that can force or stall a turn stays
-# banned.
-FORBIDDEN_EVENTS = {"SubagentStop", "PreCompact", "UserPromptSubmit"}
+# The supervisor discards observer stdout and exits 0, so observers can only
+# spend their timeout. Stop also admits the single Claude continuation handler.
+FORBIDDEN_EVENTS = {"PreCompact"}
+OBSERVE_ONLY_EVENTS = {"SubagentStop", "UserPromptSubmit"}
 
 
 def require(condition, message):
@@ -105,12 +105,14 @@ def main():
     require(sum(hook["kind"] == "continue" for hook in handlers) <= 1,
             "at most one continue (Stop) handler")
     for hook in handlers:
-        require(hook["event"] not in FORBIDDEN_EVENTS, f"forbidden event {hook['event']}")
-        require(hook["kind"] in {"observe", "deny", "continue"}, "unknown hook kind")
-        require(hook["kind"] != "deny" or hook["event"] == "PreToolUse", "deny requires PreToolUse")
-        require((hook["kind"] == "continue") == (hook["event"] == "Stop"),
-                "Stop requires the continue kind, and continue requires Stop")
-        require(hook["kind"] != "continue" or hook["client"] == "claude", "continue is Claude-only")
+        event, kind = hook["event"], hook["kind"]
+        require(event not in FORBIDDEN_EVENTS, f"forbidden event {event}")
+        require(kind in {"observe", "deny", "continue"}, "unknown hook kind")
+        require(event not in OBSERVE_ONLY_EVENTS or kind == "observe", f"{event} requires the observe kind")
+        require(event != "Stop" or kind in {"observe", "continue"}, "Stop admits only observe or continue")
+        require(kind != "deny" or event == "PreToolUse", "deny requires PreToolUse")
+        require(kind != "continue" or event == "Stop", "continue requires Stop")
+        require(kind != "continue" or hook["client"] == "claude", "continue is Claude-only")
         require(type(hook["timeout"]) is int and 0 < hook["timeout"] <= 15,
                 "timeout must be explicit and between 1 and 15 seconds")
         require(hook["client"] in {"claude", "codex"}, "unknown hook client")

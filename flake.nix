@@ -276,6 +276,7 @@
               agent-hooks-reject-exit
               agent-hooks-reject-stop
               agent-hooks-reject-stop-kind
+              agent-hooks-reject-precompact
               agent-hooks-goal
               agent-hooks-supervisor
               ;

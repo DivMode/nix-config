@@ -33,6 +33,34 @@ let
       exec ${lib.getExe pkgs.bash} ${./herdr-agent-state.sh} session
     '';
   };
+  agentDeckHook = pkgs.writeShellApplication {
+    name = "agentdeck-hook";
+    runtimeInputs = [
+      pkgs.curl
+      pkgs.jq
+      pkgs.unixtools.ps
+    ];
+    text = builtins.readFile ./agentdeck-hook.sh;
+  };
+  agentDeckObservers =
+    client: events:
+    lib.mapAttrsToList (
+      event:
+      {
+        matcher,
+        route ? event,
+      }:
+      {
+        name = "agentdeck-${client}-${event}";
+        inherit client event matcher;
+        kind = "observe";
+        timeout = 3;
+        argv = [
+          (lib.getExe agentDeckHook)
+          route
+        ];
+      }
+    ) events;
 
   # One program judges typed commands and file edits (it picks the rule from
   # the tool's name) for both clients. Codex's copy passes `--client codex`,
@@ -203,7 +231,7 @@ let
       ];
     }
     # The session goal (`/pursue`), Claude Code's /goal under this policy: the
-    # one Stop handler the contract admits. Inert unless a goal was armed for
+    # only Stop handler that can continue a turn. Inert unless a goal was armed for
     # the stopping session; see goal/src/main.rs for every condition it blocks
     # under.
     {
@@ -246,7 +274,60 @@ let
         }
       ];
     }
-  ];
+  ]
+  ++ agentDeckObservers "claude" {
+    SessionStart.matcher = "";
+    SessionEnd.matcher = "";
+    PreToolUse.matcher = "*";
+    PostToolUse.matcher = "*";
+    PostToolUseFailure.matcher = "*";
+    Stop.matcher = "";
+    Notification.matcher = "";
+    PermissionRequest.matcher = "*";
+    UserPromptSubmit.matcher = "";
+    SubagentStart.matcher = "";
+    SubagentStop.matcher = "";
+    TaskCompleted.matcher = "";
+    TeammateIdle.matcher = "";
+  }
+  ++ agentDeckObservers "codex" {
+    SessionStart = {
+      matcher = "startup|resume|clear";
+      route = "codex_session_start";
+    };
+    UserPromptSubmit = {
+      matcher = "";
+      route = "codex_user_prompt_submit";
+    };
+    PreToolUse = {
+      matcher = "*";
+      route = "codex_tool_start";
+    };
+    PostToolUse = {
+      matcher = "*";
+      route = "codex_tool_end";
+    };
+    Stop = {
+      matcher = "";
+      route = "codex_stop";
+    };
+    SubagentStart = {
+      matcher = "*";
+      route = "codex_subagent_start";
+    };
+    SubagentStop = {
+      matcher = "*";
+      route = "codex_subagent_stop";
+    };
+    PermissionRequest = {
+      matcher = "*";
+      route = "codex_permission_request";
+    };
+    Interrupt = {
+      matcher = "";
+      route = "codex_interrupt";
+    };
+  };
 
   supervise =
     hook:
@@ -388,15 +469,33 @@ in
       expectedBuilderLogEntries = [ "agent-hooks: bad-hook: exit 2: missing hook dependency" ];
     };
     agent-hooks-reject-stop = pkgs.testers.testBuildFailure' {
-      drv = contract "agent-hooks-bad-stop" [ (fixture // { event = "SubagentStop"; }) ];
-      expectedBuilderLogEntries = [ "agent-hooks: forbidden event SubagentStop" ];
-    };
-    # Stop admits only the continue kind; an observer there is refused.
-    agent-hooks-reject-stop-kind = pkgs.testers.testBuildFailure' {
-      drv = contract "agent-hooks-bad-stop-kind" [ (fixture // { event = "Stop"; }) ];
-      expectedBuilderLogEntries = [
-        "agent-hooks: Stop requires the continue kind, and continue requires Stop"
+      drv = contract "agent-hooks-bad-stop" [
+        (
+          fixture
+          // {
+            event = "SubagentStop";
+            kind = "deny";
+          }
+        )
       ];
+      expectedBuilderLogEntries = [ "agent-hooks: SubagentStop requires the observe kind" ];
+    };
+    agent-hooks-reject-stop-kind = pkgs.testers.testBuildFailure' {
+      drv = contract "agent-hooks-bad-stop-kind" [
+        (
+          fixture
+          // {
+            event = "Stop";
+            kind = "deny";
+          }
+        )
+      ];
+      expectedBuilderLogEntries = [ "agent-hooks: Stop admits only observe or continue" ];
+    };
+    # PreCompact stays banned for every kind, observers included.
+    agent-hooks-reject-precompact = pkgs.testers.testBuildFailure' {
+      drv = contract "agent-hooks-bad-precompact" [ (fixture // { event = "PreCompact"; }) ];
+      expectedBuilderLogEntries = [ "agent-hooks: forbidden event PreCompact" ];
     };
     # The goal binary's blocking rules: its `cargo test` runs in this build.
     agent-hooks-goal = goal;

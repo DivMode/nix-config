@@ -314,7 +314,9 @@ in
           (( declared )) || changed+=("retired plugin ''${target##*/}")
         done
 
-        layoutStamp=${lib.escapeShellArg "${layout}"}
+        # The layout's content, not its store path: a nixpkgs update rebuilds
+        # the same bytes at a new path, and that must not restart OpenDeck.
+        layoutStamp=$(/usr/bin/shasum -a 256 ${layout} | /usr/bin/cut -d " " -f 1)
         pendingDecks=()
         for device in "$openDeckDirectory"/profiles/*/; do
           device=''${device%/}

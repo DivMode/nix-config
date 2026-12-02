@@ -28,9 +28,12 @@ let
     const host = process.ppid;
     // OpenDeck quit before this started: launchd has already adopted it.
     if (host === 1) process.exit(0);
+    // 250 ms: T3 Code Status retries OpenDeck's socket after 500 ms, and a
+    // slower check let the old process register with the restarted OpenDeck
+    // first (a duplicate registration in OpenDeck.log on 2026-12-02).
     setInterval(() => {
       if (process.ppid !== host) process.exit(0);
-    }, 2000).unref();
+    }, 250).unref();
     await import(new URL("./${codeFile}", import.meta.url));
   '';
 
@@ -388,6 +391,10 @@ in
         if [[ -f "$appStamp" && "$(/bin/cat "$appStamp")" != "$appVersion" ]]; then
           changed+=("OpenDeck $appVersion")
         fi
+        # Set from the moment new tokens are written until OpenDeck has
+        # restarted onto them, so a failed quit is retried by the next rebuild.
+        reloadPending="$openDeckDirectory/.nix-config-reload-pending"
+        [[ -f "$reloadPending" ]] && changed+=("pending plugin reload")
 
         if (( ''${#changed[@]} > 0 )); then
           printf 'OpenDeck: %s\n' "''${changed[@]}"
@@ -400,8 +407,11 @@ in
             environmentId=$(/bin/cat "$HOME/.t3/userdata/environment-id")
             # The token reaches jq on stdin, never in an argument list. The
             # issued session ID goes to $2.next; commitSession records it only
-            # after the token file is in place, then revokes the session it
-            # replaces, which only this activation issued.
+            # after the token file is in place, and queues the session it
+            # replaces in $1.previous. That one is revoked only once OpenDeck
+            # has restarted onto the new token (below): the old Turnkey, told
+            # its session was rejected, saves its own credentials back over
+            # the file (Machine.#forgetPairing).
             issue() {
               local issued
               issued=$("$t3" auth session issue --ttl 365d --label "$1" --json "''${@:3}") || return 1
@@ -409,11 +419,10 @@ in
               printf '%s' "$issued"
             }
             commitSession() {
-              local previous
-              previous=$(/bin/cat "$1" 2>/dev/null || true)
+              [[ -f "$1" ]] && /bin/cat "$1" >> "$1.previous"
               /bin/mv "$1.next" "$1"
-              if [[ -n "$previous" ]]; then "$t3" auth session revoke "$previous" >/dev/null 2>&1 || true; fi
             }
+            /usr/bin/touch "$reloadPending"
             expiresMs='((.expiresAt | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) * 1000)'
             (
               umask 077
@@ -504,6 +513,18 @@ in
           if (( openDeckWasRunning )); then
             run /usr/bin/open -gj ${lib.escapeShellArg openDeckApp}
           fi
+          if [[ -z "''${DRY_RUN:-}" ]]; then /bin/rm -f "$reloadPending"; fi
+        fi
+        # Sessions replaced by a renewal, revoked now that no plugin process
+        # still holds their tokens.
+        if [[ -z "''${DRY_RUN:-}" && ! -f "$reloadPending" ]]; then
+          for previous in ${lib.escapeShellArg statusSession}.previous ${lib.escapeShellArg turnkeySession}.previous; do
+            [[ -f "$previous" ]] || continue
+            while read -r id; do
+              [[ -n "$id" ]] && { "$t3" auth session revoke "$id" >/dev/null 2>&1 || true; }
+            done < "$previous"
+            /bin/rm -f "$previous"
+          done
         fi
         # First install (no version recorded yet): the login item may have run
         # before the app was copied in, so start OpenDeck here. Later

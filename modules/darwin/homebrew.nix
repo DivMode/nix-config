@@ -97,11 +97,16 @@
       # any version mismatch as outdated, so activation would downgrade it.
       "t3-code"
 
-      # Elgato's Stream Deck app, for the Stream Deck MK.2 and its firmware
-      # updates. An auto_updates cask like chatgpt: its own updater keeps it
-      # current, so no `greedy`. It ships a .pkg, which installs under the
-      # SUDO_ASKPASS that extraEnv below passes to brew.
-      "elgato-stream-deck"
+      # Elgato's Stream Deck app is deliberately NOT declared. OpenDeck
+      # (modules/home/opendeck.nix) drives the Stream Deck MK.2 instead (#323),
+      # and only one program can own the device. Elgato's app is still the only
+      # way to update the MK.2's firmware. When that is needed, add
+      # "elgato-stream-deck" here (an auto_updates cask whose .pkg installs
+      # under the SUDO_ASKPASS that extraEnv below passes to brew), activate,
+      # quit OpenDeck, update the firmware in Elgato's app, then remove the
+      # cask again and activate. Homebrew's "uninstall" cleanup removes the app
+      # and, with it, its SMAppService login item (com.elgato.StreamDeck.trampoline,
+      # inside the bundle). Start OpenDeck again afterwards.
 
       # Logitech G HUB is deliberately NOT declared. The G502 X runs from its
       # onboard memory and LinearMouse handles the rest, so G HUB has no job

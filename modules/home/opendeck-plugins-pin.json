@@ -1,0 +1,16 @@
+{
+  "t3-code-status": {
+    "repo": "beastyrabbit/opendeck-t3-code-status",
+    "tag": "v0.4.3",
+    "asset": "com.beastyrabbit.t3-code-status.streamDeckPlugin",
+    "directory": "com.beastyrabbit.t3-code-status.sdPlugin",
+    "hash": "sha256-5UxTFyPuLRGJSUuzgv6r4estmG5h4evTqJgOrxnx61Y="
+  },
+  "turnkey": {
+    "repo": "alejandrom2/turnkey",
+    "tag": "v1.3.0",
+    "asset": "Turnkey.streamDeckPlugin",
+    "directory": "com.alejandrom2.turnkey.sdPlugin",
+    "hash": "sha256-+dEWnEZsXT/on8zeigYSznNQDuvYjt/qerKAVqrlgrM="
+  }
+}

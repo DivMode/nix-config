@@ -94,9 +94,12 @@ let
   # the token in the body), and T3 Code accepts bearer tokens from any origin
   # (EnvironmentAuth.ts checks the origin only for cookie sessions). The
   # patch keeps the token in ~/.config/opendeck-turnkey/auth.json (0600)
-  # instead: read once where Turnkey loads its settings, written where it
-  # saves them, and never sent to OpenDeck. A settings file that still holds
-  # a token counts as changed, so Turnkey saves it again without one.
+  # instead, written only by activation: Turnkey reads it where it loads its
+  # settings and never writes it or sends it to OpenDeck. (Turnkey saves its
+  # in-memory pairing on every change, including Machine.#forgetPairing when
+  # T3 Code rejects a session, which would erase a token activation has just
+  # renewed.) A settings file that still holds a token counts as changed, so
+  # Turnkey saves it again without one.
   #
   # Its "full" motion also fades a key waiting on you through a 15-frame
   # pulse redrawn every 100 ms (plugin.js `frameMs`, `pulseFrames`); each
@@ -118,11 +121,6 @@ let
         read(fallback) {
           try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return fallback; }
         },
-        write(auth) {
-          fs.mkdirSync(file.slice(0, file.lastIndexOf("/")), { recursive: true, mode: 0o700 });
-          fs.writeFileSync(file + ".new", JSON.stringify(auth), { mode: 0o600 });
-          fs.renameSync(file + ".new", file);
-        },
       };
     })();
     EOF
@@ -135,7 +133,7 @@ let
       --replace-fail 'JSON.stringify(e.auth??{})!==JSON.stringify(this.#mt)' \
         'JSON.stringify(e.auth??{})!=="{}"' \
       --replace-fail 'return wt.settings.setGlobalSettings({...t,auth:this.#mt,' \
-        'return __nixAuth.write(this.#mt),wt.settings.setGlobalSettings({...t,auth:{},' \
+        'return wt.settings.setGlobalSettings({...t,auth:{},' \
       --replace-fail 'frameMs:{full:100,reduced:250}' 'frameMs:{full:500,reduced:250}' \
       --replace-fail \
         'const i=Math.floor(t/At.frameMs.full)%At.pulseFrames/At.pulseFrames,n=1/3,s=i<n?_t(i/n):1-_t((i-n)/(1-n))' \
@@ -394,7 +392,8 @@ in
         # Set from the moment new tokens are written until OpenDeck has
         # restarted onto them, so a failed quit is retried by the next rebuild.
         reloadPending="$openDeckDirectory/.nix-config-reload-pending"
-        [[ -f "$reloadPending" ]] && changed+=("pending plugin reload")
+        reloadWasPending=0
+        [[ -f "$reloadPending" ]] && { reloadWasPending=1; changed+=("pending plugin reload"); }
 
         if (( ''${#changed[@]} > 0 )); then
           printf 'OpenDeck: %s\n' "''${changed[@]}"
@@ -409,9 +408,8 @@ in
             # issued session ID goes to $2.next; commitSession records it only
             # after the token file is in place, and queues the session it
             # replaces in $1.previous. That one is revoked only once OpenDeck
-            # has restarted onto the new token (below): the old Turnkey, told
-            # its session was rejected, saves its own credentials back over
-            # the file (Machine.#forgetPairing).
+            # has restarted onto the new token (below), so no running plugin
+            # sees its session rejected mid-renewal.
             issue() {
               local issued
               issued=$("$t3" auth session issue --ttl 365d --label "$1" --json "''${@:3}") || return 1
@@ -457,7 +455,10 @@ in
             )
           fi
 
+          # A pending reload means an earlier activation quit OpenDeck and
+          # may not have reopened it, so this one reopens it either way.
           openDeckWasRunning=0
+          (( reloadWasPending )) && openDeckWasRunning=1
           if [[ -n "$(/usr/bin/lsappinfo find bundleid=opendeck)" ]]; then
             openDeckWasRunning=1
             run /usr/bin/osascript -e 'tell application id "opendeck" to quit' || true

@@ -262,6 +262,10 @@ let
   statusConnections = "${home}/.config/opendeck-t3-code-status/connections.json";
   turnkeySettings = "${openDeckDirectory}/settings/${directoryOf "turnkey"}.json";
   turnkeyAuth = "${home}/${turnkeyAuthFile}";
+  # The T3 Code session each managed token belongs to, so a rebuild can tell
+  # whether that exact session was revoked.
+  statusSession = "${home}/.config/opendeck-t3-code-status/session-id";
+  turnkeySession = "${home}/.config/opendeck-turnkey/session-id";
   turnkeyScopes = [
     "orchestration:read"
     "orchestration:operate"
@@ -361,9 +365,9 @@ in
           # its session list before the token expires. When the list cannot
           # be read, nothing is renewed on its account.
           if sessions=$("$t3" auth session list --json 2>/dev/null); then
-            hasSession() { printf '%s' "$sessions" | ${jq} -e --arg label "$1" 'any(.[]; (.label // .client.label) == $label)' >/dev/null; }
-            hasSession "OpenDeck T3 Code Status" || statusToken=1
-            hasSession Turnkey || turnkeyToken=1
+            hasSession() { printf '%s' "$sessions" | ${jq} -e --arg id "$(/bin/cat "$1" 2>/dev/null)" 'any(.[]; .sessionId == $id)' >/dev/null; }
+            hasSession ${lib.escapeShellArg statusSession} || statusToken=1
+            hasSession ${lib.escapeShellArg turnkeySession} || turnkeyToken=1
           fi
           (( statusToken )) && changed+=("T3 Code Status token")
           (( turnkeyToken )) && changed+=("Turnkey token")
@@ -426,7 +430,17 @@ in
             # replaced session is left to expire; the token that sat in
             # OpenDeck's served directory was revoked when it was moved
             # out (2026-12-01; `t3 auth session list` no longer shows it).
-            issue() { "$t3" auth session issue --ttl 365d --label "$1" --json "''${@:2}"; }
+            # Records the issued session ID in $2 (0600, under the umask below)
+            # and revokes the session that ID file named before, which only
+            # this activation issued.
+            issue() {
+              local issued previous
+              previous=$(/bin/cat "$2" 2>/dev/null || true)
+              issued=$("$t3" auth session issue --ttl 365d --label "$1" --json "''${@:3}") || return 1
+              printf '%s' "$issued" | ${jq} -r .sessionId > "$2"
+              if [[ -n "$previous" ]]; then "$t3" auth session revoke "$previous" >/dev/null 2>&1 || true; fi
+              printf '%s' "$issued"
+            }
             expiresMs='((.expiresAt | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) * 1000)'
             (
               umask 077
@@ -435,7 +449,7 @@ in
                 [[ -f ${lib.escapeShellArg statusConnections} ]] || echo '[]' > ${lib.escapeShellArg statusConnections}
                 # Only this Mac's entry is nix-config's (the plugin rejects two
                 # entries for one environment); other machines' connections stay.
-                issue "OpenDeck T3 Code Status" --scope orchestration:read \
+                issue "OpenDeck T3 Code Status" ${lib.escapeShellArg statusSession} --scope orchestration:read \
                   | ${jq} --arg environmentId "$environmentId" --slurpfile old ${lib.escapeShellArg statusConnections} \
                       "[\$old[0][] | select(.environmentId != \$environmentId)] + [{
                         environmentId: \$environmentId, label: \"This Mac\", origin: \"${t3Origin}\", token: .token,
@@ -446,7 +460,9 @@ in
               if (( turnkeyToken )); then
                 /bin/mkdir -p "$(/usr/bin/dirname ${lib.escapeShellArg turnkeyAuth})"
                 [[ -f ${lib.escapeShellArg turnkeyAuth} ]] || echo '{}' > ${lib.escapeShellArg turnkeyAuth}
-                issue Turnkey ${lib.concatMapStringsSep " " (scope: "--scope ${scope}") turnkeyScopes} \
+                issue Turnkey ${lib.escapeShellArg turnkeySession} ${
+                  lib.concatMapStringsSep " " (scope: "--scope ${scope}") turnkeyScopes
+                } \
                   | ${jq} --arg environmentId "$environmentId" --slurpfile old ${lib.escapeShellArg turnkeyAuth} \
                       "\$old[0] + {\"${t3Origin}\": {
                         token: .token, scopes: .scopes, label: \"This Mac\", environmentId: \$environmentId,

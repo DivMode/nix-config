@@ -65,7 +65,13 @@ let
         ${hostWatch "@codeFile@"}
         EOF
         substituteInPlace "$watch" --replace-fail @codeFile@ "$(basename "$codePath")"
-        jq --arg watch "$watch" '.CodePath = $watch | del(.CodePathMac, .CodePaths)' \
+        # ApplicationsToMonitor goes too. While any plugin declares one,
+        # OpenDeck 2.14.3 refreshes every process on the Mac each 500 ms
+        # (application_watcher.rs, sysinfo ProcessesToUpdate::All) and
+        # matches them by exact process name. Turnkey declares the bundle id
+        # com.t3tools.t3code for mac, which no process is named (the app runs
+        # as "T3 Code (Beta)"), so the scan never matched and only cost CPU.
+        jq --arg watch "$watch" '.CodePath = $watch | del(.CodePathMac, .CodePaths, .ApplicationsToMonitor)' \
           manifest.json > manifest.json.new
         mv manifest.json.new manifest.json
         mkdir -p "$out"

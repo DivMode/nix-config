@@ -389,8 +389,10 @@ in
         if [[ -f "$appStamp" && "$(/bin/cat "$appStamp")" != "$appVersion" ]]; then
           changed+=("OpenDeck $appVersion")
         fi
-        # Set from the moment new tokens are written until OpenDeck has
-        # restarted onto them, so a failed quit is retried by the next rebuild.
+        # Set before activation quits a running OpenDeck and cleared once it is
+        # running again, so a failed quit or relaunch is retried by the next
+        # rebuild, and replaced sessions are not revoked while a plugin that
+        # holds their tokens may still run.
         reloadPending="$openDeckDirectory/.nix-config-reload-pending"
         reloadWasPending=0
         [[ -f "$reloadPending" ]] && { reloadWasPending=1; changed+=("pending plugin reload"); }
@@ -420,7 +422,6 @@ in
               [[ -f "$1" ]] && /bin/cat "$1" >> "$1.previous"
               /bin/mv "$1.next" "$1"
             }
-            /usr/bin/touch "$reloadPending"
             expiresMs='((.expiresAt | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) * 1000)'
             (
               umask 077
@@ -461,6 +462,7 @@ in
           (( reloadWasPending )) && openDeckWasRunning=1
           if [[ -n "$(/usr/bin/lsappinfo find bundleid=opendeck)" ]]; then
             openDeckWasRunning=1
+            if [[ -z "''${DRY_RUN:-}" ]]; then /usr/bin/touch "$reloadPending"; fi
             run /usr/bin/osascript -e 'tell application id "opendeck" to quit' || true
             if [[ -z "''${DRY_RUN:-}" ]]; then
               for _ in {1..50}; do
@@ -513,8 +515,18 @@ in
 
           if (( openDeckWasRunning )); then
             run /usr/bin/open -gj ${lib.escapeShellArg openDeckApp}
+            if [[ -z "''${DRY_RUN:-}" ]]; then
+              for _ in {1..50}; do
+                [[ -z "$(/usr/bin/lsappinfo find bundleid=opendeck)" ]] || break
+                /bin/sleep 0.2
+              done
+              if [[ -n "$(/usr/bin/lsappinfo find bundleid=opendeck)" ]]; then
+                /bin/rm -f "$reloadPending"
+              else
+                echo "warning: OpenDeck did not start; the next rebuild reopens it" >&2
+              fi
+            fi
           fi
-          if [[ -z "''${DRY_RUN:-}" ]]; then /bin/rm -f "$reloadPending"; fi
         fi
         # Sessions replaced by a renewal, revoked now that no plugin process
         # still holds their tokens.

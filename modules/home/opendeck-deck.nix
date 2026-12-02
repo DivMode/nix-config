@@ -391,6 +391,63 @@ in
 
         if (( ''${#changed[@]} > 0 )); then
           printf 'OpenDeck: %s\n' "''${changed[@]}"
+
+          # Tokens first, while OpenDeck still runs: both files live outside
+          # OpenDeck, and the plugins read them when OpenDeck restarts below.
+          # A T3 Code failure here therefore stops activation with the deck
+          # still up.
+          if [[ -z "''${DRY_RUN:-}" ]] && (( statusToken || turnkeyToken )); then
+            environmentId=$(/bin/cat "$HOME/.t3/userdata/environment-id")
+            # The token reaches jq on stdin, never in an argument list. The
+            # issued session ID goes to $2.next; commitSession records it only
+            # after the token file is in place, then revokes the session it
+            # replaces, which only this activation issued.
+            issue() {
+              local issued
+              issued=$("$t3" auth session issue --ttl 365d --label "$1" --json "''${@:3}") || return 1
+              printf '%s' "$issued" | ${jq} -r .sessionId > "$2.next"
+              printf '%s' "$issued"
+            }
+            commitSession() {
+              local previous
+              previous=$(/bin/cat "$1" 2>/dev/null || true)
+              /bin/mv "$1.next" "$1"
+              if [[ -n "$previous" ]]; then "$t3" auth session revoke "$previous" >/dev/null 2>&1 || true; fi
+            }
+            expiresMs='((.expiresAt | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) * 1000)'
+            (
+              umask 077
+              if (( statusToken )); then
+                /bin/mkdir -p "$(/usr/bin/dirname ${lib.escapeShellArg statusConnections})"
+                [[ -f ${lib.escapeShellArg statusConnections} ]] || echo '[]' > ${lib.escapeShellArg statusConnections}
+                # Only this Mac's entry is nix-config's (the plugin rejects two
+                # entries for one environment); other machines' connections stay.
+                issue "OpenDeck T3 Code Status" ${lib.escapeShellArg statusSession} --scope orchestration:read \
+                  | ${jq} --arg environmentId "$environmentId" --slurpfile old ${lib.escapeShellArg statusConnections} \
+                      "[\$old[0][] | select(.environmentId != \$environmentId)] + [{
+                        environmentId: \$environmentId, label: \"This Mac\", origin: \"${t3Origin}\", token: .token,
+                        expiresAt: $expiresMs, allowHttp: true
+                      }]" > ${lib.escapeShellArg statusConnections}.new
+                /bin/mv ${lib.escapeShellArg statusConnections}.new ${lib.escapeShellArg statusConnections}
+                commitSession ${lib.escapeShellArg statusSession}
+              fi
+              if (( turnkeyToken )); then
+                /bin/mkdir -p "$(/usr/bin/dirname ${lib.escapeShellArg turnkeyAuth})"
+                [[ -f ${lib.escapeShellArg turnkeyAuth} ]] || echo '{}' > ${lib.escapeShellArg turnkeyAuth}
+                issue Turnkey ${lib.escapeShellArg turnkeySession} ${
+                  lib.concatMapStringsSep " " (scope: "--scope ${scope}") turnkeyScopes
+                } \
+                  | ${jq} --arg environmentId "$environmentId" --slurpfile old ${lib.escapeShellArg turnkeyAuth} \
+                      "\$old[0] + {\"${t3Origin}\": {
+                        token: .token, scopes: .scopes, label: \"This Mac\", environmentId: \$environmentId,
+                        expiresAt: $expiresMs
+                      }}" > ${lib.escapeShellArg turnkeyAuth}.new
+                /bin/mv ${lib.escapeShellArg turnkeyAuth}.new ${lib.escapeShellArg turnkeyAuth}
+                commitSession ${lib.escapeShellArg turnkeySession}
+              fi
+            )
+          fi
+
           openDeckWasRunning=0
           if [[ -n "$(/usr/bin/lsappinfo find bundleid=opendeck)" ]]; then
             openDeckWasRunning=1
@@ -424,54 +481,6 @@ in
             (( declared )) || run /bin/rm -rf "$target"
           done
 
-          if [[ -z "''${DRY_RUN:-}" ]] && (( statusToken || turnkeyToken )); then
-            environmentId=$(/bin/cat "$HOME/.t3/userdata/environment-id")
-            # The token reaches jq on stdin, never in an argument list. A
-            # replaced session is left to expire; the token that sat in
-            # OpenDeck's served directory was revoked when it was moved
-            # out (2026-12-01; `t3 auth session list` no longer shows it).
-            # Records the issued session ID in $2 (0600, under the umask below)
-            # and revokes the session that ID file named before, which only
-            # this activation issued.
-            issue() {
-              local issued previous
-              previous=$(/bin/cat "$2" 2>/dev/null || true)
-              issued=$("$t3" auth session issue --ttl 365d --label "$1" --json "''${@:3}") || return 1
-              printf '%s' "$issued" | ${jq} -r .sessionId > "$2"
-              if [[ -n "$previous" ]]; then "$t3" auth session revoke "$previous" >/dev/null 2>&1 || true; fi
-              printf '%s' "$issued"
-            }
-            expiresMs='((.expiresAt | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) * 1000)'
-            (
-              umask 077
-              if (( statusToken )); then
-                /bin/mkdir -p "$(/usr/bin/dirname ${lib.escapeShellArg statusConnections})"
-                [[ -f ${lib.escapeShellArg statusConnections} ]] || echo '[]' > ${lib.escapeShellArg statusConnections}
-                # Only this Mac's entry is nix-config's (the plugin rejects two
-                # entries for one environment); other machines' connections stay.
-                issue "OpenDeck T3 Code Status" ${lib.escapeShellArg statusSession} --scope orchestration:read \
-                  | ${jq} --arg environmentId "$environmentId" --slurpfile old ${lib.escapeShellArg statusConnections} \
-                      "[\$old[0][] | select(.environmentId != \$environmentId)] + [{
-                        environmentId: \$environmentId, label: \"This Mac\", origin: \"${t3Origin}\", token: .token,
-                        expiresAt: $expiresMs, allowHttp: true
-                      }]" > ${lib.escapeShellArg statusConnections}.new
-                /bin/mv ${lib.escapeShellArg statusConnections}.new ${lib.escapeShellArg statusConnections}
-              fi
-              if (( turnkeyToken )); then
-                /bin/mkdir -p "$(/usr/bin/dirname ${lib.escapeShellArg turnkeyAuth})"
-                [[ -f ${lib.escapeShellArg turnkeyAuth} ]] || echo '{}' > ${lib.escapeShellArg turnkeyAuth}
-                issue Turnkey ${lib.escapeShellArg turnkeySession} ${
-                  lib.concatMapStringsSep " " (scope: "--scope ${scope}") turnkeyScopes
-                } \
-                  | ${jq} --arg environmentId "$environmentId" --slurpfile old ${lib.escapeShellArg turnkeyAuth} \
-                      "\$old[0] + {\"${t3Origin}\": {
-                        token: .token, scopes: .scopes, label: \"This Mac\", environmentId: \$environmentId,
-                        expiresAt: $expiresMs
-                      }}" > ${lib.escapeShellArg turnkeyAuth}.new
-                /bin/mv ${lib.escapeShellArg turnkeyAuth}.new ${lib.escapeShellArg turnkeyAuth}
-              fi
-            )
-          fi
           if [[ -z "''${DRY_RUN:-}" ]] && (( turnkeyGlobalsChanged )); then
             (
               umask 077

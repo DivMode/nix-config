@@ -351,12 +351,20 @@ in
         statusToken=0
         turnkeyToken=0
         # A token still in OpenDeck's served settings file has been readable by
-        # any web page, so it is replaced and its session revoked, not moved.
+        # any web page, so it is replaced rather than moved.
         turnkeyExposed=0
         ${jq} -e '(.auth // {}) != {}' ${lib.escapeShellArg turnkeySettings} >/dev/null 2>&1 && turnkeyExposed=1
         if [[ -x "$t3" ]]; then
           (( $(expiresAt '[.[] | select(.origin == "${t3Origin}") | .expiresAt] | max // 0' ${lib.escapeShellArg statusConnections}) < renewBefore )) && statusToken=1
           (( $(expiresAt '.["${t3Origin}"].expiresAt // 0' ${lib.escapeShellArg turnkeyAuth}) < renewBefore || turnkeyExposed )) && turnkeyToken=1
+          # A session revoked in T3 Code (its "Revoke others") is gone from
+          # its session list before the token expires. When the list cannot
+          # be read, nothing is renewed on its account.
+          if sessions=$("$t3" auth session list --json 2>/dev/null); then
+            hasSession() { printf '%s' "$sessions" | ${jq} -e --arg label "$1" 'any(.[]; (.label // .client.label) == $label)' >/dev/null; }
+            hasSession "OpenDeck T3 Code Status" || statusToken=1
+            hasSession Turnkey || turnkeyToken=1
+          fi
           (( statusToken )) && changed+=("T3 Code Status token")
           (( turnkeyToken )) && changed+=("Turnkey token")
         else

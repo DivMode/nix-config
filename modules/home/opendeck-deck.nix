@@ -412,29 +412,22 @@ in
 
           if [[ -z "''${DRY_RUN:-}" ]] && (( statusToken || turnkeyToken )); then
             environmentId=$(/bin/cat "$HOME/.t3/userdata/environment-id")
-            # Issues a session, then revokes every older session with the same
-            # label, so a renewed or exposed token stops working. The token
-            # reaches jq on stdin, never in an argument list.
-            issue() {
-              local label=$1 issued
-              issued=$("$t3" auth session issue --ttl 365d --label "$label" --json "''${@:2}") || return 1
-              "$t3" auth session list --json \
-                | ${jq} -r --arg label "$label" --arg keep "$(printf '%s' "$issued" | ${jq} -r .sessionId)" \
-                    '.[] | select((.label // .client.label) == $label and .sessionId != $keep) | .sessionId' \
-                | while read -r old; do "$t3" auth session revoke "$old" >/dev/null; done
-              printf '%s' "$issued"
-            }
+            # The token reaches jq on stdin, never in an argument list. A
+            # replaced session is left to expire; the token that sat in
+            # OpenDeck's served directory was revoked when it was moved
+            # out (2026-12-01; `t3 auth session list` no longer shows it).
+            issue() { "$t3" auth session issue --ttl 365d --label "$1" --json "''${@:2}"; }
             expiresMs='((.expiresAt | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) * 1000)'
             (
               umask 077
               if (( statusToken )); then
                 /bin/mkdir -p "$(/usr/bin/dirname ${lib.escapeShellArg statusConnections})"
                 [[ -f ${lib.escapeShellArg statusConnections} ]] || echo '[]' > ${lib.escapeShellArg statusConnections}
-                # Only this Mac's entry is nix-config's; connections paired in
-                # the plugin's own window stay.
+                # Only this Mac's entry is nix-config's (the plugin rejects two
+                # entries for one environment); other machines' connections stay.
                 issue "OpenDeck T3 Code Status" --scope orchestration:read \
                   | ${jq} --arg environmentId "$environmentId" --slurpfile old ${lib.escapeShellArg statusConnections} \
-                      "[\$old[0][] | select(.origin != \"${t3Origin}\")] + [{
+                      "[\$old[0][] | select(.environmentId != \$environmentId)] + [{
                         environmentId: \$environmentId, label: \"This Mac\", origin: \"${t3Origin}\", token: .token,
                         expiresAt: $expiresMs, allowHttp: true
                       }]" > ${lib.escapeShellArg statusConnections}.new

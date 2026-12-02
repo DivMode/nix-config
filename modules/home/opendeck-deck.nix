@@ -55,6 +55,7 @@ let
       dontFixup = true;
       installPhase = ''
         runHook preInstall
+        ${pluginPatches.${name} or ""}
         codePath=$(jq -er '.CodePathMac // .CodePath' manifest.json)
         case "$codePath" in
           *.js | *.cjs | *.mjs) ;;
@@ -79,6 +80,62 @@ let
         runHook postInstall
       '';
     };
+
+  # Turnkey keeps its T3 Code bearer token in its global settings, which
+  # OpenDeck stores under its configuration directory. OpenDeck 2.14.3's
+  # plugin web server (plugins/webserver.rs) serves any file there on
+  # 127.0.0.1:57118 with `Access-Control-Allow-Origin: *`, so any web page
+  # could read the token (fetched with a foreign Origin on 2026-12-01: 200,
+  # the token in the body), and T3 Code accepts bearer tokens from any origin
+  # (EnvironmentAuth.ts checks the origin only for cookie sessions). The
+  # patch keeps the token in ~/.config/opendeck-turnkey/auth.json (0600)
+  # instead: read once where Turnkey loads its settings, written where it
+  # saves them, and never sent to OpenDeck. A settings file that still holds
+  # a token counts as changed, so Turnkey saves it again without one.
+  #
+  # Its "full" motion also fades a key waiting on you through a 15-frame
+  # pulse redrawn every 100 ms (plugin.js `frameMs`, `pulseFrames`); each
+  # frame is a new key image OpenDeck renders, sends to the deck and mirrors
+  # in its window. The patch makes the pulse a two-state blink and the frame
+  # 500 ms. Measured over 20 s on 2026-12-01, with OpenDeck's window closed:
+  # full 14.7 KB/s to OpenDeck and 4.7% of a core (OpenDeck and its web
+  # views), "reduced" (no pulse) 5.8 KB/s and 2.4%, this blink 3.0 KB/s and
+  # 2.15%, "off" nothing and about 0.85%.
+  # --replace-fail stops the build if a release moves this code.
+  turnkeyAuthFile = ".config/opendeck-turnkey/auth.json";
+  pluginPatches.turnkey = ''
+    {
+      cat <<'EOF'
+    const __nixAuth = (() => {
+      const fs = process.getBuiltinModule("node:fs");
+      const file = process.env.HOME + "/${turnkeyAuthFile}";
+      return {
+        read(fallback) {
+          try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return fallback; }
+        },
+        write(auth) {
+          fs.mkdirSync(file.slice(0, file.lastIndexOf("/")), { recursive: true, mode: 0o700 });
+          fs.writeFileSync(file + ".new", JSON.stringify(auth), { mode: 0o600 });
+          fs.renameSync(file + ".new", file);
+        },
+      };
+    })();
+    EOF
+      cat bin/plugin.js
+    } > bin/plugin.js.new
+    mv bin/plugin.js.new bin/plugin.js
+    substituteInPlace bin/plugin.js \
+      --replace-fail 'return t}(t.auth),this.#gt=function(e){' \
+        'return t}(__nixAuth.read(t.auth)),this.#gt=function(e){' \
+      --replace-fail 'JSON.stringify(e.auth??{})!==JSON.stringify(this.#mt)' \
+        'JSON.stringify(e.auth??{})!=="{}"' \
+      --replace-fail 'return wt.settings.setGlobalSettings({...t,auth:this.#mt,' \
+        'return __nixAuth.write(this.#mt),wt.settings.setGlobalSettings({...t,auth:{},' \
+      --replace-fail 'frameMs:{full:100,reduced:250}' 'frameMs:{full:500,reduced:250}' \
+      --replace-fail \
+        'const i=Math.floor(t/At.frameMs.full)%At.pulseFrames/At.pulseFrames,n=1/3,s=i<n?_t(i/n):1-_t((i-n)/(1-n))' \
+        'const s=Math.floor(t/At.frameMs.full)%2'
+  '';
 
   plugins = lib.genAttrs (builtins.attrNames pins) plugin;
   directoryOf = name: pins.${name}.directory;
@@ -202,170 +259,222 @@ let
   t3Origin = "http://127.0.0.1:3773";
   statusConnections = "${home}/.config/opendeck-t3-code-status/connections.json";
   turnkeySettings = "${openDeckDirectory}/settings/${directoryOf "turnkey"}.json";
+  turnkeyAuth = "${home}/${turnkeyAuthFile}";
   turnkeyScopes = [
     "orchestration:read"
     "orchestration:operate"
     "diagnostics:read"
     "source-control:write"
   ];
-  # Turnkey's global settings that nix-config owns, merged into the file that
-  # also holds its token. `motion` defaults to "full", which redraws every
-  # running, waiting, finished or failed thread's key ten times a second
-  # (plugin.js `frameMs: {full: 100, reduced: 250}`): measured 2026-12-01 as
-  # 14 KB/s of images sent to OpenDeck with nothing changing. "off" draws
-  # each state once.
+  # Turnkey's global settings that nix-config owns, merged into its settings
+  # file beside whatever Turnkey keeps there. "full" keeps the blink for a
+  # thread waiting on you, at the patched two frames a second above; the
+  # owner chose it over "off" (still keys) and "reduced" (no blink).
   turnkeyGlobals = {
-    motion = "off";
+    motion = "full";
   };
 in
 {
-  home.activation.installOpenDeckDeck = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-    openDeckDirectory=${lib.escapeShellArg openDeckDirectory}
-    t3=${lib.escapeShellArg "${home}/.t3/bin/t3"}
-    now=$(/bin/date +%s)
-    renewBefore=$(( (now + 30 * 86400) * 1000 ))
-    changed=()
+  home.activation.installOpenDeckDeck =
+    lib.hm.dag.entryAfter
+      [
+        "writeBoundary"
+        "copyApps"
+      ]
+      ''
+        openDeckDirectory=${lib.escapeShellArg openDeckDirectory}
+        t3=${lib.escapeShellArg "${home}/.t3/bin/t3"}
+        now=$(/bin/date +%s)
+        renewBefore=$(( (now + 30 * 86400) * 1000 ))
+        changed=()
 
-    declaredPlugins=(${
-      lib.concatMapStringsSep " " (name: lib.escapeShellArg (directoryOf name)) (
-        builtins.attrNames plugins
-      )
-    })
-    ${lib.concatMapStrings (name: ''
-      target="$openDeckDirectory/plugins/${directoryOf name}"
-      if [[ -L "$target" || ( -e "$target" && ! -f "$target/${ownerMarker}" ) ]]; then
-        printf 'OpenDeck plugin already exists at an unmanaged path: %s\n' "$target" >&2
-        exit 1
-      fi
-      if [[ ! -d "$target" ]] || ! /usr/bin/diff -rq -x logs -x ${ownerMarker} ${plugins.${name}} "$target" >/dev/null; then
-        changed+=("plugin ${name}")
-      fi
-    '') (builtins.attrNames plugins)}
-    # A plugin nix-config installed earlier but no longer declares.
-    for target in "$openDeckDirectory"/plugins/*/; do
-      target=''${target%/}
-      [[ -f "$target/${ownerMarker}" ]] || continue
-      declared=0
-      for name in "''${declaredPlugins[@]}"; do [[ "''${target##*/}" == "$name" ]] && declared=1; done
-      (( declared )) || changed+=("retired plugin ''${target##*/}")
-    done
-
-    layoutStamp=${lib.escapeShellArg "${layout}"}
-    pendingDecks=()
-    for device in "$openDeckDirectory"/profiles/*/; do
-      device=''${device%/}
-      [[ -f "$device/Default.json" ]] || continue
-      ${jq} -e '(.keys | length) == 15 and (.sliders | length) == 0' "$device/Default.json" >/dev/null || continue
-      [[ "$(/bin/cat "$device/${ownerMarker}" 2>/dev/null)" == "$layoutStamp" ]] && continue
-      if [[ ! -f "$device/${ownerMarker}" ]] && ! ${jq} -e 'all(.keys[]; . == null)' "$device/Default.json" >/dev/null; then
-        printf 'OpenDeck profile has keys nix-config did not write: %s\n' "$device/Default.json" >&2
-        exit 1
-      fi
-      pendingDecks+=("$device")
-      changed+=("layout ''${device##*/}")
-    done
-
-    expiresAt() { ${jq} -r "$1" "$2" 2>/dev/null || echo 0; }
-    statusToken=0
-    turnkeyToken=0
-    if [[ -x "$t3" ]]; then
-      (( $(expiresAt '[.[] | select(.origin == "${t3Origin}") | .expiresAt] | max // 0' ${lib.escapeShellArg statusConnections}) < renewBefore )) && statusToken=1
-      (( $(expiresAt '.auth["${t3Origin}"].expiresAt // 0' ${lib.escapeShellArg turnkeySettings}) < renewBefore )) && turnkeyToken=1
-      (( statusToken )) && changed+=("T3 Code Status token")
-      (( turnkeyToken )) && changed+=("Turnkey token")
-    else
-      echo "warning: T3 Code's t3 command is missing ($t3); open T3 Code once, then rebuild, to sign the Stream Deck plugins in" >&2
-    fi
-    turnkeyGlobals=${lib.escapeShellArg (builtins.toJSON turnkeyGlobals)}
-    turnkeyGlobalsChanged=0
-    if ! ${jq} -e --argjson want "$turnkeyGlobals" '. as $s | $want | to_entries | all(.value == $s[.key])' \
-        ${lib.escapeShellArg turnkeySettings} >/dev/null 2>&1; then
-      turnkeyGlobalsChanged=1
-      changed+=("Turnkey settings")
-    fi
-
-    if (( ''${#changed[@]} > 0 )); then
-      printf 'OpenDeck: %s\n' "''${changed[@]}"
-      openDeckWasRunning=0
-      if [[ -n "$(/usr/bin/lsappinfo find bundleid=opendeck)" ]]; then
-        openDeckWasRunning=1
-        run /usr/bin/osascript -e 'tell application id "opendeck" to quit' || true
-        for _ in {1..50}; do
-          [[ -n "$(/usr/bin/lsappinfo find bundleid=opendeck)" ]] || break
-          /bin/sleep 0.2
+        declaredPlugins=(${
+          lib.concatMapStringsSep " " (name: lib.escapeShellArg (directoryOf name)) (
+            builtins.attrNames plugins
+          )
+        })
+        ${lib.concatMapStrings (name: ''
+          target="$openDeckDirectory/plugins/${directoryOf name}"
+          if [[ -L "$target" || ( -e "$target" && ! -f "$target/${ownerMarker}" ) ]]; then
+            printf 'OpenDeck plugin already exists at an unmanaged path: %s\n' "$target" >&2
+            exit 1
+          fi
+          if [[ ! -d "$target" ]] || ! /usr/bin/diff -rq -x logs -x ${ownerMarker} ${plugins.${name}} "$target" >/dev/null; then
+            changed+=("plugin ${name}")
+          fi
+        '') (builtins.attrNames plugins)}
+        # A plugin nix-config installed earlier but no longer declares.
+        for target in "$openDeckDirectory"/plugins/*/; do
+          target=''${target%/}
+          [[ -f "$target/${ownerMarker}" ]] || continue
+          declared=0
+          for name in "''${declaredPlugins[@]}"; do [[ "''${target##*/}" == "$name" ]] && declared=1; done
+          (( declared )) || changed+=("retired plugin ''${target##*/}")
         done
-        if [[ -n "$(/usr/bin/lsappinfo find bundleid=opendeck)" ]]; then
-          echo "error: OpenDeck did not quit, so its plugins and layout were not updated" >&2
-          exit 1
+
+        layoutStamp=${lib.escapeShellArg "${layout}"}
+        pendingDecks=()
+        for device in "$openDeckDirectory"/profiles/*/; do
+          device=''${device%/}
+          [[ -f "$device/Default.json" ]] || continue
+          ${jq} -e '(.keys | length) == 15 and (.sliders | length) == 0' "$device/Default.json" >/dev/null || continue
+          [[ "$(/bin/cat "$device/${ownerMarker}" 2>/dev/null)" == "$layoutStamp" ]] && continue
+          if [[ ! -f "$device/${ownerMarker}" ]] && ! ${jq} -e 'all(.keys[]; . == null)' "$device/Default.json" >/dev/null; then
+            printf 'OpenDeck profile has keys nix-config did not write: %s\n' "$device/Default.json" >&2
+            exit 1
+          fi
+          pendingDecks+=("$device")
+          changed+=("layout ''${device##*/}")
+        done
+        # A connected MK.2 OpenDeck has not seen yet: OpenDeck names a deck
+        # sd-<USB serial> (elgato.rs) and writes an empty Default profile on
+        # first contact, which a login does not follow with a rebuild. Seeding
+        # the profile first means the deck comes up with its keys. Vendor 4057
+        # is Elgato; products 128 and 165 are the two MK.2 revisions.
+        while read -r serial; do
+          device="$openDeckDirectory/profiles/sd-$serial"
+          [[ -e "$device/Default.json" ]] && continue
+          pendingDecks+=("$device")
+          changed+=("layout sd-$serial (new deck)")
+        done < <(/usr/sbin/ioreg -p IOUSB -l -w0 | /usr/bin/awk -F' = ' '
+          /\+-o / { v = ""; p = ""; s = "" }
+          /"idVendor" = / { v = $2 }
+          /"idProduct" = / { p = $2 }
+          /"USB Serial Number" = / { s = $2; gsub(/"/, "", s) }
+          v == 4057 && (p == 128 || p == 165) && s != "" { print s; v = "" }')
+
+        expiresAt() { ${jq} -r "$1" "$2" 2>/dev/null || echo 0; }
+        statusToken=0
+        turnkeyToken=0
+        # A token still in OpenDeck's served settings file has been readable by
+        # any web page, so it is replaced and its session revoked, not moved.
+        turnkeyExposed=0
+        ${jq} -e '(.auth // {}) != {}' ${lib.escapeShellArg turnkeySettings} >/dev/null 2>&1 && turnkeyExposed=1
+        if [[ -x "$t3" ]]; then
+          (( $(expiresAt '[.[] | select(.origin == "${t3Origin}") | .expiresAt] | max // 0' ${lib.escapeShellArg statusConnections}) < renewBefore )) && statusToken=1
+          (( $(expiresAt '.["${t3Origin}"].expiresAt // 0' ${lib.escapeShellArg turnkeyAuth}) < renewBefore || turnkeyExposed )) && turnkeyToken=1
+          (( statusToken )) && changed+=("T3 Code Status token")
+          (( turnkeyToken )) && changed+=("Turnkey token")
+        else
+          echo "warning: T3 Code's t3 command is missing ($t3); open T3 Code once, then rebuild, to sign the Stream Deck plugins in" >&2
         fi
-      fi
+        turnkeyGlobals=${lib.escapeShellArg (builtins.toJSON turnkeyGlobals)}
+        turnkeyGlobalsChanged=0
+        if (( turnkeyExposed )) || ! ${jq} -e --argjson want "$turnkeyGlobals" '. as $s | $want | to_entries | all(.value == $s[.key])' \
+            ${lib.escapeShellArg turnkeySettings} >/dev/null 2>&1; then
+          turnkeyGlobalsChanged=1
+          changed+=("Turnkey settings")
+        fi
+        # Home Manager replaces the app bundle on a version change, but a running
+        # OpenDeck keeps executing the old one, so a new version restarts it.
+        appVersion=$(/usr/bin/defaults read ${lib.escapeShellArg "${openDeckApp}/Contents/Info"} CFBundleShortVersionString 2>/dev/null || true)
+        appStamp="$openDeckDirectory/.nix-config-app-version"
+        if [[ -f "$appStamp" && "$(/bin/cat "$appStamp")" != "$appVersion" ]]; then
+          changed+=("OpenDeck $appVersion")
+        fi
 
-      ${lib.concatMapStrings (name: ''
-        target="$openDeckDirectory/plugins/${directoryOf name}"
-        run /bin/mkdir -p "$target"
-        run /usr/bin/touch "$target/${ownerMarker}"
-        # Not /usr/bin/rsync: macOS ships openrsync, which execs an `rsync`
-        # from PATH for its receiver, and activation's PATH has none.
-        run ${lib.getExe pkgs.rsync} --recursive --perms --chmod=Du+rwx --checksum --delete-after \
-          --exclude=/logs --exclude=/${ownerMarker} ${plugins.${name}}/ "$target/"
-      '') (builtins.attrNames plugins)}
-      for target in "$openDeckDirectory"/plugins/*/; do
-        target=''${target%/}
-        [[ -f "$target/${ownerMarker}" ]] || continue
-        declared=0
-        for name in "''${declaredPlugins[@]}"; do [[ "''${target##*/}" == "$name" ]] && declared=1; done
-        (( declared )) || run /bin/rm -rf "$target"
-      done
-
-      if [[ -z "''${DRY_RUN:-}" ]] && (( statusToken || turnkeyToken )); then
-        environmentId=$(/bin/cat "$HOME/.t3/userdata/environment-id")
-        issue() { "$t3" auth session issue --ttl 365d --label "$1" --json "''${@:2}"; }
-        (
-          umask 077
-          if (( statusToken )); then
-            /bin/mkdir -p "$(/usr/bin/dirname ${lib.escapeShellArg statusConnections})"
-            issue "OpenDeck T3 Code Status" --scope orchestration:read \
-              | ${jq} --arg environmentId "$environmentId" '[{
-                  environmentId: $environmentId, label: "This Mac", origin: "${t3Origin}", token: .token,
-                  expiresAt: ((.expiresAt | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) * 1000), allowHttp: true
-                }]' > ${lib.escapeShellArg statusConnections}.new
-            /bin/mv ${lib.escapeShellArg statusConnections}.new ${lib.escapeShellArg statusConnections}
+        if (( ''${#changed[@]} > 0 )); then
+          printf 'OpenDeck: %s\n' "''${changed[@]}"
+          openDeckWasRunning=0
+          if [[ -n "$(/usr/bin/lsappinfo find bundleid=opendeck)" ]]; then
+            openDeckWasRunning=1
+            run /usr/bin/osascript -e 'tell application id "opendeck" to quit' || true
+            if [[ -z "''${DRY_RUN:-}" ]]; then
+              for _ in {1..50}; do
+                [[ -n "$(/usr/bin/lsappinfo find bundleid=opendeck)" ]] || break
+                /bin/sleep 0.2
+              done
+              if [[ -n "$(/usr/bin/lsappinfo find bundleid=opendeck)" ]]; then
+                echo "error: OpenDeck did not quit, so its plugins and layout were not updated" >&2
+                exit 1
+              fi
+            fi
           fi
-          if (( turnkeyToken )); then
-            /bin/mkdir -p "$openDeckDirectory/settings"
-            [[ -f ${lib.escapeShellArg turnkeySettings} ]] || echo '{}' > ${lib.escapeShellArg turnkeySettings}
-            issue Turnkey ${lib.concatMapStringsSep " " (scope: "--scope ${scope}") turnkeyScopes} \
-              | ${jq} --arg environmentId "$environmentId" --slurpfile settings ${lib.escapeShellArg turnkeySettings} \
-                  '. as $issued | $settings[0] | .auth["${t3Origin}"] = {
-                    token: $issued.token, scopes: $issued.scopes, label: "This Mac", environmentId: $environmentId,
-                    expiresAt: (($issued.expiresAt | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) * 1000)
-                  }' > ${lib.escapeShellArg turnkeySettings}.new
-            /bin/mv ${lib.escapeShellArg turnkeySettings}.new ${lib.escapeShellArg turnkeySettings}
+
+          ${lib.concatMapStrings (name: ''
+            target="$openDeckDirectory/plugins/${directoryOf name}"
+            run /bin/mkdir -p "$target"
+            run /usr/bin/touch "$target/${ownerMarker}"
+            # Not /usr/bin/rsync: macOS ships openrsync, which execs an `rsync`
+            # from PATH for its receiver, and activation's PATH has none.
+            run ${lib.getExe pkgs.rsync} --recursive --perms --chmod=Du+rwx --checksum --delete-after \
+              --exclude=/logs --exclude=/${ownerMarker} ${plugins.${name}}/ "$target/"
+          '') (builtins.attrNames plugins)}
+          for target in "$openDeckDirectory"/plugins/*/; do
+            target=''${target%/}
+            [[ -f "$target/${ownerMarker}" ]] || continue
+            declared=0
+            for name in "''${declaredPlugins[@]}"; do [[ "''${target##*/}" == "$name" ]] && declared=1; done
+            (( declared )) || run /bin/rm -rf "$target"
+          done
+
+          if [[ -z "''${DRY_RUN:-}" ]] && (( statusToken || turnkeyToken )); then
+            environmentId=$(/bin/cat "$HOME/.t3/userdata/environment-id")
+            # Issues a session, then revokes every older session with the same
+            # label, so a renewed or exposed token stops working. The token
+            # reaches jq on stdin, never in an argument list.
+            issue() {
+              local label=$1 issued
+              issued=$("$t3" auth session issue --ttl 365d --label "$label" --json "''${@:2}") || return 1
+              "$t3" auth session list --json \
+                | ${jq} -r --arg label "$label" --arg keep "$(printf '%s' "$issued" | ${jq} -r .sessionId)" \
+                    '.[] | select((.label // .client.label) == $label and .sessionId != $keep) | .sessionId' \
+                | while read -r old; do "$t3" auth session revoke "$old" >/dev/null; done
+              printf '%s' "$issued"
+            }
+            expiresMs='((.expiresAt | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) * 1000)'
+            (
+              umask 077
+              if (( statusToken )); then
+                /bin/mkdir -p "$(/usr/bin/dirname ${lib.escapeShellArg statusConnections})"
+                [[ -f ${lib.escapeShellArg statusConnections} ]] || echo '[]' > ${lib.escapeShellArg statusConnections}
+                # Only this Mac's entry is nix-config's; connections paired in
+                # the plugin's own window stay.
+                issue "OpenDeck T3 Code Status" --scope orchestration:read \
+                  | ${jq} --arg environmentId "$environmentId" --slurpfile old ${lib.escapeShellArg statusConnections} \
+                      "[\$old[0][] | select(.origin != \"${t3Origin}\")] + [{
+                        environmentId: \$environmentId, label: \"This Mac\", origin: \"${t3Origin}\", token: .token,
+                        expiresAt: $expiresMs, allowHttp: true
+                      }]" > ${lib.escapeShellArg statusConnections}.new
+                /bin/mv ${lib.escapeShellArg statusConnections}.new ${lib.escapeShellArg statusConnections}
+              fi
+              if (( turnkeyToken )); then
+                /bin/mkdir -p "$(/usr/bin/dirname ${lib.escapeShellArg turnkeyAuth})"
+                [[ -f ${lib.escapeShellArg turnkeyAuth} ]] || echo '{}' > ${lib.escapeShellArg turnkeyAuth}
+                issue Turnkey ${lib.concatMapStringsSep " " (scope: "--scope ${scope}") turnkeyScopes} \
+                  | ${jq} --arg environmentId "$environmentId" --slurpfile old ${lib.escapeShellArg turnkeyAuth} \
+                      "\$old[0] + {\"${t3Origin}\": {
+                        token: .token, scopes: .scopes, label: \"This Mac\", environmentId: \$environmentId,
+                        expiresAt: $expiresMs
+                      }}" > ${lib.escapeShellArg turnkeyAuth}.new
+                /bin/mv ${lib.escapeShellArg turnkeyAuth}.new ${lib.escapeShellArg turnkeyAuth}
+              fi
+            )
           fi
-        )
-      fi
-      if [[ -z "''${DRY_RUN:-}" ]] && (( turnkeyGlobalsChanged )); then
-        (
-          umask 077
-          /bin/mkdir -p "$openDeckDirectory/settings"
-          [[ -f ${lib.escapeShellArg turnkeySettings} ]] || echo '{}' > ${lib.escapeShellArg turnkeySettings}
-          ${jq} --argjson want "$turnkeyGlobals" '. + $want' ${lib.escapeShellArg turnkeySettings} \
-            > ${lib.escapeShellArg turnkeySettings}.new
-          /bin/mv ${lib.escapeShellArg turnkeySettings}.new ${lib.escapeShellArg turnkeySettings}
-        )
-      fi
+          if [[ -z "''${DRY_RUN:-}" ]] && (( turnkeyGlobalsChanged )); then
+            (
+              umask 077
+              /bin/mkdir -p "$openDeckDirectory/settings"
+              [[ -f ${lib.escapeShellArg turnkeySettings} ]] || echo '{}' > ${lib.escapeShellArg turnkeySettings}
+              ${jq} --argjson want "$turnkeyGlobals" '. + $want | del(.auth)' ${lib.escapeShellArg turnkeySettings} \
+                > ${lib.escapeShellArg turnkeySettings}.new
+              /bin/mv ${lib.escapeShellArg turnkeySettings}.new ${lib.escapeShellArg turnkeySettings}
+            )
+          fi
 
-      for device in "''${pendingDecks[@]}"; do
-        run /usr/bin/install -m 0644 ${layout} "$device/Default.json"
-        run /usr/bin/install -m 0644 ${
-          pkgs.writeText "opendeck-device.json" (builtins.toJSON { selected_profile = "Default"; })
-        } "$device.json"
-        if [[ -z "''${DRY_RUN:-}" ]]; then printf '%s\n' "$layoutStamp" > "$device/${ownerMarker}"; fi
-      done
+          for device in "''${pendingDecks[@]}"; do
+            run /bin/mkdir -p "$device"
+            run /usr/bin/install -m 0644 ${layout} "$device/Default.json"
+            run /usr/bin/install -m 0644 ${
+              pkgs.writeText "opendeck-device.json" (builtins.toJSON { selected_profile = "Default"; })
+            } "$device.json"
+            if [[ -z "''${DRY_RUN:-}" ]]; then printf '%s\n' "$layoutStamp" > "$device/${ownerMarker}"; fi
+          done
 
-      if (( openDeckWasRunning )); then
-        run /usr/bin/open -gj ${lib.escapeShellArg openDeckApp}
-      fi
-    fi
-  '';
+          if (( openDeckWasRunning )); then
+            run /usr/bin/open -gj ${lib.escapeShellArg openDeckApp}
+          fi
+        fi
+        if [[ -z "''${DRY_RUN:-}" && -n "$appVersion" ]]; then printf '%s\n' "$appVersion" > "$appStamp"; fi
+      '';
 }

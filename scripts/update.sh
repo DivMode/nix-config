@@ -411,6 +411,10 @@ opendeckMoveLines=()
 if [[ "$fullUpdate" == true || "$opendeckUpdate" == true ]]; then
   opendeckRepo="nekename/OpenDeck"
   opendeckAsset="OpenDeck_aarch64.app.tar.gz"
+  # Every pin is staged and written only after all three release checks
+  # and downloads succeed: a failed request part-way would otherwise leave
+  # one pin moved, and the clean-pin check would refuse the retry.
+  opendeckPinNext=""
   release_json=""
   if command -v gh >/dev/null 2>&1; then
     # gh can print an error body before failing; only a success counts.
@@ -436,8 +440,8 @@ if [[ "$fullUpdate" == true || "$opendeckUpdate" == true ]]; then
     opendeckHash="$(nix store prefetch-file --json \
       "https://github.com/$opendeckRepo/releases/download/$tag/$opendeckAsset" | jq -er '.hash')"
     jq -n --arg version "$opendeckVersion" --arg hash "$opendeckHash" \
-      '{ version: $version, hash: $hash }' > "$before/opendeck-pin.json"
-    cat "$before/opendeck-pin.json" > "$opendeckPin"
+      '{ version: $version, hash: $hash }' > "$before/opendeck-pin.json.next"
+    opendeckPinNext="$before/opendeck-pin.json.next"
     opendeckMoveLines+=("    opendeck: ${oldOpendeckVersion} -> ${opendeckVersion}")
   else
     echo "==> OpenDeck: ${opendeckVersion} (current)"
@@ -481,6 +485,7 @@ if [[ "$fullUpdate" == true || "$opendeckUpdate" == true ]]; then
     mv "$pluginPinUpdate.new" "$pluginPinUpdate"
     opendeckMoveLines+=("    opendeck plugin $plugin: ${oldTag#v} -> ${tag#v}")
   done
+  [[ -n "$opendeckPinNext" ]] && cat "$opendeckPinNext" > "$opendeckPin"
   cmp -s "$pluginPinUpdate" "$opendeckPluginsPin" || cat "$pluginPinUpdate" > "$opendeckPluginsPin"
 fi
 

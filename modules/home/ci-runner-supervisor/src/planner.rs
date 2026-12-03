@@ -64,12 +64,16 @@ pub fn plan<'a>(
     let mut stops = Vec::new();
     let mut removals = Vec::new();
     for (slot, state) in guest {
-        if desired_slot(slot, count) || named.contains(slot.as_str()) {
+        if named.contains(slot.as_str()) {
             continue;
         }
+        // No registration names this slot, so GitHub cannot assign it a job.
+        // A listener can outlive its registration (actions/runner#4617), and
+        // it would then hold a declared slot forever: stop it, and the slot
+        // is refilled once its unit is inactive.
         if state.running {
             stops.push(Action::Stop(slot));
-        } else if state.present {
+        } else if state.present && !desired_slot(slot, count) {
             removals.push(Action::RemoveDir(slot));
         }
     }
@@ -130,27 +134,40 @@ mod tests {
 
     #[test]
     fn idle_surplus_registration_is_deleted_without_stopping_its_unit() {
-        let registrations = [registration(1, "2", false)];
+        let registrations = [registration(100, "1", false), registration(1, "2", false)];
         let slots = guest(&[("1", true, true), ("2", true, true)]);
         assert_eq!(plan(1, &registrations, &slots), [Delete(1)]);
     }
 
     #[test]
-    fn running_surplus_without_a_registration_is_stopped() {
+    fn running_slot_without_a_registration_is_stopped() {
+        let registrations = [registration(100, "1", false)];
         let slots = guest(&[("1", true, true), ("2", true, true)]);
-        assert_eq!(plan(1, &[], &slots), [Stop("2")]);
+        assert_eq!(plan(1, &registrations, &slots), [Stop("2")]);
+    }
+
+    #[test]
+    fn declared_slot_whose_listener_lost_its_registration_is_stopped_then_refilled() {
+        let ghost = guest(&[("1", true, true)]);
+        assert_eq!(plan(1, &[], &ghost), [Stop("1")]);
+        let stopped = guest(&[("1", false, true)]);
+        assert_eq!(plan(1, &[], &stopped), [Start(1)]);
     }
 
     #[test]
     fn idle_surplus_registration_can_be_deleted_beside_a_busy_one() {
-        let registrations = [registration(1, "2", false), registration(2, "2", true)];
+        let registrations = [
+            registration(100, "1", false),
+            registration(1, "2", false),
+            registration(2, "2", true),
+        ];
         let slots = guest(&[("1", true, true), ("2", true, true)]);
         assert_eq!(plan(1, &registrations, &slots), [Delete(1)]);
     }
 
     #[test]
     fn inactive_and_absent_desired_slots_are_refilled_after_deleting_stale_registrations() {
-        let registrations = [registration(2, "2", false)];
+        let registrations = [registration(100, "1", false), registration(2, "2", false)];
         let slots = guest(&[("1", true, true), ("2", false, true)]);
         assert_eq!(
             plan(3, &registrations, &slots),
@@ -161,6 +178,7 @@ mod tests {
     #[test]
     fn surplus_directory_is_removed_only_on_a_later_registration_free_pass() {
         let registrations = [
+            registration(100, "1", false),
             registration(1, "2", false),
             registration(2, "3", true),
             registration(3, "4", false),
@@ -178,8 +196,9 @@ mod tests {
             plan(1, &registrations, &slots),
             [Stop("6"), Delete(1), Delete(3), RemoveDir("5")]
         );
+        let kept = [registration(100, "1", false)];
         let retired = guest(&[("1", true, true), ("2", false, true)]);
-        assert_eq!(plan(1, &[], &retired), [RemoveDir("2")]);
+        assert_eq!(plan(1, &kept, &retired), [RemoveDir("2")]);
     }
 
     #[test]

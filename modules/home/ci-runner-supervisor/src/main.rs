@@ -331,34 +331,43 @@ impl Supervisor {
             .filter_map(|runner| self.github.owned(runner))
             .collect();
 
+        // One failed action (GitHub refusing to delete a runner that took a
+        // job after the listing, say) must not hold up the other slots: log
+        // it, carry on, and let the next pass decide again. Any failure still
+        // backs the loop off, so a slot that cannot start is not retried (and
+        // registered again) every few seconds.
+        let mut failed = 0;
         for action in planner::plan(self.count, &registrations, &slots) {
-            match action {
+            let result = match action {
                 Action::Stop(slot) => {
                     println!("stopping slot {slot}");
-                    output(
-                        &mut self.guest.slot_command(&["stop", slot])?,
-                        "orb stop slot",
-                        None,
-                        None,
-                    )?;
+                    self.guest
+                        .slot_command(&["stop", slot])
+                        .and_then(|mut command| {
+                            output(&mut command, "orb stop slot", None, None).map(drop)
+                        })
                 }
                 Action::Delete(id) => {
                     println!("deleting runner {id}");
-                    self.github.delete(id)?;
+                    self.github.delete(id)
                 }
-                Action::Start(slot) => self.start(&slot.to_string())?,
+                Action::Start(slot) => self.start(&slot.to_string()),
                 Action::RemoveDir(slot) => {
                     println!("removing surplus slot {slot}");
-                    output(
-                        &mut self
-                            .guest
-                            .slot_command(&["remove", slot, &self.count.to_string()])?,
-                        "orb remove surplus slot",
-                        None,
-                        None,
-                    )?;
+                    self.guest
+                        .slot_command(&["remove", slot, &self.count.to_string()])
+                        .and_then(|mut command| {
+                            output(&mut command, "orb remove surplus slot", None, None).map(drop)
+                        })
                 }
+            };
+            if let Err(error) = result {
+                eprintln!("{}: {error}", self.guest.instance);
+                failed += 1;
             }
+        }
+        if failed > 0 {
+            return Err(format!("{failed} action(s) failed"));
         }
         Ok(())
     }
@@ -480,7 +489,7 @@ mod tests {
     #[test]
     fn deactivating_slot_is_not_refilled_until_inactive() {
         let deactivating = parse_slot_status(b"1 deactivating present\n", 1).unwrap();
-        assert_eq!(planner::plan(1, &[], &deactivating), []);
+        assert!(!planner::plan(1, &[], &deactivating).contains(&Action::Start(1)));
         let inactive = parse_slot_status(b"1 inactive present\n", 1).unwrap();
         assert_eq!(planner::plan(1, &[], &inactive), [Action::Start(1)]);
     }

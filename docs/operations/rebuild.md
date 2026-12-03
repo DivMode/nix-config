@@ -106,10 +106,12 @@ slot once the runner exits.
 
 The supervisor retires slots above a reduced count by deleting their idle
 JIT registrations so the runners exit on their own. A busy registration stays
-in place until its job finishes. If a surplus unit keeps running after
-GitHub lists no owned registration for its slot, the supervisor stops it.
-It removes the surplus directory once the unit has stopped and the slot still
-has no owned registration.
+in place until its job finishes. Any unit, surplus or declared, that keeps
+running while GitHub lists no owned registration for its slot can receive no
+job, so the supervisor stops it; a declared slot is then refilled. This also
+recovers a listener that outlives its registration (actions/runner#4617). The
+supervisor removes a surplus directory once the unit has stopped and the slot
+still has no owned registration.
 
 Do not hand-assemble the underlying command. It is recorded here only so the
 script's final step is reviewable:

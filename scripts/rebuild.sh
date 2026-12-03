@@ -96,15 +96,13 @@ if ! outcome=$("$note_bin" save "$vault" "nix-config local.nix" "$local_file"); 
 fi
 echo "==> local.nix backup in 1Password: $outcome and verified"
 
-# ── Register the self-hosted GitHub Actions runners ─────────────────────────
-# Present only when local.nix declares githubRunners. A runner GitHub does not
-# list as online gets a fresh registration token (issued by the owner's `gh`
-# login, stored in 1Password through Connect); the step then waits until every
-# runner is online and fails loudly when one is not.
-register_bin=/run/current-system/sw/bin/nix-config-github-runners-register
-if [[ -x "$register_bin" ]]; then
-  if ! "$register_bin"; then
-    echo "ERROR: activation succeeded, but the GitHub Actions runners are not all online (see above)." >&2
+# ── Check the macOS CI runners ─────────────────────────────────────────────
+# Present only when local.nix declares githubRunners. The launchd supervisor
+# keeps the declared count of single-job runners.
+mac_check_bin=/run/current-system/sw/bin/nix-config-github-runners-check
+if [[ -x "$mac_check_bin" ]]; then
+  if ! "$mac_check_bin"; then
+    echo "ERROR: activation succeeded, but the macOS runners have fewer JIT runners online or busy than declared (see above)." >&2
     exit 1
   fi
 fi

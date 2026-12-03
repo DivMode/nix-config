@@ -63,7 +63,7 @@ let
       local state
       state=$(unit_state)
       case "$state" in
-        active|activating) die "$unit is $state" ;;
+        active|activating|deactivating) die "$unit is $state" ;;
       esac
     }
 

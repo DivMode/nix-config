@@ -45,9 +45,9 @@ hour; a registered runner keeps its own credential in its state directory.
 
 When `local.nix` declares `ciRunnerVms`, the script then runs
 `nix-config-ci-runner-vm-check`. For each Linux VM, the command waits up to
-five minutes for GitHub to list at least the declared number of owned
-just-in-time (JIT) registrations as online or busy. It attempts every VM and
-exits non-zero if any VM falls short.
+five minutes for each declared slot to have an owned just-in-time (JIT)
+registration online or busy. Each declared slot counts once. It attempts
+every VM and exits non-zero if any VM falls short.
 
 Declare each isolated OrbStack Ubuntu machine by instance name. Omit
 `ciRunnerVms` or leave it empty to declare no Linux CI machines.
@@ -104,11 +104,12 @@ guests), and systemd removes the file when the unit stops. Each registration ser
 GitHub removes the registration after the job, and the supervisor refills the
 slot once the runner exits.
 
-The supervisor migrates idle legacy registrations and retires slots above a
-reduced count. When GitHub lists a busy registration, the supervisor skips
-stopping that slot and can still delete an idle registration for it. It removes
-a surplus directory after the unit is no longer running and GitHub lists no
-owned registration for that slot.
+The supervisor retires slots above a reduced count by deleting their idle
+JIT registrations so the runners exit on their own. A busy registration stays
+in place until its job finishes. If a surplus unit keeps running after
+GitHub lists no owned registration for its slot, the supervisor stops it.
+It removes the surplus directory once the unit has stopped and the slot still
+has no owned registration.
 
 Do not hand-assemble the underlying command. It is recorded here only so the
 script's final step is reviewable:

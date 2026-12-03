@@ -1,11 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Kind {
-    Jit,
-    Legacy,
-}
-
 pub fn positive_integer(value: &str) -> bool {
     !value.is_empty() && !value.starts_with('0') && value.bytes().all(|byte| byte.is_ascii_digit())
 }
@@ -14,30 +8,20 @@ pub fn desired_slot(slot: &str, count: usize) -> bool {
     slot.parse::<usize>().is_ok_and(|slot| slot <= count)
 }
 
-pub fn owned_name<'a>(name: &str, listed: &'a str) -> Option<(&'a str, Kind)> {
-    if listed == name {
-        return Some(("1", Kind::Legacy));
-    }
+pub fn owned_name<'a>(name: &str, listed: &'a str) -> Option<&'a str> {
     let suffix = listed.strip_prefix(name)?.strip_prefix('-')?;
-    if let Some((slot, nonce)) = suffix.split_once("-jit") {
-        if positive_integer(slot)
-            && nonce.len() == 8
-            && nonce
-                .bytes()
-                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
-        {
-            return Some((slot, Kind::Jit));
-        }
-    } else if positive_integer(suffix) && suffix != "1" {
-        return Some((suffix, Kind::Legacy));
-    }
-    None
+    let (slot, nonce) = suffix.split_once("-jit")?;
+    (positive_integer(slot)
+        && nonce.len() == 8
+        && nonce
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')))
+    .then_some(slot)
 }
 
 pub struct Registration<'a> {
     pub id: u64,
     pub slot: &'a str,
-    pub kind: Kind,
     pub busy: bool,
 }
 
@@ -60,26 +44,15 @@ pub fn plan<'a>(
     guest: &'a BTreeMap<String, GuestSlot>,
 ) -> Vec<Action<'a>> {
     let running = |slot: &str| guest.get(slot).is_some_and(|state| state.running);
-    let busy: BTreeSet<_> = registrations
-        .iter()
-        .filter(|registration| registration.busy)
-        .map(|registration| registration.slot)
-        .collect();
     let named: BTreeSet<_> = registrations
         .iter()
         .map(|registration| registration.slot)
         .collect();
-    let mut stops = BTreeSet::new();
     let mut deletes = BTreeSet::new();
     let mut latest_jit = BTreeMap::<_, u64>::new();
 
-    for &Registration { id, slot, kind, .. } in registrations.iter().filter(|entry| !entry.busy) {
-        if kind == Kind::Legacy || !desired_slot(slot, count) {
-            if running(slot) && !busy.contains(slot) {
-                stops.insert(slot);
-            }
-            deletes.insert(id);
-        } else if !running(slot) {
+    for &Registration { id, slot, .. } in registrations.iter().filter(|entry| !entry.busy) {
+        if !desired_slot(slot, count) || !running(slot) {
             deletes.insert(id);
         } else if let Some(latest) = latest_jit.insert(slot, id) {
             // Only idle JIT registrations compete for the newest id.
@@ -88,34 +61,34 @@ pub fn plan<'a>(
         }
     }
 
+    let mut stops = Vec::new();
+    let mut removals = Vec::new();
+    for (slot, state) in guest {
+        if desired_slot(slot, count) || named.contains(slot.as_str()) {
+            continue;
+        }
+        if state.running {
+            stops.push(Action::Stop(slot));
+        } else if state.present {
+            removals.push(Action::RemoveDir(slot));
+        }
+    }
+
     let starts = (1..=count).filter(|slot| !running(&slot.to_string()));
-    let removals = guest.iter().filter_map(|(slot, state)| {
-        (state.present
-            && !state.running
-            && !desired_slot(slot, count)
-            && !named.contains(slot.as_str()))
-        .then_some(slot.as_str())
-    });
     stops
         .into_iter()
-        .map(Action::Stop)
         .chain(deletes.into_iter().map(Action::Delete))
         .chain(starts.map(Action::Start))
-        .chain(removals.map(Action::RemoveDir))
+        .chain(removals)
         .collect()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Action::*, Kind::*, *};
+    use super::{Action::*, *};
 
-    fn registration(id: u64, slot: &str, kind: Kind, busy: bool) -> Registration<'_> {
-        Registration {
-            id,
-            slot,
-            kind,
-            busy,
-        }
+    fn registration(id: u64, slot: &str, busy: bool) -> Registration<'_> {
+        Registration { id, slot, busy }
     }
 
     fn guest(slots: &[(&str, bool, bool)]) -> BTreeMap<String, GuestSlot> {
@@ -135,6 +108,8 @@ mod tests {
             "orb-x-0-jitabcdef12",
             "orb-x-1-jitABCDEF12",
             "orb-x-02",
+            "orb-x",
+            "orb-x-2",
             "orb-x-1",
             "orb-x-y-2-jitabcdef12",
             "orb-xy",
@@ -142,72 +117,53 @@ mod tests {
         ] {
             assert_eq!(owned_name("orb-x", name), None, "{name}");
         }
-        assert_eq!(owned_name("orb-x", "orb-x"), Some(("1", Legacy)));
-        assert_eq!(owned_name("orb-x", "orb-x-2"), Some(("2", Legacy)));
-        assert_eq!(owned_name("orb-x", "orb-x-1-jitabcdef12"), Some(("1", Jit)));
-        assert_eq!(
-            owned_name("orb-x-y", "orb-x-y-2-jitabcdef12"),
-            Some(("2", Jit))
-        );
+        assert_eq!(owned_name("orb-x", "orb-x-1-jitabcdef12"), Some("1"));
+        assert_eq!(owned_name("orb-x-y", "orb-x-y-2-jitabcdef12"), Some("2"));
     }
 
     #[test]
     fn busy_registrations_are_left_alone() {
-        let registrations = [
-            registration(1, "1", Legacy, true),
-            registration(2, "2", Jit, true),
-        ];
+        let registrations = [registration(1, "1", true), registration(2, "2", true)];
         let slots = guest(&[("1", true, true), ("2", true, true)]);
         assert_eq!(plan(1, &registrations, &slots), []);
     }
 
     #[test]
-    fn busy_jit_vetoes_stop_for_idle_legacy() {
-        let registrations = [
-            registration(1, "1", Legacy, false),
-            registration(2, "1", Jit, true),
-        ];
-        let slots = guest(&[("1", true, true)]);
-        assert_eq!(plan(1, &registrations, &slots), [Delete(1)]);
-    }
-
-    #[test]
-    fn busy_surplus_jit_vetoes_stop_for_idle_surplus_jit() {
-        let registrations = [
-            registration(1, "2", Jit, false),
-            registration(2, "2", Jit, true),
-        ];
+    fn idle_surplus_registration_is_deleted_without_stopping_its_unit() {
+        let registrations = [registration(1, "2", false)];
         let slots = guest(&[("1", true, true), ("2", true, true)]);
         assert_eq!(plan(1, &registrations, &slots), [Delete(1)]);
     }
 
     #[test]
-    fn legacy_migration_and_jit_replacement_follow_action_order() {
-        let registrations = [
-            registration(1, "1", Legacy, false),
-            registration(2, "2", Jit, false),
-            registration(4, "4", Legacy, false),
-        ];
-        let slots = guest(&[("1", true, true), ("2", false, true), ("4", false, true)]);
+    fn running_surplus_without_a_registration_is_stopped() {
+        let slots = guest(&[("1", true, true), ("2", true, true)]);
+        assert_eq!(plan(1, &[], &slots), [Stop("2")]);
+    }
+
+    #[test]
+    fn idle_surplus_registration_can_be_deleted_beside_a_busy_one() {
+        let registrations = [registration(1, "2", false), registration(2, "2", true)];
+        let slots = guest(&[("1", true, true), ("2", true, true)]);
+        assert_eq!(plan(1, &registrations, &slots), [Delete(1)]);
+    }
+
+    #[test]
+    fn inactive_and_absent_desired_slots_are_refilled_after_deleting_stale_registrations() {
+        let registrations = [registration(2, "2", false)];
+        let slots = guest(&[("1", true, true), ("2", false, true)]);
         assert_eq!(
             plan(3, &registrations, &slots),
-            [
-                Stop("1"),
-                Delete(1),
-                Delete(2),
-                Delete(4),
-                Start(2),
-                Start(3)
-            ]
+            [Delete(2), Start(2), Start(3)]
         );
     }
 
     #[test]
     fn surplus_directory_is_removed_only_on_a_later_registration_free_pass() {
         let registrations = [
-            registration(1, "2", Jit, false),
-            registration(2, "3", Jit, true),
-            registration(3, "4", Jit, false),
+            registration(1, "2", false),
+            registration(2, "3", true),
+            registration(3, "4", false),
         ];
         let slots = guest(&[
             ("1", true, true),
@@ -220,7 +176,7 @@ mod tests {
         ]);
         assert_eq!(
             plan(1, &registrations, &slots),
-            [Stop("2"), Delete(1), Delete(3), RemoveDir("5")]
+            [Stop("6"), Delete(1), Delete(3), RemoveDir("5")]
         );
         let retired = guest(&[("1", true, true), ("2", false, true)]);
         assert_eq!(plan(1, &[], &retired), [RemoveDir("2")]);
@@ -229,10 +185,10 @@ mod tests {
     #[test]
     fn only_newest_idle_jit_is_kept_on_running_slot() {
         let registrations = [
-            registration(3, "1", Jit, false),
-            registration(4, "1", Jit, true),
-            registration(2, "1", Jit, false),
-            registration(1, "1", Jit, true),
+            registration(3, "1", false),
+            registration(4, "1", true),
+            registration(2, "1", false),
+            registration(1, "1", true),
         ];
         let slots = guest(&[("1", true, true)]);
         assert_eq!(plan(1, &registrations, &slots), [Delete(2)]);

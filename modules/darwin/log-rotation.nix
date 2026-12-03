@@ -13,6 +13,12 @@ let
   # Herdr rotates it itself at 5 MB (src/logging.rs, DEFAULT_MAX_LOG_BYTES).
   herdrLauncherLog = agents.herdr-server.config.StandardErrorPath;
 
+  # baredeck (../home/baredeck.nix) logs only errors, but while the Stream
+  # Deck is unplugged launchd restarts it every 30 s and each start logs one
+  # line, so its log grows until the deck returns. Each restart reopens the
+  # log, so a rotation takes effect at the next one.
+  baredeckLog = agents.baredeck.config.StandardErrorPath;
+
   # The CI runner VMs' supervisors (../home/ci-runner-vm.nix). Each writes a
   # line for every job its slots take, about 130 KB a day for a 12-slot VM
   # (measured 2026-12-03), and opens its log for each line, so a rotation
@@ -38,7 +44,13 @@ in
   # the file open, so after a rotation the agent writes into the renamed copy
   # until it restarts, and compressing would delete that copy and lose those
   # lines.
-  environment.etc."newsyslog.d/nix-config.conf".text = lib.concatMapStrings (
-    log: "${log}  ${local.user}:staff  644  3  1024  *  N\n"
-  ) ([ herdrLauncherLog ] ++ ciRunnerLogs);
+  environment.etc."newsyslog.d/nix-config.conf".text =
+    lib.concatMapStrings (log: "${log}  ${local.user}:staff  644  3  1024  *  N\n")
+      (
+        [
+          herdrLauncherLog
+          baredeckLog
+        ]
+        ++ ciRunnerLogs
+      );
 }

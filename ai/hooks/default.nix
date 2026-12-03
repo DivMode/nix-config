@@ -79,6 +79,14 @@ let
       command = "cat <<EOF\n$(/bin/kill -- -1)\nEOF";
       deny = true;
     }
+    {
+      command = "tail -f output.log | grep -m1 done";
+      deny = true;
+    }
+    {
+      command = "gtimeout 600 tail -f output.log | grep -m1 done";
+      deny = false;
+    }
   ];
   scratch = "/nonexistent/agent-hook-contract";
 

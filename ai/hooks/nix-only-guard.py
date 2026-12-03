@@ -558,7 +558,7 @@ class TooDeep(Exception):
     """Script strings nested deeper than STRING_MAX_NESTING."""
 
 
-def runs_script_string(command, scripts=None, commands=None, nesting=0):
+def runs_script_string(command, scripts=None, commands=None, nesting=0, bounded=False):
     """True when `sh|bash|zsh -c` or `eval` is in an executable position.
 
     Walks the command the way the shell tokenises it: quoting, `\\` escapes,
@@ -595,6 +595,8 @@ def runs_script_string(command, scripts=None, commands=None, nesting=0):
     # every command up to the matching `done`, `fi`, `}` or `esac`.
     fed_blocks = 0
     loop = None  # the `for` or `select` whose word list is being read
+    wait_loops = []  # while/until condition (False), body (True), or for/select (None)
+    timed = bounded  # the whole text runs under an outer timeout
     wrapped = False  # a wrapper or runner stands in front of the program
     code, code_words = None, []  # shell text follows: "one" word (`sh -c`) or "all" (`eval`)
     cases = 0  # `case` statements open in this context, whose patterns end in `)`
@@ -604,18 +606,23 @@ def runs_script_string(command, scripts=None, commands=None, nesting=0):
         nonlocal code_words
         if code_words:
             words, code_words = code_words, []
-            runs_script_string(" ".join(words), scripts, commands, nesting + 1)
+            runs_script_string(" ".join(words), scripts, commands, nesting + 1, timed)
 
     def restart():
         # A new command begins.
-        nonlocal mode, skip, wrapper, duration, current, wrapped, code
+        nonlocal mode, skip, wrapper, duration, current, wrapped, code, timed
         flush()
         mode, skip, wrapper, duration = "cmd", 0, None, False
         current, wrapped, code = None, False, None
+        timed = bounded
 
     def begin(name, direct):
         nonlocal current, fed, loop
         current = {"argv": [name], "lookup": fed, "direct": direct}
+        if timed:
+            current["timed"] = True
+        if name in ("sleep", "gsleep") and True in wait_loops and not bounded:
+            current["polling"] = True
         if name in ("for", "select"):
             loop = current
         if commands is not None:
@@ -635,7 +642,7 @@ def runs_script_string(command, scripts=None, commands=None, nesting=0):
         return scripts is None
 
     def judge(text, quoted=False):
-        nonlocal mode, skip, wrapper, duration, current, wrapped, code, cases, fed, fed_blocks, loop
+        nonlocal mode, skip, wrapper, duration, current, wrapped, code, cases, fed, fed_blocks, loop, timed
         if skip:
             skip -= 1
         elif mode == "dashdash":
@@ -657,9 +664,16 @@ def runs_script_string(command, scripts=None, commands=None, nesting=0):
                 skip = int(text in COMMAND_WRAPPERS[wrapper])
         elif mode == "wrapper" and duration:
             duration = False
+            timed = True
         elif mode in ("cmd", "wrapper"):
             name = os.path.basename(text)
             if mode == "cmd" and not quoted:
+                if text in ("while", "until", "for", "select"):
+                    wait_loops.append(None if text in ("for", "select") else False)
+                elif text == "do" and wait_loops and wait_loops[-1] is False:
+                    wait_loops[-1] = True
+                elif text == "done" and wait_loops:
+                    wait_loops.pop()
                 if text == "do" and loop is not None:
                     if loop["lookup"] and not fed:
                         fed, fed_blocks = True, fed_blocks + 1
@@ -693,7 +707,7 @@ def runs_script_string(command, scripts=None, commands=None, nesting=0):
             if text != "--":
                 code = None
                 if scripts is not None:
-                    runs_script_string(text, scripts, commands, nesting + 1)
+                    runs_script_string(text, scripts, commands, nesting + 1, timed)
         elif mode == "arg" and code == "all":
             # `eval -- TEXT`: likewise.
             if code_words or text != "--":
@@ -731,10 +745,11 @@ def runs_script_string(command, scripts=None, commands=None, nesting=0):
 
     def open_command(context, piped=False):
         nonlocal mode, skip, wrapper, duration, word, started, current, fed, wrapped, code, cases
-        nonlocal fed_blocks, loop
+        nonlocal fed_blocks, loop, wait_loops, timed
         stack.append((context, word, started, mode, skip, wrapper, duration, current, fed, wrapped,
-                      code, cases, code_words[:], fed_blocks, loop))
+                      code, cases, code_words[:], fed_blocks, loop, wait_loops, timed))
         fed_blocks, loop = 0, None
+        wait_loops, timed = wait_loops[:], bounded
         del code_words[:]
         word, started = [], False
         mode, skip, wrapper, duration = "cmd", 0, None, False
@@ -745,11 +760,11 @@ def runs_script_string(command, scripts=None, commands=None, nesting=0):
 
     def close_command():
         nonlocal mode, skip, wrapper, duration, word, started, current, fed, wrapped, code, cases
-        nonlocal fed_blocks, loop
+        nonlocal fed_blocks, loop, wait_loops, timed
         hit = finish()
         flush()
         (_, word, started, mode, skip, wrapper, duration, current, fed, wrapped,
-         code, cases, saved_words, fed_blocks, loop) = stack.pop()
+         code, cases, saved_words, fed_blocks, loop, wait_loops, timed) = stack.pop()
         code_words.extend(saved_words)
         if in_case_pattern():
             restart()  # `case WORD in (PATTERN) command`: the group was the pattern
@@ -1362,6 +1377,31 @@ def walk(args, value_flags=()):
 def positionals(args, value_flags=()):
     """The words of `args` that are neither options nor the value of an option."""
     return [args[i] for kind, i in walk(args, value_flags) if kind in ("word", "rest")]
+
+
+# On 2026-12-03, ten agent shells waited up to two days for conditions that never arrived.
+UNBOUNDED_WAIT = ("Blocked: a wait with no time limit can outlive its condition. On 2026-12-03, "
+                  "ten such shells waited up to two days. Run `gtimeout <seconds> <command>`. "
+                  "For a loop, use a script file and run `gtimeout <seconds> bash <file>`. "
+                  "Claude Code's Monitor tool also ends on its own timeout.")
+TAIL_VALUE_FLAGS = {"-c", "--bytes", "-n", "--lines", "-s", "--sleep-interval", "--pid",
+                    "--max-unchanged-stats"}
+
+
+def wait_verdict(commands):
+    for record in commands:
+        if record.get("polling"):
+            return UNBOUNDED_WAIT
+        prog, *args = record["argv"]
+        if prog in ("tail", "gtail") and not record.get("timed"):
+            for kind, i in walk(args, TAIL_VALUE_FLAGS):
+                # BSD tail also follows with a count in front: -100f, +1f.
+                if kind == "flag" and (args[i] == "--follow" or args[i].startswith("--follow=")
+                                       or re.match(r"-[0-9A-Za-z]*[fF]", args[i])):
+                    return UNBOUNDED_WAIT
+                if i == 0 and re.fullmatch(r"\+[0-9]*[bcl]?[fF]", args[i]):
+                    return UNBOUNDED_WAIT
+    return None
 
 
 def inspecting(args, value_flags=()):
@@ -2187,7 +2227,7 @@ def read_command(command, cwd, depth, seen, typed, prompts):
         reason = script_verdict(path, kind, cwd, depth, seen)
         if reason:
             return reason
-    return None
+    return wait_verdict(commands) if typed else None
 
 
 # The client gives the hook ten seconds, and the supervisor forwards a

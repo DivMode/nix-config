@@ -82,6 +82,22 @@
         "type": "github"
       }
     },
+    "baredeck-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796328919,
+        "narHash": "sha256-Wx+27XHbpWCnojvs+X6tx2w9GyNP7g84nZurQhr8ajo=",
+        "owner": "DivMode",
+        "repo": "baredeck",
+        "rev": "adbba41e2190e5286eee29f76f4645ff224ffc7e",
+        "type": "github"
+      },
+      "original": {
+        "owner": "DivMode",
+        "repo": "baredeck",
+        "type": "github"
+      }
+    },
     "brew-src": {
       "flake": false,
       "locked": {
@@ -393,6 +409,7 @@
         "antigravity-plugin-cc": "antigravity-plugin-cc",
         "app-store-preflight-skills": "app-store-preflight-skills",
         "asc-skills": "asc-skills",
+        "baredeck-src": "baredeck-src",
         "codex-orchestrator": "codex-orchestrator",
         "gcx-src": "gcx-src",
         "home-manager": "home-manager",

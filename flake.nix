@@ -120,6 +120,14 @@
       flake = false;
     };
 
+    # baredeck, the owner's Stream Deck program (modules/home/baredeck.nix).
+    # It tracks main, so `nix flake update` (or `nixup baredeck`) moves it;
+    # the module builds from the tree's own Cargo.lock, with no vendor hash.
+    baredeck-src = {
+      url = "github:DivMode/baredeck";
+      flake = false;
+    };
+
     # Claude Code plugin that dispatches scoped work to the Codex CLI and keeps
     # each execution's prompt, raw events, and handoff. Pinned to the v0.5.1
     # tag (a pre-release on upstream's release/0.5.1 branch, never merged to

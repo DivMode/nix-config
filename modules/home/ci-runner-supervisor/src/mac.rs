@@ -11,6 +11,8 @@ use std::time::Duration;
 
 const POLL: Duration = Duration::from_secs(1);
 const FAILURE_BACKOFF: Duration = Duration::from_secs(60);
+// An encoded JIT config is a few kilobytes.
+const JIT_LIMIT: usize = 64 * 1024;
 const RUNNING: &[u8] = b"running";
 // Files the listener reads from its root, which a job can write: an earlier
 // runner identity, and the dotenv and PATH files that Nix's runner package
@@ -115,6 +117,37 @@ fn metadata(path: &Path) -> io::Result<Option<Metadata>> {
     }
 }
 
+/// Reads at most `limit` bytes of a regular file, or None when it is absent.
+/// The slot directory is writable by jobs, so a symlink or FIFO planted there
+/// must not be followed or block the reader (InvalidData instead). The flag
+/// values are from sys/fcntl.h.
+fn read_regular(path: &Path, limit: usize) -> io::Result<Option<Vec<u8>>> {
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(target_os = "macos")]
+    options.custom_flags(0x0100 | 0x0004); // O_NOFOLLOW | O_NONBLOCK
+    #[cfg(target_os = "linux")]
+    options.custom_flags(0o400000 | 0o4000);
+    let file = match options.open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        // O_NOFOLLOW refuses a symlink with ELOOP.
+        Err(error) if error.raw_os_error() == Some(62) || error.raw_os_error() == Some(40) => {
+            return Err(io::Error::new(ErrorKind::InvalidData, "is a symlink"));
+        }
+        Err(error) => return Err(error),
+    };
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::new(
+            ErrorKind::InvalidData,
+            "is not a regular file",
+        ));
+    }
+    let mut bytes = Vec::new();
+    file.take(limit as u64).read_to_end(&mut bytes)?;
+    Ok(Some(bytes))
+}
+
 fn unlink(path: &Path) -> io::Result<()> {
     match fs::remove_file(path) {
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
@@ -159,27 +192,8 @@ impl Slot {
         if metadata(&self.dir.join("jit"))?.is_some_and(|jit| jit.is_file()) {
             return Ok(true);
         }
-        let mut options = OpenOptions::new();
-        options.read(true);
-        // A runner writes this file. Do not follow a symlink or block opening
-        // a FIFO in the owner's supervisor. Values are from sys/fcntl.h.
-        #[cfg(target_os = "macos")]
-        options.custom_flags(0x0100 | 0x0004); // O_NOFOLLOW | O_NONBLOCK
-        #[cfg(target_os = "linux")]
-        options.custom_flags(0o400000 | 0o4000);
-        let state = match options.open(self.dir.join("state")) {
-            Ok(state) => state,
-            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(false),
-            Err(error) => return Err(error),
-        };
-        if !state.metadata()?.is_file() {
-            return Err(io::Error::other("state is not a regular file"));
-        }
-        let mut bytes = Vec::new();
-        state
-            .take((RUNNING.len() + 1) as u64)
-            .read_to_end(&mut bytes)?;
-        Ok(bytes == RUNNING)
+        Ok(read_regular(&self.dir.join("state"), RUNNING.len() + 1)?
+            .is_some_and(|bytes| bytes == RUNNING))
     }
 
     fn idle(&self) -> io::Result<()> {
@@ -189,9 +203,15 @@ impl Slot {
 
     fn take_jit(&self, runner_root: &Path) -> io::Result<Option<String>> {
         let jit = self.dir.join("jit");
-        let encoded = match fs::read_to_string(&jit) {
-            Ok(encoded) => encoded,
-            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        let encoded = match read_regular(&jit, JIT_LIMIT) {
+            Ok(Some(bytes)) => String::from_utf8(bytes).map_err(io::Error::other)?,
+            Ok(None) => return Ok(None),
+            // Not a config the supervisor wrote (a job can write here): drop it.
+            Err(error) if error.kind() == ErrorKind::InvalidData => {
+                eprintln!("{}: {error}; removing it", jit.display());
+                unlink(&jit)?;
+                return Ok(None);
+            }
             Err(error) => return Err(error),
         };
         write_atomic(&self.dir.join("state"), RUNNING)?;
@@ -353,6 +373,22 @@ mod tests {
         // Stopping a slot whose directory is gone is a no-op, not an error.
         fs::remove_dir(slots.slot("4").dir).unwrap();
         slots.stop("4").unwrap();
+    }
+
+    #[test]
+    fn planted_fifo_or_symlink_at_jit_is_dropped_without_blocking() {
+        let temp = TempDir::new();
+        let slots = temp.slots(1);
+        let slot = slots.slot("1");
+        let jit = slot.dir.join("jit");
+        assert!(Command::new("mkfifo").arg(&jit).status().unwrap().success());
+        assert_eq!(slot.take_jit(&temp.0).unwrap(), None);
+        assert!(metadata(&jit).unwrap().is_none());
+
+        fs::write(temp.0.join("elsewhere"), "not a config").unwrap();
+        symlink(temp.0.join("elsewhere"), &jit).unwrap();
+        assert_eq!(slot.take_jit(&temp.0).unwrap(), None);
+        assert!(metadata(&jit).unwrap().is_none());
     }
 
     #[test]

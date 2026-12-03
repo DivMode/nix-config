@@ -44,16 +44,10 @@ file, and exits non-zero otherwise. A registration token expires after an
 hour; a registered runner keeps its own credential in its state directory.
 
 When `local.nix` declares `ciRunnerVms`, the script then runs
-`nix-config-ci-runner-vm-register`. Each Linux VM has its own launchd agent,
-which starts it at login (`modules/home/ci-runner-vm.nix`). For each VM, the
-command waits up to thirty minutes for the guest to install Docker and the
-runner, registers the runner with a token from the owner's `gh` login (passed
-to the guest on standard input), and waits up to five minutes for GitHub to
-list it online. A runner that is already online is left alone. A failure is
-reported with the instance name (and individual runner name for a multi-runner
-VM), the remaining runners and VMs are still attempted, and
-the command exits non-zero if any VM failed. A GitHub listing error stops that
-runner's attempt without replacing its registration.
+`nix-config-ci-runner-vm-check`. For each Linux VM, the command waits up to
+five minutes for GitHub to list at least the declared number of owned
+just-in-time (JIT) registrations as online or busy. It attempts every VM and
+exits non-zero if any VM falls short.
 
 Declare each isolated OrbStack Ubuntu machine by instance name. Omit
 `ciRunnerVms` or leave it empty to declare no Linux CI machines.
@@ -81,10 +75,10 @@ OrbStack's global capacity for that resource.
 `runners` must be a positive integer. All expanded runner names must be
 distinct across entries. Instance names start with an alphanumeric character
 and contain only alphanumeric characters, dots, underscores or hyphens.
-Each entry owns launchd label
-`org.nix-community.home.ci-runner-vm-<instance>`, and log
-`~/Library/Logs/ci-runner-vm-<instance>.log`. Guest files and credentials stay
-on that instance's disk.
+The VM start agent, `org.nix-community.home.ci-runner-vm-<instance>`, logs to
+`~/Library/Logs/ci-runner-vm-<instance>.log`. The runner supervisor,
+`org.nix-community.home.ci-runner-supervisor-<instance>`, logs to
+`~/Library/Logs/ci-runner-supervisor-<instance>.log`.
 
 Each time the launchd agent starts, it checks isolation, applies changed
 per-machine limits live, and provisions rootful Docker and the runner.
@@ -93,35 +87,28 @@ count. OrbStack releases unused memory back to macOS. If the global memory
 limit changes, activation reports a pending OrbStack restart so active jobs
 can finish.
 
-With `runners = 3`, the example's first VM runs `ci-repo-a`, `ci-repo-a-2`
-and `ci-repo-a-3`, all with the entry's labels. The first retains
-`/opt/actions-runner` and `github-runner.service`; subsequent runners use
-`/opt/actions-runner-2`, `github-runner-2.service`, and so on. Separate
-installations keep registration credentials, updates and work directories
-independent while all processes share the VM's rootful Docker and resource
-limits. Increasing the count leaves an online first runner registered as-is.
+With `runners = 3`, the example's first VM keeps three runner slots. Slot 1
+uses `/opt/actions-runner` and `github-runner.service`. Subsequent slots use
+`/opt/actions-runner-2`, `github-runner-2.service`, and so on. Each retains
+its own work directory and caches. The slots share rootful Docker and the
+VM's resource limits.
 
-Home Manager reconciles runner counts after setting up launchd agents. It
-waits for the guest's initial provisioning and sends the desired runner
-provisioning script over standard input. This applies count changes to an
-existing machine while runner 1 stays running.
-Guest reconciliation uses a lock so activation and registration
-cannot install additional runners concurrently. Multi-runner registration
-also reconciles before registering its runners. Count changes
-leave the start script and launchd plist unchanged. Additional units
-are enabled for subsequent boots.
+Home Manager waits for initial guest provisioning and installs slots 2 through
+the declared count. The supervisor acts only while the VM is running and
+reports the current provisioning stamp. It uses the owner's `gh` login to
+create JIT registrations named `<name>-<slot>-jit<8 lowercase hex>`, with
+`self-hosted`, `Linux`, `ARM64` and the entry's labels. It passes the config
+over standard input. The runner reads it from a file under `/run` readable
+only by the runner user (OrbStack disables systemd credentials in its
+guests), and systemd removes the file when the unit stops. Each registration serves at most one job.
+GitHub removes the registration after the job, and the supervisor refills the
+slot once the runner exits.
 
-Reducing the count stops and disables surplus runner units and prints each
-actual registered name from its guest `.runner` file, for example
-`warning: remove runner ci-repo-a-3 from owner/repo-a; it exceeds the declared runner count`.
-Remove those names from that repository's GitHub Actions runners. This
-deliberately reports removal rather than deleting GitHub registrations:
-credentials and directories are retained, and no additional deletion token
-or API permission is required. The warnings repeat while the retired guest
-registration files remain. Lowering the count stops surplus units immediately,
-so reduce it when those runners have finished their jobs. Reconciliation also
-runs when the count is explicitly one or omitted, covering reductions back
-to the default without changing the original single-runner generated files.
+The supervisor migrates idle legacy registrations and retires slots above a
+reduced count. When GitHub lists a busy registration, the supervisor skips
+stopping that slot and can still delete an idle registration for it. It removes
+a surplus directory after the unit is no longer running and GitHub lists no
+owned registration for that slot.
 
 Do not hand-assemble the underlying command. It is recorded here only so the
 script's final step is reviewable:

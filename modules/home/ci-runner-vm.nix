@@ -11,6 +11,131 @@ let
   vmList = lib.attrValues vms;
   enabled = vmList != [ ] && pkgs.stdenv.hostPlatform.isDarwin && pkgs.stdenv.hostPlatform.isAarch64;
 
+  supervisor = pkgs.rustPlatform.buildRustPackage {
+    pname = "ci-runner-supervisor";
+    version = "0.1.0";
+    src = ./ci-runner-supervisor;
+    cargoLock.lockFile = ./ci-runner-supervisor/Cargo.lock;
+    meta.mainProgram = "ci-runner-supervisor";
+  };
+
+  slotHelper = ''
+    #!/bin/bash
+    set -euo pipefail
+    export LC_ALL=C
+
+    die() {
+      echo "ci-runner-slot: $*" >&2
+      exit 1
+    }
+    positive_integer() {
+      [[ "$1" =~ ^[1-9][0-9]*$ ]]
+    }
+    greater_than() {
+      [[ ''${#1} -gt ''${#2} || ( ''${#1} -eq ''${#2} && "$1" > "$2" ) ]]
+    }
+    slot_paths() {
+      local suffix=""
+      if [[ "$1" != 1 ]]; then
+        suffix="-$1"
+      fi
+      directory="/opt/actions-runner$suffix"
+      unit="github-runner$suffix.service"
+    }
+    unit_state() {
+      local status=0 state
+      state=$(systemctl is-active "$unit") || status=$?
+      case "$status" in
+        0|3|4) [[ -n "$state" ]] && printf '%s\n' "$state" ;;
+        *) return "$status" ;;
+      esac
+    }
+    show_slot() {
+      local state presence=absent
+      slot_paths "$1"
+      state=$(unit_state)
+      if [[ -d "$directory" ]]; then
+        presence=present
+      fi
+      printf '%s %s %s\n' "$1" "$state" "$presence"
+    }
+    require_inactive() {
+      local state
+      state=$(unit_state)
+      case "$state" in
+        active|activating) die "$unit is $state" ;;
+      esac
+    }
+
+    [[ "$EUID" == 0 ]] || die "must run as root"
+    number="''${2-}"
+    positive_integer "$number" || die "expected a positive slot number or count"
+    # Activation uses the same lock while it installs slots 2 through N.
+    exec 9>/run/ci-runner-reconcile.lock
+    flock 9
+    slot_paths "$number"
+    case "$1" in
+      status)
+        [[ "$#" == 2 ]] || die "usage: status <count>"
+        if greater_than "$number" 9223372036854775807; then
+          die "count exceeds the supported integer range"
+        fi
+        for ((index = 1; index <= number; index++)); do
+          show_slot "$index"
+        done
+        for path in /opt/actions-runner-*; do
+          [[ -d "$path" ]] || continue
+          index="''${path##*/actions-runner-}"
+          positive_integer "$index" || continue
+          greater_than "$index" "$number" || continue
+          show_slot "$index"
+        done
+        ;;
+      start)
+        [[ "$#" == 2 ]] || die "usage: start <slot>"
+        # The first slot's stamp can arrive before activation updates later units.
+        if [[ ! -d "$directory" ]] ||
+          ! grep -Fxq "Environment=CI_RUNNER_JIT_CONFIG=/run/ci-runner/jit-$number" "/etc/systemd/system/$unit"; then
+          die "$unit is not provisioned for JIT"
+        fi
+        require_inactive
+        umask 077
+        # The runner reads its config as the runner user: OrbStack resets
+        # LoadCredential= for every service in its LXC guests
+        # (/run/systemd/system/service.d/zzz-lxc-service.conf, 2026-12-03).
+        install -d -m 711 /run/ci-runner
+        credential="/run/ci-runner/jit-$number"
+        temporary=$(mktemp /run/ci-runner/.jit.XXXXXX)
+        trap 'if [[ -e "$temporary" ]]; then unlink "$temporary"; fi' EXIT
+        cat > "$temporary"
+        [[ -s "$temporary" ]] || die "empty JIT config"
+        rm -f -- "$directory/.runner" "$directory/.credentials" "$directory/.credentials_rsaparams"
+        chown runner:runner "$temporary"
+        mv -fT "$temporary" "$credential"
+        if ! systemctl start --no-block "$unit"; then
+          unlink "$credential"
+          die "could not start $unit"
+        fi
+        ;;
+      stop)
+        [[ "$#" == 2 ]] || die "usage: stop <slot>"
+        systemctl stop "$unit"
+        ;;
+      remove)
+        if [[ "$#" != 3 ]] || ! positive_integer "$3" || ! greater_than "$number" "$3"; then
+          die "remove requires a slot above the desired count"
+        fi
+        require_inactive
+        rm -f -- "/etc/systemd/system/$unit" "/etc/systemd/system/multi-user.target.wants/$unit"
+        systemctl daemon-reload
+        if [[ -d "$directory" ]]; then
+          rm -r -- "$directory"
+        fi
+        ;;
+      *) die "expected status, start, stop or remove" ;;
+    esac
+  '';
+
   inherit (orbstack) orb;
   requireOrb = ''
     if [ ! -x ${orb} ]; then
@@ -55,14 +180,29 @@ let
           name = "${runnerName}${suffix}";
           directory = "/opt/actions-runner${suffix}";
           service = "github-runner${suffix}";
-          scriptName = "${registerName}${suffix}";
+          slot = toString (index + 1);
         }
       ) runnerCount;
       firstRunner = builtins.head runners;
-      labels = lib.concatStringsSep "," (cfg.labels or [ "mac-vm" ]);
+      labels = [
+        "self-hosted"
+        "Linux"
+        "ARM64"
+      ]
+      ++ (cfg.labels or [ "mac-vm" ]);
       agentName = "ci-runner-vm-${instance}";
       startName = "nix-config-${agentName}-start";
-      registerName = "nix-config-${agentName}-register";
+      supervisorAgentName = "ci-runner-supervisor-${instance}";
+      checkArgs = [
+        "--gh"
+        (lib.getExe pkgs.gh)
+        "--repository"
+        cfg.repository
+        "--name"
+        runnerName
+        "--runners"
+        (toString runnerCount)
+      ];
 
       # GitHub's Linux arm64 runner. The runner updates itself after it registers,
       # so this pin only decides what a new VM starts from.
@@ -143,36 +283,7 @@ let
           touch "$dir/.installed"
         fi
 
-        # Registration reads the token from stdin so it never appears in the
-        # host's process arguments; nix-config-ci-runner-vm-register drives it.
-        cat > "$dir/register.sh" <<'REGISTER'
-        #!/bin/bash
-        set -euo pipefail
-        url="$1" name="$2" labels="$3"
-        IFS= read -r token
-        cd ${runner.directory}
-        # config.sh refuses to run over an existing registration. Set the old one
-        # aside and put it back if the new one fails, so a failed attempt (no
-        # network in the guest, an expired token) leaves the runner able to start
-        # with the credentials it had.
-        state=".runner .credentials .credentials_rsaparams"
-        backup=$(mktemp -d)
-        for file in $state; do
-          [ ! -e "$file" ] || mv "$file" "$backup/"
-        done
-        if ./config.sh --unattended --replace --url "$url" --name "$name" \
-          --labels "$labels" --work _work --token "$token"; then
-          rm -r "$backup"
-        else
-          status=$?
-          for file in $state; do
-            [ ! -e "$backup/$file" ] || mv -f "$backup/$file" .
-          done
-          exit "$status"
-        fi
-        REGISTER
-        chmod 755 "$dir/register.sh"
-        chown runner:runner "$dir/register.sh"
+        rm -f -- "$dir/register.sh"
 
         # Each runner's work directory is its own btrfs subvolume, so it has its
         # own tree root lock and its own fsync log. With 20 runners in one
@@ -259,7 +370,6 @@ let
         Description=GitHub Actions runner
         After=network-online.target docker.service
         Wants=network-online.target
-        ConditionPathExists=${runner.directory}/.runner
 
         [Service]
         ${nixUnitEnvironment}User=runner
@@ -276,46 +386,24 @@ let
         # well under that; the start limit stays above it.
         ExecStartPre=-+/usr/bin/timeout 5m /usr/local/sbin/ci-runner-work-subvolume ${runner.directory}/_work
         TimeoutStartSec=10min
-        ExecStart=${runner.directory}/run.sh
-        Restart=always
-        RestartSec=10
-
-        [Install]
-        WantedBy=multi-user.target
+        Environment=CI_RUNNER_JIT_CONFIG=/run/ci-runner/jit-${runner.slot}
+        ExecStart=/usr/local/sbin/ci-runner-jit
+        ExecStopPost=+/usr/bin/rm -f /run/ci-runner/jit-${runner.slot}
+        Restart=no
         UNIT
+        # Units from persistent registration were enabled at boot.
+        rm -f -- /etc/systemd/system/multi-user.target.wants/${runner.service}.service
         systemctl daemon-reload
-        systemctl enable ${runner.service}.service
-        # A no-op until the runner is registered (ConditionPathExists).
-        systemctl start ${runner.service}.service || true
       '';
 
-      # Reconcile after the first runner is provisioned, independently of the
-      # launchd agent. Activation and registration can both call this, so
-      # serialize installations in the same guest.
+      # Reconcile after the first runner is provisioned. Serialize installations
+      # with each other and with the supervisor's guest commands.
       reconcileGuestText = ''
         #!/bin/bash
         set -euo pipefail
         exec 9>/run/ci-runner-reconcile.lock
         flock 9
         ${lib.concatMapStrings provisionRunner (builtins.tail runners)}
-
-        # Keep retired credentials intact, but stop surplus processes. Report
-        # the actual registered name from .runner, including renamed runners.
-        repository=${lib.escapeShellArg cfg.repository}
-        for directory in /opt/actions-runner-[0-9]*; do
-          [ -d "$directory" ] || continue
-          index="''${directory##*/actions-runner-}"
-          [[ "$index" =~ ^[1-9][0-9]*$ ]] || continue
-          [ "$index" -gt ${toString runnerCount} ] || continue
-          if [ -f "$directory/.runner" ]; then
-            retired_name=$(jq -er '.agentName | select(type == "string" and length > 0)' "$directory/.runner")
-            echo "warning: remove runner $retired_name from $repository; it exceeds the declared runner count" >&2
-          fi
-          unit="github-runner-$index.service"
-          if systemctl cat "$unit" >/dev/null 2>&1; then
-            systemctl disable --now "$unit"
-          fi
-        done
       '';
       reconcileGuest = pkgs.writeText "${instance}-reconcile-runners.sh" reconcileGuestText;
       reconcile = pkgs.writeShellApplication {
@@ -375,7 +463,7 @@ let
         if lib.hasInfix "." instance then ''machine."${instance}"'' else "machine.${instance}";
 
       # The marker on tmpfs says this boot's provisioning reached its end, and
-      # holds a stamp of the script that wrote it. Reconcile and registration
+      # holds a stamp of the script that wrote it. Reconcile and the supervisor
       # wait for this script's stamp, not merely for the file: right after an
       # activation the previous script's marker can still be there, before the
       # relaunched agent has removed it.
@@ -492,6 +580,22 @@ let
           # already active"), so this ensures the service, not the socket.
           systemctl enable --now nix-daemon.service
         ''}
+        helper=$(mktemp /usr/local/sbin/.ci-runner-slot.XXXXXX)
+        printf '%s' ${lib.escapeShellArg slotHelper} > "$helper"
+        chmod 755 "$helper"
+        mv -f "$helper" /usr/local/sbin/ci-runner-slot
+
+        helper=$(mktemp /usr/local/sbin/.ci-runner-jit.XXXXXX)
+        cat > "$helper" <<'JIT'
+        #!/bin/bash
+        set -euo pipefail
+        ACTIONS_RUNNER_INPUT_JITCONFIG=$(cat "$CI_RUNNER_JIT_CONFIG")
+        export ACTIONS_RUNNER_INPUT_JITCONFIG
+        exec ./run.sh
+        JIT
+        chmod 755 "$helper"
+        mv -f "$helper" /usr/local/sbin/ci-runner-jit
+
         ${provisionRunner firstRunner}
       '';
       start = pkgs.writeShellApplication {
@@ -536,133 +640,13 @@ let
         '';
       };
 
-      registerRunner =
-        runner:
-        let
-          runnerName = runner.name;
-        in
-        pkgs.writeShellApplication {
-          name = runner.scriptName;
-          runtimeInputs = [ pkgs.jq ];
-          text = ''
-            # Registers the VM's runner when GitHub does not list it as online, then
-            # waits until it is. Runs as the owner: only the owner's `gh` login may
-            # issue a registration token. The token goes to the guest on stdin, lives
-            # an hour, and only registers runners; the runner's lasting credential
-            # stays on the VM's own disk.
-            ${guestSetup}
-            repository=${lib.escapeShellArg cfg.repository}
-            name=${lib.escapeShellArg runnerName}
-            labels=${lib.escapeShellArg labels}
-
-            # 0 online, 1 not listed as online, 2 GitHub could not be asked.
-            online() {
-              local listed
-              listed=$(gh api --paginate "repos/$repository/actions/runners" \
-                --jq '.runners[] | select(.status == "online") | .name') || return 2
-              grep -qxF -- "$name" <<<"$listed"
-            }
-            # Exits 0 when online; stops the whole command when GitHub cannot be
-            # asked, because "unknown" must never lead to replacing a healthy runner.
-            online_or_stop() {
-              local status=0
-              online || status=$?
-              if [ "$status" -eq 2 ]; then
-                echo "error: could not list the repository's runners (is gh logged in?)" >&2
-                exit 1
-              fi
-              return "$status"
-            }
-            in_guest() {
-              in_running_guest "$@"
-            }
-            if online_or_stop; then
-              echo "runner $name is online"
-              exit 0
-            fi
-
-            # First boot downloads the guest image, installs Docker and the runner.
-            echo "waiting for the VM to finish provisioning"
-            for _ in $(seq 180); do
-              if in_guest grep -qx ${provisionStamp} /run/ci-runner-provisioned 2>/dev/null; then
-                break
-              fi
-              sleep 10
-            done
-            in_guest grep -qx ${provisionStamp} /run/ci-runner-provisioned || {
-              echo "error: ${instance} did not finish provisioning within 30 minutes" >&2
-              echo "see ${orb} logs ${instance} and ~/Library/Logs/${agentName}.log" >&2
-              exit 1
-            }
-
-            # A registered runner that is only booting comes online by itself.
-            for _ in $(seq 24); do
-              if online_or_stop; then
-                echo "runner $name is online"
-                exit 0
-              fi
-              sleep 5
-            done
-
-            echo "registering $name"
-            # Stopped for the change so the listener cannot pick up a job on
-            # credentials that are about to be replaced; started again whether or not
-            # the registration worked (a failure restores the previous credentials).
-            in_guest sudo systemctl stop ${runner.service}.service
-            registered=0
-            gh api --method POST "repos/$repository/actions/runners/registration-token" --jq .token \
-              | in_guest sudo -u runner -H \
-                  ${runner.directory}/register.sh "https://github.com/$repository" "$name" "$labels" \
-              || registered=$?
-            in_guest sudo systemctl start ${runner.service}.service
-            if [ "$registered" -ne 0 ]; then
-              echo "error: registration failed; the runner keeps its previous credentials" >&2
-              exit 1
-            fi
-
-            for _ in $(seq 60); do
-              if online_or_stop; then
-                echo "runner $name is online"
-                exit 0
-              fi
-              sleep 5
-            done
-            echo "error: $name is not online after 5 minutes" >&2
-            echo "see: ${guest} sudo journalctl -u ${runner.service} -n 50" >&2
-            exit 1
-          '';
-        };
-      register =
-        if runnerCount == 1 then
-          registerRunner firstRunner
-        else
-          pkgs.writeShellApplication {
-            name = registerName;
-            text = ''
-              if ! ${reconcileCommand}; then
-                ${lib.concatMapStringsSep "\n" (runner: ''
-                  echo ${lib.escapeShellArg "error: could not prepare runner ${runner.name} in VM ${instance}"} >&2
-                '') runners}
-                exit 1
-              fi
-              status=0
-              ${lib.concatMapStringsSep "\n" (runner: ''
-                if ${registerRunner runner}/bin/${runner.scriptName}; then
-                  :
-                else
-                  echo ${lib.escapeShellArg "error: registration failed for runner ${runner.name} in VM ${instance}"} >&2
-                  status=1
-                fi
-              '') runners}
-              exit "$status"
-            '';
-          };
     in
     {
       inherit
         start
         agentName
         reconcileCommand
+        supervisorAgentName
         ;
       runnerNames = map (runner: runner.name) runners;
       agent = {
@@ -678,21 +662,57 @@ let
           StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/${agentName}.log";
         };
       };
-      registerCommand = "${register}/bin/${registerName}";
+      supervisorAgent = {
+        enable = true;
+        config = {
+          ProgramArguments = [
+            (lib.getExe supervisor)
+            "run"
+            "--instance"
+            instance
+            "--orb"
+            orb
+            "--provision-stamp"
+            provisionStamp
+          ]
+          ++ checkArgs
+          ++ lib.concatMap (label: [
+            "--label"
+            label
+          ]) labels;
+          RunAtLoad = true;
+          KeepAlive = true;
+          ThrottleInterval = 60;
+          ProcessType = "Background";
+          EnvironmentVariables = {
+            PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
+            HOME = config.home.homeDirectory;
+          };
+          StandardOutPath = "${config.home.homeDirectory}/Library/Logs/${supervisorAgentName}.log";
+          StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/${supervisorAgentName}.log";
+        };
+      };
+      checkCommand = lib.escapeShellArgs (
+        [
+          (lib.getExe supervisor)
+          "check"
+        ]
+        ++ checkArgs
+      );
     };
 
-  # Run each registration as a separate process so an error stays local to
+  # Run each check as a separate process so an error stays local to
   # that machine while the others are still attempted.
-  registerAll = pkgs.writeShellApplication {
-    name = "nix-config-ci-runner-vm-register";
+  checkAll = pkgs.writeShellApplication {
+    name = "nix-config-ci-runner-vm-check";
     text = ''
       status=0
       ${lib.concatStringsSep "\n" (
         lib.mapAttrsToList (instance: vm: ''
-          if ${vm.registerCommand}; then
+          if ${vm.checkCommand}; then
             :
           else
-            echo ${lib.escapeShellArg "error: registration failed for VM ${instance}"} >&2
+            echo ${lib.escapeShellArg "error: runner check failed for VM ${instance}"} >&2
             status=1
           fi
         '') vms
@@ -737,8 +757,7 @@ in
         message = "CI runner VM names must be distinct; set a unique name for each VM.";
       }
     ];
-    # Reconcile counts separately so lowering back to one also stops and names
-    # surplus runners.
+    # Provision additional slots without changing the VM start agent.
     home.activation.reconcileCiRunnerVms = lib.hm.dag.entryAfter [ "setupLaunchAgents" ] ''
       ci_runner_status=0
       ${lib.concatStringsSep "\n" (
@@ -753,7 +772,12 @@ in
         exit "$ci_runner_status"
       fi
     '';
-    home.packages = map (vm: vm.start) vmList ++ [ registerAll ];
-    launchd.agents = lib.listToAttrs (map (vm: lib.nameValuePair vm.agentName vm.agent) vmList);
+    home.packages = map (vm: vm.start) vmList ++ [ checkAll ];
+    launchd.agents = lib.listToAttrs (
+      lib.concatMap (vm: [
+        (lib.nameValuePair vm.agentName vm.agent)
+        (lib.nameValuePair vm.supervisorAgentName vm.supervisorAgent)
+      ]) vmList
+    );
   };
 }

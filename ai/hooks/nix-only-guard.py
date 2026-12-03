@@ -396,7 +396,15 @@ def substitutions(body):
 
 
 def unquoted_heredoc_bodies(command):
-    """The body of each unquoted heredoc, where the shell runs substitutions.
+    """The body of each unquoted heredoc, where the shell runs substitutions."""
+    for _, _, _, start, end, _, quoted in heredoc_spans(command):
+        if not quoted:
+            # \\, \` and \$ are literal in an unquoted body.
+            yield re.sub(r"\\[\\`$]", "", command[start:end].removesuffix("\n"))
+
+
+def heredoc_spans(command):
+    """Each heredoc's operator, header bounds, body bounds, end and quote status.
 
     HEREDOC_RE reads lines without quote context, which would take a `<<EOF`
     that is only named inside a quoted --body or -m string for a real heredoc.
@@ -407,6 +415,7 @@ def unquoted_heredoc_bodies(command):
     its delimiter (leading tabs stripped for <<-)."""
     stack = []  # open contexts: '"' string, '(' $( or subshell, '((' arithmetic
     pending = []
+    header_start = 0
     i, n = 0, len(command)
     while i < n:
         c = command[i]
@@ -443,6 +452,7 @@ def unquoted_heredoc_bodies(command):
             i += 3
             continue
         elif command.startswith("<<", i) and "((" not in stack:
+            operator = i
             i += 2
             strip_tabs = command.startswith("-", i)
             i += strip_tabs
@@ -450,25 +460,29 @@ def unquoted_heredoc_bodies(command):
                 i += 1
             delimiter, quoted, i = heredoc_word(command, i)
             if delimiter:
-                pending.append((delimiter, strip_tabs, quoted))
+                pending.append((operator, delimiter, strip_tabs, quoted))
             continue
         elif c == "\n" and pending:
+            header_end = i
             i += 1
-            for delimiter, strip_tabs, quoted in pending:
-                body = []
+            for operator, delimiter, strip_tabs, quoted in pending:
+                start = i
+                body_end = n
                 while i < n:
                     end = command.find("\n", i)
                     end = n if end == -1 else end
                     line = command[i:end]
-                    i = end + 1
                     if (line.lstrip("\t") if strip_tabs else line) == delimiter:
+                        body_end = i
+                        i = end + 1
                         break
-                    body.append(line)
-                # \\, \` and \$ are literal in an unquoted body.
-                if not quoted:
-                    yield re.sub(r"\\[\\`$]", "", "\n".join(body))
+                    i = end + 1
+                yield operator, header_start, header_end, start, body_end, min(i, n), quoted
             pending = []
+            header_start = i
             continue
+        elif c == "\n":
+            header_start = i + 1
         i += 1
 
 
@@ -483,6 +497,7 @@ STRING_EXECUTION = ("Blocked: a script string run through `sh -c`, `bash -c`, `z
                     "Claude Code cannot check such a script and asks the owner to approve it. "
                     "Write the script to the session scratchpad and run it with `bash <file>`.")
 ASSIGNMENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
+ARRAY_ASSIGNMENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\+?=")
 # Reserved words after which the next word is still a command.
 SHELL_KEYWORDS = {"if", "then", "else", "elif", "while", "until", "do", "!", "{"}
 # Programs that run the program named after them, with their flags that take
@@ -501,6 +516,9 @@ COMMAND_WRAPPERS = {
 # `membrake exec`).
 QUEUE_RUNNERS = {"cpu-lock", "membrake"}
 SHELL_C_FLAG_RE = re.compile(r"-[A-Za-z]*c[A-Za-z]*")  # -c, -lc, -ec
+SHELL_S_FLAG_RE = re.compile(r"-[A-Za-z]*s[A-Za-z]*")
+SHELL_N_FLAG_RE = re.compile(r"[+-][A-Za-z]*n[A-Za-z]*")
+TAIL_PROGRAMS = {"tail", "gtail"}
 
 
 def strip_runner(tokens):
@@ -558,7 +576,8 @@ class TooDeep(Exception):
     """Script strings nested deeper than STRING_MAX_NESTING."""
 
 
-def runs_script_string(command, scripts=None, commands=None, nesting=0):
+def runs_script_string(command, scripts=None, commands=None, nesting=0, bounded=False,
+                       polling=False, stdin_shells=None, strip_heredocs=True):
     """True when `sh|bash|zsh -c` or `eval` is in an executable position.
 
     Walks the command the way the shell tokenises it: quoting, `\\` escapes,
@@ -581,10 +600,15 @@ def runs_script_string(command, scripts=None, commands=None, nesting=0):
     PROCESS_LOOKUPS program earlier in the same pipeline, or inside a
     substitution among its arguments. `direct` is true when the program is
     the bare word the shell resolves itself, with no path and no wrapper or
-    runner in front. An argument that is only a substitution leaves no word."""
+    runner in front. A tail can also be marked `timed`, and a sleep marked
+    `polling` if it is in the body of an unbounded while or until. An argument
+    that is only a substitution leaves no word. When `stdin_shells` is a pair
+    of a heredoc offset and a list, record whether shells reading that heredoc
+    are timed."""
     if nesting > STRING_MAX_NESTING:
         raise TooDeep
-    command = strip_heredoc_bodies(command)
+    if strip_heredocs:
+        command = strip_heredoc_bodies(command)
     mode, skip, wrapper, duration = "cmd", 0, None, False
     stack = []  # open '"', or '(' / '`' with the outer word and state saved
     word, started = [], False
@@ -595,27 +619,45 @@ def runs_script_string(command, scripts=None, commands=None, nesting=0):
     # every command up to the matching `done`, `fi`, `}` or `esac`.
     fed_blocks = 0
     loop = None  # the `for` or `select` whose word list is being read
+    wait_loops = []  # condition (False), body (True), or for/select (None)
+    timed = "tree" if bounded else None  # a foreground timeout reaches only its direct child
+    pipeline_start = 0
+    noexec = False  # `bash -n` parses its stdin without executing it
     wrapped = False  # a wrapper or runner stands in front of the program
     code, code_words = None, []  # shell text follows: "one" word (`sh -c`) or "all" (`eval`)
-    cases = 0  # `case` statements open in this context, whose patterns end in `)`
+    cases = []  # awaiting `in` (None), reading a pattern (True), or in an arm (False)
+
+    def polling_loop():
+        return polling or (not bounded and True in wait_loops)
 
     def flush():
         # `eval`'s arguments are one command once joined.
         nonlocal code_words
         if code_words:
             words, code_words = code_words, []
-            runs_script_string(" ".join(words), scripts, commands, nesting + 1)
+            runs_script_string(" ".join(words), scripts, commands, nesting + 1,
+                               timed == "tree", polling_loop())
+        if stdin_shells is not None and mode in ("shell", "shell_stdin") and not noexec:
+            offset, shells = stdin_shells
+            if pipeline_start <= offset <= i:
+                shells.append(timed == "tree")
 
     def restart():
         # A new command begins.
-        nonlocal mode, skip, wrapper, duration, current, wrapped, code
+        nonlocal mode, skip, wrapper, duration, current, wrapped, code, timed, noexec
         flush()
         mode, skip, wrapper, duration = "cmd", 0, None, False
         current, wrapped, code = None, False, None
+        timed = "tree" if bounded else None
+        noexec = False
 
     def begin(name, direct):
         nonlocal current, fed, loop
         current = {"argv": [name], "lookup": fed, "direct": direct}
+        if name in TAIL_PROGRAMS or name == "nix":
+            current["timed"] = timed
+        elif name in ("sleep", "gsleep"):
+            current["polling"] = polling_loop()
         if name in ("for", "select"):
             loop = current
         if commands is not None:
@@ -635,18 +677,25 @@ def runs_script_string(command, scripts=None, commands=None, nesting=0):
         return scripts is None
 
     def judge(text, quoted=False):
-        nonlocal mode, skip, wrapper, duration, current, wrapped, code, cases, fed, fed_blocks, loop
+        nonlocal mode, skip, wrapper, duration, current, wrapped, code, cases, fed, fed_blocks, loop, timed, noexec
         if skip:
             skip -= 1
+        elif mode == "test":
+            if text == "]]" and not quoted:
+                mode = "arg"
         elif mode == "dashdash":
             if text == "--":
                 mode = "cmd"  # cpu-lock and membrake exec run what follows their `--`
-        elif mode == "shell":
+        elif mode in ("shell", "shell_stdin", "source"):
+            if stdin_shells is not None and mode != "source" and SHELL_N_FLAG_RE.fullmatch(text):
+                noexec = text.startswith("-")
             if text in ("-o", "+o", "-O", "+O"):
                 skip = 1
             elif SHELL_C_FLAG_RE.fullmatch(text):
                 return hit("one")
-            elif not text.startswith(("-", "+")):
+            elif stdin_shells is not None and mode == "shell" and SHELL_S_FLAG_RE.fullmatch(text):
+                mode = "shell_stdin"
+            elif mode != "shell_stdin" and not text.startswith(("-", "+")):
                 mode = "arg"  # the script file: `bash script.sh`
                 if scripts is not None:
                     scripts.append((text, "shell"))
@@ -654,12 +703,30 @@ def runs_script_string(command, scripts=None, commands=None, nesting=0):
             if wrapper == "command" and text in ("-v", "-V"):
                 mode = "arg"  # `command -v NAME` asks what NAME is; it runs nothing
             else:
-                skip = int(text in COMMAND_WRAPPERS[wrapper])
+                if duration and (text == "--foreground" or re.match(r"-[pv]*f", text)):
+                    duration = "direct"
+                skip = int(bool(text in COMMAND_WRAPPERS[wrapper] or
+                                duration and re.fullmatch(r"-[fpv]*[ks]", text)))
         elif mode == "wrapper" and duration:
+            # A literal zero disables GNU timeout's timer.
+            if timed != "tree" and not re.fullmatch(r"\+?(?:0+\.?0*|\.0+)(?:[eE][+-]?\d+)?[smhd]?", text):
+                timed = duration
             duration = False
         elif mode in ("cmd", "wrapper"):
             name = os.path.basename(text)
+            if mode == "cmd" and cases:
+                if cases[-1] is None and text == "in" and not quoted:
+                    cases[-1] = True
+                    return False
+                if cases[-1] and (text != "esac" or quoted):
+                    return False  # a literal pattern may be named `done` or `sleep`
             if mode == "cmd" and not quoted:
+                if text in ("while", "until", "for", "select"):
+                    wait_loops.append(None if text in ("for", "select") else False)
+                elif text == "do" and wait_loops and wait_loops[-1] is False:
+                    wait_loops[-1] = True
+                elif text == "done" and wait_loops:
+                    wait_loops.pop()
                 if text == "do" and loop is not None:
                     if loop["lookup"] and not fed:
                         fed, fed_blocks = True, fed_blocks + 1
@@ -668,32 +735,38 @@ def runs_script_string(command, scripts=None, commands=None, nesting=0):
                     fed_blocks += 1
                 elif fed_blocks and text in ("done", "fi", "}", "esac"):
                     fed_blocks -= 1
-            if ASSIGNMENT_RE.match(text) or (mode == "cmd" and text in SHELL_KEYWORDS):
+            if ASSIGNMENT_RE.match(text) or (mode == "cmd" and not quoted and text in SHELL_KEYWORDS):
                 pass
+            elif mode == "cmd" and text == "[[" and not quoted:
+                mode = "test"
             elif mode == "cmd" and text == "esac" and not quoted:
-                cases = max(0, cases - 1)
+                if cases:
+                    cases.pop()
             elif name == "eval":
                 return hit("all")
             elif name in COMMAND_WRAPPERS:
-                mode, wrapper, duration = "wrapper", name, name in ("timeout", "gtimeout")
+                mode, wrapper = "wrapper", name
+                duration = "tree" if name in ("timeout", "gtimeout") else False
                 wrapped = True
+                if name == "xargs" and timed == "direct":
+                    timed = None  # xargs starts a subprocess rather than replacing itself
             elif name in QUEUE_RUNNERS:
                 mode, wrapped = "dashdash", True
             elif name in SHELL_INTERPRETERS or name in ("source", "."):
-                mode = "shell"
+                mode = "shell" if name in SHELL_INTERPRETERS else "source"
             else:
                 mode = "arg"
                 if scripts is not None and "/" in text:
                     scripts.append((text, "program"))
                 begin(name, not wrapped and text == name)
-                if text == "case":
-                    cases += 1
+                if text == "case" and not quoted:
+                    cases.append(None)
         elif mode == "arg" and code == "one":
             # `sh -c -- TEXT`: the option terminator is not the text.
             if text != "--":
                 code = None
                 if scripts is not None:
-                    runs_script_string(text, scripts, commands, nesting + 1)
+                    runs_script_string(text, scripts, commands, nesting + 1, timed == "tree", polling_loop())
         elif mode == "arg" and code == "all":
             # `eval -- TEXT`: likewise.
             if code_words or text != "--":
@@ -705,6 +778,8 @@ def runs_script_string(command, scripts=None, commands=None, nesting=0):
             mode, current, wrapped = "cmd", None, False
         elif mode == "arg" and current is not None:
             current["argv"].append(text)
+            if cases and current["argv"][0] == "case" and len(current["argv"]) == 3 and text == "in" and not quoted:
+                cases[-1] = True
         return False
 
     def finish():
@@ -731,25 +806,29 @@ def runs_script_string(command, scripts=None, commands=None, nesting=0):
 
     def open_command(context, piped=False):
         nonlocal mode, skip, wrapper, duration, word, started, current, fed, wrapped, code, cases
-        nonlocal fed_blocks, loop
+        nonlocal fed_blocks, loop, wait_loops, timed, pipeline_start, noexec
         stack.append((context, word, started, mode, skip, wrapper, duration, current, fed, wrapped,
-                      code, cases, code_words[:], fed_blocks, loop))
+                      code, cases, code_words[:], fed_blocks, loop, wait_loops, timed, pipeline_start, noexec))
         fed_blocks, loop = 0, None
+        # A substitution is run by the enclosing shell before the wrapper starts.
+        wait_loops, timed = wait_loops[:], "tree" if bounded else None
+        pipeline_start = i + 1
+        noexec = False
         del code_words[:]
         word, started = [], False
         mode, skip, wrapper, duration = "cmd", 0, None, False
-        current, wrapped, code, cases = None, False, None, 0
+        current, wrapped, code, cases = None, False, None, []
         # A pipeline's lookup feeds a subshell (`pgrep … | (xargs kill)`),
         # not a substitution, which reads nothing from the pipe.
         fed = fed and piped
 
     def close_command():
         nonlocal mode, skip, wrapper, duration, word, started, current, fed, wrapped, code, cases
-        nonlocal fed_blocks, loop
+        nonlocal fed_blocks, loop, wait_loops, timed, pipeline_start, noexec
         hit = finish()
         flush()
         (_, word, started, mode, skip, wrapper, duration, current, fed, wrapped,
-         code, cases, saved_words, fed_blocks, loop) = stack.pop()
+         code, cases, saved_words, fed_blocks, loop, wait_loops, timed, pipeline_start, noexec) = stack.pop()
         code_words.extend(saved_words)
         if in_case_pattern():
             restart()  # `case WORD in (PATTERN) command`: the group was the pattern
@@ -821,10 +900,21 @@ def runs_script_string(command, scripts=None, commands=None, nesting=0):
             else:
                 open_command("`")
         elif c == "(":
+            declares = mode == "cmd" or (current is not None and current["argv"][0] in DECLARERS)
+            array = declares and not started and ARRAY_ASSIGNMENT_RE.fullmatch("".join(word))
             if finish():
                 return True
-            open_command("(", piped=True)
+            if mode not in ("array", "test") and not (cases and cases[-1]):
+                open_command("(", piped=not array)
+                if array:
+                    mode = "array"
         elif c == ")":
+            if mode == "test":
+                if finish():
+                    return True
+                if mode == "test":
+                    i += 1
+                    continue
             if mode == "cmd" and "".join(word) == "esac" and not started:
                 # `$(case … esac)`: the word ends the case, and this `)` is
                 # the substitution's.
@@ -836,6 +926,7 @@ def runs_script_string(command, scripts=None, commands=None, nesting=0):
                 word, started = [], False
                 drop_pattern()
                 restart()
+                cases[-1] = False
             elif stack and stack[-1][0] == "(":
                 if close_command():
                     return True
@@ -844,8 +935,16 @@ def runs_script_string(command, scripts=None, commands=None, nesting=0):
             else:
                 restart()  # a `)` that closes nothing: read on as a command
         elif c in "<>" or (c == "&" and command.startswith(">", i + 1)):
+            descriptor = "".join(word)
+            if c in "<>" and not started and descriptor.isdecimal():
+                if stdin_shells is not None and i == stdin_shells[0] and descriptor.lstrip("0"):
+                    stdin_shells = None  # this heredoc feeds an auxiliary fd, not the script stdin
+                word = []  # `2>file` redirects fd 2 before any program word
             if finish():
                 return True
+            if mode in ("array", "test"):
+                i += 1
+                continue
             while i < n and command[i] in "<>&|":
                 i += 1
             if command[i:i + 1] != "(":  # <(…) is a command, not an operand
@@ -854,11 +953,17 @@ def runs_script_string(command, scripts=None, commands=None, nesting=0):
         elif c in ";&|\n":
             if finish():
                 return True
+            if mode in ("array", "test"):
+                i += 1
+                continue
             restart()
             # `a | b` and `a |& b` keep the pipeline; `||` and the rest end it.
             before, after = command[i - 1:i], command[i + 1:i + 2]
+            if cases and c == ";" and after in (";", "&"):
+                cases[-1] = True
             if not ((c == "|" and "|" not in (before, after)) or (c == "&" and before == "|")):
                 fed = fed_blocks > 0
+                pipeline_start = i + 1
         else:
             word.append(c)
         i += 1
@@ -1362,6 +1467,63 @@ def walk(args, value_flags=()):
 def positionals(args, value_flags=()):
     """The words of `args` that are neither options nor the value of an option."""
     return [args[i] for kind, i in walk(args, value_flags) if kind in ("word", "rest")]
+
+
+# On 2026-12-03, ten agent shells waited up to two days for conditions that never arrived.
+UNBOUNDED_WAIT = ("Blocked: a wait with no time limit can outlive its condition. On 2026-12-03, "
+                  "ten such shells waited up to two days. Run `gtimeout <seconds> <command>`. "
+                  "For a loop, use a script file and run `gtimeout <seconds> bash <file>`. "
+                  "Claude Code's Monitor tool also ends on its own timeout.")
+TAIL_VALUE_FLAGS = {"-c", "--bytes", "-n", "--lines", "-s", "--sleep-interval", "--pid",
+                    "--max-unchanged-stats"}
+
+
+def wait_verdict(command, commands, bounded=False, nesting=0):
+    if nesting > STRING_MAX_NESTING:
+        raise TooDeep
+    if "<<" in command:
+        # Use the quote-aware heredoc spans for waits, including the scope of
+        # each shell that reads a body. The other rules retain their own walk.
+        commands = []
+        parts, previous = [], 0
+        for offset, header_start, header_end, start, end, after, _ in heredoc_spans(command):
+            parts.append(command[previous:start])
+            previous = after
+            stdin_shells = []
+            runs_script_string(command[header_start:header_end], bounded=bounded, strip_heredocs=False,
+                               stdin_shells=(offset - header_start, stdin_shells))
+            if stdin_shells:
+                body, body_commands = command[start:end], []
+                timed = all(stdin_shells)
+                runs_script_string(body, [], body_commands, bounded=timed)
+                reason = wait_verdict(body, body_commands, timed, nesting + 1)
+                if reason:
+                    return reason
+        parts.append(command[previous:])
+        runs_script_string("".join(parts), [], commands, bounded=bounded, strip_heredocs=False)
+    for record in commands:
+        if record.get("polling"):
+            return UNBOUNDED_WAIT
+        prog, *args = record["argv"]
+        if prog == "nix" and args[:1] in (["shell"], ["develop"]):
+            for i, arg in enumerate(args):
+                if arg in ("-c", "--command"):
+                    launched = []
+                    child = shlex.join(args[i + 1:])
+                    timed = record["timed"] == "tree"
+                    runs_script_string(child, [], launched, bounded=timed)
+                    reason = wait_verdict(child, launched, timed, nesting + 1)
+                    if reason:
+                        return reason
+                    break
+        if prog in TAIL_PROGRAMS and not record["timed"]:
+            for kind, i in walk(args, TAIL_VALUE_FLAGS):
+                if i == 0 and kind == "word" and re.fullmatch(r"\+[0-9]+[bcl]?[fF]", args[i]):
+                    return UNBOUNDED_WAIT  # BSD tail's obsolete starting-line option
+                if kind == "flag" and (args[i] == "--follow" or args[i].startswith("--follow=")
+                                       or re.match(r"-[A-Za-z0-9]*[fF]", args[i])):
+                    return UNBOUNDED_WAIT
+    return None
 
 
 def inspecting(args, value_flags=()):
@@ -2178,6 +2340,9 @@ def read_command(command, cwd, depth, seen, typed, prompts):
     scripts, commands = [], []
     if typed:
         runs_script_string(command, scripts, commands)
+        reason = wait_verdict(command, commands)
+        if reason:
+            return reason
     else:
         walk_script(command, scripts, commands)
     reason = signal_verdict(commands) or interpreter_verdict(command, commands, cwd, seen)

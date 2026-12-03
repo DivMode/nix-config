@@ -10,6 +10,7 @@ use std::thread::sleep;
 use std::time::Duration;
 
 const POLL: Duration = Duration::from_secs(1);
+const FAILURE_BACKOFF: Duration = Duration::from_secs(60);
 const RUNNING: &[u8] = b"running";
 // A runner identity written by an earlier configuration or job.
 const IDENTITY: [&str; 5] = [
@@ -187,10 +188,11 @@ impl Slot {
         Ok(metadata(&self.dir.join("stop"))?.is_some())
     }
 
-    fn wait_for_listener(&self, child: &mut Child) -> io::Result<()> {
+    /// Waits for the listener and returns whether it failed on its own.
+    fn wait_for_listener(&self, child: &mut Child) -> io::Result<bool> {
         loop {
-            if child.try_wait()?.is_some() {
-                return Ok(());
+            if let Some(status) = child.try_wait()? {
+                return Ok(!status.success());
             }
             if self.stop_requested()? {
                 if let Err(error) = child.kill() {
@@ -200,7 +202,7 @@ impl Slot {
                     }
                 }
                 child.wait()?;
-                return Ok(());
+                return Ok(false);
             }
             sleep(POLL);
         }
@@ -221,10 +223,21 @@ impl Slot {
                     .args(["run", "--startuptype", "service"])
                     .env("ACTIONS_RUNNER_INPUT_JITCONFIG", encoded)
                     .spawn()?;
-                if let Err(error) = self.wait_for_listener(&mut child) {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err(error);
+                match self.wait_for_listener(&mut child) {
+                    // A listener that cannot start (it exits with an error
+                    // when it cannot write the JIT identity, Runner.cs) would
+                    // otherwise look like a finished job, and the supervisor
+                    // would register a replacement every few seconds.
+                    Ok(true) => {
+                        eprintln!("listener failed; slot idle again in {FAILURE_BACKOFF:?}");
+                        sleep(FAILURE_BACKOFF);
+                    }
+                    Ok(false) => {}
+                    Err(error) => {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        return Err(error);
+                    }
                 }
             }
             self.idle()?;

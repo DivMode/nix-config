@@ -57,7 +57,7 @@ uses the owner's `gh` login to create one-job registrations named
 `mac-<slot>-jit<8 lowercase hex>` with `self-hosted`, `macOS` and `ARM64`.
 It logs to `~/Library/Logs/ci-runner-supervisor-mac.log`. It publishes a JIT
 config as a group-readable `jit` file in
-`/var/lib/github-runners/slots/<slot>`. The slot daemon consumes the file
+`/var/lib/github-runner-slots/<slot>`, a root-owned parent outside the runner account's directory. The slot daemon consumes the file
 and passes the config to the listener in `ACTIONS_RUNNER_INPUT_JITCONFIG`.
 The supervisor refills a declared slot after the listener exits. For a
 surplus slot it retires idle JIT registrations and lets busy jobs finish.

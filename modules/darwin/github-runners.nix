@@ -16,7 +16,10 @@ let
   # on this Mac. Eight was the high-water mark (2026-11-20).
   capacity = lib.max cfg.count 8;
   root = "/var/lib/github-runners";
-  slotsDir = "${root}/slots";
+  # Outside `root`, which the runner account owns: a job could replace an
+  # entry there with a symlink that root's activation would then follow.
+  slotsDir = "/var/lib/github-runner-slots";
+  logRoot = "/var/log/github-runners";
   slots = lib.genAttrs (map toString (lib.range 1 capacity)) (
     index:
     let
@@ -27,7 +30,7 @@ let
       dir = "${slotsDir}/${index}";
       runnerRoot = "${root}/${name}";
       workDir = "/private${root}/_work/${name}";
-      logDir = "/var/log/github-runners/${name}";
+      logDir = "${logRoot}/${name}";
     }
   );
 
@@ -201,12 +204,22 @@ lib.mkIf (cfg != null) {
 
   environment.systemPackages = [ check ];
 
-  # After account creation and before launchd loads the slot daemons.
-  system.activationScripts.launchd.text = lib.mkBefore ''
-    ${lib.concatMapStrings (slot: ''
-      ${getExe' pkgs.coreutils "install"} -d -m 0750 -o ${user} -g ${user} ${escapeShellArg slot.runnerRoot} ${escapeShellArg slot.workDir} ${escapeShellArg slot.logDir}
-      ${getExe' pkgs.coreutils "install"} -d -m 0770 -o ${escapeShellArg local.user} -g ${user} ${escapeShellArg slot.dir}
-    '') (lib.attrValues slots)}
-    ${getExe' pkgs.coreutils "rm"} -f ${root}/registration-token
-  '';
+  # After account creation and before launchd loads the slot daemons. Root
+  # sets ownership only on paths whose parent root owns. Everything under
+  # `root` belongs to the runner account, whose jobs could plant a symlink
+  # there, so it is created as that account and gains nothing by one.
+  system.activationScripts.launchd.text =
+    let
+      install = getExe' pkgs.coreutils "install";
+    in
+    lib.mkBefore ''
+      ${install} -d -m 0755 -o ${user} -g ${user} ${root}
+      ${install} -d -m 0755 -o root -g wheel ${slotsDir} ${logRoot}
+      ${lib.concatMapStrings (slot: ''
+        /usr/bin/sudo -u ${user} /bin/mkdir -p -m 0750 ${escapeShellArg slot.runnerRoot} ${escapeShellArg slot.workDir}
+        ${install} -d -m 0750 -o ${user} -g ${user} ${escapeShellArg slot.logDir}
+        ${install} -d -m 0770 -o ${escapeShellArg local.user} -g ${user} ${escapeShellArg slot.dir}
+      '') (lib.attrValues slots)}
+      ${getExe' pkgs.coreutils "rm"} -f ${root}/registration-token
+    '';
 }

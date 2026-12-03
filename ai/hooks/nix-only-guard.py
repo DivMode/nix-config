@@ -558,7 +558,7 @@ class TooDeep(Exception):
     """Script strings nested deeper than STRING_MAX_NESTING."""
 
 
-def runs_script_string(command, scripts=None, commands=None, nesting=0):
+def runs_script_string(command, scripts=None, commands=None, nesting=0, bounded=False):
     """True when `sh|bash|zsh -c` or `eval` is in an executable position.
 
     Walks the command the way the shell tokenises it: quoting, `\\` escapes,
@@ -596,7 +596,7 @@ def runs_script_string(command, scripts=None, commands=None, nesting=0):
     fed_blocks = 0
     loop = None  # the `for` or `select` whose word list is being read
     wait_loops = []  # while/until condition (False), body (True), or for/select (None)
-    timed = False
+    timed = bounded  # the whole text runs under an outer timeout
     wrapped = False  # a wrapper or runner stands in front of the program
     code, code_words = None, []  # shell text follows: "one" word (`sh -c`) or "all" (`eval`)
     cases = 0  # `case` statements open in this context, whose patterns end in `)`
@@ -606,7 +606,7 @@ def runs_script_string(command, scripts=None, commands=None, nesting=0):
         nonlocal code_words
         if code_words:
             words, code_words = code_words, []
-            runs_script_string(" ".join(words), scripts, commands, nesting + 1)
+            runs_script_string(" ".join(words), scripts, commands, nesting + 1, timed)
 
     def restart():
         # A new command begins.
@@ -614,14 +614,14 @@ def runs_script_string(command, scripts=None, commands=None, nesting=0):
         flush()
         mode, skip, wrapper, duration = "cmd", 0, None, False
         current, wrapped, code = None, False, None
-        timed = False
+        timed = bounded
 
     def begin(name, direct):
         nonlocal current, fed, loop
         current = {"argv": [name], "lookup": fed, "direct": direct}
         if timed:
             current["timed"] = True
-        if name in ("sleep", "gsleep") and True in wait_loops:
+        if name in ("sleep", "gsleep") and True in wait_loops and not bounded:
             current["polling"] = True
         if name in ("for", "select"):
             loop = current
@@ -707,7 +707,7 @@ def runs_script_string(command, scripts=None, commands=None, nesting=0):
             if text != "--":
                 code = None
                 if scripts is not None:
-                    runs_script_string(text, scripts, commands, nesting + 1)
+                    runs_script_string(text, scripts, commands, nesting + 1, timed)
         elif mode == "arg" and code == "all":
             # `eval -- TEXT`: likewise.
             if code_words or text != "--":
@@ -749,7 +749,7 @@ def runs_script_string(command, scripts=None, commands=None, nesting=0):
         stack.append((context, word, started, mode, skip, wrapper, duration, current, fed, wrapped,
                       code, cases, code_words[:], fed_blocks, loop, wait_loops, timed))
         fed_blocks, loop = 0, None
-        wait_loops, timed = wait_loops[:], False
+        wait_loops, timed = wait_loops[:], bounded
         del code_words[:]
         word, started = [], False
         mode, skip, wrapper, duration = "cmd", 0, None, False

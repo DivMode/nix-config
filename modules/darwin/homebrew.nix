@@ -105,9 +105,11 @@
       # under the SUDO_ASKPASS that extraEnv below passes to brew), activate,
       # stop baredeck (`launchctl bootout gui/$UID/org.nix-community.home.baredeck`),
       # update the firmware in Elgato's app, then remove the cask again and
-      # activate, which starts baredeck again. Homebrew's "uninstall" cleanup
-      # removes the app and, with it, its SMAppService login item
-      # (com.elgato.StreamDeck.trampoline, inside the bundle).
+      # activate. Homebrew's "uninstall" cleanup removes the app and, with it,
+      # its SMAppService login item (com.elgato.StreamDeck.trampoline, inside
+      # the bundle). Activation leaves an unchanged agent plist alone, so start
+      # baredeck again yourself: `launchctl bootstrap gui/$UID
+      # ~/Library/LaunchAgents/org.nix-community.home.baredeck.plist`.
 
       # Logitech G HUB is deliberately NOT declared. The G502 X runs from its
       # onboard memory and LinearMouse handles the rest, so G HUB has no job

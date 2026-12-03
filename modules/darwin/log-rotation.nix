@@ -13,13 +13,15 @@ let
   # Herdr rotates it itself at 5 MB (src/logging.rs, DEFAULT_MAX_LOG_BYTES).
   herdrLauncherLog = agents.herdr-server.config.StandardErrorPath;
 
-  # The CI runner VMs' launchers and supervisors (../home/ci-runner-vm.nix),
-  # one log each. A supervisor writes a line for every job its slots take,
-  # about 130 KB a day for a 12-slot VM (measured 2026-12-03), and opens its
-  # log for each line, so a rotation takes effect at once.
+  # The CI runner VMs' supervisors (../home/ci-runner-vm.nix). Each writes a
+  # line for every job its slots take, about 130 KB a day for a 12-slot VM
+  # (measured 2026-12-03), and opens its log for each line, so a rotation
+  # takes effect at once. The VM launchers' logs are left out: a launcher
+  # keeps its log open, so after a rotation its lines would land in the
+  # archive, and it writes only while provisioning, 76 KB in six days.
   ciRunnerLogs = lib.unique (
     lib.mapAttrsToList (_: agent: agent.config.StandardOutPath) (
-      lib.filterAttrs (name: agent: lib.hasPrefix "ci-runner-" name && agent.enable) agents
+      lib.filterAttrs (name: agent: lib.hasPrefix "ci-runner-supervisor-" name && agent.enable) agents
     )
   );
 in

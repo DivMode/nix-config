@@ -39,6 +39,7 @@ in
     ./ai
     ./android.nix
     ./archives.nix
+    ./baredeck.nix
     ./browser.nix
     ./caches.nix
     ./chrome-app-icons.nix
@@ -60,8 +61,6 @@ in
     ./mouse.nix
     ./network-shares.nix
     ./omlx.nix
-    ./opendeck.nix
-    ./opendeck-deck.nix
     ./orbstack.nix
     ./privacy.nix
     ./projects.nix

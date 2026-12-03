@@ -97,16 +97,17 @@
       # any version mismatch as outdated, so activation would downgrade it.
       "t3-code"
 
-      # Elgato's Stream Deck app is deliberately NOT declared. OpenDeck
-      # (modules/home/opendeck.nix) drives the Stream Deck MK.2 instead (#323),
+      # Elgato's Stream Deck app is deliberately NOT declared. baredeck
+      # (modules/home/baredeck.nix) drives the Stream Deck MK.2 instead (#323),
       # and only one program can own the device. Elgato's app is still the only
       # way to update the MK.2's firmware. When that is needed, add
       # "elgato-stream-deck" here (an auto_updates cask whose .pkg installs
       # under the SUDO_ASKPASS that extraEnv below passes to brew), activate,
-      # quit OpenDeck, update the firmware in Elgato's app, then remove the
-      # cask again and activate. Homebrew's "uninstall" cleanup removes the app
-      # and, with it, its SMAppService login item (com.elgato.StreamDeck.trampoline,
-      # inside the bundle). Start OpenDeck again afterwards.
+      # stop baredeck (`launchctl bootout gui/$UID/org.nix-community.home.baredeck`),
+      # update the firmware in Elgato's app, then remove the cask again and
+      # activate, which starts baredeck again. Homebrew's "uninstall" cleanup
+      # removes the app and, with it, its SMAppService login item
+      # (com.elgato.StreamDeck.trampoline, inside the bundle).
 
       # Logitech G HUB is deliberately NOT declared. The G502 X runs from its
       # onboard memory and LinearMouse handles the rest, so G HUB has no job

@@ -119,7 +119,9 @@ GitHub while GitHub lists it as offline, then removes the unit and
 `/opt/actions-runner-N` from the guest, for example
 `removed surplus runner ci-repo-a-3 from owner/repo-a`. A runner GitHub still
 lists as online, or one that could not be removed, is reported as a warning
-and retried on the next rebuild; it does not fail the rebuild. Lowering the
+and retried on the next rebuild; it does not fail the rebuild. A surplus
+directory whose `.runner` names no registration (an interrupted registration
+or write) is left in place with a warning to remove it by hand. Lowering the
 count stops surplus units immediately, so reduce it when those runners have
 finished their jobs. Reconciliation also runs when the count is explicitly one
 or omitted, covering reductions back to the default without changing the

@@ -298,6 +298,10 @@ let
         exec 9>/run/ci-runner-reconcile.lock
         flock 9
         ${lib.concatMapStrings provisionRunner (builtins.tail runners)}
+        # The count of the generation reconciled last. Retirement checks it
+        # under this lock, so a retirement from an older rebuild cannot remove
+        # a runner that a newer one has declared again.
+        echo ${toString runnerCount} > /run/ci-runner-declared-count
 
         # Stop surplus runners. Their GitHub registrations and directories are
         # retired afterwards by retireSurplus, which runs from the registration
@@ -351,11 +355,20 @@ let
           [[ "$index" =~ ^[1-9][0-9]*$ ]] || continue
           [ "$index" -gt ${toString runnerCount} ] || continue
           if [ -f "$directory/.runner" ]; then
-            jq -er --arg index "$index" '
+            # An interrupted write can leave .runner empty or truncated.
+            if ! record=$(jq -er --arg index "$index" '
               if (.agentId | type) == "number" and (.gitHubUrl | type) == "string"
               then [$index, (.agentId | tostring), .gitHubUrl] | @tsv
-              else error("\(input_filename) lacks agentId or gitHubUrl") end
-            ' "$directory/.runner"
+              else error("no agentId or gitHubUrl") end
+            ' "$directory/.runner"); then
+              echo "warning: $directory/.runner names no registration; remove it from GitHub and the VM by hand" >&2
+              continue
+            fi
+            echo "$record"
+          elif [ -e "$directory/.credentials" ]; then
+            # config.sh saves .credentials before .runner, so an interrupted
+            # registration can exist on GitHub with no .runner to name it.
+            echo "warning: $directory has credentials but no .runner; remove its registration from GitHub and the directory by hand" >&2
           else
             echo "$index"
           fi
@@ -373,6 +386,11 @@ let
         fi
         exec 9>/run/ci-runner-reconcile.lock
         flock 9
+        declared=$(cat /run/ci-runner-declared-count 2>/dev/null || true)
+        if ! [[ "$declared" =~ ^[1-9][0-9]*$ ]] || [ "$index" -le "$declared" ]; then
+          echo "error: runner $index is declared by the last reconciliation (count: ''${declared:-unknown})" >&2
+          exit 1
+        fi
         unit="github-runner-$index.service"
         if systemctl cat "$unit" >/dev/null 2>&1; then
           systemctl disable --now "$unit"

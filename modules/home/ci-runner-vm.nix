@@ -9,7 +9,9 @@
 let
   vms = lib.mapAttrs mkVm (local.ciRunnerVms or { });
   vmList = lib.attrValues vms;
-  enabled = vmList != [ ] && pkgs.stdenv.hostPlatform.isDarwin && pkgs.stdenv.hostPlatform.isAarch64;
+  supported = pkgs.stdenv.hostPlatform.isDarwin && pkgs.stdenv.hostPlatform.isAarch64;
+  enabled = supported && vmList != [ ];
+  machineNamePattern = "[a-zA-Z0-9][a-zA-Z0-9_.-]*";
 
   supervisor = pkgs.rustPlatform.buildRustPackage {
     pname = "ci-runner-supervisor";
@@ -725,8 +727,48 @@ let
     '';
   };
 
-in
-{
+  # Removed entries kept taking jobs after their agents were unloaded (2026-11-28, #311).
+  retireCiRunnerVms = lib.mkIf supported (
+    lib.hm.dag.entryBetween [ "reconcileCiRunnerVms" ] [ "setupLaunchAgents" ] ''
+      retireCiRunnerVms() (
+        local state="$ci_runner_state" declared="$ci_runner_declared" machine running temporary status=0
+        if [[ -f "$state" ]]; then
+          while IFS= read -r machine; do
+            [[ "$machine" =~ ^${machineNamePattern}$ ]] || continue
+            if grep -Fxq -- "$machine" <<< "$declared"; then
+              continue
+            fi
+            if [[ ! -v running ]]; then
+              running=$(${orb} list --running --quiet) || {
+                echo "error: could not list running OrbStack machines" >&2
+                exit 1
+              }
+            fi
+            if grep -Fxq -- "$machine" <<< "$running" && ! ${orb} stop "$machine"; then
+              echo "error: could not stop OrbStack machine $machine" >&2
+              status=1
+            fi
+          done < "$state"
+        fi
+        [[ "$status" == 0 ]] || exit "$status"
+
+        mkdir -p -- "''${state%/*}"
+        temporary=$(mktemp "$state.XXXXXX")
+        trap 'if [[ -e "$temporary" ]]; then unlink "$temporary"; fi' EXIT
+        printf '%s' "$declared" > "$temporary"
+        mv -fT -- "$temporary" "$state"
+      )
+
+      ci_runner_state="$HOME/.local/state/nix-config/ci-runner-vms"
+      ci_runner_declared=${
+        lib.escapeShellArg (lib.concatMapStrings (name: "${name}\n") (builtins.attrNames vms))
+      }
+      if [[ -n "$ci_runner_declared" || -s "$ci_runner_state" ]]; then
+        run retireCiRunnerVms
+      fi
+    ''
+  );
+
   # Linux CI runners, each for its own repository in a VM on this Mac. The
   # repository's jobs are Linux containers, several of them amd64-only, so they
   # cannot run on the macOS runners (../darwin/github-runners.nix). The guest
@@ -744,10 +786,10 @@ in
   # OrbStack returns unused memory to macOS. In the 2026-11-27 Lima VZ
   # measurement, the guest freed 23.7 GB of page cache while `top -o cmprs`
   # showed its host process staying at 40G MEM and 64-70G CMPRS for a minute.
-  config = lib.mkIf enabled {
+  runnerConfig = lib.mkIf enabled {
     assertions = [
       {
-        assertion = builtins.all (instance: builtins.match "[a-zA-Z0-9][a-zA-Z0-9_.-]*" instance != null) (
+        assertion = builtins.all (instance: builtins.match machineNamePattern instance != null) (
           builtins.attrNames vms
         );
         message = "ciRunnerVms keys must be instance names (alphanumeric first, then alphanumeric, dot, underscore or hyphen).";
@@ -784,4 +826,10 @@ in
       ]) vmList
     );
   };
+in
+{
+  config = lib.mkMerge [
+    runnerConfig
+    { home.activation.retireCiRunnerVms = retireCiRunnerVms; }
+  ];
 }

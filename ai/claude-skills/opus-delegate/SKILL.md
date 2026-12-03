@@ -1,6 +1,6 @@
 ---
 name: opus-delegate
-description: The Opus coordinator's sub-agents — hand implementation, debugging, review or research to Claude workers through the Agent tool, each on its own model and effort (never the coordinator's) and writing in its own worktree, while the coordinator plans, supervises, reviews the real diff, and merges. Use when the user says Opus, sub-agents, or Claude agents for doing work (codex-delegate is the default since 2026-11-29), and for reviews routed here by the global orchestration policy.
+description: The Opus coordinator's sub-agents — hand implementation, debugging, review or research to Claude workers through the Agent tool, each on the model and effort its piece needs and writing in its own worktree, while the coordinator plans, supervises, reviews the real diff, and merges. Use when the user says Opus, sub-agents, or Claude agents for doing work (codex-delegate is the default since 2026-11-29), and for reviews routed here by the global orchestration policy.
 ---
 
 # Delegate work from the Opus coordinator to Claude sub-agents
@@ -40,15 +40,15 @@ checks, and an accurate report of evidence and blockers. The worker leaves its c
 
 ## Choose the worker for each piece
 
-**A worker never runs the coordinator's model.** The user, 2026-10-09: "They should not be using
-the same model as the main thread. They should be using their own model and their own effort
-level depending on the task." The `opus` alias resolves to the newest Opus, which is the
-coordinator's own model when the coordinator runs Opus: on 2026-10-09 every worker dispatched
-with `model: opus` ran `claude-opus-5-5`, the coordinator's model. Read your own model from the
-system prompt ("You are powered by …") and never pass its alias. Pass `subagent_type`, `model`,
-and `effort` on every dispatch.
+**Each worker runs the model its piece needs, the coordinator's own model included** (owner,
+2026-12-03, replacing the 2026-10-09 rule that a worker never runs the coordinator's model). A
+worker starts with a fresh context, so sharing the coordinator's model costs it no independence.
+A reviewer's independence comes from that fresh context and from being given the diff and the
+requirement rather than your conclusions. The Codex review of global rule 9 is a separate gate.
+Choose each worker's model and effort for its piece; no model is off limits because the
+coordinator runs it. Pass `subagent_type`, `model`, and `effort` on every dispatch.
 
-With an Opus coordinator:
+Default routing:
 
 | Piece | `subagent_type` | `model` | `effort` |
 | --- | --- | --- | --- |
@@ -60,11 +60,11 @@ With an Opus coordinator:
 | Code audit or dead-code sweep | `general-purpose` | `sonnet` | `high` |
 | Narrow read-only search or inspection | `Explore` | `haiku` | `low` or `medium` |
 
-With a Sonnet or Haiku coordinator, `opus` takes the substantive rows instead, and the
-coordinator's own model is still skipped.
+Use `opus` or `fable` instead of `sonnet` in any row whose piece is hard enough to need it,
+whatever model the coordinator runs.
 
-- `model` is always explicit: omitted, it inherits the coordinator's model, which this rule
-  forbids. `fable` whenever a piece needs it, never at `max` (global rule 7).
+- `model` is always explicit: omitted, it silently inherits the coordinator's model instead of
+  the one chosen for the piece. `fable` whenever a piece needs it, never at `max` (global rule 7).
 - Verify the routing after each first dispatch:
   `grep -o '"model":"[^"]*"' <the task's output file> | sort | uniq -c` prints the model the
   worker really ran. Say it in the dispatch report.
@@ -144,7 +144,7 @@ piece still fails, stop and bring the unresolved issue back for a fresh decision
    For a mixed diff, use Codex's custom review prompt for the remaining diff and original
    requirement. A separate Claude reviewer is optional for other work. Give a Claude reviewer the
    diff, the original requirement, and the worktree's absolute path. Use the review row's model,
-   or `fable` when the review needs it (never the coordinator's).
+   or `opus` or `fable` when the review needs it.
 5. Integrate through the repository's workflow: commit in the worktree on a branch named for the
    change, push, open the pull request, merge, and record the outcome on the issue or pull request.
 6. After the merge, `git worktree remove <path>` and delete the worker's branch.

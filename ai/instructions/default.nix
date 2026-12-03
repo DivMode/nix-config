@@ -130,11 +130,15 @@ let
     "same named worker**"
     "authority. Resume the worker that owns the task before creating another."
 
-    # Model routing. The Fable rule is the one most likely to be softened by a
-    # well-meaning reword, so both halves of it are pinned (owner, 2026-11-19:
-    # Fable whenever a piece needs it, never Fable at max).
-    "**A worker never runs the"
-    "coordinator's model.**"
+    # Model routing. A worker's model is chosen for its piece, the
+    # coordinator's own model included (owner, 2026-12-03, replacing the
+    # 2026-10-09 ban on the coordinator's model). The Fable rule is the one most
+    # likely to be softened by a well-meaning reword, so both halves of it are
+    # pinned (owner, 2026-11-19: Fable whenever a piece needs it, never Fable at
+    # max).
+    "**Each worker runs the model its"
+    "piece needs, the coordinator's own model included;** a fresh context, not a"
+    "different model, gives a reviewer its independence."
     "**Fable runs whenever the coordinator judges a piece needs it,**"
     "**at the effort that piece needs, and never at `max`.**"
     "`max` runs only after `high` has visibly failed on that piece;"

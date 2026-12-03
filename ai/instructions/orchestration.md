@@ -72,10 +72,10 @@ link alone is not proof that the recipient received or read them.
    After resumption or context loss, re-read the applicable instructions and
    durable acceptance criteria; do not restart implementation from a summary.
 
-7. **Model routing for Claude workers.** **A worker never runs the
-   coordinator's model.** Each worker's model and effort come from the
-   `opus-delegate` table; an Opus coordinator never passes the `opus` alias (it
-   is its own model). Read the model a worker ran from its transcript.
+7. **Model routing for Claude workers.** **Each worker runs the model its
+   piece needs, the coordinator's own model included;** a fresh context, not a
+   different model, gives a reviewer its independence. Name the model on every
+   dispatch, and read the one a worker ran from its transcript.
    **Fable runs whenever the coordinator judges a piece needs it,**
    **at the effort that piece needs, and never at `max`.** On other models
    `max` runs only after `high` has visibly failed on that piece; wording

@@ -365,9 +365,10 @@ let
               continue
             fi
             echo "$record"
-          elif [ -e "$directory/.credentials" ]; then
-            # config.sh saves .credentials before .runner, so an interrupted
-            # registration can exist on GitHub with no .runner to name it.
+          elif [ -e "$directory/.credentials" ] || [ -e "$directory/.credentials_rsaparams" ]; then
+            # config.sh saves its key, then registers, then saves .credentials
+            # and only then .runner, so an interrupted registration can exist
+            # on GitHub with no .runner to name it.
             echo "warning: $directory has credentials but no .runner; remove its registration from GitHub and the directory by hand" >&2
           else
             echo "$index"
@@ -399,9 +400,13 @@ let
           rm "/etc/systemd/system/$unit"
           systemctl daemon-reload
         fi
+        # .runner goes last: a removal interrupted part-way still names its
+        # registration, so the next run finds it and finishes.
         directory="/opt/actions-runner-$index"
         if [ -e "$directory" ]; then
-          rm -r "$directory"
+          find "$directory" -mindepth 1 -maxdepth 1 ! -name .runner -exec rm -r {} +
+          rm -f "$directory/.runner"
+          rmdir "$directory"
         fi
       '';
       retireSurplus = pkgs.writeShellApplication {
@@ -411,6 +416,10 @@ let
           # Runs after reconciliation has stopped the surplus units. A runner
           # GitHub still lists as online is left alone until a later run; a
           # registration is deleted only while GitHub lists it offline.
+          # Not serialized with a concurrent rebuild that raises the count
+          # again: the guest re-checks the count under its lock before removing
+          # a directory, but such a rebuild can still lose the registration,
+          # which the next rebuild's registration step creates again.
           ${guestSetup}
           surplus=$(in_running_guest sudo bash < ${listSurplusGuest}) || {
             echo "error: could not list the surplus runners in VM ${instance}" >&2

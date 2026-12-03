@@ -127,7 +127,10 @@ impl GitHub {
     }
 
     fn list(&self, deadline: Option<Instant>) -> Result<Vec<ListedRunner>> {
-        let mut command = self.api("");
+        // The API's maximum page size: one page for any realistic repository,
+        // so a runner removed mid-listing cannot shift another off the pages
+        // read, which would hide a busy registration from the planner.
+        let mut command = self.api("?per_page=100");
         command.args(["--paginate", "--slurp"]);
         let bytes = output(&mut command, "gh list runners", None, deadline)?;
         let pages: Vec<RunnerPage> = serde_json::from_slice(&bytes)

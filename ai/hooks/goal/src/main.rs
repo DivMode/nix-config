@@ -1,5 +1,18 @@
 //! A goal for one Claude Code session: its Stop hook, and the `claude-goal` CLI.
 //!
+//! The Stop hook also enforces one rule regardless of any goal: a turn may not
+//! end while a background shell is still running unless the final message says
+//! `<id>: running` or `<id>: waiting` for it (backticks or bold around the id
+//! are fine). A fixed form, because "`<id>` is no longer running" also
+//! contains the id and the word. On
+//! 2026-12-03 a session reported branches "ready" while its only running shell
+//! was a merge queue that had merged none of them; the owner could not tell
+//! working from waiting. Shells count, and monitors that run a command; a
+//! monitor without one (Claude Code's own artifact connection) does not. A final
+//! message absent from the input lets the session stop, like every other doubt
+//! below. Claude Code ends a turn after eight blocks in a row with no tool
+//! call; one compliant message clears this block, so that cap is left alone.
+//!
 //! Claude Code's own /goal is a session Stop hook, so it refuses to run under
 //! the managed-only hook policy (ai/hooks/default.nix). This is its managed
 //! replacement. It is inert unless a goal was armed for the exact session that
@@ -144,14 +157,88 @@ fn block_line(goal: &Goal, count: i64) -> Option<String> {
             utc(goal.deadline)
         );
         let line = json!({"decision": "block", "reason": reason}).to_string();
-        // Measure the line as the supervisor forwards it: Python's json.dumps
-        // writes each non-ASCII character as \uXXXX (a surrogate pair above
-        // U+FFFF), so an em dash costs 6 bytes there, not 3.
-        let forwarded: usize = line.chars().map(|c| if c.is_ascii() { 1 } else { 6 * c.len_utf16() }).sum();
-        if forwarded <= MAX_OUTPUT {
+        if forwarded_len(&line) <= MAX_OUTPUT {
             return Some(line);
         }
         keep -= 20;
+    }
+    None
+}
+
+/// Shorten to at most `limit` characters on one line.
+fn clip(text: &str, limit: usize) -> String {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.chars().count() <= limit {
+        return text;
+    }
+    text.chars().take(limit.saturating_sub(1)).collect::<String>().trim_end().to_string() + "…"
+}
+
+fn forwarded_len(line: &str) -> usize {
+    // Measure the line as the supervisor forwards it: Python's json.dumps
+    // writes each non-ASCII character as \uXXXX (a surrogate pair above
+    // U+FFFF), so an em dash costs 6 bytes there, not 3.
+    line.chars().map(|c| if c.is_ascii() { 1 } else { 6 * c.len_utf16() }).sum()
+}
+
+/// A block when a background shell is still running and the final message
+/// does not say `<id>: running` or `<id>: waiting` for it. None when every
+/// running shell is disclosed, none is running, or there is no final message.
+fn unnamed_tasks_line(event: &Value) -> Option<String> {
+    let message = event.get("last_assistant_message")?.as_str()?.to_lowercase();
+    let disclosed = |id: &str| {
+        let id = id.to_lowercase();
+        message.match_indices(&id).any(|(at, _)| {
+            let rest = message[at + id.len()..].trim_start_matches(['`', '*']);
+            let rest = rest.strip_prefix(':').unwrap_or("").trim_start();
+            rest.starts_with("running") || rest.starts_with("waiting")
+        })
+    };
+    let started_by_session = |task: &&Value| match task.get("type").and_then(Value::as_str) {
+        Some("shell") => true,
+        Some("monitor") => task.get("command").and_then(Value::as_str).is_some_and(|c| !c.trim().is_empty()),
+        _ => false,
+    };
+    let unnamed: Vec<(&str, &str)> = event
+        .get("background_tasks")
+        .and_then(Value::as_array)?
+        .iter()
+        .filter(started_by_session)
+        .filter_map(|task| {
+            let id = task.get("id")?.as_str()?.trim();
+            let description = task.get("description").and_then(Value::as_str).unwrap_or("");
+            (!id.is_empty() && !disclosed(id)).then_some((id, description))
+        })
+        .collect();
+    if unnamed.is_empty() {
+        return None;
+    }
+    let instruction = "Before ending the turn, write for each `<id>: running` or `<id>: waiting`, then \
+                       what it is, what it waits on right now and since when. Never call queued or \
+                       unmerged work done or ready. If it should not be running, stop it.";
+    // Each task with a shortened description, then ids only, then as many ids
+    // as fit: the whole line must stay one pipe write as forwarded.
+    for (described, shown) in [(true, unnamed.len()), (false, unnamed.len())]
+        .into_iter()
+        .chain((1..unnamed.len()).rev().map(|n| (false, n)))
+    {
+        let mut tasks: Vec<String> = unnamed[..shown]
+            .iter()
+            .map(|(id, description)| {
+                if described && !description.is_empty() { format!("{id} ({})", clip(description, 40)) } else { id.to_string() }
+            })
+            .collect();
+        if shown < unnamed.len() {
+            tasks.push(format!("and {} more", unnamed.len() - shown));
+        }
+        let reason = format!(
+            "Background shells still running that your final message does not disclose: {}. {instruction}",
+            tasks.join(", ")
+        );
+        let line = json!({"decision": "block", "reason": reason}).to_string();
+        if forwarded_len(&line) <= MAX_OUTPUT {
+            return Some(line);
+        }
     }
     None
 }
@@ -164,6 +251,15 @@ fn hook() -> Option<String> {
     if event.get("hook_event_name")?.as_str()? != "Stop" {
         return None;
     }
+    // The goal step runs first so an expired or capped goal is still disarmed;
+    // it never blocks while a background task is pending, so the two blocks
+    // cannot both apply.
+    let goal = goal_line(&event);
+    unnamed_tasks_line(&event).or(goal)
+}
+
+/// The armed goal's block, or None.
+fn goal_line(event: &Value) -> Option<String> {
     let directory = state_directory()?;
     let session = event.get("session_id")?.as_str()?;
     let path = goal_path(&directory, session)?;

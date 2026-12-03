@@ -176,3 +176,58 @@ fn cli_status_met_clear_and_log() {
     assert!(!run(&state, &["arm", "--hours", "1000"], "x", SESSION).status.success());
     assert!(!run(&state, &["status"], "", "").status.success());
 }
+
+/// 2026-12-03: a session called branches "ready" while its only running shell
+/// was a merge queue that had merged none of them. A running task the final
+/// message does not disclose by id blocks the stop; a line naming it with its
+/// waiting state lets the turn end. A false "finished" still blocks, and
+/// Claude Code's own ambient monitor never does.
+#[test]
+fn a_running_task_the_final_message_does_not_name_blocks_the_stop() {
+    let state = state();
+    let tasks = json!([{"id": "bp1522eyx", "type": "shell", "status": "running",
+                        "description": "Ship #1519 and the flattened branches"}]);
+    let output = stop_with(&state, SESSION, json!({"background_tasks": tasks,
+                                                    "last_assistant_message": "web-lib-2 is ready to ship."}));
+    let decision: Value = serde_json::from_str(&output).unwrap();
+    assert_eq!(decision["decision"], "block");
+    let reason = decision["reason"].as_str().unwrap();
+    assert!(reason.contains("bp1522eyx (Ship #1519 and the flattened branches)"), "{reason}");
+    let finished = "bp1522eyx finished; web-lib-2 is ready.";
+    let output = stop_with(&state, SESSION, json!({"background_tasks": tasks, "last_assistant_message": finished}));
+    assert_eq!(serde_json::from_str::<Value>(&output).unwrap()["decision"], "block");
+    for false_claim in ["bp1522eyx finished; ready.", "The queue (`bp1522eyx`) is no longer running; ready."] {
+        let output = stop_with(&state, SESSION, json!({"background_tasks": tasks, "last_assistant_message": false_claim}));
+        assert_eq!(serde_json::from_str::<Value>(&output).unwrap()["decision"], "block", "{false_claim}");
+    }
+    let named = "Merged: #1519.\n- `bp1522eyx`: waiting on #1519's CI since 09:43, the merge queue.";
+    assert_eq!(stop_with(&state, SESSION, json!({"background_tasks": tasks, "last_assistant_message": named})), "");
+    assert_eq!(stop_with(&state, SESSION, json!({"last_assistant_message": "done"})), "");
+    let ambient = json!([{"id": "m1", "type": "monitor", "status": "running", "description": "artifact presence"}]);
+    assert_eq!(stop_with(&state, SESSION, json!({"background_tasks": ambient, "last_assistant_message": "done"})), "");
+    let watch = json!([{"id": "m2", "type": "monitor", "status": "running", "command": "gh run watch 1"}]);
+    let output = stop_with(&state, SESSION, json!({"background_tasks": watch, "last_assistant_message": "done"}));
+    assert_eq!(serde_json::from_str::<Value>(&output).unwrap()["decision"], "block");
+}
+
+#[test]
+fn many_unnamed_tasks_still_fit_one_pipe_write_as_forwarded() {
+    let state = state();
+    let tasks: Vec<Value> = (0..40)
+        .map(|n| json!({"id": format!("task{n:04}"), "type": "shell", "description": "Läuft — “warten” → 😀 ".repeat(20)}))
+        .collect();
+    let output = stop_with(&state, SESSION, json!({"background_tasks": tasks, "last_assistant_message": ""}));
+    assert!(forwarded_len(&output) <= 512, "{}", forwarded_len(&output));
+    let reason = serde_json::from_str::<Value>(&output).unwrap()["reason"].as_str().unwrap().to_string();
+    assert!(reason.contains("task0000") && reason.contains("more"), "{reason}");
+}
+
+#[test]
+fn an_expired_goal_is_disarmed_even_when_a_running_shell_blocks() {
+    let state = armed("x");
+    edit(&state, "deadline", json!(0.0));
+    let tasks = json!([{"id": "b1", "type": "shell", "status": "running"}]);
+    let output = stop_with(&state, SESSION, json!({"background_tasks": tasks, "last_assistant_message": ""}));
+    assert_eq!(serde_json::from_str::<Value>(&output).unwrap()["decision"], "block");
+    assert!(!goal_file(&state).exists());
+}

@@ -730,33 +730,46 @@ let
   # Removed entries kept taking jobs after their agents were unloaded (2026-11-28, #311).
   retireCiRunnerVms = lib.mkIf supported (
     lib.hm.dag.entryBetween [ "reconcileCiRunnerVms" ] [ "setupLaunchAgents" ] ''
+      # Names are matched as newline-framed substrings, not with `grep <<<`:
+      # activation runs under Nix's bash, whose here-strings can block forever
+      # on a pipe it fills itself when macOS's pipe memory is short.
       retireCiRunnerVms() (
-        local state="$ci_runner_state" declared="$ci_runner_declared" machine running temporary status=0
+        local state="$ci_runner_state" declared="$ci_runner_declared" machine running temporary="" status=0
+        local -a removed=()
+        trap 'if [[ -n "$temporary" && -e "$temporary" ]]; then unlink "$temporary"; fi' EXIT
+        record() {
+          mkdir -p -- "''${state%/*}"
+          temporary=$(mktemp "$state.XXXXXX")
+          printf '%s' "$1" > "$temporary"
+          mv -fT -- "$temporary" "$state"
+          temporary=""
+        }
+
         if [[ -f "$state" ]]; then
           while IFS= read -r machine; do
             [[ "$machine" =~ ^${machineNamePattern}$ ]] || continue
-            if grep -Fxq -- "$machine" <<< "$declared"; then
-              continue
-            fi
-            if [[ ! -v running ]]; then
-              running=$(${orb} list --running --quiet) || {
-                echo "error: could not list running OrbStack machines" >&2
-                exit 1
-              }
-            fi
-            if grep -Fxq -- "$machine" <<< "$running" && ! ${orb} stop "$machine"; then
+            [[ $'\n'"$declared" == *$'\n'"$machine"$'\n'* ]] || removed+=("$machine")
+          done < "$state"
+        fi
+
+        if (( ''${#removed[@]} )); then
+          # Keep the removed names recorded beside the declared ones until each
+          # is stopped, so a failed stop leaves this activation's machines and
+          # the unstopped ones tracked for the next run.
+          record "$declared$(printf '%s\n' "''${removed[@]}")"$'\n'
+          running=$'\n'"$(${orb} list --running --quiet)"$'\n' || {
+            echo "error: could not list running OrbStack machines" >&2
+            exit 1
+          }
+          for machine in "''${removed[@]}"; do
+            if [[ "$running" == *$'\n'"$machine"$'\n'* ]] && ! ${orb} stop "$machine"; then
               echo "error: could not stop OrbStack machine $machine" >&2
               status=1
             fi
-          done < "$state"
+          done
+          [[ "$status" == 0 ]] || exit "$status"
         fi
-        [[ "$status" == 0 ]] || exit "$status"
-
-        mkdir -p -- "''${state%/*}"
-        temporary=$(mktemp "$state.XXXXXX")
-        trap 'if [[ -e "$temporary" ]]; then unlink "$temporary"; fi' EXIT
-        printf '%s' "$declared" > "$temporary"
-        mv -fT -- "$temporary" "$state"
+        record "$declared"
       )
 
       ci_runner_state="$HOME/.local/state/nix-config/ci-runner-vms"

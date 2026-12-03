@@ -621,7 +621,7 @@ def runs_script_string(command, scripts=None, commands=None, nesting=0):
         current = {"argv": [name], "lookup": fed, "direct": direct}
         if timed:
             current["timed"] = True
-        if name == "sleep" and True in wait_loops:
+        if name in ("sleep", "gsleep") and True in wait_loops:
             current["polling"] = True
         if name in ("for", "select"):
             loop = current
@@ -1395,8 +1395,11 @@ def wait_verdict(commands):
         prog, *args = record["argv"]
         if prog in ("tail", "gtail") and not record.get("timed"):
             for kind, i in walk(args, TAIL_VALUE_FLAGS):
+                # BSD tail also follows with a count in front: -100f, +1f.
                 if kind == "flag" and (args[i] == "--follow" or args[i].startswith("--follow=")
-                                       or re.match(r"-[A-Za-z]*[fF]", args[i])):
+                                       or re.match(r"-[0-9A-Za-z]*[fF]", args[i])):
+                    return UNBOUNDED_WAIT
+                if i == 0 and re.fullmatch(r"\+[0-9]*[bcl]?[fF]", args[i]):
                     return UNBOUNDED_WAIT
     return None
 

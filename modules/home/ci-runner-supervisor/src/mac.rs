@@ -12,13 +12,17 @@ use std::time::Duration;
 const POLL: Duration = Duration::from_secs(1);
 const FAILURE_BACKOFF: Duration = Duration::from_secs(60);
 const RUNNING: &[u8] = b"running";
-// A runner identity written by an earlier configuration or job.
-const IDENTITY: [&str; 5] = [
+// Files the listener reads from its root, which a job can write: an earlier
+// runner identity, and the dotenv and PATH files that Nix's runner package
+// loads over the inherited environment, including the JIT input itself.
+const STALE: [&str; 7] = [
     ".runner",
     ".credentials",
     ".credentials_rsaparams",
     ".runner_migrated",
     ".credentials_migrated",
+    ".env",
+    ".path",
 ];
 
 pub struct Slots {
@@ -37,34 +41,42 @@ impl Slots {
         }
     }
 
+    /// Slots are judged one by one in `status`, so one broken daemon cannot
+    /// hold up the others.
     pub fn ready(&self) -> Result<bool> {
-        for number in 1..=self.capacity {
-            let slot = self.slot(&number.to_string());
-            if !metadata(&slot.dir.join("state"))
-                .map_err(|error| slot.error(error))?
-                .is_some_and(|state| state.is_file())
-            {
-                return Ok(false);
-            }
-        }
         Ok(true)
     }
 
+    /// A slot whose daemon has never published a state, or whose state cannot
+    /// be read, counts as running, so nothing is started into it.
     pub fn status(&self) -> Result<BTreeMap<String, GuestSlot>> {
-        (1..=self.capacity)
+        Ok((1..=self.capacity)
             .map(|number| {
                 let number = number.to_string();
                 let slot = self.slot(&number);
-                let running = slot.running().map_err(|error| slot.error(error))?;
-                Ok((
+                let running =
+                    slot.available().and_then(
+                        |available| {
+                            if available {
+                                slot.running()
+                            } else {
+                                Ok(true)
+                            }
+                        },
+                    );
+                let running = running.unwrap_or_else(|error| {
+                    eprintln!("{}; leaving the slot alone", slot.error(error));
+                    true
+                });
+                (
                     number,
                     GuestSlot {
                         running,
                         present: running,
                     },
-                ))
+                )
             })
-            .collect()
+            .collect())
     }
 
     pub fn start(&self, number: &str, encoded: &str) -> Result<()> {
@@ -84,7 +96,12 @@ impl Slots {
             .open(slot.dir.join("stop"))
         {
             Ok(_) => Ok(()),
-            Err(error) if error.kind() == ErrorKind::AlreadyExists => Ok(()),
+            // No slot directory means no daemon to stop.
+            Err(error)
+                if matches!(error.kind(), ErrorKind::AlreadyExists | ErrorKind::NotFound) =>
+            {
+                Ok(())
+            }
             Err(error) => Err(slot.error(error)),
         }
     }
@@ -130,6 +147,11 @@ struct Slot {
 impl Slot {
     fn error(&self, error: io::Error) -> String {
         format!("{}: {error}", self.dir.display())
+    }
+
+    /// Whether the slot's daemon has started and published a state.
+    fn available(&self) -> io::Result<bool> {
+        Ok(metadata(&self.dir.join("state"))?.is_some())
     }
 
     fn running(&self) -> io::Result<bool> {
@@ -178,7 +200,7 @@ impl Slot {
         // (actions/runner v2.338.2 Runner.cs, "First try using migrated
         // settings"), so a leftover one would revive the old persistent
         // registration in place of this single-job runner.
-        for name in IDENTITY {
+        for name in STALE {
             unlink(&runner_root.join(name))?;
         }
         Ok(Some(encoded))
@@ -310,24 +332,27 @@ mod tests {
     }
 
     #[test]
-    fn status_and_readiness_include_all_capacity_slots() {
+    fn status_judges_each_slot_and_leaves_an_unstarted_daemon_alone() {
         let temp = TempDir::new();
-        let slots = temp.slots(3);
+        let slots = temp.slots(4);
         let idle = slots.slot("1");
         let pending = slots.slot("2");
         let running = slots.slot("3");
         idle.idle().unwrap();
         pending.idle().unwrap();
         slots.start("2", "pending config").unwrap();
-        assert!(!slots.ready().unwrap());
         fs::write(running.dir.join("state"), RUNNING).unwrap();
-        assert!(slots.ready().unwrap());
+        // Slot 4's daemon never published a state.
 
         let status = slots.status().unwrap();
-        assert_eq!(status.len(), 3);
+        assert_eq!(status.len(), 4);
         assert!(!status["1"].running && !status["1"].present);
         assert!(status["2"].running && status["2"].present);
         assert!(status["3"].running && status["3"].present);
+        assert!(status["4"].running, "nothing may be started into slot 4");
+        // Stopping a slot whose directory is gone is a no-op, not an error.
+        fs::remove_dir(slots.slot("4").dir).unwrap();
+        slots.stop("4").unwrap();
     }
 
     #[test]
@@ -376,7 +401,7 @@ mod tests {
         fs::create_dir(&runner).unwrap();
         fs::create_dir(&work).unwrap();
         fs::write(work.join("cache"), "cached").unwrap();
-        for name in IDENTITY {
+        for name in STALE {
             fs::write(runner.join(name), "old").unwrap();
         }
         link_work_dir(&runner, &work).unwrap();
@@ -391,7 +416,7 @@ mod tests {
         assert_eq!(slot.take_jit(&runner).unwrap().as_deref(), Some("config"));
         assert!(!slot.dir.join("jit").exists());
         assert_eq!(fs::read(slot.dir.join("state")).unwrap(), b"running");
-        for name in IDENTITY {
+        for name in STALE {
             assert!(!runner.join(name).exists(), "{name} survived");
         }
         assert_eq!(

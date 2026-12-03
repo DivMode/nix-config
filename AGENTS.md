@@ -96,7 +96,11 @@ today and is intentionally structured to add NixOS servers later.
   needed — that script exists precisely so an agent can activate. Do not
   assemble a `darwin-rebuild switch` command line by hand.
 - Activate and verify BEFORE committing, not after. `nix build` proves a
-  configuration evaluates, not that it works.
+  configuration evaluates, not that it works. The exception is a change whose
+  activation writes outside this Mac, such as deleting or registering
+  something through a provider's API: get the independent review first,
+  because there activation is the irreversible step. On 2026-12-03 an
+  unreviewed branch's activation deleted GitHub runner registrations.
 - A change is not finished at activation. Verify the observable behaviour the
   change was for, and prefer the application's own source or stored state over
   assuming the setting means what its name suggests.

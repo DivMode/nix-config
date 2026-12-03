@@ -193,6 +193,7 @@ let
       agentName = "ci-runner-vm-${instance}";
       startName = "nix-config-${agentName}-start";
       supervisorAgentName = "ci-runner-supervisor-${instance}";
+      supervisorLog = "${config.home.homeDirectory}/Library/Logs/${supervisorAgentName}.log";
       checkArgs = [
         "--gh"
         (lib.getExe pkgs.gh)
@@ -282,8 +283,6 @@ let
           chown -R runner:runner "$dir"
           touch "$dir/.installed"
         fi
-
-        rm -f -- "$dir/register.sh"
 
         # Each runner's work directory is its own btrfs subvolume, so it has its
         # own tree root lock and its own fsync log. With 20 runners in one
@@ -674,6 +673,8 @@ let
             orb
             "--provision-stamp"
             provisionStamp
+            "--log"
+            supervisorLog
           ]
           ++ checkArgs
           ++ lib.concatMap (label: [
@@ -688,8 +689,11 @@ let
             PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
             HOME = config.home.homeDirectory;
           };
-          StandardOutPath = "${config.home.homeDirectory}/Library/Logs/${supervisorAgentName}.log";
-          StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/${supervisorAgentName}.log";
+          # The supervisor opens supervisorLog itself for each line, so newsyslog
+          # can rotate it (modules/darwin/log-rotation.nix). launchd keeps this
+          # copy open only for what bypasses that: a panic, say.
+          StandardOutPath = supervisorLog;
+          StandardErrorPath = supervisorLog;
         };
       };
       checkCommand = lib.escapeShellArgs (

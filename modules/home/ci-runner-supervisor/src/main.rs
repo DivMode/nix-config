@@ -4,12 +4,13 @@ use planner::{desired_slot, owned_name, positive_integer, Action, GuestSlot, Reg
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
-use std::fs::File;
+use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::{Command, ExitCode, Stdio};
+use std::sync::OnceLock;
 use std::thread::sleep;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const POLL: Duration = Duration::from_secs(5);
 const BACKOFF: Duration = Duration::from_secs(60);
@@ -19,6 +20,63 @@ const COMMAND_TIMEOUT: Duration = Duration::from_secs(120);
 const SLOT_HELPER: &str = "/usr/local/sbin/ci-runner-slot";
 
 type Result<T> = std::result::Result<T, String>;
+
+/// The file `run --log` names.
+static LOG: OnceLock<PathBuf> = OnceLock::new();
+
+macro_rules! log {
+    ($($arg:tt)*) => {
+        write_log(&format!($($arg)*))
+    };
+}
+
+/// Appends one line, prefixed with the UTC time (launchd adds none), to the
+/// `--log` file. The file is opened for each line: newsyslog renames it to
+/// rotate it, and a file kept open would follow the rename, so a supervisor
+/// that never restarts would grow the rotated copy without bound. Without
+/// `--log`, or when the file cannot be written, the line goes to stderr.
+fn write_log(message: &str) {
+    let line = format!("{} {message}\n", utc(SystemTime::now()));
+    let written = LOG.get().is_some_and(|path| {
+        OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .and_then(|mut file| file.write_all(line.as_bytes()))
+            .is_ok()
+    });
+    if !written {
+        eprint!("{line}");
+    }
+}
+
+/// `YYYY-MM-DDTHH:MM:SSZ`, by Howard Hinnant's days-to-civil algorithm, so
+/// the supervisor needs no date crate.
+fn utc(time: SystemTime) -> String {
+    let seconds = time
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    let (days, second) = (seconds / 86_400, seconds % 86_400);
+    let shifted = days + 719_468;
+    let (era, day_of_era) = (shifted / 146_097, shifted % 146_097);
+    let year_of_era =
+        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_index = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_index + 2) / 5 + 1;
+    let month = if month_index < 10 {
+        month_index + 3
+    } else {
+        month_index - 9
+    };
+    let year = era * 400 + year_of_era + u64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        second / 3_600,
+        second % 3_600 / 60,
+        second % 60
+    )
+}
 
 fn output(
     command: &mut Command,
@@ -296,7 +354,7 @@ impl Supervisor {
             .map_err(|error| format!("read random runner suffix: {error}"))?;
         let nonce = u32::from_be_bytes(nonce);
         let name = format!("{}-{slot}-jit{nonce:08x}", self.github.name);
-        println!("starting slot {slot} as {name}");
+        log!("starting slot {slot} as {name}");
         let jit = self.github.generate(&name, &self.labels)?;
         // OrbStack can fail to acknowledge a start the guest already accepted.
         self.guest
@@ -340,7 +398,7 @@ impl Supervisor {
         for action in planner::plan(self.count, &registrations, &slots) {
             let result = match action {
                 Action::Stop(slot) => {
-                    println!("stopping slot {slot}");
+                    log!("stopping slot {slot}");
                     self.guest
                         .slot_command(&["stop", slot])
                         .and_then(|mut command| {
@@ -348,12 +406,12 @@ impl Supervisor {
                         })
                 }
                 Action::Delete(id) => {
-                    println!("deleting runner {id}");
+                    log!("deleting runner {id}");
                     self.github.delete(id)
                 }
                 Action::Start(slot) => self.start(&slot.to_string()),
                 Action::RemoveDir(slot) => {
-                    println!("removing surplus slot {slot}");
+                    log!("removing surplus slot {slot}");
                     self.guest
                         .slot_command(&["remove", slot, &self.count.to_string()])
                         .and_then(|mut command| {
@@ -362,7 +420,7 @@ impl Supervisor {
                 }
             };
             if let Err(error) = result {
-                eprintln!("{}: {error}", self.guest.instance);
+                log!("{}: {error}", self.guest.instance);
                 failed += 1;
             }
         }
@@ -378,7 +436,7 @@ impl Supervisor {
             let delay = match self.reconcile(&mut last_list) {
                 Ok(()) => POLL,
                 Err(error) => {
-                    eprintln!("{}: {error}; retrying in 60 seconds", self.guest.instance);
+                    log!("{}: {error}; retrying in 60 seconds", self.guest.instance);
                     BACKOFF
                 }
             };
@@ -431,7 +489,7 @@ fn main_result() -> Result<()> {
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--gh" | "--repository" | "--name" | "--runners" => {}
-            "--instance" | "--orb" | "--label" | "--provision-stamp" if run => {}
+            "--instance" | "--orb" | "--label" | "--provision-stamp" | "--log" if run => {}
             _ => return Err(format!("unexpected argument {arg}")),
         }
         let value = args
@@ -444,6 +502,7 @@ fn main_result() -> Result<()> {
             return Err(format!("{arg} was supplied more than once"));
         }
     }
+    let log = options.remove("--log");
     let mut take = |arg| options.remove(arg).ok_or_else(|| format!("missing {arg}"));
     let github = GitHub {
         gh: PathBuf::from(take("--gh")?),
@@ -458,6 +517,9 @@ fn main_result() -> Result<()> {
         .ok_or_else(|| "--runners must be a positive integer".to_owned())?;
     if !run {
         return check(&github, total);
+    }
+    if let Some(log) = log {
+        LOG.get_or_init(|| PathBuf::from(log));
     }
     Supervisor {
         github,
@@ -485,6 +547,18 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn log_time_is_utc_across_leap_days() {
+        for (seconds, expected) in [
+            (0, "1970-01-01T00:00:00Z"),
+            (951_782_400, "2000-02-29T00:00:00Z"),
+            (1_709_164_800, "2024-02-29T00:00:00Z"),
+            (1_796_342_399, "2026-12-03T23:59:59Z"),
+        ] {
+            assert_eq!(utc(UNIX_EPOCH + Duration::from_secs(seconds)), expected);
+        }
+    }
 
     #[test]
     fn deactivating_slot_is_not_refilled_until_inactive() {

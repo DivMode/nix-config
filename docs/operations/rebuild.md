@@ -111,17 +111,19 @@ also reconciles before registering its runners. Count changes
 leave the start script and launchd plist unchanged. Additional units
 are enabled for subsequent boots.
 
-Reducing the count stops and disables surplus runner units and prints each
-actual registered name from its guest `.runner` file, for example
-`warning: remove runner ci-repo-a-3 from owner/repo-a; it exceeds the declared runner count`.
-Remove those names from that repository's GitHub Actions runners. This
-deliberately reports removal rather than deleting GitHub registrations:
-credentials and directories are retained, and no additional deletion token
-or API permission is required. The warnings repeat while the retired guest
-registration files remain. Lowering the count stops surplus units immediately,
-so reduce it when those runners have finished their jobs. Reconciliation also
-runs when the count is explicitly one or omitted, covering reductions back
-to the default without changing the original single-runner generated files.
+Reducing the count stops and disables surplus runner units during activation.
+The registration step that follows then retires them with the owner's `gh`
+login: for each surplus directory it reads the registration's id and
+repository from the guest `.runner` file. It deletes that registration from
+GitHub while GitHub lists it as offline, then removes the unit and
+`/opt/actions-runner-N` from the guest, for example
+`removed surplus runner ci-repo-a-3 from owner/repo-a`. A runner GitHub still
+lists as online, or one that could not be removed, is reported as a warning
+and retried on the next rebuild; it does not fail the rebuild. Lowering the
+count stops surplus units immediately, so reduce it when those runners have
+finished their jobs. Reconciliation also runs when the count is explicitly one
+or omitted, covering reductions back to the default without changing the
+original single-runner generated files.
 
 Do not hand-assemble the underlying command. It is recorded here only so the
 script's final step is reviewable:

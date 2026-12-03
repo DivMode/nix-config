@@ -299,18 +299,14 @@ let
         flock 9
         ${lib.concatMapStrings provisionRunner (builtins.tail runners)}
 
-        # Keep retired credentials intact, but stop surplus processes. Report
-        # the actual registered name from .runner, including renamed runners.
-        repository=${lib.escapeShellArg cfg.repository}
+        # Stop surplus runners. Their GitHub registrations and directories are
+        # retired afterwards by retireSurplus, which runs from the registration
+        # step with the owner's gh login, as registration does.
         for directory in /opt/actions-runner-[0-9]*; do
           [ -d "$directory" ] || continue
           index="''${directory##*/actions-runner-}"
           [[ "$index" =~ ^[1-9][0-9]*$ ]] || continue
           [ "$index" -gt ${toString runnerCount} ] || continue
-          if [ -f "$directory/.runner" ]; then
-            retired_name=$(jq -er '.agentName | select(type == "string" and length > 0)' "$directory/.runner")
-            echo "warning: remove runner $retired_name from $repository; it exceeds the declared runner count" >&2
-          fi
           unit="github-runner-$index.service"
           if systemctl cat "$unit" >/dev/null 2>&1; then
             systemctl disable --now "$unit"
@@ -338,6 +334,117 @@ let
         '';
       };
       reconcileCommand = "${reconcile}/bin/nix-config-${agentName}-reconcile";
+
+      # Lowering `runners` must also take the surplus runners off GitHub, or
+      # they stay listed offline and keep their directories (and the work
+      # directories' caches) in the guest. After the count went from 20 to 12
+      # on 2026-11-28, eight such registrations and 23 GB stayed behind for days.
+      # Each surplus directory names its own registration: .runner's agentId is
+      # GitHub's runner id, and gitHubUrl its repository. Prints one line per
+      # directory: index, then agentId and gitHubUrl when it is registered.
+      listSurplusGuest = pkgs.writeText "${instance}-list-surplus-runners.sh" ''
+        #!/bin/bash
+        set -euo pipefail
+        for directory in /opt/actions-runner-[0-9]*; do
+          [ -d "$directory" ] || continue
+          index="''${directory##*/actions-runner-}"
+          [[ "$index" =~ ^[1-9][0-9]*$ ]] || continue
+          [ "$index" -gt ${toString runnerCount} ] || continue
+          if [ -f "$directory/.runner" ]; then
+            jq -er --arg index "$index" '
+              if (.agentId | type) == "number" and (.gitHubUrl | type) == "string"
+              then [$index, (.agentId | tostring), .gitHubUrl] | @tsv
+              else error("\(input_filename) lacks agentId or gitHubUrl") end
+            ' "$directory/.runner"
+          else
+            echo "$index"
+          fi
+        done
+      '';
+      # Removes one surplus runner from the guest, by index, once GitHub no
+      # longer lists its registration.
+      removeSurplusGuest = pkgs.writeText "${instance}-remove-surplus-runner.sh" ''
+        #!/bin/bash
+        set -euo pipefail
+        index="$1"
+        if ! [[ "$index" =~ ^[1-9][0-9]*$ ]] || [ "$index" -le ${toString runnerCount} ]; then
+          echo "error: runner $index is not surplus" >&2
+          exit 1
+        fi
+        exec 9>/run/ci-runner-reconcile.lock
+        flock 9
+        unit="github-runner-$index.service"
+        if systemctl cat "$unit" >/dev/null 2>&1; then
+          systemctl disable --now "$unit"
+        fi
+        if [ -e "/etc/systemd/system/$unit" ]; then
+          rm "/etc/systemd/system/$unit"
+          systemctl daemon-reload
+        fi
+        directory="/opt/actions-runner-$index"
+        if [ -e "$directory" ]; then
+          rm -r "$directory"
+        fi
+      '';
+      retireSurplus = pkgs.writeShellApplication {
+        name = "nix-config-${agentName}-retire";
+        runtimeInputs = [ pkgs.jq ];
+        text = ''
+          # Runs after reconciliation has stopped the surplus units. A runner
+          # GitHub still lists as online is left alone until a later run; a
+          # registration is deleted only while GitHub lists it offline.
+          ${guestSetup}
+          surplus=$(in_running_guest sudo bash < ${listSurplusGuest}) || {
+            echo "error: could not list the surplus runners in VM ${instance}" >&2
+            exit 1
+          }
+          status=0
+          declare -A listed=()
+          while IFS=$'\t' read -r -u 3 index id url; do
+            [ -n "$index" ] || continue
+            if [ -n "$id" ]; then
+              repository="''${url#https://github.com/}"
+              if [ "$repository" = "$url" ]; then
+                echo "error: surplus runner $index in VM ${instance} is registered at $url, not on github.com" >&2
+                status=1
+                continue
+              fi
+              if [ -z "''${listed[$repository]+set}" ]; then
+                if ! listed[$repository]=$(gh api --paginate "repos/$repository/actions/runners" \
+                  --jq '.runners[] | [(.id | tostring), .name, .status] | @tsv'); then
+                  echo "error: could not list the runners of $repository (is gh logged in?)" >&2
+                  unset 'listed[$repository]'
+                  status=1
+                  continue
+                fi
+              fi
+              registration=$(awk -F '\t' -v id="$id" '$1 == id' <<< "''${listed[$repository]}")
+              if [ -n "$registration" ]; then
+                IFS=$'\t' read -r _ name state <<< "$registration"
+                if [ "$state" != offline ]; then
+                  echo "warning: surplus runner $name is $state on $repository; it is retired on a later run" >&2
+                  status=1
+                  continue
+                fi
+                if ! gh api --method DELETE "repos/$repository/actions/runners/$id" >/dev/null; then
+                  echo "error: could not remove runner $name from $repository" >&2
+                  status=1
+                  continue
+                fi
+                echo "removed surplus runner $name from $repository"
+              fi
+            fi
+            if ! in_running_guest sudo bash -s -- "$index" < ${removeSurplusGuest}; then
+              echo "error: could not remove surplus runner $index from VM ${instance}" >&2
+              status=1
+              continue
+            fi
+            echo "removed surplus runner $index from VM ${instance}"
+          done 3<<< "$surplus"
+          exit "$status"
+        '';
+      };
+      retireCommand = "${retireSurplus}/bin/nix-config-${agentName}-retire";
 
       cpus = toString (lib.toIntBase10 (toString (cfg.cpus or 0)));
       memoryMiB =
@@ -663,6 +770,7 @@ let
         start
         agentName
         reconcileCommand
+        retireCommand
         ;
       runnerNames = map (runner: runner.name) runners;
       agent = {
@@ -694,6 +802,11 @@ let
           else
             echo ${lib.escapeShellArg "error: registration failed for VM ${instance}"} >&2
             status=1
+          fi
+          # Surplus runners are already stopped; one left registered is reported
+          # here and retried on the next rebuild, without failing this one.
+          if ! ${vm.retireCommand}; then
+            echo ${lib.escapeShellArg "warning: surplus runners in VM ${instance} are not all retired (see above)"} >&2
           fi
         '') vms
       )}

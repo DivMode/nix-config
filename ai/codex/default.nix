@@ -1,5 +1,6 @@
 { pkgs }:
 let
+  shell = import ../../lib/shell.nix { inherit pkgs; };
   python = pkgs.python3.withPackages (pythonPackages: [ pythonPackages.tomlkit ]);
 
   managedPreferences = {
@@ -68,7 +69,7 @@ let
     (pkgs.formats.toml { }).generate "codex-managed-preferences.toml"
       managedPreferences;
 
-  merger = pkgs.writeShellApplication {
+  merger = shell.writeShellApplication {
     name = "merge-codex-config";
     runtimeInputs = [ python ];
     text = ''

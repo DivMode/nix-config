@@ -5,6 +5,7 @@
   ...
 }:
 let
+  shell = import ../../lib/shell.nix { inherit pkgs; };
   # The two privileged daemons. Both are ON-DEMAND mach services — no
   # RunAtLoad, no StartInterval, no watch paths — so neither initiates
   # anything. They are the root-level install path the updater calls into.
@@ -13,7 +14,7 @@ let
     "com.adobe.ARMDC.SMJobBlessHelper"
   ];
 
-  disableArm = pkgs.writeShellApplication {
+  disableArm = shell.writeShellApplication {
     name = "disable-adobe-arm-updater";
     text = ''
       uid=$(/usr/bin/id -u -- ${lib.escapeShellArg local.user})

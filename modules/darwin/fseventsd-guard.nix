@@ -1,5 +1,6 @@
 { pkgs, ... }:
 let
+  shell = import ../../lib/shell.nix { inherit pkgs; };
   # macOS 27.0 and 27.0.1 fseventsd runs away on agent-heavy Macs: after heavy
   # file churn it pins one core for days and its heap ("Malloc Small") grows
   # without bound. On this Mac (macOS 27.0.1, 26A434) it went from 18 MB on
@@ -51,7 +52,7 @@ let
     }
   '';
 
-  guard = pkgs.writeShellScript "fseventsd-guard" ''
+  guard = shell.writeShellScript "fseventsd-guard" ''
     ${common}
     warn_mb=''${FSEVENTSD_GUARD_WARN_MB:-512}
     restart_mb=''${FSEVENTSD_GUARD_RESTART_MB:-2048}
@@ -190,7 +191,7 @@ let
     fi
   '';
 
-  evidence = pkgs.writeShellScript "fseventsd-guard-evidence" ''
+  evidence = shell.writeShellScript "fseventsd-guard-evidence" ''
     ${common}
     keep_evidence=30
     max_evidence_mb=2048

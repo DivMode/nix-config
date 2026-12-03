@@ -9,6 +9,7 @@
   ...
 }:
 let
+  shell = import ../../lib/shell.nix { inherit pkgs; };
   # `python3` and `python` on PATH. uv owns Python interpreters (see
   # development.md, "Runtime ownership"), but nothing put one on PATH, so bare `python3` fell
   # through to macOS's /usr/bin/python3 — 3.9.6, which broke a tool needing
@@ -32,7 +33,7 @@ let
   # UV_PYTHON_PREFERENCE or UV_NO_MANAGED_PYTHON (exit 2, measured), so those
   # are cleared for the launcher's own lookups only. The interpreter it execs
   # keeps the caller's environment.
-  pythonLauncher = pkgs.writeShellApplication {
+  pythonLauncher = shell.writeShellApplication {
     name = "python3";
     text = ''
       uv() {
@@ -55,7 +56,7 @@ let
   # marks its interpreters EXTERNALLY-MANAGED, so `pip3 install` now refuses
   # loudly ("This Python installation is managed by uv", measured) and points
   # at a venv or `uv run --with`.
-  pipLauncher = pkgs.writeShellApplication {
+  pipLauncher = shell.writeShellApplication {
     name = "pip3";
     text = ''exec ${lib.getExe pythonLauncher} -m pip "$@"'';
   };

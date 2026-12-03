@@ -7,6 +7,7 @@
   ...
 }:
 let
+  shell = import ../../lib/shell.nix { inherit pkgs; };
   ccstatusline = import ../home/ai/ccstatusline.nix { inherit inputs lib pkgs; };
   hooks = import ai.hooks {
     inherit pkgs;
@@ -30,11 +31,11 @@ let
   # only the contract's validated output, with a same-directory atomic rename
   # and Chrome's receipt/collision guard. No reconciler: unlike Chrome's
   # /Library/Managed Preferences, macOS does not wipe this directory at boot.
-  installPolicy = pkgs.writeShellApplication {
+  installPolicy = shell.writeShellApplication {
     name = "install-managed-agent-hooks";
     derivationArgs.postCheck = ''
       ${lib.getExe pkgs.python3} ${./agent-hooks-policy-test.py} \
-        "$target" ${hooks.managed}/managed-settings.json ${lib.getExe pkgs.bash}
+        "$target" ${hooks.managed}/managed-settings.json ${lib.getExe shell.bash}
     '';
     text = ''
       policyDirectory=${lib.escapeShellArg policyDirectory}

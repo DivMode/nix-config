@@ -4,6 +4,7 @@
   ...
 }:
 let
+  shell = import ../../lib/shell.nix { inherit pkgs; };
   # Applications that must be running after every login, by bundle id and
   # path. Their own "Start at login" switches are SMAppService registrations,
   # which no configuration can declare, so on a new home directory they are
@@ -22,7 +23,7 @@ let
   # the previous agent on 2026-08-13, which ran the binary directly. The
   # `lsappinfo` check skips apps that are already up, so a running app is not
   # even sent a reopen event that could bring its window forward.
-  startApps = pkgs.writeShellScript "start-login-apps" (
+  startApps = shell.writeShellScript "start-login-apps" (
     lib.concatStrings (
       lib.mapAttrsToList (id: path: ''
         if [ -z "$(/usr/bin/lsappinfo find bundleid=${id})" ] && [ -d ${lib.escapeShellArg path} ]; then

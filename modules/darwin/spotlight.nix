@@ -1,6 +1,7 @@
 { pkgs, ... }:
 let
-  disableExternalSpotlight = pkgs.writeShellScript "disable-external-spotlight" ''
+  shell = import ../../lib/shell.nix { inherit pkgs; };
+  disableExternalSpotlight = shell.writeShellScript "disable-external-spotlight" ''
     shopt -s nullglob
     failures=0
 

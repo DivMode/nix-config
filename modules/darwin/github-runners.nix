@@ -6,6 +6,7 @@
   ...
 }:
 let
+  shell = import ../../lib/shell.nix { inherit pkgs; };
   inherit (lib) escapeShellArg getExe getExe';
 
   # Self-hosted GitHub Actions runners for one private repository, declared in
@@ -134,8 +135,8 @@ lib.mkIf (cfg != null) {
       # The pinned module's minimal PATH for actions/checkout, plus the
       # macOS tools jobs already use (curl, unzip, security, xcrun).
       path =
-        (with pkgs; [
-          bash
+        [ shell.bashInteractive ]
+        ++ (with pkgs; [
           coreutils
           git
           gnutar

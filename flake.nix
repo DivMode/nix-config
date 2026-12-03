@@ -298,6 +298,38 @@
                 touch "$out"
               '';
             agent-instructions = (import ./ai/instructions { pkgs = nixpkgs.legacyPackages.${system}; }).tests;
+            heredoc-safe-bash =
+              let
+                pkgs = nixpkgs.legacyPackages.${system};
+                shell = import ./lib/shell.nix { inherit pkgs; };
+                checkPipe = shell.writeShellScript "check-heredoc-pipe" ''
+                  # A here-string appends one newline to the payload.
+                  printf -v short '%0511d' 0
+                  if ! [ -p /dev/stdin ] <<< "$short"; then
+                    echo '512-byte here-string should use a pipe' >&2
+                    exit 1
+                  fi
+                  if [ -p /dev/stdin ] <<< "''${short}0"; then
+                    echo '513-byte here-string should use a file' >&2
+                    exit 1
+                  fi
+                  printf '%s\n' '512 bytes: pipe' '513 bytes: file'
+                '';
+              in
+              pkgs.runCommand "heredoc-safe-bash" { } ''
+                cd ${./.}
+                grep -rnE --include='*.nix' '\bpkgs\.(writeShellApplication|writeShellScript(Bin)?|runtimeShell|bash(NonInteractive|Interactive)?)\b' . > "$TMPDIR/shell-uses" \
+                  || [ "$?" -eq 1 ]
+                # The two bare Bash inputs only run tests in their build sandboxes.
+                grep -vE '^\./(lib/shell\.nix:|((flake|modules/home/command-governor-settings)\.nix):[0-9]+:[[:blank:]]+pkgs\.bash$)' \
+                  "$TMPDIR/shell-uses" > "$TMPDIR/runtime-shell-uses" || [ "$?" -eq 1 ]
+                if [ -s "$TMPDIR/runtime-shell-uses" ]; then
+                  cat "$TMPDIR/runtime-shell-uses" >&2
+                  echo 'Use lib/shell.nix so runtime Bash cannot block on its own here-document pipe.' >&2
+                  exit 1
+                fi
+                ${checkPipe} > "$out"
+              '';
             codex-journal =
               let
                 pkgs = nixpkgs.legacyPackages.${system};
@@ -373,6 +405,7 @@
             ${if nixpkgs.lib.hasSuffix "-darwin" system then "agent-kill-guard" else null} =
               let
                 pkgs = nixpkgs.legacyPackages.${system};
+                shell = import ./lib/shell.nix { inherit pkgs; };
               in
               pkgs.runCommand "agent-kill-guard-tests" { nativeBuildInputs = [ pkgs.ps ]; } ''
                 names="$(${pkgs.python3}/bin/python3 -c '
@@ -385,7 +418,7 @@
                 # nix-darwin's /etc/zshenv replaces PATH unless this is set,
                 # and the zsh runs would then find /bin/ps again.
                 export __NIX_DARWIN_SET_ENVIRONMENT_DONE=1
-                for shell in ${pkgs.bash}/bin/bash ${pkgs.zsh}/bin/zsh /bin/bash /bin/zsh; do
+                for shell in ${pkgs.lib.getExe shell.bashInteractive} ${pkgs.zsh}/bin/zsh /bin/bash /bin/zsh; do
                   echo "kill-guard tests in $shell"
                   "$shell" ${ai.shellGuard.killGuardTest} ${ai.shellGuard.killGuard} "$names" \
                     ${nixpkgs.lib.escapeShellArg ai.shellGuard.environment."BASH_FUNC_kill%%"} \

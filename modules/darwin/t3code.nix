@@ -5,6 +5,7 @@
   ...
 }:
 let
+  shell = import ../../lib/shell.nix { inherit pkgs; };
   # T3 Code (the `t3-code` cask in ./homebrew.nix) is the control plane for
   # the lead-agent setup: one thread hands work to Claude, Codex and
   # Antigravity threads in their own worktrees (`delegate_task`), scheduled
@@ -70,7 +71,7 @@ let
 
   # Install only bytes this repository wrote. A policy that someone else put
   # there (no receipt, or bytes the receipt does not match) stops activation.
-  installPolicy = pkgs.writeShellApplication {
+  installPolicy = shell.writeShellApplication {
     name = "install-t3code-policy";
     text = ''
       directory=${lib.escapeShellArg directory}

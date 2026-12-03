@@ -6,6 +6,7 @@
   ...
 }:
 let
+  shell = import ../../lib/shell.nix { inherit pkgs; };
   inherit (lib)
     attrNames
     filterAttrs
@@ -124,7 +125,7 @@ let
   # pi.dev's `pi`; Prime's own package installs only `prime-agent`, and nothing
   # else on this machine provides bin/pi. Installing upstream pi later would
   # collide here, on purpose and visibly.
-  primeAgentWrapper = pkgs.writeShellApplication {
+  primeAgentWrapper = shell.writeShellApplication {
     name = "prime-agent";
     runtimeInputs = [ pkgs.nodejs ];
     text = ''
@@ -203,7 +204,7 @@ in
     # location requires, and fails the activation if the file is gone or holds a
     # package spelling it cannot resolve.
     home.activation.installPrimeAgentSettings = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      run ${pkgs.runtimeShell} ${settings.writer} \
+      run ${lib.getExe shell.bash} ${settings.writer} \
         ${lib.getExe pkgs.jq} ${lib.escapeShellArg (toString checkout)} "$HOME/${agentDir}"
     '';
   };

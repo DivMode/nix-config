@@ -1,6 +1,7 @@
 { lib, pkgs, ... }:
 let
   shell = import ../../lib/shell.nix { inherit pkgs; };
+  revision = builtins.getEnv "NIX_CONFIG_REVISION";
 in
 {
   imports = [
@@ -45,6 +46,17 @@ in
   environment.etc."zshrc".knownSha256Hashes = [
     "cf0f7b7775b4c058d6085d9e7e57d58c307ca43730f8e4d921a9ef4e530e7e16" # macOS 26+
   ];
+
+  # rebuild.sh supplies this because path: flakes have no Git revision metadata.
+  system.configurationRevision = if revision == "" then null else revision;
+
+  environment.etc."nix-config/source.json" = lib.mkIf (lib.hasSuffix "-dirty" revision) {
+    text = builtins.toJSON {
+      inherit revision;
+      tree = builtins.getEnv "NIX_CONFIG_REVISION_TREE";
+      checkout = builtins.getEnv "NIX_CONFIG_REVISION_CHECKOUT";
+    };
+  };
 
   # Bump only after reviewing nix-darwin release notes. This is not macOS's version.
   system.stateVersion = 6;

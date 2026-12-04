@@ -1,7 +1,7 @@
 # The Stream Deck MK.2, as BareDeck draws it (modules/home/baredeck.nix runs
-# it). This file is the deck: change it here, or open it in
-# BareDeck (`baredeck --config modules/home/baredeck.toml` from this
-# checkout), then rebuild.
+# it). This file is the deck: change it here or in BareDeck, which edits it
+# through ~/.config/baredeck/deck.toml. The running deck shows each save at
+# once; start_at_login and token_file take effect at the next rebuild.
 
 # T3 Code desktop serves on 3773 by default (apps/desktop/src/app/DesktopApp.ts).
 origin = "http://127.0.0.1:3773"

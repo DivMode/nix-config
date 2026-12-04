@@ -8,13 +8,17 @@
 # own CLI and writes, mode 0600, where the deck config points; the token never
 # enters the Nix store or an argument list.
 #
-# The deck is the commented baredeck.toml beside this module. Opening BareDeck
-# (installed here as BareDeck.app) shows and edits it; a rebuild applies the
-# change.
+# The deck is the commented baredeck.toml beside this module, in this checkout.
+# ~/.config/baredeck/deck.toml links to it, so opening BareDeck (installed here
+# as BareDeck.app) edits it in place and the running deck shows every save at
+# once. A save is an ordinary change to this repository: commit it like any
+# other. start_at_login and token_file are read when Nix evaluates, so they
+# take effect at the next rebuild.
 {
   config,
   inputs,
   lib,
+  local,
   pkgs,
   ...
 }:
@@ -68,10 +72,16 @@ let
   ];
 
   # The deck itself, layout, brightness and start at login, is the
-  # commented baredeck.toml beside this module, which opening BareDeck also
-  # edits. The agent runs that file as it is.
-  deckConfig = ./baredeck.toml;
-  deck = builtins.fromTOML (builtins.readFile deckConfig);
+  # commented baredeck.toml beside this module. Nix reads it here for
+  # start_at_login and token_file; the deck and the app read the checkout's
+  # copy through ~/.config/baredeck/deck.toml, which links to it.
+  deck = builtins.fromTOML (builtins.readFile ./baredeck.toml);
+  checkoutDeck =
+    assert lib.assertMsg (
+      local.projects ? nixconfig
+    ) "baredeck: local.nix must set projects.nixconfig, the checkout the deck file links to";
+    "${local.projects.nixconfig}/modules/home/baredeck.toml";
+  deckLink = "${config.xdg.configHome}/baredeck/deck.toml";
   jq = lib.getExe pkgs.jq;
 in
 {
@@ -79,10 +89,11 @@ in
   # where Spotlight and Launchpad find it.
   home.packages = [ baredeck ];
 
-  # The deck the app opens with no arguments. It is a link into the store, so
-  # the app shows it read-only and says it is managed elsewhere; change
-  # baredeck.toml in this repository instead.
-  xdg.configFile."baredeck/deck.toml".source = deckConfig;
+  # The deck the app opens with no arguments, and the one the agent runs: a
+  # link to baredeck.toml in the checkout rather than a store copy, so the app
+  # can save it and the deck reloads it on its own. While another branch is
+  # checked out there, the deck shows that branch's baredeck.toml.
+  xdg.configFile."baredeck/deck.toml".source = config.lib.file.mkOutOfStoreSymlink checkoutDeck;
 
   # baredeck exits when the deck is unplugged or T3 Code's socket reader
   # stops for good; launchd starts it again. While no deck is attached that
@@ -94,7 +105,7 @@ in
         program
         "run"
         "--config"
-        "${deckConfig}"
+        deckLink
       ];
       RunAtLoad = true;
       KeepAlive = true;

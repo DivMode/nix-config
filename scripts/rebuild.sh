@@ -84,14 +84,8 @@ if [[ -n "$worktree_status" ]]; then
 fi
 export NIX_CONFIG_REVISION="$revision"
 
-# Build and switch from one immutable copy of the checkout, taken right after
-# the revision was read: a branch switch or edit in this checkout during the
-# build cannot change what is activated, or leave the recorded revision
-# describing something else.
-source_snapshot="$(nix flake prefetch --json "path:${repository}" | jq -r .storePath)"
-
 echo "==> Building $host"
-nix build --no-link --impure "path:${source_snapshot}#darwinConfigurations.${host}.system"
+nix build --no-link --impure ".#darwinConfigurations.${host}.system"
 
 
 echo "==> Activating $host (password dialog will appear)"
@@ -123,7 +117,7 @@ echo "==> Activating $host (password dialog will appear)"
 /usr/bin/sudo -A \
   --preserve-env=NIX_CONFIG_LOCAL,NIX_CONFIG_REVISION,NIX_CONFIG_REVISION_TREE,NIX_CONFIG_REVISION_CHECKOUT,SUDO_ASKPASS \
   /run/current-system/sw/bin/darwin-rebuild switch --impure \
-  --flake "path:${source_snapshot}#${host}"
+  --flake "path:${repository}#${host}"
 
 # ── Keep the 1Password copy of local.nix current, through Connect ───────────
 # The host's local.nix (Connect host, item IDs, AWS profiles: everything a new

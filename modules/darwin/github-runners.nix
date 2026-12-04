@@ -206,6 +206,8 @@ lib.mkIf (cfg != null) {
             (toString capacity)
             "--work-root"
             workRoot
+            "--slot-launcher"
+            slotLauncherPath
             "--log"
             log
           ]

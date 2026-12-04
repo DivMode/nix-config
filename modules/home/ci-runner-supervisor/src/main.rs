@@ -346,6 +346,7 @@ fn parse_slot_status(bytes: &[u8], count: usize) -> Result<BTreeMap<String, Gues
             GuestSlot {
                 running: matches!(*state, "active" | "activating" | "deactivating"),
                 present: *presence == "present",
+                stale: false,
             },
         );
     }
@@ -575,7 +576,7 @@ fn main_result() -> Result<()> {
         match arg.as_str() {
             "--gh" | "--repository" | "--name" | "--runners" => {}
             "--instance" | "--orb" | "--label" | "--provision-stamp" | "--log" | "--slots-dir"
-            | "--capacity" | "--work-root"
+            | "--capacity" | "--work-root" | "--slot-launcher"
                 if run => {}
             _ => return Err(format!("unexpected argument {arg}")),
         }
@@ -590,9 +591,14 @@ fn main_result() -> Result<()> {
         }
     }
     let log = options.remove("--log");
-    let mac_backend = ["--slots-dir", "--capacity", "--work-root"]
-        .iter()
-        .any(|arg| options.contains_key(*arg));
+    let mac_backend = [
+        "--slots-dir",
+        "--capacity",
+        "--work-root",
+        "--slot-launcher",
+    ]
+    .iter()
+    .any(|arg| options.contains_key(*arg));
     if mac_backend
         && ["--instance", "--orb", "--provision-stamp"]
             .iter()
@@ -633,6 +639,7 @@ fn main_result() -> Result<()> {
             dir,
             capacity,
             PathBuf::from(take("--work-root")?),
+            options.remove("--slot-launcher").map(PathBuf::from),
         ))
     } else {
         Backend::Orb(Guest {

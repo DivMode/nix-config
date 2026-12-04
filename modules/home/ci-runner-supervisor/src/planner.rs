@@ -28,6 +28,7 @@ pub struct Registration<'a> {
 pub struct GuestSlot {
     pub running: bool,
     pub present: bool,
+    pub stale: bool,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -44,6 +45,7 @@ pub fn plan<'a>(
     guest: &'a BTreeMap<String, GuestSlot>,
 ) -> Vec<Action<'a>> {
     let running = |slot: &str| guest.get(slot).is_some_and(|state| state.running);
+    let stale = |slot: &str| guest.get(slot).is_some_and(|state| state.stale);
     let named: BTreeSet<_> = registrations
         .iter()
         .map(|registration| registration.slot)
@@ -52,7 +54,7 @@ pub fn plan<'a>(
     let mut latest_jit = BTreeMap::<_, u64>::new();
 
     for &Registration { id, slot, .. } in registrations.iter().filter(|entry| !entry.busy) {
-        if !desired_slot(slot, count) || !running(slot) {
+        if !desired_slot(slot, count) || !running(slot) || stale(slot) {
             deletes.insert(id);
         } else if let Some(latest) = latest_jit.insert(slot, id) {
             // Only idle JIT registrations compete for the newest id.
@@ -98,7 +100,16 @@ mod tests {
     fn guest(slots: &[(&str, bool, bool)]) -> BTreeMap<String, GuestSlot> {
         slots
             .iter()
-            .map(|&(slot, running, present)| (slot.to_owned(), GuestSlot { running, present }))
+            .map(|&(slot, running, present)| {
+                (
+                    slot.to_owned(),
+                    GuestSlot {
+                        running,
+                        present,
+                        stale: false,
+                    },
+                )
+            })
             .collect()
     }
 
@@ -130,6 +141,16 @@ mod tests {
         let registrations = [registration(1, "1", true), registration(2, "2", true)];
         let slots = guest(&[("1", true, true), ("2", true, true)]);
         assert_eq!(plan(1, &registrations, &slots), []);
+    }
+
+    #[test]
+    fn stale_registration_is_deleted_only_when_idle() {
+        let mut slots = guest(&[("1", true, true)]);
+        slots.get_mut("1").unwrap().stale = true;
+
+        assert_eq!(plan(1, &[registration(1, "1", false)], &slots), [Delete(1)]);
+        assert_eq!(plan(1, &[registration(1, "1", true)], &slots), []);
+        assert_eq!(plan(1, &[], &slots), [Stop("1")]);
     }
 
     #[test]

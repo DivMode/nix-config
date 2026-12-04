@@ -353,6 +353,32 @@
                 fi
                 ${checkPipe} > "$out"
               '';
+            github-runner-slot-plists =
+              let
+                pkgs = nixpkgs.legacyPackages.${system};
+                inherit (pkgs) lib;
+                # Exercise the example slots even during an impure check on a host without runners.
+                example = inputs.self.darwinConfigurations.example-mac.extendModules {
+                  specialArgs.local = import ./local.example.nix;
+                };
+                daemons = example.config.environment.launchDaemons;
+                slots = builtins.attrNames (
+                  lib.filterAttrs (name: _: lib.hasPrefix "org.nixos.github-runner-mac-" name) daemons
+                );
+                storeReferences = builtins.filter (
+                  name:
+                  let
+                    inherit (daemons.${name}) text;
+                  in
+                  builtins.hasContext text || lib.hasInfix "/nix/store" text
+                ) slots;
+              in
+              if slots == [ ] then
+                throw "example-mac generated no GitHub runner slot plists"
+              else if storeReferences != [ ] then
+                throw "GitHub runner slot plists reference the Nix store: ${lib.concatStringsSep ", " storeReferences}"
+              else
+                pkgs.writeText "github-runner-slot-plists" "Checked ${toString (builtins.length slots)} slot plists\n";
             codex-journal =
               let
                 pkgs = nixpkgs.legacyPackages.${system};

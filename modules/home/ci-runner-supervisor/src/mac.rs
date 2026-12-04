@@ -268,39 +268,66 @@ impl Slot {
         }
     }
 
-    fn run(&self, runner_root: &Path, listener: &Path) -> io::Result<()> {
-        self.idle()?;
-        loop {
-            let Some(encoded) = self.take_jit(runner_root)? else {
-                sleep(POLL);
-                continue;
-            };
-            // A stop for a pending config can be handled before a listener
-            // takes a job. The supervisor will refill the slot if desired.
-            if !self.stop_requested()? {
-                let mut child = Command::new(listener)
-                    .args(["run", "--startuptype", "service"])
-                    .env("ACTIONS_RUNNER_INPUT_JITCONFIG", encoded)
-                    .spawn()?;
-                match self.wait_for_listener(&mut child) {
-                    // A listener that cannot start (it exits with an error
-                    // when it cannot write the JIT identity, Runner.cs) would
-                    // otherwise look like a finished job, and the supervisor
-                    // would register a replacement every few seconds.
-                    Ok(true) => {
-                        eprintln!("listener failed; slot idle again in {FAILURE_BACKOFF:?}");
-                        sleep(FAILURE_BACKOFF);
-                    }
-                    Ok(false) => {}
-                    Err(error) => {
-                        let _ = child.kill();
-                        let _ = child.wait();
-                        return Err(error);
-                    }
-                }
-            }
+    fn run(
+        &self,
+        runner_root: &Path,
+        listener: &Path,
+        launcher: Option<(&Path, &Path)>,
+    ) -> io::Result<()> {
+        // Claim queued work before clearing stale stop markers. A stop for
+        // that config can arrive while launchd is restarting the slot.
+        let mut pending = self.take_jit(runner_root)?;
+        if pending.is_none() {
             self.idle()?;
         }
+        let encoded = loop {
+            if let Some(encoded) = pending {
+                break encoded;
+            }
+            if let Some((stable, store)) = launcher {
+                match stable.canonicalize() {
+                    Ok(current) if current != store => {
+                        // Prefer a config published while the path was resolving.
+                        if let Some(encoded) = self.take_jit(runner_root)? {
+                            break encoded;
+                        }
+                        return Ok(());
+                    }
+                    Ok(_) => {}
+                    Err(error) => eprintln!("{}: {error}", stable.display()),
+                }
+            }
+            sleep(POLL);
+            pending = self.take_jit(runner_root)?;
+        };
+
+        // A stop for a pending config can be handled before a listener
+        // takes a job. The supervisor will refill the slot if desired.
+        if !self.stop_requested()? {
+            let mut child = Command::new(listener)
+                .args(["run", "--startuptype", "service"])
+                .env("ACTIONS_RUNNER_INPUT_JITCONFIG", encoded)
+                .spawn()?;
+            match self.wait_for_listener(&mut child) {
+                // A listener that cannot start (it exits with an error
+                // when it cannot write the JIT identity, Runner.cs) would
+                // otherwise look like a finished job, and the supervisor
+                // would register a replacement every few seconds.
+                Ok(true) => {
+                    eprintln!("listener failed; slot idle again in {FAILURE_BACKOFF:?}");
+                    sleep(FAILURE_BACKOFF);
+                }
+                Ok(false) => {}
+                Err(error) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(error);
+                }
+            }
+        }
+        // A JIT listener takes one job. KeepAlive restarts the slot using the
+        // current generation after the listener exits or a stop is handled.
+        self.idle()
     }
 }
 
@@ -309,8 +336,18 @@ pub fn run_slot(mut args: impl Iterator<Item = String>) -> Result<()> {
         return Err("usage: ci-runner-supervisor slot <slot-dir> <listener>".to_owned());
     };
     let runner_root = env::var_os("RUNNER_ROOT").ok_or_else(|| "missing RUNNER_ROOT".to_owned())?;
+    let stable_launcher = env::var_os("RUNNER_SLOT_STABLE_LAUNCHER").map(PathBuf::from);
+    let store_launcher = env::var_os("RUNNER_SLOT_STORE_LAUNCHER").map(PathBuf::from);
+    let launcher = stable_launcher.as_deref().zip(store_launcher.as_deref());
+    // Nix on macOS uses lsof for runtime GC roots (local-gc.cc). Keep the
+    // launcher open after exec so the listener keeps its original PATH tools.
+    let _launcher_root = launcher
+        .map(|(_, store)| {
+            fs::File::open(store).map_err(|error| format!("{}: {error}", store.display()))
+        })
+        .transpose()?;
     let slot = Slot { dir: dir.into() };
-    slot.run(Path::new(&runner_root), Path::new(&listener))
+    slot.run(Path::new(&runner_root), Path::new(&listener), launcher)
         .map_err(|error| slot.error(error))
 }
 
@@ -319,6 +356,9 @@ mod tests {
     use super::*;
     use std::fs::File;
     use std::os::unix::fs::symlink;
+    use std::sync::mpsc::{self, RecvTimeoutError};
+    use std::thread;
+    use std::time::Instant;
 
     struct TempDir(PathBuf);
 
@@ -450,5 +490,75 @@ mod tests {
         slot.idle().unwrap();
         assert!(!slot.stop_requested().unwrap());
         assert_eq!(fs::read(slot.dir.join("state")).unwrap(), b"idle");
+    }
+
+    #[test]
+    fn slot_returns_after_one_listener_exits() {
+        let temp = TempDir::new();
+        let slots = temp.slots(1);
+        let slot = slots.slot("1");
+        slot.idle().unwrap();
+        slots.start("1", "config").unwrap();
+
+        let runner_root = temp.0.clone();
+        let (done, result) = mpsc::channel();
+        let worker = thread::spawn(move || {
+            done.send(slot.run(&runner_root, Path::new("true"), None))
+                .unwrap();
+        });
+        result
+            .recv_timeout(Duration::from_secs(4))
+            .expect("slot did not return after the listener exited")
+            .unwrap();
+        worker.join().unwrap();
+        assert!(!slots.slot("1").running().unwrap());
+    }
+
+    #[test]
+    fn idle_slot_returns_when_launcher_changes() {
+        let temp = TempDir::new();
+        let slots = temp.slots(1);
+        let slot = slots.slot("1");
+        let stable = temp.0.join("current-launcher");
+        let original = temp.0.join("original-launcher");
+        let replacement = temp.0.join("replacement-launcher");
+        File::create(&original).unwrap();
+        File::create(&replacement).unwrap();
+        symlink(&original, &stable).unwrap();
+
+        let runner_root = temp.0.clone();
+        let stable_path = stable.clone();
+        let store_path = original.canonicalize().unwrap();
+        let (done, result) = mpsc::channel();
+        let worker = thread::spawn(move || {
+            done.send(slot.run(
+                &runner_root,
+                Path::new("true"),
+                Some((&stable_path, &store_path)),
+            ))
+            .unwrap();
+        });
+        let deadline = Instant::now() + Duration::from_secs(4);
+        while !slots.slot("1").available().unwrap() {
+            assert!(Instant::now() < deadline, "slot did not publish idle state");
+            sleep(Duration::from_millis(10));
+        }
+        assert!(matches!(
+            result.recv_timeout(POLL * 2),
+            Err(RecvTimeoutError::Timeout)
+        ));
+
+        fs::remove_file(&stable).unwrap();
+        assert!(matches!(
+            result.recv_timeout(POLL * 2),
+            Err(RecvTimeoutError::Timeout)
+        ));
+
+        symlink(replacement, stable).unwrap();
+        result
+            .recv_timeout(Duration::from_secs(4))
+            .expect("idle slot did not return after the launcher changed")
+            .unwrap();
+        worker.join().unwrap();
     }
 }

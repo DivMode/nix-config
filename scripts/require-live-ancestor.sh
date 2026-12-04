@@ -56,9 +56,10 @@ if [[ "$live_revision" == *-dirty ]]; then
   ' "$live_source_json" 2>/dev/null); then
     live_checkout=$(printf '%s\n' "$live_source" | jq -r '.checkout')
     live_tree=$(printf '%s\n' "$live_source" | jq -r '.tree')
-    # HEAD is exactly what was activated (an amend can make the merges below
-    # conflict even then).
-    if [[ "$live_tree" == "$(git -C "$repository" rev-parse 'HEAD^{tree}')" ]]; then
+    # The activated tree was committed in HEAD's history, HEAD itself included
+    # (nixup activates its pins, then commits them; a later commit may change
+    # the same pins, which would make the merges below conflict).
+    if git -C "$repository" rev-list --format=%T --no-commit-header HEAD | grep -Fx -- "$live_tree" >/dev/null; then
       exit 0
     fi
     # rebuild.sh passes this checkout's identity (path#git-dir-inode).

@@ -181,7 +181,10 @@ lib.mkIf (cfg != null) {
         KeepAlive = true;
         ProcessType = "Interactive";
         RunAtLoad = true;
-        ThrottleInterval = 30;
+        # The slot exits after every job, so launchd's throttle paces normal
+        # turnover: keep it short. A failed listener already waits
+        # FAILURE_BACKOFF (60 s) in the slot before it exits.
+        ThrottleInterval = 5;
         StandardErrorPath = "${slot.logDir}/launchd-stderr.log";
         StandardOutPath = "${slot.logDir}/launchd-stdout.log";
       };

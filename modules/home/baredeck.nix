@@ -180,13 +180,19 @@ in
                 lib.concatMapStringsSep " " (scope: "--scope ${scope}") tokenScopes
               } --json)
               # The token reaches the file through jq's stdout, never an argument.
+              # Both files are written before either replaces the old pair, so
+              # a failed write cannot install a token whose session goes
+              # unrecorded. The old session is queued only once the new pair
+              # is in place, so a failure never queues the live one.
               printf '%s' "$issued" | ${jq} -er .token > "$tokenFile.new"
-              /bin/mv "$tokenFile.new" "$tokenFile"
-              if [[ -s "$sessionFile" ]]; then
-                { /bin/cat "$sessionFile"; echo; } >> "$pending"
-              fi
               printf '%s' "$issued" | ${jq} -er .sessionId > "$sessionFile.new"
+              replaced=""
+              [[ -s "$sessionFile" ]] && replaced=$(/bin/cat "$sessionFile")
+              /bin/mv "$tokenFile.new" "$tokenFile"
               /bin/mv "$sessionFile.new" "$sessionFile"
+              if [[ -n "$replaced" ]]; then
+                printf '%s\n' "$replaced" >> "$pending"
+              fi
             fi
 
             if [[ -s "$pending" ]]; then

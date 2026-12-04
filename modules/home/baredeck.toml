@@ -1,0 +1,42 @@
+# The Stream Deck MK.2, as baredeck draws it (modules/home/baredeck.nix runs
+# it). This file is the deck: change it here or in baredeck Studio
+# (`baredeck-studio --config modules/home/baredeck.toml` from this checkout),
+# then rebuild.
+
+# T3 Code desktop serves on 3773 by default (apps/desktop/src/app/DesktopApp.ts).
+origin = "http://127.0.0.1:3773"
+# Written, mode 0600, by this configuration's activation; never in the store.
+token_file = "~/.config/baredeck/token"
+# Key backlight, 0 to 100.
+brightness = 60
+# Start baredeck when you log in. While this is true the configuration owns
+# the login item: a rebuild installs it and removes one Studio added.
+start_at_login = true
+
+# Fifteen keys, five per row, left to right and top to bottom, as the
+# OpenDeck layout had them.
+keys = [
+  # Row 1: how many threads are in each state.
+  { type = "count", state = "working" },  # running now
+  { type = "count", state = "needs" },    # waiting on an approval or a question
+  { type = "count", state = "plan" },     # a plan ready to review
+  { type = "unseen" },                    # finished but not looked at; press to open
+  { type = "count", state = "failed" },   # stopped with an error
+
+  # Row 2: the overview and the controls Turnkey had.
+  { type = "overview" },                  # the four counts in one key
+  { type = "most-urgent" },               # the thread that most needs you; press to open
+  { type = "new" },                       # open a blank thread in the last project
+  { type = "model" },                     # next favorite model for the last thread
+  { type = "effort" },                    # next effort level for that thread
+
+  # Row 3: prompts and weekly limits.
+  { type = "send", template = "continue" },        # send "Continue." (press again to confirm)
+  { type = "plan" },                               # switch that thread between Build and Plan
+  { type = "weekly-limit", provider = "codex" },        # Codex weekly use left
+  { type = "weekly-limit", provider = "claudeAgent" },  # Claude weekly use left
+  # Gemini limits reach T3 Code only through a CLIProxyAPI usage source
+  # (apps/server/src/usage/UsageLimitSources.ts), and there is no Antigravity
+  # account in it.
+  { type = "empty" },
+]

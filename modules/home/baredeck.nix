@@ -7,6 +7,9 @@
 # It signs in to T3 Code with a token that activation issues with T3 Code's
 # own CLI and writes, mode 0600, where the deck config points; the token never
 # enters the Nix store or an argument list.
+#
+# The deck is the commented baredeck.toml beside this module. baredeck Studio
+# (installed here) shows and edits it; a rebuild applies the change.
 {
   config,
   inputs,
@@ -17,18 +20,39 @@
 let
   home = config.home.homeDirectory;
 
-  baredeck = pkgs.rustPlatform.buildRustPackage {
-    pname = "baredeck";
-    version = "0.1.0-${inputs.baredeck-src.shortRev}";
-    src = inputs.baredeck-src;
-    # The lock file from the pinned tree itself, so `nix flake update` moves
-    # baredeck without a vendor hash to refresh.
-    cargoLock.lockFile = "${inputs.baredeck-src}/Cargo.lock";
-    meta.mainProgram = "baredeck";
-  };
+  # Each program builds alone: built together, Cargo would unify Studio's
+  # image features into the daemon and double its size (baredeck ADR 0002).
+  package =
+    name:
+    pkgs.rustPlatform.buildRustPackage {
+      pname = name;
+      version = "0.1.0-${inputs.baredeck-src.shortRev}";
+      src = inputs.baredeck-src;
+      # The lock file from the pinned tree itself, so `nix flake update` moves
+      # baredeck without a vendor hash to refresh.
+      cargoLock.lockFile = "${inputs.baredeck-src}/Cargo.lock";
+      cargoBuildFlags = [
+        "--package"
+        name
+      ];
+      cargoTestFlags = [
+        "--package"
+        name
+      ];
+      meta.mainProgram = name;
+    };
+  baredeck = package "baredeck";
+  # baredeck Studio, the window that shows the deck and edits baredeck.toml.
+  # It runs only while open.
+  studio = package "baredeck-studio";
 
-  tokenDirectory = "${home}/.config/baredeck";
-  tokenFile = "${tokenDirectory}/token";
+  # The deck names its token as `~/…`, which baredeck resolves against HOME;
+  # activation writes the token to the same place.
+  tokenFile =
+    assert lib.assertMsg (lib.hasPrefix "~/" deck.token_file)
+      "baredeck.toml: token_file must start with ~/ so activation and baredeck agree on it";
+    "${home}/${lib.removePrefix "~/" deck.token_file}";
+  tokenDirectory = builtins.dirOf tokenFile;
   # The T3 Code session the token belongs to, so a rebuild can tell when it
   # was revoked (T3 Code's "Revoke others") or is about to expire.
   sessionFile = "${tokenDirectory}/session-id";
@@ -43,64 +67,21 @@ let
     "orchestration:operate"
   ];
 
-  # The 15 keys, five per row, as the OpenDeck layout had them.
-  # The desktop app serves on 3773 by default (apps/desktop/src/app/DesktopApp.ts).
-  deckConfig = (pkgs.formats.toml { }).generate "baredeck.toml" {
-    origin = "http://127.0.0.1:3773";
-    token_file = tokenFile;
-    brightness = 60;
-    keys = [
-      {
-        type = "count";
-        state = "working";
-      }
-      {
-        type = "count";
-        state = "needs";
-      }
-      {
-        type = "count";
-        state = "plan";
-      }
-      { type = "unseen"; }
-      {
-        type = "count";
-        state = "failed";
-      }
-
-      { type = "overview"; }
-      { type = "most-urgent"; }
-      { type = "new"; }
-      { type = "model"; }
-      { type = "effort"; }
-
-      {
-        type = "send";
-        template = "continue";
-      }
-      { type = "plan"; }
-      {
-        type = "weekly-limit";
-        provider = "codex";
-      }
-      {
-        type = "weekly-limit";
-        provider = "claudeAgent";
-      }
-      # Gemini limits reach T3 Code only through a CLIProxyAPI usage source
-      # (apps/server/src/usage/UsageLimitSources.ts), and there is no
-      # Antigravity account in it.
-      { type = "empty"; }
-    ];
-  };
+  # The deck itself, layout, brightness and start at login, is the
+  # commented baredeck.toml beside this module, which baredeck Studio also
+  # edits. The agent runs that file as it is.
+  deckConfig = ./baredeck.toml;
+  deck = builtins.fromTOML (builtins.readFile deckConfig);
   jq = lib.getExe pkgs.jq;
 in
 {
+  home.packages = [ studio ];
+
   # baredeck exits when the deck is unplugged or T3 Code's socket reader
   # stops for good; launchd starts it again. While no deck is attached that
   # is one failed start every ThrottleInterval, not a busy loop.
   launchd.agents.baredeck = {
-    enable = true;
+    enable = deck.start_at_login or false;
     config = {
       ProgramArguments = [
         (lib.getExe baredeck)
@@ -121,9 +102,26 @@ in
     };
   };
 
-  # Issues the token before the agent (re)loads. A token lasts a year and is
-  # reissued when its session is gone or has fewer than 30 days left. baredeck
-  # reads the token file on every connect, so a renewal needs no restart: the
+  # With start_at_login on, this configuration owns the login item. A login
+  # item that Studio or `baredeck service install` added while it was off
+  # (label io.github.divmode.baredeck) is stopped and removed, with a message,
+  # so two daemons never drive the deck.
+  home.activation.baredeckOwnsLogin = lib.mkIf (deck.start_at_login or false) (
+    lib.hm.dag.entryBetween [ "setupLaunchAgents" ] [ "writeBoundary" ] ''
+      studioAgent=${lib.escapeShellArg "${home}/Library/LaunchAgents/io.github.divmode.baredeck.plist"}
+      if [[ -f "$studioAgent" && -z "''${DRY_RUN:-}" ]]; then
+        echo "baredeck: removing a login item installed by Studio or baredeck service install ($studioAgent); this configuration starts baredeck at login" >&2
+        /bin/launchctl bootout "gui/$(/usr/bin/id -u)/io.github.divmode.baredeck" 2>/dev/null || true
+        /bin/rm -f "$studioAgent"
+      fi
+    ''
+  );
+
+  # Issues the token before the agent (re)loads, whether or not
+  # start_at_login is on: Studio and `baredeck run` use it too. A token lasts
+  # a year and is reissued when its session is gone or has fewer than 30 days
+  # left. baredeck reads the token file on every connect, so a renewal needs
+  # no restart: the
   # replaced session is revoked, T3 Code drops the socket, and baredeck
   # reconnects with the new token.
   #

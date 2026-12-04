@@ -8,8 +8,8 @@
 # own CLI and writes, mode 0600, where the deck config points; the token never
 # enters the Nix store or an argument list.
 #
-# The deck is the commented baredeck.toml beside this module. Opening baredeck
-# (installed here as baredeck.app) shows and edits it; a rebuild applies the
+# The deck is the commented baredeck.toml beside this module. Opening BareDeck
+# (installed here as BareDeck.app) shows and edits it; a rebuild applies the
 # change.
 {
   config,
@@ -21,7 +21,7 @@
 let
   home = config.home.homeDirectory;
 
-  # baredeck.app, laid out by the repository's own macos/bundle.sh, with
+  # BareDeck.app, laid out by the repository's own macos/bundle.sh, with
   # bin/baredeck linking to the program inside it. Opening the app shows the
   # deck and edits baredeck.toml; `run` is the deck the agent below starts.
   baredeck = pkgs.rustPlatform.buildRustPackage {
@@ -39,12 +39,12 @@ let
       mkdir -p "$TMPDIR/iconutil" "$out/Applications"
       ln -s /usr/bin/iconutil "$TMPDIR/iconutil/iconutil"
       PATH="$TMPDIR/iconutil:$PATH" sh "$src/macos/bundle.sh" "$out/bin/baredeck" "$out/Applications"
-      ln -sf ../Applications/baredeck.app/Contents/MacOS/baredeck "$out/bin/baredeck"
+      ln -sf ../Applications/BareDeck.app/Contents/MacOS/baredeck "$out/bin/baredeck"
     '';
     meta.mainProgram = "baredeck";
   };
   cargoToml = builtins.fromTOML (builtins.readFile "${inputs.baredeck-src}/Cargo.toml");
-  program = "${baredeck}/Applications/baredeck.app/Contents/MacOS/baredeck";
+  program = "${baredeck}/Applications/BareDeck.app/Contents/MacOS/baredeck";
 
   # The deck names its token as `~/…`, which baredeck resolves against HOME;
   # activation writes the token to the same place.
@@ -68,14 +68,14 @@ let
   ];
 
   # The deck itself, layout, brightness and start at login, is the
-  # commented baredeck.toml beside this module, which opening baredeck also
+  # commented baredeck.toml beside this module, which opening BareDeck also
   # edits. The agent runs that file as it is.
   deckConfig = ./baredeck.toml;
   deck = builtins.fromTOML (builtins.readFile deckConfig);
   jq = lib.getExe pkgs.jq;
 in
 {
-  # Home Manager copies baredeck.app into ~/Applications/Home Manager Apps,
+  # Home Manager copies BareDeck.app into ~/Applications/Home Manager Apps,
   # where Spotlight and Launchpad find it.
   home.packages = [ baredeck ];
 
@@ -181,7 +181,7 @@ in
             fi
             if (( renew )); then
               echo "baredeck: issuing a T3 Code token"
-              issued=$("$t3" auth session issue --ttl 365d --label baredeck ${
+              issued=$("$t3" auth session issue --ttl 365d --label BareDeck ${
                 lib.concatMapStringsSep " " (scope: "--scope ${scope}") tokenScopes
               } --json)
               # The token reaches the file through jq's stdout, never an argument.

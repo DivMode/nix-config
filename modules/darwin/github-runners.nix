@@ -134,16 +134,17 @@ lib.mkIf (cfg != null) {
       };
       # The pinned module's minimal PATH for actions/checkout, plus the
       # macOS tools jobs already use (curl, unzip, security, xcrun).
-      path =
-        [ shell.bashInteractive ]
-        ++ (with pkgs; [
-          coreutils
-          git
-          gnutar
-          gzip
-        ])
-        ++ [ config.nix.package ]
-        ++ systemPath;
+      path = [
+        shell.bashInteractive
+      ]
+      ++ (with pkgs; [
+        coreutils
+        git
+        gnutar
+        gzip
+      ])
+      ++ [ config.nix.package ]
+      ++ systemPath;
       serviceConfig = {
         ProgramArguments = [
           "/usr/sbin/taskpolicy"

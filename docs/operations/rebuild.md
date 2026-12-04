@@ -25,6 +25,17 @@ collected in a native dialog rather than from a controlling terminal — which i
 why it works from an editor-hosted or automated shell that has no TTY. It also
 installs the repository's Git hooks before building.
 
+Rebuilds wait for a per-user lock covering the checks, build, activation and
+verification. Each generation records its Git revision with a `-dirty` suffix
+when the checkout has uncommitted changes or untracked, non-ignored files. The
+script warns and proceeds if the live generation has no recorded revision, and
+refuses to replace a live commit whose changes the checkout does not contain
+(merging it into HEAD would change something; a rebased copy counts as
+contained). A dirty live generation can be replaced from its original checkout
+if that checkout contains its base commit, or from any checkout that already
+contains its activated tree. Pass `--replace-live` for a deliberate
+rollback. The checkout must still contain `origin/main`.
+
 Routine rebuilding never uses the `op` CLI, a service account or the desktop
 application. Activation checks that the Connect environment
 (`~/.config/op/connect.env`, mode 600) exists and fails loudly when it does not.

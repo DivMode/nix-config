@@ -324,21 +324,19 @@ impl Slot {
         // config. The supervisor reissues a stop if the registration is gone.
         self.idle()?;
         let encoded = loop {
-            if let Some(encoded) = self.take_jit(runner_root)? {
-                break encoded;
-            }
+            // Check the launcher before taking work: a config queued after a
+            // switch stays in place for the restarted slot on the new
+            // generation. A switch between the two steps leaves a listener on
+            // the old one, which the supervisor retires as stale.
             if let Some((stable, store)) = launcher {
                 match stable.canonicalize() {
-                    Ok(current) if current != store => {
-                        // Prefer a config published while the path was resolving.
-                        if let Some(encoded) = self.take_jit(runner_root)? {
-                            break encoded;
-                        }
-                        return Ok(());
-                    }
+                    Ok(current) if current != store => return Ok(()),
                     Ok(_) => {}
                     Err(error) => eprintln!("{}: {error}", stable.display()),
                 }
+            }
+            if let Some(encoded) = self.take_jit(runner_root)? {
+                break encoded;
             }
             sleep(POLL);
         };
@@ -642,13 +640,15 @@ mod tests {
         ));
 
         symlink(replacement, stable).unwrap();
+        // Work queued after the switch is left for the restarted slot.
+        slots.start("1", "replacement config").unwrap();
         result
             .recv_timeout(Duration::from_secs(4))
             .expect("idle slot did not return after the launcher changed")
             .unwrap();
         worker.join().unwrap();
-        slots.start("1", "replacement config").unwrap();
         let slot = slots.slot("1");
+        assert!(slot.jit_pending().unwrap(), "the old slot took new work");
         write_atomic(&slot.dir.join("state"), RUNNING).unwrap();
         assert!(!slots.status().unwrap()["1"].stale);
         // A listener running from the old launcher is stale; so is no other.

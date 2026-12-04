@@ -309,12 +309,27 @@
                     echo '512-byte here-string should use a pipe' >&2
                     exit 1
                   fi
-                  if [ -p /dev/stdin ] <<< "''${short}0"; then
+                  # -f, not ! -p: a redirection that fails must not pass.
+                  if ! [ -f /dev/stdin ] <<< "''${short}0"; then
                     echo '513-byte here-string should use a file' >&2
                     exit 1
                   fi
                   printf '%s\n' '512 bytes: pipe' '513 bytes: file'
                 '';
+                # nix-darwin and Home Manager generate their activation scripts
+                # with nixpkgs' Bash, so activation text uses no here-document:
+                # a payload over 512 bytes could block on its own pipe there.
+                exampleConfig = inputs.self.darwinConfigurations.example-mac.config;
+                activationText = pkgs.writeText "activation-text" (
+                  builtins.unsafeDiscardStringContext (
+                    pkgs.lib.concatStringsSep "\n" (
+                      pkgs.lib.mapAttrsToList (_: script: script.text or script) exampleConfig.system.activationScripts
+                      ++ pkgs.lib.concatMap (user: map (entry: entry.data) (pkgs.lib.attrValues user.home.activation)) (
+                        pkgs.lib.attrValues exampleConfig.home-manager.users
+                      )
+                    )
+                  )
+                );
               in
               pkgs.runCommand "heredoc-safe-bash" { } ''
                 cd ${./.}
@@ -326,6 +341,15 @@
                 if [ -s "$TMPDIR/runtime-shell-uses" ]; then
                   cat "$TMPDIR/runtime-shell-uses" >&2
                   echo 'Use lib/shell.nix so runtime Bash cannot block on its own here-document pipe.' >&2
+                  exit 1
+                fi
+                # nix-darwin's own version probe feeds a few bytes, under 512.
+                grep -nE '^[^#]*<<' ${activationText} \
+                  | grep -vF 'read -ra osVersion <<<"$(sw_vers -productVersion)"' \
+                  > "$TMPDIR/activation-heredocs" || [ "$?" -eq 1 ]
+                if [ -s "$TMPDIR/activation-heredocs" ]; then
+                  cat "$TMPDIR/activation-heredocs" >&2
+                  echo 'Activation runs under nixpkgs Bash: feed it with < <(printf ...) or a [[ ]] match instead.' >&2
                   exit 1
                 fi
                 ${checkPipe} > "$out"

@@ -35,7 +35,7 @@ in
         } "memory_mib=$((orbstack_host_memory / 1048576))" "cpu=$orbstack_host_cpu"; do
           orbstack_key="''${orbstack_setting%%=*}"
           orbstack_value="''${orbstack_setting#*=}"
-          if /usr/bin/grep -Fxq -- "$orbstack_key: $orbstack_value" <<< "$orbstack_current"; then
+          if [[ $'\n'"$orbstack_current"$'\n' == *$'\n'"$orbstack_key: $orbstack_value"$'\n'* ]]; then
             continue
           fi
           run ${orb} config set "$orbstack_key" "$orbstack_value"

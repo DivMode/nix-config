@@ -4,9 +4,9 @@
 # and no measurable CPU idle, 0.15% of a core while a key blinks, against
 # OpenDeck's 679–704 MB and 1.8–4.0%.
 #
-# It reads T3 Code with an orchestration:read token that activation issues
-# with T3 Code's own CLI and writes, mode 0600, where the deck config points;
-# the token never enters the Nix store or an argument list.
+# It signs in to T3 Code with a token that activation issues with T3 Code's
+# own CLI and writes, mode 0600, where the deck config points; the token never
+# enters the Nix store or an argument list.
 {
   config,
   inputs,
@@ -34,9 +34,16 @@ let
   sessionFile = "${tokenDirectory}/session-id";
   # Replaced sessions T3 Code still lists, one ID per line.
   pendingRevocations = "${tokenDirectory}/revoke-pending";
+  # orchestration:read for the status keys; orchestration:operate for the
+  # control keys (new thread, model, effort, continue, plan), the scope
+  # Turnkey had (apps/server/src/auth/RpcAuthorization.ts). A token whose
+  # session has other scopes is replaced at the next rebuild.
+  tokenScopes = [
+    "orchestration:read"
+    "orchestration:operate"
+  ];
 
-  # The 15 keys, five per row. Slice 2 of DivMode/baredeck#1 fills the empty
-  # keys with T3 Code controls (new thread, model, effort, continue, plan).
+  # The 15 keys, five per row, as the OpenDeck layout had them.
   # The desktop app serves on 3773 by default (apps/desktop/src/app/DesktopApp.ts).
   deckConfig = (pkgs.formats.toml { }).generate "baredeck.toml" {
     origin = "http://127.0.0.1:3773";
@@ -63,12 +70,15 @@ let
 
       { type = "overview"; }
       { type = "most-urgent"; }
-      { type = "empty"; }
-      { type = "empty"; }
-      { type = "empty"; }
+      { type = "new"; }
+      { type = "model"; }
+      { type = "effort"; }
 
-      { type = "empty"; }
-      { type = "empty"; }
+      {
+        type = "send";
+        template = "continue";
+      }
+      { type = "plan"; }
       {
         type = "weekly-limit";
         provider = "codex";
@@ -158,21 +168,31 @@ in
             # When the session list cannot be read, nothing is renewed on its account.
             if (( ! renew )) && sessions=$("$t3" auth session list --json 2>/dev/null); then
               renewBefore=$(( $(/bin/date +%s) + 30 * 86400 ))
-              printf '%s' "$sessions" | ${jq} -e --arg id "$(/bin/cat "$sessionFile")" --argjson before "$renewBefore" '
+              printf '%s' "$sessions" | ${jq} -e --arg id "$(/bin/cat "$sessionFile")" --argjson before "$renewBefore" \
+                --argjson scopes ${lib.escapeShellArg (builtins.toJSON tokenScopes)} '
                 any(.[]; .sessionId == $id
+                  and ((.scopes | sort) == ($scopes | sort))
                   and ((.expiresAt | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) > $before))' >/dev/null || renew=1
             fi
             if (( renew )); then
               echo "baredeck: issuing a T3 Code token"
-              issued=$("$t3" auth session issue --ttl 365d --label baredeck --scope orchestration:read --json)
+              issued=$("$t3" auth session issue --ttl 365d --label baredeck ${
+                lib.concatMapStringsSep " " (scope: "--scope ${scope}") tokenScopes
+              } --json)
               # The token reaches the file through jq's stdout, never an argument.
+              # Both files are written before either replaces the old pair, so
+              # a failed write cannot install a token whose session goes
+              # unrecorded. The old session is queued only once the new pair
+              # is in place, so a failure never queues the live one.
               printf '%s' "$issued" | ${jq} -er .token > "$tokenFile.new"
-              /bin/mv "$tokenFile.new" "$tokenFile"
-              if [[ -s "$sessionFile" ]]; then
-                { /bin/cat "$sessionFile"; echo; } >> "$pending"
-              fi
               printf '%s' "$issued" | ${jq} -er .sessionId > "$sessionFile.new"
+              replaced=""
+              [[ -s "$sessionFile" ]] && replaced=$(/bin/cat "$sessionFile")
+              /bin/mv "$tokenFile.new" "$tokenFile"
               /bin/mv "$sessionFile.new" "$sessionFile"
+              if [[ -n "$replaced" ]]; then
+                printf '%s\n' "$replaced" >> "$pending"
+              fi
             fi
 
             if [[ -s "$pending" ]]; then

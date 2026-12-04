@@ -335,8 +335,7 @@
                 cd ${./.}
                 grep -rnE --include='*.nix' '\bpkgs\.(writeShellApplication|writeShellScript(Bin)?|runtimeShell|bash(NonInteractive|Interactive)?)\b' . > "$TMPDIR/shell-uses" \
                   || [ "$?" -eq 1 ]
-                # The two bare Bash inputs only run tests in their build sandboxes.
-                grep -vE '^\./(lib/shell\.nix:|((flake|modules/home/command-governor-settings)\.nix):[0-9]+:[[:blank:]]+pkgs\.bash$)' \
+                grep -vE '^\./lib/shell\.nix:' \
                   "$TMPDIR/shell-uses" > "$TMPDIR/runtime-shell-uses" || [ "$?" -eq 1 ]
                 if [ -s "$TMPDIR/runtime-shell-uses" ]; then
                   cat "$TMPDIR/runtime-shell-uses" >&2
@@ -358,11 +357,12 @@
               let
                 pkgs = nixpkgs.legacyPackages.${system};
                 journal = import ./ai/codex-orchestrator/codex-journal.nix { inherit pkgs; };
+                shell = import ./lib/shell.nix { inherit pkgs; };
               in
               pkgs.runCommand "codex-journal-tests"
                 {
                   nativeBuildInputs = [
-                    pkgs.bash
+                    shell.bash
                     pkgs.git
                     pkgs.jq
                     pkgs.python3

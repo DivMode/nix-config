@@ -24,10 +24,8 @@ if [[ $# -gt 1 || "${1:-}" == -* ]]; then
 fi
 host="${1:-example-mac}"
 
-if [[ "${NIX_CONFIG_REBUILD_LOCKED:-}" != 1 ]]; then
-  exec "$repository/scripts/with-rebuild-lock.sh" "$repository/scripts/rebuild.sh" ${replace_live:+"$replace_live"} "$host"
-fi
-unset NIX_CONFIG_REBUILD_LOCKED
+# shellcheck source=scripts/rebuild-lock.sh
+. "$repository/scripts/rebuild-lock.sh"
 
 # local.nix is ignored, so a linked worktree has none of its own: use the main
 # checkout's, the same machine's same file (as check-private-names.sh does).
@@ -53,9 +51,13 @@ fi
 # protected from its first rebuild rather than from whenever someone remembers.
 "$repository/scripts/install-hooks.sh"
 
+# This checkout's identity: its path, plus its git directory's inode, which
+# changes when a worktree is removed and recreated at the same path.
+checkout_id="$(git rev-parse --show-toplevel)#$(stat -f %i "$(git rev-parse --absolute-git-dir)")"
+
 # Never activate a checkout older than GitHub's main; see the script.
 "$repository/scripts/require-current-main.sh" "$repository"
-"$repository/scripts/require-live-ancestor.sh" "$repository" ${replace_live:+"$replace_live"}
+NIX_CONFIG_CHECKOUT_ID="$checkout_id" "$repository/scripts/require-live-ancestor.sh" "$repository" ${replace_live:+"$replace_live"}
 
 revision="$(git rev-parse HEAD)"
 worktree_status="$(git status --porcelain --untracked-files=all)"
@@ -76,9 +78,8 @@ if [[ -n "$worktree_status" ]]; then
   rmdir "$revision_index_dir"
   trap - EXIT
 
-  revision_checkout="$(git rev-parse --show-toplevel)"
   export NIX_CONFIG_REVISION_TREE="$revision_tree"
-  export NIX_CONFIG_REVISION_CHECKOUT="$revision_checkout"
+  export NIX_CONFIG_REVISION_CHECKOUT="$checkout_id"
   revision="$revision-dirty"
 fi
 export NIX_CONFIG_REVISION="$revision"

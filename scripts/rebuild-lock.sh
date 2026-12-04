@@ -1,0 +1,24 @@
+# shellcheck shell=bash
+#
+# Sourced by rebuild.sh and update.sh (nixup): take the machine-wide
+# nix-config rebuild lock, so two sessions cannot interleave a checkout's
+# changes, its build and its activation (#345).
+#
+# The lock is held on descriptor 9 of the sourcing script, which every child
+# inherits (nix, sudo, darwin-rebuild): it stays held until the last of them
+# exits, so signalling the script cannot release it while activation still
+# runs. lockf's fd form (lockf(1)) takes it without a wrapping process. The
+# lock is per user, because the build runs unprivileged and every agent
+# session runs as the owner. NIX_CONFIG_REBUILD_LOCKED tells a rebuild.sh that
+# nixup starts that it already holds the inherited lock.
+
+if [[ "${NIX_CONFIG_REBUILD_LOCKED:-}" != 1 ]]; then
+  rebuild_lock_file="$HOME/Library/Caches/nix-config-rebuild.lock"
+  mkdir -p "${rebuild_lock_file%/*}"
+  exec 9>>"$rebuild_lock_file"
+  if ! /usr/bin/lockf -s -t 0 9; then
+    printf '==> Waiting for another nix-config rebuild to finish\n' >&2
+    /usr/bin/lockf -s 9
+  fi
+  export NIX_CONFIG_REBUILD_LOCKED=1
+fi

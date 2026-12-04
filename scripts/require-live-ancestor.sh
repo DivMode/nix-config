@@ -56,8 +56,13 @@ if [[ "$live_revision" == *-dirty ]]; then
   ' "$live_source_json" 2>/dev/null); then
     live_checkout=$(printf '%s\n' "$live_source" | jq -r '.checkout')
     live_tree=$(printf '%s\n' "$live_source" | jq -r '.tree')
-    checkout=$(git -C "$repository" rev-parse --show-toplevel)
-    if [[ "$live_checkout" == "$checkout" ]] &&
+    # HEAD is exactly what was activated (an amend can make the merges below
+    # conflict even then).
+    if [[ "$live_tree" == "$(git -C "$repository" rev-parse 'HEAD^{tree}')" ]]; then
+      exit 0
+    fi
+    # rebuild.sh passes this checkout's identity (path#git-dir-inode).
+    if [[ "$live_checkout" == "${NIX_CONFIG_CHECKOUT_ID:-}" ]] &&
       contains "$live_base"; then
       exit 0
     fi

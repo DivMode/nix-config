@@ -53,9 +53,8 @@ cd "$repository"
 
 # Hold the rebuild lock from the first pin it rewrites through activation, so
 # a concurrent rebuild cannot record one revision and activate these pins.
-if [[ "${NIX_CONFIG_REBUILD_LOCKED:-}" != 1 ]]; then
-  exec "$repository/scripts/with-rebuild-lock.sh" "$repository/scripts/update.sh" "$@"
-fi
+# shellcheck source=scripts/rebuild-lock.sh
+. "$repository/scripts/rebuild-lock.sh"
 
 if [[ ! -f local.nix ]]; then
   echo "error: $repository/local.nix is missing; see docs/setup/new-mac.md" >&2

@@ -35,19 +35,38 @@ then read back (waiting up to 60 s for Connect to catch up) to verify the exact
 text. Connect cannot write Document items, hence a Secure Note. A failure says
 that activation succeeded but the backup is not current, and exits non-zero.
 
-When `local.nix` declares `githubRunners`, the script then runs
-`nix-config-github-runners-register`: every declared runner GitHub does not
-list as online gets a registration token from the owner's `gh` login, stored
-in 1Password through Connect and written to the token file the runners read;
-it waits up to five minutes for all of them to come online, empties the token
-file, and exits non-zero otherwise. A registration token expires after an
-hour; a registered runner keeps its own credential in its state directory.
+If `local.nix` declares `githubRunners`, the script runs
+`nix-config-github-runners-check` for the native macOS slots. If it declares
+`ciRunnerVms`, the script also runs `nix-config-ci-runner-vm-check` for the
+Linux slots. The checks wait up to five minutes per supervisor for each
+declared slot to have an owned just-in-time (JIT) runner online or busy.
+Each declared slot counts once. The VM check attempts every declared VM.
+A shortfall exits non-zero.
 
-When `local.nix` declares `ciRunnerVms`, the script then runs
-`nix-config-ci-runner-vm-check`. For each Linux VM, the command waits up to
-five minutes for each declared slot to have an owned just-in-time (JIT)
-registration online or busy. Each declared slot counts once. It attempts
-every VM and exits non-zero if any VM falls short.
+### Native macOS slots
+
+Set `githubRunners.repository` and `githubRunners.count` in `local.nix` to
+declare slots 1 through `count`. Activation installs daemons
+`org.nixos.github-runner-mac-<slot>` up to the larger of `count` and eight.
+Keeping eight daemons installed allows the configured count on this Mac to
+drop while surplus jobs finish. Slot daemons run as `_github-runner` and
+log to `/var/log/github-runners/mac-<slot>/launchd-{stdout,stderr}.log`.
+
+The owner's launchd agent `org.nix-community.home.ci-runner-supervisor-mac`
+uses the owner's `gh` login to create one-job registrations named
+`mac-<slot>-jit<8 lowercase hex>` with `self-hosted`, `macOS` and `ARM64`.
+It logs to `~/Library/Logs/ci-runner-supervisor-mac.log`. It publishes a JIT
+config as a group-readable `jit` file in
+`/var/lib/github-runner-slots/<slot>`, a root-owned parent outside the runner account's directory. The slot daemon consumes the file
+and passes the config to the listener in `ACTIONS_RUNNER_INPUT_JITCONFIG`.
+The supervisor refills a declared slot after the listener exits. For a
+surplus slot it retires idle JIT registrations and lets busy jobs finish.
+
+The runner root remains `/var/lib/github-runners/mac-<slot>`. Its `_work`
+links to the existing `/private/var/lib/github-runners/_work/mac-<slot>`,
+so the slot reuses its work directory and caches across jobs.
+
+### Linux VM slots
 
 Declare each isolated OrbStack Ubuntu machine by instance name. Omit
 `ciRunnerVms` or leave it empty to declare no Linux CI machines.

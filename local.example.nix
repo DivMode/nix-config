@@ -136,11 +136,10 @@
     # };
   };
 
-  # Self-hosted GitHub Actions runners (modules/darwin/github-runners.nix),
-  # registered to one repository as runners mac-1 .. mac-<count> with the
-  # default labels (self-hosted, macOS, ARM64). Omit to run none. The
-  # registration token is issued by the owner's `gh` login and stored in the
-  # onePassword.vault above, through Connect.
+  # Self-hosted macOS GitHub Actions runners for one repository
+  # (modules/darwin/github-runners.nix): `count` single-job slots with the
+  # labels self-hosted, macOS and ARM64, kept filled by a supervisor that uses
+  # the owner's `gh` login. Omit to run none.
   githubRunners = {
     repository = "example-owner/example-repository";
     count = 4;

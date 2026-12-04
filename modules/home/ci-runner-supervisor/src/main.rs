@@ -1,3 +1,4 @@
+mod mac;
 mod planner;
 
 use planner::{desired_slot, owned_name, positive_integer, Action, GuestSlot, Registration};
@@ -312,6 +313,26 @@ impl Guest {
         )?;
         Ok(())
     }
+
+    fn stop(&self, slot: &str) -> Result<()> {
+        output(
+            &mut self.slot_command(&["stop", slot])?,
+            "orb stop slot",
+            None,
+            None,
+        )
+        .map(drop)
+    }
+
+    fn remove(&self, slot: &str, count: usize) -> Result<()> {
+        output(
+            &mut self.slot_command(&["remove", slot, &count.to_string()])?,
+            "orb remove surplus slot",
+            None,
+            None,
+        )
+        .map(drop)
+    }
 }
 
 fn parse_slot_status(bytes: &[u8], count: usize) -> Result<BTreeMap<String, GuestSlot>> {
@@ -339,25 +360,85 @@ fn parse_slot_status(bytes: &[u8], count: usize) -> Result<BTreeMap<String, Gues
     Ok(slots)
 }
 
+enum Backend {
+    Orb(Guest),
+    Mac(mac::Slots),
+}
+
+impl Backend {
+    fn instance(&self) -> &str {
+        match self {
+            Self::Orb(guest) => &guest.instance,
+            Self::Mac(_) => "mac",
+        }
+    }
+
+    fn log_action(&self, message: std::fmt::Arguments<'_>) {
+        match self {
+            Self::Orb(_) => log!("{message}"),
+            Self::Mac(_) => log!("{}: {message}", self.instance()),
+        }
+    }
+
+    fn ready(&self) -> Result<bool> {
+        match self {
+            Self::Orb(guest) => guest.ready(),
+            Self::Mac(slots) => slots.ready(),
+        }
+    }
+
+    fn status(&self, count: usize) -> Result<BTreeMap<String, GuestSlot>> {
+        match self {
+            Self::Orb(guest) => guest.status(count),
+            Self::Mac(slots) => slots.status(),
+        }
+    }
+
+    fn start(&self, slot: &str, encoded: String) -> Result<()> {
+        match self {
+            Self::Orb(guest) => guest.start(slot, encoded),
+            Self::Mac(slots) => slots.start(slot, &encoded),
+        }
+    }
+
+    fn stop(&self, slot: &str) -> Result<()> {
+        match self {
+            Self::Orb(guest) => guest.stop(slot),
+            Self::Mac(slots) => slots.stop(slot),
+        }
+    }
+
+    fn remove(&self, slot: &str, count: usize) -> Result<()> {
+        match self {
+            Self::Orb(guest) => guest.remove(slot, count),
+            Self::Mac(_) => Ok(()),
+        }
+    }
+}
+
+fn random_nonce() -> std::io::Result<u32> {
+    let mut bytes = [0; 4];
+    File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+    Ok(u32::from_be_bytes(bytes))
+}
+
 struct Supervisor {
     github: GitHub,
-    guest: Guest,
+    backend: Backend,
     count: usize,
     labels: Vec<String>,
 }
 
 impl Supervisor {
     fn start(&self, slot: &str) -> Result<()> {
-        let mut nonce = [0; 4];
-        File::open("/dev/urandom")
-            .and_then(|mut random| random.read_exact(&mut nonce))
-            .map_err(|error| format!("read random runner suffix: {error}"))?;
-        let nonce = u32::from_be_bytes(nonce);
+        let nonce =
+            random_nonce().map_err(|error| format!("read random runner suffix: {error}"))?;
         let name = format!("{}-{slot}-jit{nonce:08x}", self.github.name);
-        log!("starting slot {slot} as {name}");
+        self.backend
+            .log_action(format_args!("starting slot {slot} as {name}"));
         let jit = self.github.generate(&name, &self.labels)?;
-        // OrbStack can fail to acknowledge a start the guest already accepted.
-        self.guest
+        // A failed start can leave a registration for the next listing.
+        self.backend
             .start(slot, jit.encoded_jit_config)
             .map_err(|error| {
                 format!(
@@ -368,10 +449,10 @@ impl Supervisor {
     }
 
     fn reconcile(&self, last_list: &mut Option<Instant>) -> Result<()> {
-        if !self.guest.ready()? {
+        if !self.backend.ready()? {
             return Ok(());
         }
-        let slots = self.guest.status(self.count)?;
+        let slots = self.backend.status(self.count)?;
         let needs_list = slots.iter().any(|(slot, state)| {
             if desired_slot(slot, self.count) {
                 !state.running
@@ -395,32 +476,28 @@ impl Supervisor {
         // backs the loop off, so a slot that cannot start is not retried (and
         // registered again) every few seconds.
         let mut failed = 0;
+        let instance = self.backend.instance();
         for action in planner::plan(self.count, &registrations, &slots) {
             let result = match action {
                 Action::Stop(slot) => {
-                    log!("stopping slot {slot}");
-                    self.guest
-                        .slot_command(&["stop", slot])
-                        .and_then(|mut command| {
-                            output(&mut command, "orb stop slot", None, None).map(drop)
-                        })
+                    self.backend
+                        .log_action(format_args!("stopping slot {slot}"));
+                    self.backend.stop(slot)
                 }
                 Action::Delete(id) => {
-                    log!("deleting runner {id}");
+                    self.backend
+                        .log_action(format_args!("deleting runner {id}"));
                     self.github.delete(id)
                 }
                 Action::Start(slot) => self.start(&slot.to_string()),
                 Action::RemoveDir(slot) => {
-                    log!("removing surplus slot {slot}");
-                    self.guest
-                        .slot_command(&["remove", slot, &self.count.to_string()])
-                        .and_then(|mut command| {
-                            output(&mut command, "orb remove surplus slot", None, None).map(drop)
-                        })
+                    self.backend
+                        .log_action(format_args!("removing surplus slot {slot}"));
+                    self.backend.remove(slot, self.count)
                 }
             };
             if let Err(error) = result {
-                log!("{}: {error}", self.guest.instance);
+                log!("{instance}: {error}");
                 failed += 1;
             }
         }
@@ -436,7 +513,10 @@ impl Supervisor {
             let delay = match self.reconcile(&mut last_list) {
                 Ok(()) => POLL,
                 Err(error) => {
-                    log!("{}: {error}; retrying in 60 seconds", self.guest.instance);
+                    log!(
+                        "{}: {error}; retrying in 60 seconds",
+                        self.backend.instance()
+                    );
                     BACKOFF
                 }
             };
@@ -482,14 +562,17 @@ fn main_result() -> Result<()> {
     let run = match mode.as_deref() {
         Some("run") => true,
         Some("check") => false,
-        _ => return Err("expected subcommand run or check".to_owned()),
+        Some("slot") => return mac::run_slot(args),
+        _ => return Err("expected subcommand run, check or slot".to_owned()),
     };
     let mut options = BTreeMap::new();
     let mut labels = Vec::new();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--gh" | "--repository" | "--name" | "--runners" => {}
-            "--instance" | "--orb" | "--label" | "--provision-stamp" | "--log" if run => {}
+            "--instance" | "--orb" | "--label" | "--provision-stamp" | "--log" | "--slots-dir"
+            | "--capacity"
+                if run => {}
             _ => return Err(format!("unexpected argument {arg}")),
         }
         let value = args
@@ -503,6 +586,14 @@ fn main_result() -> Result<()> {
         }
     }
     let log = options.remove("--log");
+    let mac_backend = options.contains_key("--slots-dir") || options.contains_key("--capacity");
+    if mac_backend
+        && ["--instance", "--orb", "--provision-stamp"]
+            .iter()
+            .any(|arg| options.contains_key(*arg))
+    {
+        return Err("cannot combine Mac and OrbStack backend arguments".to_owned());
+    }
     let mut take = |arg| options.remove(arg).ok_or_else(|| format!("missing {arg}"));
     let github = GitHub {
         gh: PathBuf::from(take("--gh")?),
@@ -521,13 +612,28 @@ fn main_result() -> Result<()> {
     if let Some(log) = log {
         LOG.get_or_init(|| PathBuf::from(log));
     }
-    Supervisor {
-        github,
-        guest: Guest {
+    let backend = if mac_backend {
+        let dir = PathBuf::from(take("--slots-dir")?);
+        let capacity = take("--capacity")?;
+        let capacity = capacity
+            .parse::<usize>()
+            .ok()
+            .filter(|_| positive_integer(&capacity))
+            .filter(|capacity| *capacity >= total)
+            .ok_or_else(|| {
+                "--capacity must be an integer at least as large as --runners".to_owned()
+            })?;
+        Backend::Mac(mac::Slots::new(dir, capacity))
+    } else {
+        Backend::Orb(Guest {
             orb: PathBuf::from(take("--orb")?),
             instance: take("--instance")?,
             stamp: take("--provision-stamp")?,
-        },
+        })
+    };
+    Supervisor {
+        github,
+        backend,
         count: total,
         labels,
     }

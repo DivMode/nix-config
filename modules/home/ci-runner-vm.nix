@@ -13,13 +13,7 @@ let
   enabled = supported && vmList != [ ];
   machineNamePattern = "[a-zA-Z0-9][a-zA-Z0-9_.-]*";
 
-  supervisor = pkgs.rustPlatform.buildRustPackage {
-    pname = "ci-runner-supervisor";
-    version = "0.1.0";
-    src = ./ci-runner-supervisor;
-    cargoLock.lockFile = ./ci-runner-supervisor/Cargo.lock;
-    meta.mainProgram = "ci-runner-supervisor";
-  };
+  supervisor = pkgs.callPackage ./ci-runner-supervisor/package.nix { };
 
   slotHelper = ''
     #!/bin/bash
@@ -111,7 +105,10 @@ let
         trap 'if [[ -e "$temporary" ]]; then unlink "$temporary"; fi' EXIT
         cat > "$temporary"
         [[ -s "$temporary" ]] || die "empty JIT config"
-        rm -f -- "$directory/.runner" "$directory/.credentials" "$directory/.credentials_rsaparams"
+        # The listener tries .runner_migrated before the JIT settings
+        # (actions/runner v2.338.2 Runner.cs), so clear the migrated pair too.
+        rm -f -- "$directory/.runner" "$directory/.credentials" "$directory/.credentials_rsaparams" \
+          "$directory/.runner_migrated" "$directory/.credentials_migrated"
         chown runner:runner "$temporary"
         mv -fT "$temporary" "$credential"
         if ! systemctl start --no-block "$unit"; then

@@ -1,7 +1,7 @@
 # The Stream Deck MK.2, as baredeck draws it (modules/home/baredeck.nix runs
-# it). This file is the deck: change it here or in baredeck Studio
-# (`baredeck studio --config modules/home/baredeck.toml` from this checkout),
-# then rebuild.
+# it). This file is the deck: change it here, or open it in
+# baredeck (`baredeck --config modules/home/baredeck.toml` from this
+# checkout), then rebuild.
 
 # T3 Code desktop serves on 3773 by default (apps/desktop/src/app/DesktopApp.ts).
 origin = "http://127.0.0.1:3773"
@@ -10,7 +10,7 @@ token_file = "~/.config/baredeck/token"
 # Key backlight, 0 to 100.
 brightness = 60
 # Start baredeck when you log in. While this is true the configuration owns
-# the login item: a rebuild installs it and removes one Studio added.
+# the login item: a rebuild installs it and removes one the app added.
 start_at_login = true
 
 # Fifteen keys, five per row, left to right and top to bottom, as the

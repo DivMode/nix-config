@@ -8,8 +8,9 @@
 # own CLI and writes, mode 0600, where the deck config points; the token never
 # enters the Nix store or an argument list.
 #
-# The deck is the commented baredeck.toml beside this module. baredeck Studio
-# (installed here) shows and edits it; a rebuild applies the change.
+# The deck is the commented baredeck.toml beside this module. Opening baredeck
+# (installed here as baredeck.app) shows and edits it; a rebuild applies the
+# change.
 {
   config,
   inputs,
@@ -20,18 +21,30 @@
 let
   home = config.home.homeDirectory;
 
-  # One program (baredeck ADR 0002): `baredeck` opens Studio, the window that
-  # shows the deck and edits baredeck.toml and runs only while open;
-  # `baredeck run` is the deck the agent below starts.
+  # baredeck.app, laid out by the repository's own macos/bundle.sh, with
+  # bin/baredeck linking to the program inside it. Opening the app shows the
+  # deck and edits baredeck.toml; `run` is the deck the agent below starts.
   baredeck = pkgs.rustPlatform.buildRustPackage {
     pname = "baredeck";
-    version = "0.1.0-${inputs.baredeck-src.shortRev}";
+    version = "${cargoToml.package.version}-${inputs.baredeck-src.shortRev}";
     src = inputs.baredeck-src;
     # The lock file from the pinned tree itself, so `nix flake update` moves
     # baredeck without a vendor hash to refresh.
     cargoLock.lockFile = "${inputs.baredeck-src}/Cargo.lock";
+    # rsvg-convert renders the icon. iconutil is macOS's own and has no Nix
+    # build, so a PATH entry holding only it reaches /usr/bin (builds on this
+    # Mac run without the sandbox).
+    nativeBuildInputs = [ pkgs.librsvg ];
+    postInstall = ''
+      mkdir -p "$TMPDIR/iconutil" "$out/Applications"
+      ln -s /usr/bin/iconutil "$TMPDIR/iconutil/iconutil"
+      PATH="$TMPDIR/iconutil:$PATH" sh "$src/macos/bundle.sh" "$out/bin/baredeck" "$out/Applications"
+      ln -sf ../Applications/baredeck.app/Contents/MacOS/baredeck "$out/bin/baredeck"
+    '';
     meta.mainProgram = "baredeck";
   };
+  cargoToml = builtins.fromTOML (builtins.readFile "${inputs.baredeck-src}/Cargo.toml");
+  program = "${baredeck}/Applications/baredeck.app/Contents/MacOS/baredeck";
 
   # The deck names its token as `~/…`, which baredeck resolves against HOME;
   # activation writes the token to the same place.
@@ -55,14 +68,21 @@ let
   ];
 
   # The deck itself, layout, brightness and start at login, is the
-  # commented baredeck.toml beside this module, which baredeck Studio also
+  # commented baredeck.toml beside this module, which opening baredeck also
   # edits. The agent runs that file as it is.
   deckConfig = ./baredeck.toml;
   deck = builtins.fromTOML (builtins.readFile deckConfig);
   jq = lib.getExe pkgs.jq;
 in
 {
+  # Home Manager copies baredeck.app into ~/Applications/Home Manager Apps,
+  # where Spotlight and Launchpad find it.
   home.packages = [ baredeck ];
+
+  # The deck the app opens with no arguments. It is a link into the store, so
+  # the app shows it read-only and says it is managed elsewhere; change
+  # baredeck.toml in this repository instead.
+  xdg.configFile."baredeck/deck.toml".source = deckConfig;
 
   # baredeck exits when the deck is unplugged or T3 Code's socket reader
   # stops for good; launchd starts it again. While no deck is attached that
@@ -71,7 +91,7 @@ in
     enable = deck.start_at_login or false;
     config = {
       ProgramArguments = [
-        (lib.getExe baredeck)
+        program
         "run"
         "--config"
         "${deckConfig}"
@@ -90,22 +110,22 @@ in
   };
 
   # With start_at_login on, this configuration owns the login item. A login
-  # item that Studio or `baredeck service install` added while it was off
+  # item that the app or `baredeck service install` added while it was off
   # (label io.github.divmode.baredeck) is stopped and removed, with a message,
   # so two daemons never drive the deck.
   home.activation.baredeckOwnsLogin = lib.mkIf (deck.start_at_login or false) (
     lib.hm.dag.entryBetween [ "setupLaunchAgents" ] [ "writeBoundary" ] ''
-      studioAgent=${lib.escapeShellArg "${home}/Library/LaunchAgents/io.github.divmode.baredeck.plist"}
-      if [[ -f "$studioAgent" && -z "''${DRY_RUN:-}" ]]; then
-        echo "baredeck: removing a login item installed by Studio or baredeck service install ($studioAgent); this configuration starts baredeck at login" >&2
+      ownLoginItem=${lib.escapeShellArg "${home}/Library/LaunchAgents/io.github.divmode.baredeck.plist"}
+      if [[ -f "$ownLoginItem" && -z "''${DRY_RUN:-}" ]]; then
+        echo "baredeck: removing a login item installed by the app or baredeck service install ($ownLoginItem); this configuration starts baredeck at login" >&2
         /bin/launchctl bootout "gui/$(/usr/bin/id -u)/io.github.divmode.baredeck" 2>/dev/null || true
-        /bin/rm -f "$studioAgent"
+        /bin/rm -f "$ownLoginItem"
       fi
     ''
   );
 
   # Issues the token before the agent (re)loads, whether or not
-  # start_at_login is on: Studio and `baredeck run` use it too. A token lasts
+  # start_at_login is on: the app and `baredeck run` use it too. A token lasts
   # a year and is reissued when its session is gone or has fewer than 30 days
   # left. baredeck reads the token file on every connect, so a renewal needs
   # no restart: the

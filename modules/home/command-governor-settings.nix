@@ -6,13 +6,14 @@
 # green check is a statement about what activation actually runs.
 { pkgs }:
 let
+  shell = import ../../lib/shell.nix { inherit pkgs; };
   writer = ./command-governor-settings.sh;
 
   tests =
     pkgs.runCommand "command-governor-settings-tests"
       {
         nativeBuildInputs = [
-          pkgs.bash
+          shell.bash
           pkgs.jq
           pkgs.python3
         ];

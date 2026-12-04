@@ -19,6 +19,7 @@
   ...
 }:
 let
+  shell = import ../../../lib/shell.nix { inherit pkgs; };
   chromeProfile = local.agentReach.chromeProfile or null;
 
   # Exa's hosted MCP server, exactly what `mcporter config add exa
@@ -44,7 +45,7 @@ let
 
   # The interpreter that has feedparser, for the skill's RSS recipe; bare
   # `python3` is the uv-managed launcher with no packages.
-  agentReachPython = pkgs.writeShellScriptBin "agent-reach-python" ''
+  agentReachPython = shell.writeShellScriptBin "agent-reach-python" ''
     exec ${pkgs.python3.withPackages (ps: [ ps.feedparser ])}/bin/python3 "$@"
   '';
 

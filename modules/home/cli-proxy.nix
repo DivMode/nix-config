@@ -5,6 +5,7 @@
   ...
 }:
 let
+  shell = import ../../lib/shell.nix { inherit pkgs; };
   cfg = config.nixConfig.cliProxy;
   packages = import ./cli-proxy-packages.nix { inherit lib pkgs; };
   inherit (packages) gateway manager;
@@ -68,7 +69,7 @@ let
       ];
     }
   );
-  gatewayStart = pkgs.writeShellScript "cli-proxy-start" ''
+  gatewayStart = shell.writeShellScript "cli-proxy-start" ''
     # Declared listener/configuration boundary: ${desired}
     set -eu
     umask 077
@@ -79,7 +80,7 @@ let
     cd ${lib.escapeShellArg "${state}/gateway"}
     exec ${gateway}/bin/cli-proxy-api -config ${lib.escapeShellArg "${state}/gateway/config.yaml"}
   '';
-  managerStart = pkgs.writeShellScript "cpa-manager-plus-start" ''
+  managerStart = shell.writeShellScript "cpa-manager-plus-start" ''
     set -eu
     umask 077
     cd ${lib.escapeShellArg "${state}/manager"}
@@ -88,11 +89,11 @@ let
     export CPA_MANAGEMENT_KEY=local
     exec ${manager}/bin/cpa-manager-plus
   '';
-  dashboard = pkgs.writeShellScriptBin "cli-proxy-dashboard" ''
+  dashboard = shell.writeShellScriptBin "cli-proxy-dashboard" ''
     set -eu
     /usr/bin/open ${lib.escapeShellArg "${dashboardURL}/management.html"}
   '';
-  login = pkgs.writeShellScriptBin "cli-proxy-login" ''
+  login = shell.writeShellScriptBin "cli-proxy-login" ''
     set -eu
     umask 077
     case "''${1:-}" in

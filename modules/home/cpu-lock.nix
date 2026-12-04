@@ -4,6 +4,7 @@
   ...
 }:
 let
+  shell = import ../../lib/shell.nix { inherit pkgs; };
   # The same store path modules/darwin/membrake.nix installs, so this alias
   # never resolves a different `membrake` from PATH.
   membrake = inputs.membrake.packages.${pkgs.stdenv.hostPlatform.system}.default;
@@ -14,7 +15,7 @@ in
   # lock-file implementation is gone: --shared, --exclusive and --wait are
   # accepted so existing invocations keep working, and ignored.
   home.packages = [
-    (pkgs.writeShellApplication {
+    (shell.writeShellApplication {
       name = "cpu-lock";
       text = ''
         usage() {

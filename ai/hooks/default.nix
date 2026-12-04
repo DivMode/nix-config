@@ -11,11 +11,12 @@
   nixConfigCheckout ? null,
 }:
 let
+  shell = import ../../lib/shell.nix { inherit pkgs; };
   inherit (pkgs) lib;
 
   goal = import ./goal.nix { inherit pkgs; };
 
-  codexGuard = pkgs.writeShellApplication {
+  codexGuard = shell.writeShellApplication {
     name = "codex-guard";
     runtimeInputs = [
       pkgs.coreutils
@@ -23,14 +24,14 @@ let
     ];
     text = builtins.readFile ../codex-orchestrator/codex-guard.sh;
   };
-  herdrAgentState = pkgs.writeShellApplication {
+  herdrAgentState = shell.writeShellApplication {
     name = "herdr-agent-state";
     runtimeInputs = [
       pkgs.coreutils
       pkgs.python3
     ];
     text = ''
-      exec ${lib.getExe pkgs.bash} ${./herdr-agent-state.sh} session
+      exec ${lib.getExe shell.bash} ${./herdr-agent-state.sh} session
     '';
   };
 
@@ -315,7 +316,7 @@ let
     '';
 
   managed = contract "managed-agent-hooks" (map supervise declarations);
-  badHook = pkgs.writeShellScript "bad-agent-hook" ''
+  badHook = shell.writeShellScript "bad-agent-hook" ''
     IFS= read -r input || true
     if [[ "$input" == '{' ]]; then
       echo 'missing hook dependency' >&2

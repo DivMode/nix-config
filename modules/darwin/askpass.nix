@@ -3,6 +3,7 @@
   ...
 }:
 let
+  shell = import ../../lib/shell.nix { inherit pkgs; };
   # ONE askpass helper, for every consumer that needs one.
   #
   # It existed twice before: as a let-binding inside ./sudo.nix, reachable only
@@ -13,7 +14,7 @@ let
   #
   # It grants nothing. sudo still demands the correct password; this only
   # decides WHERE the prompt is drawn when there is no terminal to draw it in.
-  sudoAskpass = pkgs.writeShellScript "sudo-askpass" ''
+  sudoAskpass = shell.writeShellScript "sudo-askpass" ''
     exec /usr/bin/osascript \
       -e 'display dialog "A privileged installer needs your macOS account password." with title "Administrator password required" default answer "" with hidden answer buttons {"Cancel", "Continue"} default button "Continue"' \
       -e 'text returned of result'

@@ -7,6 +7,7 @@
   ...
 }:
 let
+  shell = import ../../../lib/shell.nix { inherit pkgs; };
   inherit (lib)
     concatMapStringsSep
     elem
@@ -212,7 +213,7 @@ let
   # (local/codex-journal). The skill
   # reaches all of them through ${CLAUDE_PLUGIN_ROOT}, and they go away with the
   # plugin.
-  codexScope = pkgs.writeShellApplication {
+  codexScope = shell.writeShellApplication {
     name = "codex-scope";
     runtimeInputs = [ pkgs.git ];
     text = builtins.readFile ai.codexOrchestrator.scopeCheck;

@@ -6,6 +6,7 @@
   ...
 }:
 let
+  shell = import ../../lib/shell.nix { inherit pkgs; };
   inherit (lib)
     concatMapStringsSep
     escapeShellArg
@@ -39,7 +40,7 @@ let
     end run
   '';
 
-  mountScript = pkgs.writeShellApplication {
+  mountScript = shell.writeShellApplication {
     name = "mount-network-shares";
     runtimeInputs = [ pkgs.coreutils ];
     text = ''
@@ -179,7 +180,7 @@ let
   # First-machine network-share seeding is a separate, interactive command that
   # reads the password from 1Password Connect only. Routine activation only
   # checks for the already-seeded Keychain item and fails loudly when missing.
-  networkShareBootstrap = pkgs.writeShellApplication {
+  networkShareBootstrap = shell.writeShellApplication {
     name = "nix-config-bootstrap-network-share-password";
     runtimeInputs = [ pkgs.coreutils ];
     text = ''

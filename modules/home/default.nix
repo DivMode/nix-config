@@ -6,15 +6,16 @@
   ...
 }:
 let
+  shell = import ../../lib/shell.nix { inherit pkgs; };
   signingReference = local.git.signingKeyReference or "";
   signingPublicKey = pkgs.writeText "git-connect-public-key" local.git.signingKey;
-  connectSigner = pkgs.writeShellScript "git-connect-sign" ''
+  connectSigner = shell.writeShellScript "git-connect-sign" ''
     exec ${pkgs.python3}/bin/python3 ${../../scripts}/git-connect-sign.py \
       sign ${lib.escapeShellArg config.nixConfig.secrets.onePassword.connect.envPath} \
       ${pkgs.openssh}/bin/ssh-keygen ${pkgs.openssh}/bin/ssh \
       ${lib.escapeShellArg signingReference} ${signingPublicKey} "$@"
   '';
-  connectTransport = pkgs.writeShellScript "git-connect-ssh" ''
+  connectTransport = shell.writeShellScript "git-connect-ssh" ''
     exec ${pkgs.python3}/bin/python3 ${../../scripts}/git-connect-sign.py \
       transport ${lib.escapeShellArg config.nixConfig.secrets.onePassword.connect.envPath} \
       ${pkgs.openssh}/bin/ssh-keygen ${pkgs.openssh}/bin/ssh \

@@ -20,6 +20,7 @@
   ...
 }:
 let
+  shell = import ../../lib/shell.nix { inherit pkgs; };
   appPath = "${config.home.homeDirectory}/Applications/oMLX.app";
 
   # The op:// reference of the one oMLX API key, from the ignored local.nix.
@@ -47,7 +48,7 @@ let
   # agent at login and whenever its plist changes: it reads the key through
   # Connect, merges it with the declared settings, and writes the file only
   # when the result differs, with the 0600 mode the server itself uses.
-  writeSettings = pkgs.writeShellApplication {
+  writeSettings = shell.writeShellApplication {
     name = "omlx-write-settings";
     runtimeInputs = [
       pkgs.coreutils
@@ -127,7 +128,7 @@ let
   # This copies the bundle out of the store, turns every sidecar back into
   # the attribute it was, and installs the app only if its signature then
   # verifies, so a broken copy never lands at the real path.
-  installApp = pkgs.writeShellApplication {
+  installApp = shell.writeShellApplication {
     name = "omlx-install-app";
     runtimeInputs = [
       pkgs.coreutils

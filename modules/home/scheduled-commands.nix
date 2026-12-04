@@ -5,6 +5,7 @@
   ...
 }:
 let
+  shell = import ../../lib/shell.nix { inherit pkgs; };
   # Recurring commands a project runs from its own checkout, such as a daily
   # check against production. Which projects and commands are machine identity,
   # so they come from the ignored local.nix, keyed by a job name:
@@ -36,7 +37,7 @@ let
 
   runner =
     name: job:
-    pkgs.writeShellScript "scheduled-${name}" ''
+    shell.writeShellScript "scheduled-${name}" ''
       set -euo pipefail
       repository=${lib.escapeShellArg job.repository}
       worktree=${lib.escapeShellArg job.worktree}

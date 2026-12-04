@@ -304,7 +304,7 @@ in
               run ${herdrBin} plugin unlink "$liveId" \
                 || warnEcho "Herdr refused to unlink $liveId; leaving the registry alone"
             fi
-          done <<< "$livePlugins"
+          done < <(printf '%s\n' "$livePlugins")
 
           while IFS=$'\t' read -r wantId wantRoot; do
             [[ -n "$wantId" ]] || continue

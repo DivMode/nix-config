@@ -7,6 +7,7 @@
   ...
 }:
 let
+  shell = import ../../lib/shell.nix { inherit pkgs; };
   vms = lib.mapAttrs mkVm (local.ciRunnerVms or { });
   vmList = lib.attrValues vms;
   supported = pkgs.stdenv.hostPlatform.isDarwin && pkgs.stdenv.hostPlatform.isAarch64;
@@ -404,7 +405,7 @@ let
         ${lib.concatMapStrings provisionRunner (builtins.tail runners)}
       '';
       reconcileGuest = pkgs.writeText "${instance}-reconcile-runners.sh" reconcileGuestText;
-      reconcile = pkgs.writeShellApplication {
+      reconcile = shell.writeShellApplication {
         name = "nix-config-${agentName}-reconcile";
         text = ''
           # Home Manager's activation PATH omits the system tools used below.
@@ -596,7 +597,7 @@ let
 
         ${provisionRunner firstRunner}
       '';
-      start = pkgs.writeShellApplication {
+      start = shell.writeShellApplication {
         name = startName;
         runtimeInputs = [ pkgs.jq ];
         text = ''
@@ -706,7 +707,7 @@ let
 
   # Run each check as a separate process so an error stays local to
   # that machine while the others are still attempted.
-  checkAll = pkgs.writeShellApplication {
+  checkAll = shell.writeShellApplication {
     name = "nix-config-ci-runner-vm-check";
     text = ''
       status=0

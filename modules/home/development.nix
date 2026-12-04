@@ -7,6 +7,7 @@
   ...
 }:
 let
+  shell = import ../../lib/shell.nix { inherit pkgs; };
   inherit (pkgs.stdenv.hostPlatform) system;
 
   # Claude Code updates ITSELF. This repository used to deliver it as a Nix
@@ -65,7 +66,7 @@ let
       ''
         install -Dm755 $src $out/bin/claude
       '';
-  claudeCode = pkgs.writeShellApplication {
+  claudeCode = shell.writeShellApplication {
     name = "claude";
     text = ''
       native="$HOME/.local/bin/claude"
@@ -100,7 +101,7 @@ let
   # ripgrep is already declared below, so that directory is not put on PATH.
   #
   # Exactly one thing provides `bin/codex`; never also install a codex package.
-  codex = pkgs.writeShellApplication {
+  codex = shell.writeShellApplication {
     name = "codex";
     text = ''
       bundled=/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex
@@ -210,7 +211,7 @@ let
   ghPublicCheckouts = lib.concatMap (name: lib.optional (ghProjects ? ${name}) ghProjects.${name}) (
     lib.unique ([ "nixconfig" ] ++ ghPublicProjects)
   );
-  ghGuard = pkgs.writeShellApplication {
+  ghGuard = shell.writeShellApplication {
     name = "gh";
     runtimeInputs = [ pkgs.git ];
     runtimeEnv = {

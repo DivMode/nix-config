@@ -6,6 +6,7 @@
   ...
 }:
 let
+  shell = import ../../lib/shell.nix { inherit pkgs; };
   inherit (lib)
     concatStringsSep
     escapeShellArg
@@ -47,7 +48,7 @@ let
   # Keep the 1Password copy of the token current, so a new Mac is set up
   # with the token this one uses: `nix-config-connect-store-token ids`
   # shows token IDs (never tokens), `... store` writes it and reads back.
-  connectStoreToken = pkgs.writeShellApplication {
+  connectStoreToken = shell.writeShellApplication {
     name = "nix-config-connect-store-token";
     text = ''
       exec ${pkgs.python3}/bin/python3 ${../../scripts}/connect-store-token.py \
@@ -63,7 +64,7 @@ let
   # publish it only after Connect accepts it. The host is local.nix's
   # connectHost; the token is read from a file, never an argument, so it
   # appears in no process list.
-  connectSetToken = pkgs.writeShellApplication {
+  connectSetToken = shell.writeShellApplication {
     name = "nix-config-connect-set-token";
     text = ''
       exec ${connectEnvCommand} ${escapeShellArg cfg.connect.envPath} replace-token \
@@ -74,7 +75,7 @@ let
   # Replace the Connect token, optionally granting more vaults, in one step:
   # `nix-config-connect-rotate [--add-vault VAULT]... [--dry-run]`. See
   # scripts/connect-rotate.py; it never deletes the previous token.
-  connectRotate = pkgs.writeShellApplication {
+  connectRotate = shell.writeShellApplication {
     name = "nix-config-connect-rotate";
     text = ''
       exec ${pkgs.python3}/bin/python3 ${../../scripts}/connect-rotate.py \
@@ -89,7 +90,7 @@ let
   # 1Password and are fetched per invocation through Connect
   # (scripts/aws-credential-connect.py). If Connect cannot answer, the aws call
   # fails loudly.
-  awsCredentialProcess = pkgs.writeShellApplication {
+  awsCredentialProcess = shell.writeShellApplication {
     name = "aws-credential-connect";
     text = ''
       exec ${pkgs.python3}/bin/python3 ${../../scripts}/aws-credential-connect.py \
@@ -179,7 +180,7 @@ in
       # through Connect): scripts/rebuild.sh saves it after every activation.
       # A declared command, so nothing outside it handles the Connect path.
       home.packages = [
-        (pkgs.writeShellApplication {
+        (shell.writeShellApplication {
           name = "nix-config-connect-note";
           text = ''
             exec ${pkgs.python3}/bin/python3 ${../../scripts}/onepassword-connect-note.py \
@@ -191,7 +192,7 @@ in
         # (`nix-config-connect-item put VAULT TITLE FILE`,
         # `nix-config-connect-item delete VAULT TITLE`). See
         # scripts/onepassword-connect-item.py and the onepassword skill.
-        (pkgs.writeShellApplication {
+        (shell.writeShellApplication {
           name = "nix-config-connect-item";
           text = ''
             exec ${pkgs.python3}/bin/python3 ${../../scripts}/onepassword-connect-item.py \
@@ -207,7 +208,7 @@ in
         # service account whose token is read through Connect per call:
         # `nix-config-op-admin vault create NAME`, `... item move ...`.
         # See scripts/op-admin.py.
-        (pkgs.writeShellApplication {
+        (shell.writeShellApplication {
           name = "nix-config-op-admin";
           text = ''
             exec ${pkgs.python3}/bin/python3 ${../../scripts}/op-admin.py \
@@ -225,7 +226,7 @@ in
         # Agent shells turn the app integration off so nothing else can ask;
         # this turns it back on for these two only. Connect tokens and vault
         # grants for Connect are `nix-config-connect-rotate`.
-        (pkgs.writeShellApplication {
+        (shell.writeShellApplication {
           name = "nix-config-op-owner";
           text = ''
             case "''${1-} ''${2-} ''${3-}" in

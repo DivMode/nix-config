@@ -6,6 +6,7 @@
   ...
 }:
 let
+  shell = import ../../lib/shell.nix { inherit pkgs; };
   # Where package and tool caches live, from the ignored local.nix (a path on an
   # external volume is machine-specific). Null leaves every cache at its default.
   cacheDirectory = local.cacheDirectory or null;
@@ -28,7 +29,7 @@ let
   #   tmp/claude-UID/*/*  one Claude Code session or task inside a project folder
   #   rust/*/*         one build directory, so an active sibling is kept
   pruneDays = 7;
-  pruneCaches = pkgs.writeShellApplication {
+  pruneCaches = shell.writeShellApplication {
     name = "prune-caches";
     runtimeInputs = [
       pkgs.coreutils

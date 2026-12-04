@@ -5,6 +5,7 @@
   ...
 }:
 let
+  shell = import ../../lib/shell.nix { inherit pkgs; };
   plist = pkgs.formats.plist { };
 
   # THIS FILE CARRIES ONLY KEYS THAT MUST BE MANDATORY, and that is the whole
@@ -158,7 +159,7 @@ let
   # RECOMMENDED policy — Chromium's own Mac guide says so plainly — and a
   # recommendation is not what "downloads go here, and that is not yours to
   # change" means.
-  installPolicy = pkgs.writeShellApplication {
+  installPolicy = shell.writeShellApplication {
     name = "install-chrome-managed-policy";
     text = ''
       policyPath=${lib.escapeShellArg policyPath}

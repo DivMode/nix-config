@@ -298,15 +298,71 @@
                 touch "$out"
               '';
             agent-instructions = (import ./ai/instructions { pkgs = nixpkgs.legacyPackages.${system}; }).tests;
+            heredoc-safe-bash =
+              let
+                pkgs = nixpkgs.legacyPackages.${system};
+                shell = import ./lib/shell.nix { inherit pkgs; };
+                checkPipe = shell.writeShellScript "check-heredoc-pipe" ''
+                  # A here-string appends one newline to the payload.
+                  printf -v short '%0511d' 0
+                  if ! [ -p /dev/stdin ] <<< "$short"; then
+                    echo '512-byte here-string should use a pipe' >&2
+                    exit 1
+                  fi
+                  # -f, not ! -p: a redirection that fails must not pass.
+                  if ! [ -f /dev/stdin ] <<< "''${short}0"; then
+                    echo '513-byte here-string should use a file' >&2
+                    exit 1
+                  fi
+                  printf '%s\n' '512 bytes: pipe' '513 bytes: file'
+                '';
+                # nix-darwin and Home Manager generate their activation scripts
+                # with nixpkgs' Bash, so activation text uses no here-document:
+                # a payload over 512 bytes could block on its own pipe there.
+                exampleConfig = inputs.self.darwinConfigurations.example-mac.config;
+                activationText = pkgs.writeText "activation-text" (
+                  builtins.unsafeDiscardStringContext (
+                    pkgs.lib.concatStringsSep "\n" (
+                      pkgs.lib.mapAttrsToList (_: script: script.text or script) exampleConfig.system.activationScripts
+                      ++ pkgs.lib.concatMap (user: map (entry: entry.data) (pkgs.lib.attrValues user.home.activation)) (
+                        pkgs.lib.attrValues exampleConfig.home-manager.users
+                      )
+                    )
+                  )
+                );
+              in
+              pkgs.runCommand "heredoc-safe-bash" { } ''
+                cd ${./.}
+                grep -rnE --include='*.nix' '\bpkgs\.(writeShellApplication|writeShellScript(Bin)?|runtimeShell|bash(NonInteractive|Interactive)?)\b' . > "$TMPDIR/shell-uses" \
+                  || [ "$?" -eq 1 ]
+                grep -vE '^\./lib/shell\.nix:' \
+                  "$TMPDIR/shell-uses" > "$TMPDIR/runtime-shell-uses" || [ "$?" -eq 1 ]
+                if [ -s "$TMPDIR/runtime-shell-uses" ]; then
+                  cat "$TMPDIR/runtime-shell-uses" >&2
+                  echo 'Use lib/shell.nix so runtime Bash cannot block on its own here-document pipe.' >&2
+                  exit 1
+                fi
+                # nix-darwin's own version probe feeds a few bytes, under 512.
+                grep -nE '^[^#]*<<' ${activationText} \
+                  | grep -vF 'read -ra osVersion <<<"$(sw_vers -productVersion)"' \
+                  > "$TMPDIR/activation-heredocs" || [ "$?" -eq 1 ]
+                if [ -s "$TMPDIR/activation-heredocs" ]; then
+                  cat "$TMPDIR/activation-heredocs" >&2
+                  echo 'Activation runs under nixpkgs Bash: feed it with < <(printf ...) or a [[ ]] match instead.' >&2
+                  exit 1
+                fi
+                ${checkPipe} > "$out"
+              '';
             codex-journal =
               let
                 pkgs = nixpkgs.legacyPackages.${system};
                 journal = import ./ai/codex-orchestrator/codex-journal.nix { inherit pkgs; };
+                shell = import ./lib/shell.nix { inherit pkgs; };
               in
               pkgs.runCommand "codex-journal-tests"
                 {
                   nativeBuildInputs = [
-                    pkgs.bash
+                    shell.bash
                     pkgs.git
                     pkgs.jq
                     pkgs.python3
@@ -373,6 +429,7 @@
             ${if nixpkgs.lib.hasSuffix "-darwin" system then "agent-kill-guard" else null} =
               let
                 pkgs = nixpkgs.legacyPackages.${system};
+                shell = import ./lib/shell.nix { inherit pkgs; };
               in
               pkgs.runCommand "agent-kill-guard-tests" { nativeBuildInputs = [ pkgs.ps ]; } ''
                 names="$(${pkgs.python3}/bin/python3 -c '
@@ -385,7 +442,7 @@
                 # nix-darwin's /etc/zshenv replaces PATH unless this is set,
                 # and the zsh runs would then find /bin/ps again.
                 export __NIX_DARWIN_SET_ENVIRONMENT_DONE=1
-                for shell in ${pkgs.bash}/bin/bash ${pkgs.zsh}/bin/zsh /bin/bash /bin/zsh; do
+                for shell in ${pkgs.lib.getExe shell.bashInteractive} ${pkgs.zsh}/bin/zsh /bin/bash /bin/zsh; do
                   echo "kill-guard tests in $shell"
                   "$shell" ${ai.shellGuard.killGuardTest} ${ai.shellGuard.killGuard} "$names" \
                     ${nixpkgs.lib.escapeShellArg ai.shellGuard.environment."BASH_FUNC_kill%%"} \

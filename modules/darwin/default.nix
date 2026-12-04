@@ -1,3 +1,7 @@
+{ lib, pkgs, ... }:
+let
+  shell = import ../../lib/shell.nix { inherit pkgs; };
+in
 {
   imports = [
     ./adobe-updates.nix
@@ -24,6 +28,9 @@
   ];
 
   programs.zsh.enable = true;
+
+  # Win over the stock Bash added by nix-darwin's programs.bash.
+  environment.systemPackages = [ (lib.hiPrio shell.bashInteractive) ];
 
   # The official Nix installer prepends shell_source_lines() since NixOS/nix
   # commit a408bc3e30e3e5b7ff61596d1072973679761363 (PR #14021).

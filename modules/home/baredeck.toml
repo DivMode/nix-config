@@ -1,6 +1,6 @@
 # The Stream Deck MK.2, as baredeck draws it (modules/home/baredeck.nix runs
 # it). This file is the deck: change it here or in baredeck Studio
-# (`baredeck-studio --config modules/home/baredeck.toml` from this checkout),
+# (`baredeck studio --config modules/home/baredeck.toml` from this checkout),
 # then rebuild.
 
 # T3 Code desktop serves on 3773 by default (apps/desktop/src/app/DesktopApp.ts).

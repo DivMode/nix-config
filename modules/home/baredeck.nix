@@ -20,31 +20,18 @@
 let
   home = config.home.homeDirectory;
 
-  # Each program builds alone: built together, Cargo would unify Studio's
-  # image features into the daemon and double its size (baredeck ADR 0002).
-  package =
-    name:
-    pkgs.rustPlatform.buildRustPackage {
-      pname = name;
-      version = "0.1.0-${inputs.baredeck-src.shortRev}";
-      src = inputs.baredeck-src;
-      # The lock file from the pinned tree itself, so `nix flake update` moves
-      # baredeck without a vendor hash to refresh.
-      cargoLock.lockFile = "${inputs.baredeck-src}/Cargo.lock";
-      cargoBuildFlags = [
-        "--package"
-        name
-      ];
-      cargoTestFlags = [
-        "--package"
-        name
-      ];
-      meta.mainProgram = name;
-    };
-  baredeck = package "baredeck";
-  # baredeck Studio, the window that shows the deck and edits baredeck.toml.
-  # It runs only while open.
-  studio = package "baredeck-studio";
+  # One program (baredeck ADR 0002): `baredeck` opens Studio, the window that
+  # shows the deck and edits baredeck.toml and runs only while open;
+  # `baredeck run` is the deck the agent below starts.
+  baredeck = pkgs.rustPlatform.buildRustPackage {
+    pname = "baredeck";
+    version = "0.1.0-${inputs.baredeck-src.shortRev}";
+    src = inputs.baredeck-src;
+    # The lock file from the pinned tree itself, so `nix flake update` moves
+    # baredeck without a vendor hash to refresh.
+    cargoLock.lockFile = "${inputs.baredeck-src}/Cargo.lock";
+    meta.mainProgram = "baredeck";
+  };
 
   # The deck names its token as `~/…`, which baredeck resolves against HOME;
   # activation writes the token to the same place.
@@ -75,7 +62,7 @@ let
   jq = lib.getExe pkgs.jq;
 in
 {
-  home.packages = [ studio ];
+  home.packages = [ baredeck ];
 
   # baredeck exits when the deck is unplugged or T3 Code's socket reader
   # stops for good; launchd starts it again. While no deck is attached that

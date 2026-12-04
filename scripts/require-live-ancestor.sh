@@ -61,7 +61,8 @@ if [[ "$live_revision" == *-dirty ]]; then
       contains "$live_base"; then
       exit 0
     fi
-    if contains "$live_tree" "$live_base"; then
+    # Both halves: the committed base, then the uncommitted delta on top of it.
+    if contains "$live_base" && contains "$live_tree" "$live_base"; then
       exit 0
     fi
     printf 'error: cannot replace dirty live generation based on %s from checkout %s.\n' "$live_base" "$live_checkout" >&2

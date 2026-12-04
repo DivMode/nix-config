@@ -25,19 +25,7 @@ fi
 host="${1:-example-mac}"
 
 if [[ "${NIX_CONFIG_REBUILD_LOCKED:-}" != 1 ]]; then
-  lock_file="$HOME/Library/Caches/nix-config-rebuild.lock"
-  mkdir -p "${lock_file%/*}"
-  # The probe only controls the waiting message. The re-exec takes the lock.
-  /usr/bin/lockf -ks -t 0 "$lock_file" /usr/bin/true || {
-    lock_status=$?
-    if [[ "$lock_status" != 75 ]]; then
-      printf 'error: could not lock %s (exit %s)\n' "$lock_file" "$lock_status" >&2
-      exit "$lock_status"
-    fi
-    printf '==> Waiting for another nix-config rebuild to finish\n' >&2
-  }
-  export NIX_CONFIG_REBUILD_LOCKED=1
-  exec /usr/bin/lockf -k "$lock_file" "$repository/scripts/rebuild.sh" ${replace_live:+"$replace_live"} "$host"
+  exec "$repository/scripts/with-rebuild-lock.sh" "$repository/scripts/rebuild.sh" ${replace_live:+"$replace_live"} "$host"
 fi
 unset NIX_CONFIG_REBUILD_LOCKED
 

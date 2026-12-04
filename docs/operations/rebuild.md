@@ -25,8 +25,8 @@ collected in a native dialog rather than from a controlling terminal — which i
 why it works from an editor-hosted or automated shell that has no TTY. It also
 installs the repository's Git hooks before building.
 
-Rebuilds wait for a per-user lock covering the checks, build, activation and
-verification. Each generation records its Git revision with a `-dirty` suffix
+Rebuilds and `nixup` share a per-user lock covering pin changes, checks, build,
+activation and verification. Each generation records its Git revision with a `-dirty` suffix
 when the checkout has uncommitted changes or untracked, non-ignored files. The
 script warns and proceeds if the live generation has no recorded revision, and
 refuses to replace a live commit whose changes the checkout does not contain

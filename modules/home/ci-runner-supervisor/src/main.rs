@@ -215,17 +215,12 @@ impl GitHub {
             .len()
     }
 
-    fn generate(&self, name: &str, labels: &[String]) -> Result<JitConfig> {
+    fn generate(&self, name: &str, labels: &[String], work_folder: &str) -> Result<JitConfig> {
         let mut command = self.api("/generate-jitconfig");
         command
-            .args([
-                "--method",
-                "POST",
-                "-F",
-                "runner_group_id=1",
-                "-f",
-                "work_folder=_work",
-            ])
+            .args(["--method", "POST", "-F", "runner_group_id=1"])
+            .arg("-f")
+            .arg(format!("work_folder={work_folder}"))
             .arg("-f")
             .arg(format!("name={name}"));
         for label in labels {
@@ -401,6 +396,13 @@ impl Backend {
         }
     }
 
+    fn work_folder(&self, slot: &str) -> String {
+        match self {
+            Self::Orb(_) => "_work".to_owned(),
+            Self::Mac(slots) => slots.work_folder(slot),
+        }
+    }
+
     fn stop(&self, slot: &str) -> Result<()> {
         match self {
             Self::Orb(guest) => guest.stop(slot),
@@ -436,7 +438,9 @@ impl Supervisor {
         let name = format!("{}-{slot}-jit{nonce:08x}", self.github.name);
         self.backend
             .log_action(format_args!("starting slot {slot} as {name}"));
-        let jit = self.github.generate(&name, &self.labels)?;
+        let jit = self
+            .github
+            .generate(&name, &self.labels, &self.backend.work_folder(slot))?;
         // A failed start can leave a registration for the next listing.
         self.backend
             .start(slot, jit.encoded_jit_config)
@@ -571,7 +575,7 @@ fn main_result() -> Result<()> {
         match arg.as_str() {
             "--gh" | "--repository" | "--name" | "--runners" => {}
             "--instance" | "--orb" | "--label" | "--provision-stamp" | "--log" | "--slots-dir"
-            | "--capacity"
+            | "--capacity" | "--work-root"
                 if run => {}
             _ => return Err(format!("unexpected argument {arg}")),
         }
@@ -586,7 +590,9 @@ fn main_result() -> Result<()> {
         }
     }
     let log = options.remove("--log");
-    let mac_backend = options.contains_key("--slots-dir") || options.contains_key("--capacity");
+    let mac_backend = ["--slots-dir", "--capacity", "--work-root"]
+        .iter()
+        .any(|arg| options.contains_key(*arg));
     if mac_backend
         && ["--instance", "--orb", "--provision-stamp"]
             .iter()
@@ -623,7 +629,11 @@ fn main_result() -> Result<()> {
             .ok_or_else(|| {
                 "--capacity must be an integer at least as large as --runners".to_owned()
             })?;
-        Backend::Mac(mac::Slots::new(dir, capacity))
+        Backend::Mac(mac::Slots::new(
+            dir,
+            capacity,
+            PathBuf::from(take("--work-root")?),
+        ))
     } else {
         Backend::Orb(Guest {
             orb: PathBuf::from(take("--orb")?),

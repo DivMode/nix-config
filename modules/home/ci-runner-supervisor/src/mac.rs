@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use std::env;
 use std::fs::{self, Metadata, OpenOptions, Permissions};
 use std::io::{self, ErrorKind, Read, Write};
-use std::os::unix::fs::{symlink, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::thread::sleep;
@@ -30,11 +30,29 @@ const STALE: [&str; 7] = [
 pub struct Slots {
     dir: PathBuf,
     capacity: usize,
+    work_root: PathBuf,
 }
 
 impl Slots {
-    pub fn new(dir: PathBuf, capacity: usize) -> Self {
-        Self { dir, capacity }
+    pub fn new(dir: PathBuf, capacity: usize, work_root: PathBuf) -> Self {
+        Self {
+            dir,
+            capacity,
+            work_root,
+        }
+    }
+
+    /// The listener's work folder, as it goes into the JIT config. It must be
+    /// the physical path: actions/checkout hands the job token to Git through
+    /// `includeIf.gitdir:<workspace>/.git`, and Git matches that against the
+    /// resolved directory, so a symlink anywhere in the path (`/var` is one)
+    /// leaves the fetch without credentials (2026-12-04, three jobs failed
+    /// with `could not read Username for 'https://github.com'`).
+    pub fn work_folder(&self, number: &str) -> String {
+        self.work_root
+            .join(format!("mac-{number}"))
+            .display()
+            .to_string()
     }
 
     fn slot(&self, number: &str) -> Slot {
@@ -250,8 +268,7 @@ impl Slot {
         }
     }
 
-    fn run(&self, runner_root: &Path, work_dir: &Path, listener: &Path) -> io::Result<()> {
-        link_work_dir(runner_root, work_dir)?;
+    fn run(&self, runner_root: &Path, listener: &Path) -> io::Result<()> {
         self.idle()?;
         loop {
             let Some(encoded) = self.take_jit(runner_root)? else {
@@ -287,44 +304,21 @@ impl Slot {
     }
 }
 
-fn link_work_dir(runner_root: &Path, work_dir: &Path) -> io::Result<()> {
-    let link = runner_root.join("_work");
-    match symlink(work_dir, &link) {
-        Err(error) if error.kind() == ErrorKind::AlreadyExists => {
-            if fs::read_link(&link).is_ok_and(|target| target == work_dir) {
-                Ok(())
-            } else {
-                Err(io::Error::other(format!(
-                    "{} exists and does not link to {}",
-                    link.display(),
-                    work_dir.display()
-                )))
-            }
-        }
-        result => result,
-    }
-}
-
 pub fn run_slot(mut args: impl Iterator<Item = String>) -> Result<()> {
-    let (Some(dir), Some(work_dir), Some(listener), None) =
-        (args.next(), args.next(), args.next(), args.next())
-    else {
-        return Err("usage: ci-runner-supervisor slot <slot-dir> <work-dir> <listener>".to_owned());
+    let (Some(dir), Some(listener), None) = (args.next(), args.next(), args.next()) else {
+        return Err("usage: ci-runner-supervisor slot <slot-dir> <listener>".to_owned());
     };
     let runner_root = env::var_os("RUNNER_ROOT").ok_or_else(|| "missing RUNNER_ROOT".to_owned())?;
     let slot = Slot { dir: dir.into() };
-    slot.run(
-        Path::new(&runner_root),
-        Path::new(&work_dir),
-        Path::new(&listener),
-    )
-    .map_err(|error| slot.error(error))
+    slot.run(Path::new(&runner_root), Path::new(&listener))
+        .map_err(|error| slot.error(error))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::fs::File;
+    use std::os::unix::fs::symlink;
 
     struct TempDir(PathBuf);
 
@@ -337,7 +331,7 @@ mod tests {
         }
 
         fn slots(&self, capacity: usize) -> Slots {
-            let slots = Slots::new(self.0.clone(), capacity);
+            let slots = Slots::new(self.0.clone(), capacity, self.0.join("work"));
             for number in 1..=capacity {
                 fs::create_dir(slots.slot(&number.to_string()).dir).unwrap();
             }
@@ -428,20 +422,15 @@ mod tests {
     }
 
     #[test]
-    fn slot_consumes_jit_and_clears_stop_without_removing_work() {
+    fn slot_consumes_jit_and_clears_stop() {
         let temp = TempDir::new();
         let slots = temp.slots(1);
         let slot = slots.slot("1");
         let runner = temp.0.join("runner");
-        let work = temp.0.join("work");
         fs::create_dir(&runner).unwrap();
-        fs::create_dir(&work).unwrap();
-        fs::write(work.join("cache"), "cached").unwrap();
         for name in STALE {
             fs::write(runner.join(name), "old").unwrap();
         }
-        link_work_dir(&runner, &work).unwrap();
-        link_work_dir(&runner, &work).unwrap();
 
         slots.stop("1").unwrap();
         slot.idle().unwrap();
@@ -455,10 +444,6 @@ mod tests {
         for name in STALE {
             assert!(!runner.join(name).exists(), "{name} survived");
         }
-        assert_eq!(
-            fs::read_to_string(runner.join("_work/cache")).unwrap(),
-            "cached"
-        );
         slots.stop("1").unwrap();
         slots.stop("1").unwrap();
         assert!(slot.stop_requested().unwrap());

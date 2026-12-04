@@ -62,9 +62,12 @@ and passes the config to the listener in `ACTIONS_RUNNER_INPUT_JITCONFIG`.
 The supervisor refills a declared slot after the listener exits. For a
 surplus slot it retires idle JIT registrations and lets busy jobs finish.
 
-The runner root remains `/var/lib/github-runners/mac-<slot>`. Its `_work`
-links to the existing `/private/var/lib/github-runners/_work/mac-<slot>`,
-so the slot reuses its work directory and caches across jobs.
+The runner root remains `/var/lib/github-runners/mac-<slot>`. Each JIT
+config names the slot's existing work directory,
+`/private/var/lib/github-runners/_work/mac-<slot>`, so the slot reuses its
+caches across jobs. The path must have no symlink in it (`/var` is one):
+actions/checkout passes the job token to Git through `includeIf.gitdir:`,
+which Git matches against the resolved path.
 
 ### Linux VM slots
 

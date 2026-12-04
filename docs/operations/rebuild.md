@@ -52,6 +52,12 @@ Keeping eight daemons installed allows the configured count on this Mac to
 drop while surplus jobs finish. Slot daemons run as `_github-runner` and
 log to `/var/log/github-runners/mac-<slot>/launchd-{stdout,stderr}.log`.
 
+The slot plists contain no Nix store paths, so changes to the runner closure
+leave the daemons loaded during activation. A slot exits after its one-job
+listener finishes, or while idle when the launcher changes. launchd restarts
+the slot on the current generation. Installing the stable plists reloads the
+previous definitions once.
+
 The owner's launchd agent `org.nix-community.home.ci-runner-supervisor-mac`
 uses the owner's `gh` login to create one-job registrations named
 `mac-<slot>-jit<8 lowercase hex>` with `self-hosted`, `macOS` and `ARM64`.

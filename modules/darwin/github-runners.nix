@@ -83,6 +83,38 @@ let
             [ "check" ] ++ checkArgs
           )}
       '';
+
+  # The pinned module's minimal PATH for actions/checkout, plus the
+  # macOS tools jobs already use (curl, unzip, security, xcrun).
+  slotPath =
+    let
+      packages = [
+        shell.bashInteractive
+      ]
+      ++ (with pkgs; [
+        coreutils
+        git
+        gnutar
+        gzip
+      ])
+      ++ [ config.nix.package ];
+    in
+    lib.concatStringsSep ":" ([ (lib.makeBinPath packages) ] ++ systemPath);
+  slotLauncherName = "nix-config-github-runner-slot";
+  slotLauncherPath = "/run/current-system/sw/bin/${slotLauncherName}";
+  slotLauncher =
+    pkgs.runCommand slotLauncherName
+      {
+        nativeBuildInputs = [ pkgs.makeBinaryWrapper ];
+      }
+      ''
+        makeWrapper ${getExe supervisor} "$out/bin/${slotLauncherName}" \
+          --add-flag slot \
+          --append-flag ${escapeShellArg (getExe' runner "Runner.Listener")} \
+          --set PATH ${escapeShellArg slotPath} \
+          --set RUNNER_SLOT_STABLE_LAUNCHER ${escapeShellArg slotLauncherPath} \
+          --set RUNNER_SLOT_STORE_LAUNCHER "$out/bin/${slotLauncherName}"
+      '';
 in
 lib.mkIf (cfg != null) {
   # Keep the same nix-darwin-managed account after removing services.github-runners.
@@ -132,35 +164,27 @@ lib.mkIf (cfg != null) {
         HOME = slot.runnerRoot;
         RUNNER_ROOT = slot.runnerRoot;
       };
-      # The pinned module's minimal PATH for actions/checkout, plus the
-      # macOS tools jobs already use (curl, unzip, security, xcrun).
-      path = [
-        shell.bashInteractive
-      ]
-      ++ (with pkgs; [
-        coreutils
-        git
-        gnutar
-        gzip
-      ])
-      ++ [ config.nix.package ]
-      ++ systemPath;
       serviceConfig = {
+        # Keep the plist identical across runner closure changes so
+        # nix-darwin leaves in-flight jobs alone.
+        # wait4path rechecks on mount events. nix-darwin's activation-scripts.nix
+        # loads daemons before updating /run/current-system, so wait for the Nix
+        # volume and let KeepAlive retry if the launcher is still absent.
         ProgramArguments = [
-          "/usr/sbin/taskpolicy"
-          "-d"
-          "utility"
-          (getExe supervisor)
-          "slot"
+          "/bin/sh"
+          "-c"
+          ''/bin/wait4path /nix/var/nix && exec /usr/sbin/taskpolicy -d utility ${slotLauncherPath} "$0"''
           slot.dir
-          (getExe' runner "Runner.Listener")
         ];
         UserName = user;
         WorkingDirectory = slot.runnerRoot;
         KeepAlive = true;
         ProcessType = "Interactive";
         RunAtLoad = true;
-        ThrottleInterval = 30;
+        # The slot exits after every job, so launchd's throttle paces normal
+        # turnover: keep it short. A failed listener already waits
+        # FAILURE_BACKOFF (60 s) in the slot before it exits.
+        ThrottleInterval = 5;
         StandardErrorPath = "${slot.logDir}/launchd-stderr.log";
         StandardOutPath = "${slot.logDir}/launchd-stdout.log";
       };
@@ -185,6 +209,8 @@ lib.mkIf (cfg != null) {
             (toString capacity)
             "--work-root"
             workRoot
+            "--slot-launcher"
+            slotLauncherPath
             "--log"
             log
           ]
@@ -208,7 +234,10 @@ lib.mkIf (cfg != null) {
       };
     };
 
-  environment.systemPackages = [ check ];
+  environment.systemPackages = [
+    check
+    slotLauncher
+  ];
 
   # After account creation and before launchd loads the slot daemons. Root
   # sets ownership only on paths whose parent root owns. Everything under

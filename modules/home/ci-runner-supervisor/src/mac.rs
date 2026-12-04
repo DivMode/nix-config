@@ -13,6 +13,7 @@ const POLL: Duration = Duration::from_secs(1);
 const FAILURE_BACKOFF: Duration = Duration::from_secs(60);
 // An encoded JIT config is a few kilobytes.
 const JIT_LIMIT: usize = 64 * 1024;
+const LAUNCHER_LIMIT: usize = 1024;
 const RUNNING: &[u8] = b"running";
 // Files the listener reads from its root, which a job can write: an earlier
 // runner identity, and the dotenv and PATH files that Nix's runner package
@@ -31,14 +32,21 @@ pub struct Slots {
     dir: PathBuf,
     capacity: usize,
     work_root: PathBuf,
+    launcher: Option<PathBuf>,
 }
 
 impl Slots {
-    pub fn new(dir: PathBuf, capacity: usize, work_root: PathBuf) -> Self {
+    pub fn new(
+        dir: PathBuf,
+        capacity: usize,
+        work_root: PathBuf,
+        launcher: Option<PathBuf>,
+    ) -> Self {
         Self {
             dir,
             capacity,
             work_root,
+            launcher,
         }
     }
 
@@ -84,6 +92,16 @@ impl Slots {
                             }
                         },
                     );
+                let stale = matches!(&running, Ok(true))
+                    && self.launcher.as_deref().is_some_and(|stable| {
+                        slot.launcher_is_stale(stable).unwrap_or_else(|error| {
+                            eprintln!(
+                                "{}: {error}; ignoring launcher record",
+                                slot.dir.join("launcher").display()
+                            );
+                            false
+                        })
+                    });
                 let running = running.unwrap_or_else(|error| {
                     eprintln!("{}; leaving the slot alone", slot.error(error));
                     true
@@ -93,6 +111,7 @@ impl Slots {
                     GuestSlot {
                         running,
                         present: running,
+                        stale,
                     },
                 )
             })
@@ -207,11 +226,31 @@ impl Slot {
 
     fn running(&self) -> io::Result<bool> {
         // Check jit first: the slot publishes running before unlinking it.
-        if metadata(&self.dir.join("jit"))?.is_some_and(|jit| jit.is_file()) {
-            return Ok(true);
+        Ok(self.jit_pending()? || self.state()?.is_some_and(|bytes| bytes == RUNNING))
+    }
+
+    fn jit_pending(&self) -> io::Result<bool> {
+        Ok(metadata(&self.dir.join("jit"))?.is_some_and(|jit| jit.is_file()))
+    }
+
+    fn state(&self) -> io::Result<Option<Vec<u8>>> {
+        read_regular(&self.dir.join("state"), RUNNING.len() + 1)
+    }
+
+    fn launcher_is_stale(&self, stable: &Path) -> io::Result<bool> {
+        // A queued JIT can belong to the next daemon. Its predecessor's
+        // launcher record applies only while the listener state is running.
+        if self.jit_pending()? || !self.state()?.is_some_and(|state| state == RUNNING) {
+            return Ok(false);
         }
-        Ok(read_regular(&self.dir.join("state"), RUNNING.len() + 1)?
-            .is_some_and(|bytes| bytes == RUNNING))
+        let Some(bytes) = read_regular(&self.dir.join("launcher"), LAUNCHER_LIMIT)? else {
+            return Ok(false);
+        };
+        // The slot directory is job-writable, but jobs run as the slot's own
+        // account: a planted record can only retire this slot's idle
+        // registration early or keep it on its generation until its next job.
+        let current = stable.canonicalize()?;
+        Ok(bytes != current.as_os_str().as_encoded_bytes())
     }
 
     fn idle(&self) -> io::Result<()> {
@@ -268,39 +307,67 @@ impl Slot {
         }
     }
 
-    fn run(&self, runner_root: &Path, listener: &Path) -> io::Result<()> {
+    fn run(
+        &self,
+        runner_root: &Path,
+        listener: &Path,
+        launcher: Option<(&Path, &Path)>,
+    ) -> io::Result<()> {
+        // Publish the generation this slot runs, for the supervisor's stale check.
+        if let Some((_, store)) = launcher {
+            write_atomic(
+                &self.dir.join("launcher"),
+                store.as_os_str().as_encoded_bytes(),
+            )?;
+        }
+        // Clear stops left by the previous invocation before taking a new JIT
+        // config. The supervisor reissues a stop if the registration is gone.
         self.idle()?;
-        loop {
-            let Some(encoded) = self.take_jit(runner_root)? else {
-                sleep(POLL);
-                continue;
-            };
-            // A stop for a pending config can be handled before a listener
-            // takes a job. The supervisor will refill the slot if desired.
-            if !self.stop_requested()? {
-                let mut child = Command::new(listener)
-                    .args(["run", "--startuptype", "service"])
-                    .env("ACTIONS_RUNNER_INPUT_JITCONFIG", encoded)
-                    .spawn()?;
-                match self.wait_for_listener(&mut child) {
-                    // A listener that cannot start (it exits with an error
-                    // when it cannot write the JIT identity, Runner.cs) would
-                    // otherwise look like a finished job, and the supervisor
-                    // would register a replacement every few seconds.
-                    Ok(true) => {
-                        eprintln!("listener failed; slot idle again in {FAILURE_BACKOFF:?}");
-                        sleep(FAILURE_BACKOFF);
-                    }
-                    Ok(false) => {}
-                    Err(error) => {
-                        let _ = child.kill();
-                        let _ = child.wait();
-                        return Err(error);
-                    }
+        let encoded = loop {
+            // Check the launcher before taking work: a config queued after a
+            // switch stays in place for the restarted slot on the new
+            // generation. A switch between the two steps leaves a listener on
+            // the old one, which the supervisor retires as stale.
+            if let Some((stable, store)) = launcher {
+                match stable.canonicalize() {
+                    Ok(current) if current != store => return Ok(()),
+                    Ok(_) => {}
+                    Err(error) => eprintln!("{}: {error}", stable.display()),
                 }
             }
-            self.idle()?;
+            if let Some(encoded) = self.take_jit(runner_root)? {
+                break encoded;
+            }
+            sleep(POLL);
+        };
+
+        // A stop for a pending config can be handled before a listener
+        // takes a job. The supervisor will refill the slot if desired.
+        if !self.stop_requested()? {
+            let mut child = Command::new(listener)
+                .args(["run", "--startuptype", "service"])
+                .env("ACTIONS_RUNNER_INPUT_JITCONFIG", encoded)
+                .spawn()?;
+            match self.wait_for_listener(&mut child) {
+                // A listener that cannot start (it exits with an error
+                // when it cannot write the JIT identity, Runner.cs) would
+                // otherwise look like a finished job, and the supervisor
+                // would register a replacement every few seconds.
+                Ok(true) => {
+                    eprintln!("listener failed; slot idle again in {FAILURE_BACKOFF:?}");
+                    sleep(FAILURE_BACKOFF);
+                }
+                Ok(false) => {}
+                Err(error) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(error);
+                }
+            }
         }
+        // A JIT listener takes one job. KeepAlive restarts the slot using the
+        // current generation after the listener exits or a stop is handled.
+        self.idle()
     }
 }
 
@@ -309,8 +376,18 @@ pub fn run_slot(mut args: impl Iterator<Item = String>) -> Result<()> {
         return Err("usage: ci-runner-supervisor slot <slot-dir> <listener>".to_owned());
     };
     let runner_root = env::var_os("RUNNER_ROOT").ok_or_else(|| "missing RUNNER_ROOT".to_owned())?;
+    let stable_launcher = env::var_os("RUNNER_SLOT_STABLE_LAUNCHER").map(PathBuf::from);
+    let store_launcher = env::var_os("RUNNER_SLOT_STORE_LAUNCHER").map(PathBuf::from);
+    let launcher = stable_launcher.as_deref().zip(store_launcher.as_deref());
+    // Nix on macOS uses lsof for runtime GC roots (local-gc.cc). Keep the
+    // launcher open after exec so the listener keeps its original PATH tools.
+    let _launcher_root = launcher
+        .map(|(_, store)| {
+            fs::File::open(store).map_err(|error| format!("{}: {error}", store.display()))
+        })
+        .transpose()?;
     let slot = Slot { dir: dir.into() };
-    slot.run(Path::new(&runner_root), Path::new(&listener))
+    slot.run(Path::new(&runner_root), Path::new(&listener), launcher)
         .map_err(|error| slot.error(error))
 }
 
@@ -319,6 +396,9 @@ mod tests {
     use super::*;
     use std::fs::File;
     use std::os::unix::fs::symlink;
+    use std::sync::mpsc::{self, RecvTimeoutError};
+    use std::thread;
+    use std::time::Instant;
 
     struct TempDir(PathBuf);
 
@@ -331,7 +411,7 @@ mod tests {
         }
 
         fn slots(&self, capacity: usize) -> Slots {
-            let slots = Slots::new(self.0.clone(), capacity, self.0.join("work"));
+            let slots = Slots::new(self.0.clone(), capacity, self.0.join("work"), None);
             for number in 1..=capacity {
                 fs::create_dir(slots.slot(&number.to_string()).dir).unwrap();
             }
@@ -450,5 +530,131 @@ mod tests {
         slot.idle().unwrap();
         assert!(!slot.stop_requested().unwrap());
         assert_eq!(fs::read(slot.dir.join("state")).unwrap(), b"idle");
+    }
+
+    #[test]
+    fn startup_clears_stale_stop_before_claiming_replacement_jit() {
+        let temp = TempDir::new();
+        let slots = temp.slots(1);
+        let slot = slots.slot("1");
+        slot.idle().unwrap();
+        slots.stop("1").unwrap();
+        slots.start("1", "replacement config").unwrap();
+
+        // The spawn of a missing executable proves run reached the listener.
+        let runner_root = temp.0.clone();
+        let (done, result) = mpsc::channel();
+        let worker = thread::spawn(move || {
+            let listener = runner_root.join("missing-listener");
+            done.send(slot.run(&runner_root, &listener, None)).unwrap();
+        });
+        let error = result
+            .recv_timeout(Duration::from_secs(4))
+            .expect("slot did not finish startup")
+            .expect_err("slot did not attempt to spawn the replacement listener");
+        assert_eq!(error.kind(), ErrorKind::NotFound);
+        worker.join().unwrap();
+        assert!(!slots.slot("1").stop_requested().unwrap());
+        assert_eq!(slots.slot("1").state().unwrap().as_deref(), Some(RUNNING));
+        assert!(slots.status().unwrap()["1"].running);
+    }
+
+    #[test]
+    fn slot_returns_after_one_listener_exits() {
+        let temp = TempDir::new();
+        let slots = temp.slots(1);
+        let slot = slots.slot("1");
+        slot.idle().unwrap();
+        slots.start("1", "config").unwrap();
+
+        let runner_root = temp.0.clone();
+        let (done, result) = mpsc::channel();
+        let worker = thread::spawn(move || {
+            done.send(slot.run(&runner_root, Path::new("true"), None))
+                .unwrap();
+        });
+        result
+            .recv_timeout(Duration::from_secs(4))
+            .expect("slot did not return after the listener exited")
+            .unwrap();
+        worker.join().unwrap();
+        assert!(!slots.slot("1").running().unwrap());
+    }
+
+    #[test]
+    fn idle_slot_returns_when_launcher_changes() {
+        let temp = TempDir::new();
+        let mut slots = temp.slots(1);
+        let slot = slots.slot("1");
+        let stable = temp.0.join("current-launcher");
+        let original = temp
+            .0
+            .join("00000000000000000000000000000000-slot-launcher/bin/slot-launcher");
+        let replacement = temp
+            .0
+            .join("11111111111111111111111111111111-slot-launcher/bin/slot-launcher");
+        fs::create_dir_all(original.parent().unwrap()).unwrap();
+        fs::create_dir_all(replacement.parent().unwrap()).unwrap();
+        File::create(&original).unwrap();
+        File::create(&replacement).unwrap();
+        symlink(&original, &stable).unwrap();
+        slots.launcher = Some(stable.clone());
+
+        let runner_root = temp.0.clone();
+        let stable_path = stable.clone();
+        let store_path = original.canonicalize().unwrap();
+        let (done, result) = mpsc::channel();
+        let worker = thread::spawn(move || {
+            done.send(slot.run(
+                &runner_root,
+                Path::new("true"),
+                Some((&stable_path, &store_path)),
+            ))
+            .unwrap();
+        });
+        let deadline = Instant::now() + Duration::from_secs(4);
+        while !slots.slot("1").available().unwrap() {
+            assert!(Instant::now() < deadline, "slot did not publish idle state");
+            sleep(Duration::from_millis(10));
+        }
+        let launcher_record = slots.slot("1").dir.join("launcher");
+        assert_eq!(
+            fs::read(&launcher_record).unwrap(),
+            original
+                .canonicalize()
+                .unwrap()
+                .as_os_str()
+                .as_encoded_bytes()
+        );
+        assert!(!slots.status().unwrap()["1"].stale);
+        assert!(matches!(
+            result.recv_timeout(POLL * 2),
+            Err(RecvTimeoutError::Timeout)
+        ));
+
+        fs::remove_file(&stable).unwrap();
+        assert!(!slots.status().unwrap()["1"].stale);
+        assert!(matches!(
+            result.recv_timeout(POLL * 2),
+            Err(RecvTimeoutError::Timeout)
+        ));
+
+        symlink(replacement, stable).unwrap();
+        // Work queued after the switch is left for the restarted slot.
+        slots.start("1", "replacement config").unwrap();
+        result
+            .recv_timeout(Duration::from_secs(4))
+            .expect("idle slot did not return after the launcher changed")
+            .unwrap();
+        worker.join().unwrap();
+        let slot = slots.slot("1");
+        assert!(slot.jit_pending().unwrap(), "the old slot took new work");
+        write_atomic(&slot.dir.join("state"), RUNNING).unwrap();
+        assert!(!slots.status().unwrap()["1"].stale);
+        // A listener running from the old launcher is stale; so is no other.
+        slot.take_jit(&temp.0).unwrap().unwrap();
+        assert!(slots.status().unwrap()["1"].stale);
+        write_atomic(&slot.dir.join("state"), b"idle").unwrap();
+        assert!(!slots.status().unwrap()["1"].stale);
     }
 }

@@ -318,11 +318,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796260944,
-        "narHash": "sha256-YQJ6xWUZcGvxsnjFChVfnMGbxrYycKxeECiaAH9SJrs=",
+        "lastModified": 1796420513,
+        "narHash": "sha256-TRf9Zfuu+osRJa0Rn+CAGmJWrHoJx3PAausG4jlLclY=",
         "owner": "DivMode",
         "repo": "membrake",
-        "rev": "c729f6f66cfc1b2890d5426205b47424f870b1b6",
+        "rev": "f58c49287e8094385f2a11204cddf0b75bb56fda",
         "type": "github"
       },
       "original": {

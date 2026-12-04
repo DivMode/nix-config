@@ -20,6 +20,9 @@ let
   # entry there with a symlink that root's activation would then follow.
   slotsDir = "/var/lib/github-runner-slots";
   logRoot = "/var/log/github-runners";
+  # Physical: the JIT work folder must contain no symlink (`/var` is one);
+  # see `work_folder` in ci-runner-supervisor/src/mac.rs.
+  workRoot = "/private${root}/_work";
   slots = lib.genAttrs (map toString (lib.range 1 capacity)) (
     index:
     let
@@ -29,7 +32,7 @@ let
       inherit name;
       dir = "${slotsDir}/${index}";
       runnerRoot = "${root}/${name}";
-      workDir = "/private${root}/_work/${name}";
+      workDir = "${workRoot}/${name}";
       logDir = "${logRoot}/${name}";
     }
   );
@@ -148,7 +151,6 @@ lib.mkIf (cfg != null) {
           (getExe supervisor)
           "slot"
           slot.dir
-          slot.workDir
           (getExe' runner "Runner.Listener")
         ];
         UserName = user;
@@ -179,6 +181,8 @@ lib.mkIf (cfg != null) {
             slotsDir
             "--capacity"
             (toString capacity)
+            "--work-root"
+            workRoot
             "--log"
             log
           ]

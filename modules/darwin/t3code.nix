@@ -30,6 +30,8 @@ let
   # T3 refuses to start on an invalid policy or one with keys newer than the
   # installed version, so change it only together with `t3 policy check`.
   bin = name: "/etc/profiles/per-user/${local.user}/bin/${name}";
+  # The folder that holds this repository's checkout and the others.
+  developer = builtins.dirOf local.projects.nixconfig;
   pinned = name: {
     locked = true;
     binaryPath = bin name;
@@ -46,6 +48,20 @@ let
           driver = "antigravity";
           enabled = true;
         };
+        locked = true;
+      };
+      # Checkouts live in the folder that holds this repository's checkout, not
+      # under the home folder where the Add Project browser opens by default.
+      # Unlocked, it only replaces that default; Settings can still change it.
+      settings.addProjectBaseDirectory = {
+        value = developer;
+        locked = false;
+      };
+      # delegate_task worktrees default to ~/.t3/worktrees on the internal
+      # disk, where source checkouts are not allowed; keep them beside the
+      # checkouts instead. Locked so no thread can move them back.
+      settings.worktreesDirectory = {
+        value = "${developer}/t3-worktrees";
         locked = true;
       };
       limits = {

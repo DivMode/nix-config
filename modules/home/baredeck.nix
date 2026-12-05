@@ -1,8 +1,9 @@
-# baredeck drives the Stream Deck MK.2 from T3 Code (DivMode/baredeck). It is
-# one headless Rust process that replaced OpenDeck and its two Node plugins
-# (T3 Code Status and Turnkey): measured on this Mac on 2026-12-03, 18–19 MB
-# and no measurable CPU idle, 0.15% of a core while a key blinks, against
-# OpenDeck's 679–704 MB and 1.8–4.0%.
+# BareDeck drives the Stream Deck MK.2 from T3 Code (DivMode/baredeck). It is
+# one app (BareDeck 0.4, ADR 0004): the deck, an icon in the menu bar and,
+# when opened, a window that edits the deck. It replaced OpenDeck and its two
+# Node plugins (T3 Code Status and Turnkey). Measured on this Mac: the 0.3
+# headless deck used a 19 MB footprint, and 0.4 started hidden 28 MB (45–48 MB
+# once the window has been opened and closed), against OpenDeck's 679–704 MB.
 #
 # It signs in to T3 Code with a token that activation issues with T3 Code's
 # own CLI and writes, mode 0600, where the deck config points; the token never
@@ -26,8 +27,9 @@ let
   home = config.home.homeDirectory;
 
   # BareDeck.app, laid out by the repository's own macos/bundle.sh, with
-  # bin/baredeck linking to the program inside it. Opening the app shows the
-  # deck and edits baredeck.toml; `run` is the deck the agent below starts.
+  # bin/baredeck linking to the program inside it. The agent below starts it
+  # hidden (deck and menu bar icon); opening BareDeck.app shows the running
+  # copy's window, which edits baredeck.toml.
   baredeck = pkgs.rustPlatform.buildRustPackage {
     pname = "baredeck";
     version = "${cargoToml.package.version}-${inputs.baredeck-src.shortRev}";
@@ -95,20 +97,22 @@ in
   # checked out there, the deck shows that branch's baredeck.toml.
   xdg.configFile."baredeck/deck.toml".source = config.lib.file.mkOutOfStoreSymlink checkoutDeck;
 
-  # baredeck exits when the deck is unplugged or T3 Code's socket reader
-  # stops for good; launchd starts it again. While no deck is attached that
-  # is one failed start every ThrottleInterval, not a busy loop.
+  # BareDeck waits for an unplugged deck by itself. Quit (menu bar icon or
+  # window) exits 0 and stays quit until the next login; launchd starts it
+  # again only after a crash, ThrottleInterval seconds later. While this
+  # agent exists, the app's "Start when I log in" switch stays off and says
+  # another login item starts BareDeck.
   launchd.agents.baredeck = {
     enable = deck.start_at_login or false;
     config = {
       ProgramArguments = [
         program
-        "run"
+        "--hidden"
         "--config"
         deckLink
       ];
       RunAtLoad = true;
-      KeepAlive = true;
+      KeepAlive.SuccessfulExit = false;
       ThrottleInterval = 30;
       ProcessType = "Interactive";
       EnvironmentVariables = {
@@ -121,14 +125,14 @@ in
   };
 
   # With start_at_login on, this configuration owns the login item. A login
-  # item that the app or `baredeck service install` added while it was off
-  # (label io.github.divmode.baredeck) is stopped and removed, with a message,
-  # so two daemons never drive the deck.
+  # item that the app (or 0.3's `baredeck service install`) added while it was
+  # off (label io.github.divmode.baredeck) is stopped and removed, with a
+  # message, so two copies never drive the deck.
   home.activation.baredeckOwnsLogin = lib.mkIf (deck.start_at_login or false) (
     lib.hm.dag.entryBetween [ "setupLaunchAgents" ] [ "writeBoundary" ] ''
       ownLoginItem=${lib.escapeShellArg "${home}/Library/LaunchAgents/io.github.divmode.baredeck.plist"}
       if [[ -f "$ownLoginItem" && -z "''${DRY_RUN:-}" ]]; then
-        echo "baredeck: removing a login item installed by the app or baredeck service install ($ownLoginItem); this configuration starts baredeck at login" >&2
+        echo "baredeck: removing a login item the app installed ($ownLoginItem); this configuration starts baredeck at login" >&2
         /bin/launchctl bootout "gui/$(/usr/bin/id -u)/io.github.divmode.baredeck" 2>/dev/null || true
         /bin/rm -f "$ownLoginItem"
       fi

@@ -34,8 +34,17 @@ in
   # Root, because it must see and signal every user's jobs. The runner account
   # is protected: its jobs are never frozen and are killed only when nothing
   # else is left.
+  #
+  # At boot launchd can start it before the Nix volume is mounted: on
+  # 2026-12-05 it logged "Missing executable detected" for membrake at 12:51:12
+  # and never retried, so the queue stayed down until someone noticed.
+  # wait4path waits for the mount (it rechecks on mount events); "$0" "$@"
+  # pass the binary and its arguments through unchanged.
   launchd.daemons.membrake.serviceConfig = {
     ProgramArguments = [
+      "/bin/sh"
+      "-c"
+      ''/bin/wait4path /nix/store && exec "$0" "$@"''
       "${membrake}/bin/membrake"
       "run"
     ]

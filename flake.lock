@@ -85,11 +85,11 @@
     "baredeck-src": {
       "flake": false,
       "locked": {
-        "lastModified": 1796472176,
-        "narHash": "sha256-agqyqR4y7Z+6qtC/MCbNHeSixhPonMiyI9Uk0qvT2w8=",
+        "lastModified": 1796514481,
+        "narHash": "sha256-PZ7XOEFRyVunR9IKRr0h2aJf5/KNvxOHHmO43LstSEs=",
         "owner": "DivMode",
         "repo": "baredeck",
-        "rev": "0eea4e27b204edc656e857fac66a2df7050814cd",
+        "rev": "d6ca38a9d810ebffaa5b2c2de457a1cd4a468810",
         "type": "github"
       },
       "original": {

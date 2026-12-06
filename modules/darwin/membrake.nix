@@ -7,6 +7,7 @@
 }:
 let
   membrake = inputs.membrake.packages.${pkgs.stdenv.hostPlatform.system}.default;
+  launchd = import ../../lib/launchd.nix;
 
   # The self-hosted runners' account (./github-runners.nix), present only when
   # local.nix declares runners.
@@ -39,7 +40,7 @@ in
   # started it before the volume mounted and never retried.
   launchd.daemons.membrake.serviceConfig = {
     ProgramArguments =
-      (import ../../lib/launchd.nix).waitForStore [
+      launchd.waitForStore [
         "${membrake}/bin/membrake"
         "run"
       ]

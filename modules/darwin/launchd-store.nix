@@ -11,10 +11,12 @@ let
         let
           service = job.serviceConfig;
           program =
-            if service.Program or null != null then
+            if service.Program != null then
               service.Program
+            else if service.ProgramArguments != null then
+              lib.head service.ProgramArguments
             else
-              lib.head (service.ProgramArguments or [ "" ]);
+              "";
         in
         lib.hasPrefix "/nix/store/" program
       ) jobs

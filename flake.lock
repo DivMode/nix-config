@@ -82,22 +82,6 @@
         "type": "github"
       }
     },
-    "baredeck-src": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1796514481,
-        "narHash": "sha256-PZ7XOEFRyVunR9IKRr0h2aJf5/KNvxOHHmO43LstSEs=",
-        "owner": "DivMode",
-        "repo": "baredeck",
-        "rev": "d6ca38a9d810ebffaa5b2c2de457a1cd4a468810",
-        "type": "github"
-      },
-      "original": {
-        "owner": "DivMode",
-        "repo": "baredeck",
-        "type": "github"
-      }
-    },
     "brew-src": {
       "flake": false,
       "locked": {
@@ -257,6 +241,22 @@
         "type": "github"
       }
     },
+    "homebrew-divmode-tap": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796515120,
+        "narHash": "sha256-jRLW6U+M3Fee62jt/gr4lRZNq9JLSNEmJNuqOTMZUKA=",
+        "owner": "DivMode",
+        "repo": "homebrew-tap",
+        "rev": "66105ae720c27f84969cf1bd479170852e35a2d0",
+        "type": "github"
+      },
+      "original": {
+        "owner": "DivMode",
+        "repo": "homebrew-tap",
+        "type": "github"
+      }
+    },
     "impeccable": {
       "flake": false,
       "locked": {
@@ -409,12 +409,12 @@
         "antigravity-plugin-cc": "antigravity-plugin-cc",
         "app-store-preflight-skills": "app-store-preflight-skills",
         "asc-skills": "asc-skills",
-        "baredeck-src": "baredeck-src",
         "codex-orchestrator": "codex-orchestrator",
         "gcx-src": "gcx-src",
         "home-manager": "home-manager",
         "homebrew-cask": "homebrew-cask",
         "homebrew-core": "homebrew-core",
+        "homebrew-divmode-tap": "homebrew-divmode-tap",
         "impeccable": "impeccable",
         "llm-agents": "llm-agents",
         "mattpocock-skills": "mattpocock-skills",

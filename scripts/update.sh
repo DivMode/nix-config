@@ -21,7 +21,7 @@
 #   nixup go                 # Go toolchain for source-built Go programs (go-pin.json)
 #   nixup cli-proxy          # upstream gateway and Manager Full source releases
 #   nixup herdr              # Herdr: the llm-agents input that packages it
-#   nixup baredeck           # baredeck, the Stream Deck program: its source input
+#   nixup baredeck           # BareDeck, the Stream Deck app: the DivMode Homebrew tap
 #   nixup homebrew-cask      # any flake input by its name in flake.nix
 #   nixup --dry-run          # move the versions and build, do not activate
 #
@@ -97,7 +97,7 @@ for argument in "$@"; do
     gcx) inputs+=(gcx-src) ;;
     cli-proxy|cliproxyapi|cpa-manager-plus) cliProxyUpdate=true ;;
     go) goUpdate=true ;;
-    baredeck) inputs+=(baredeck-src) ;;
+    baredeck) inputs+=(homebrew-divmode-tap) ;;
     -*)
       echo "error: unknown option $argument" >&2
       exit 1

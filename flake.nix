@@ -120,11 +120,11 @@
       flake = false;
     };
 
-    # baredeck, the owner's Stream Deck program (modules/home/baredeck.nix).
-    # It tracks main, so `nix flake update` (or `nixup baredeck`) moves it;
-    # the module builds from the tree's own Cargo.lock, with no vendor hash.
-    baredeck-src = {
-      url = "github:DivMode/baredeck";
+    # The DivMode Homebrew tap, which carries BareDeck, the Stream Deck app
+    # (modules/darwin/homebrew.nix). Its formula follows BareDeck's releases;
+    # `nixup baredeck` moves this pin, and activation upgrades the app to it.
+    homebrew-divmode-tap = {
+      url = "github:DivMode/homebrew-tap";
       flake = false;
     };
 

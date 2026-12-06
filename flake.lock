@@ -244,11 +244,11 @@
     "homebrew-divmode-tap": {
       "flake": false,
       "locked": {
-        "lastModified": 1796515120,
-        "narHash": "sha256-jRLW6U+M3Fee62jt/gr4lRZNq9JLSNEmJNuqOTMZUKA=",
+        "lastModified": 1796527068,
+        "narHash": "sha256-gYNOJq0sZ8GltORgre6A5j8d0u/MD7A5X1ARMadjOb4=",
         "owner": "DivMode",
         "repo": "homebrew-tap",
-        "rev": "66105ae720c27f84969cf1bd479170852e35a2d0",
+        "rev": "c50bad9d736d298154f6e26b9b833c46e857b002",
         "type": "github"
       },
       "original": {

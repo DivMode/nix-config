@@ -6,6 +6,7 @@
 }:
 let
   shell = import ../../lib/shell.nix { inherit pkgs; };
+  launchd = import ../../lib/launchd.nix;
   plist = pkgs.formats.plist { };
 
   # THIS FILE CARRIES ONLY KEYS THAT MUST BE MANDATORY, and that is the whole
@@ -298,7 +299,7 @@ in
   # login plus a browser start is minutes of real time after boot.
   launchd.daemons.chrome-managed-policy = {
     serviceConfig = {
-      ProgramArguments = [ (lib.getExe installPolicy) ];
+      ProgramArguments = launchd.ifStoreMounted [ (lib.getExe installPolicy) ];
       RunAtLoad = true;
       StartInterval = 300;
       StandardErrorPath = "/var/log/nix-config-chrome-policy.log";

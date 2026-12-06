@@ -16,6 +16,7 @@ in
     ./github-runners.nix
     ./github-ssh.nix
     ./homebrew.nix
+    ./launchd-store.nix
     ./log-rotation.nix
     ./membrake.nix
     ./macos-defaults.nix

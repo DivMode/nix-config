@@ -1,16 +1,17 @@
-# The Stream Deck MK.2, as BareDeck draws it (modules/home/baredeck.nix runs
-# it). This file is the deck: change it here or in BareDeck, which edits it
-# through ~/.config/baredeck/deck.toml. The running deck shows each save at
-# once; start_at_login and token_file take effect at the next rebuild.
+# The Stream Deck MK.2, as BareDeck draws it. This file is all of BareDeck's
+# configuration: change it here or in BareDeck, which edits it through
+# ~/.config/baredeck/deck.toml (modules/home/baredeck.nix links it). The
+# running deck shows each save at once, start_at_login included.
 
 # T3 Code desktop serves on 3773 by default (apps/desktop/src/app/DesktopApp.ts).
 origin = "http://127.0.0.1:3773"
-# Written, mode 0600, by this configuration's activation; never in the store.
+# BareDeck writes this itself, mode 0600, with T3 Code's own CLI when it is
+# missing or T3 Code rejects it. It is never in this repository.
 token_file = "~/.config/baredeck/token"
 # Key backlight, 0 to 100.
 brightness = 60
-# Start baredeck when you log in. While this is true the configuration owns
-# the login item: a rebuild installs it and removes one the app added.
+# Start BareDeck when you log in: the app installs or removes its own login
+# item to match.
 start_at_login = true
 
 # Fifteen keys, five per row, left to right and top to bottom, as the

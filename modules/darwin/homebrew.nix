@@ -31,6 +31,7 @@
     taps = {
       "homebrew/homebrew-core" = inputs.homebrew-core;
       "homebrew/homebrew-cask" = inputs.homebrew-cask;
+      "divmode/homebrew-tap" = inputs.homebrew-divmode-tap;
     };
   };
 
@@ -47,6 +48,14 @@
       # on 5.x, which is the version its agent skills are written against.
       # Its environment settings are in ./xcode.nix.
       "asc"
+
+      # BareDeck, the Stream Deck app (DivMode/baredeck; ../home/baredeck.nix
+      # links its deck file). Installed the way its users install it, so the
+      # owner runs the released app and its own first start, token and login
+      # item rather than a source build Nix starts. The formula puts
+      # BareDeck.app under its keg; the app names the keg-independent opt path
+      # in its login item, so an upgrade keeps it starting.
+      "divmode/tap/baredeck"
     ];
     casks = [
       "google-chrome"
@@ -97,19 +106,18 @@
       # any version mismatch as outdated, so activation would downgrade it.
       "t3-code"
 
-      # Elgato's Stream Deck app is deliberately NOT declared. baredeck
-      # (modules/home/baredeck.nix) drives the Stream Deck MK.2 instead (#323),
+      # Elgato's Stream Deck app is deliberately NOT declared. BareDeck
+      # (`divmode/tap/baredeck` above) drives the Stream Deck MK.2 instead (#323),
       # and only one program can own the device. Elgato's app is still the only
       # way to update the MK.2's firmware. When that is needed, add
       # "elgato-stream-deck" here (an auto_updates cask whose .pkg installs
       # under the SUDO_ASKPASS that extraEnv below passes to brew), activate,
-      # stop baredeck (`launchctl bootout gui/$UID/org.nix-community.home.baredeck`),
+      # quit BareDeck from its menu bar icon,
       # update the firmware in Elgato's app, then remove the cask again and
       # activate. Homebrew's "uninstall" cleanup removes the app and, with it,
       # its SMAppService login item (com.elgato.StreamDeck.trampoline, inside
-      # the bundle). Activation leaves an unchanged agent plist alone, so start
-      # baredeck again yourself: `launchctl bootstrap gui/$UID
-      # ~/Library/LaunchAgents/org.nix-community.home.baredeck.plist`.
+      # the bundle). Then open BareDeck again:
+      # `open "$(brew --prefix baredeck)/BareDeck.app"`.
 
       # Logitech G HUB is deliberately NOT declared. The G502 X runs from its
       # onboard memory and LinearMouse handles the rest, so G HUB has no job

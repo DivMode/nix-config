@@ -13,11 +13,14 @@ let
   # Herdr rotates it itself at 5 MB (src/logging.rs, DEFAULT_MAX_LOG_BYTES).
   herdrLauncherLog = agents.herdr-server.config.StandardErrorPath;
 
-  # baredeck (../home/baredeck.nix) logs only errors, but while the Stream
-  # Deck is unplugged launchd restarts it every 30 s and each start logs one
-  # line, so its log grows until the deck returns. Each restart reopens the
-  # log, so a rotation takes effect at the next one.
-  baredeckLog = agents.baredeck.config.StandardErrorPath;
+  # BareDeck's own login item (DivMode/baredeck src/service/launchd.rs,
+  # `definition`) writes its output here. It logs only errors, but a deck
+  # that keeps failing to start logs a line at every launchd restart, so the
+  # log can grow without bound. Each restart reopens the log, so a rotation
+  # takes effect at the next one.
+  baredeckLog = "${
+    config.home-manager.users.${local.user}.home.homeDirectory
+  }/Library/Logs/baredeck.log";
 
   # The CI runner VMs' supervisors (../home/ci-runner-vm.nix). Each writes a
   # line for every job its slots take, about 130 KB a day for a 12-slot VM

@@ -1,6 +1,7 @@
 { pkgs, ... }:
 let
   shell = import ../../lib/shell.nix { inherit pkgs; };
+  launchd = import ../../lib/launchd.nix;
   # macOS 27.0 and 27.0.1 fseventsd runs away on agent-heavy Macs: after heavy
   # file churn it pins one core for days and its heap ("Malloc Small") grows
   # without bound. On this Mac (macOS 27.0.1, 26A434) it went from 18 MB on
@@ -318,10 +319,12 @@ in
     # A whole-run deadline also bounds shell redirections and state I/O. Use
     # KILL for the whole group: TERM can end the shell before timeout's later
     # KILL, leaving a TERM-ignoring diagnostic behind (verified with a stub).
-    # Direct arguments avoid nix-darwin's unbounded wait4path command wrapper.
-    # This job never waits for the separately supervised evidence job.
+    # ifStoreMounted, not nix-darwin's unbounded wait4path command wrapper:
+    # before the Nix volume mounts the run exits at once and the next interval
+    # tries again (lib/launchd.nix). This job never waits for the separately
+    # supervised evidence job.
     serviceConfig = {
-      ProgramArguments = [
+      ProgramArguments = launchd.ifStoreMounted [
         "${pkgs.coreutils}/bin/timeout"
         "-s"
         "KILL"
@@ -337,7 +340,7 @@ in
   };
   launchd.daemons.fseventsd-guard-evidence = {
     serviceConfig = {
-      ProgramArguments = [
+      ProgramArguments = launchd.ifStoreMounted [
         "${pkgs.coreutils}/bin/timeout"
         "-s"
         "KILL"

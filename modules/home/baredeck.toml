@@ -3,8 +3,8 @@
 # ~/.config/baredeck/deck.toml (modules/home/baredeck.nix links it). The
 # running deck shows each save at once, start_at_login included.
 
-# T3 Code desktop serves on 3773 by default (apps/desktop/src/app/DesktopApp.ts).
-origin = "http://127.0.0.1:3773"
+# No origin: BareDeck finds T3 Code by itself, from the address T3 Code
+# writes to ~/.t3/userdata/server-runtime.json each time it starts.
 # BareDeck writes this itself, mode 0600, with T3 Code's own CLI when it is
 # missing or T3 Code rejects it. It is never in this repository.
 token_file = "~/.config/baredeck/token"

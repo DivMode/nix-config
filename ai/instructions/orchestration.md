@@ -21,10 +21,11 @@ link alone is not proof that the recipient received or read them.
   delegates, verifies, and **merges verified work** for changes the user asked
   for, rather than leaving a finished pull request open. It requests any required
   repository review rather than asking the user. Claude Code handles read-only
-  research and audits by default and does the small fixes routed to it by `codex-delegate`.
+  research and audits by default and does small fixes itself.
 - **Workers.** **The user's most recent instruction picks the worker:**
-  "Codex" or no instruction means `codex-delegate` (owner, 2026-11-29).
-  "Opus" or "sub-agents" means `opus-delegate`. "Neon" means `neon` (Gemini 4 Neon through the Antigravity CLI).
+  "Opus", "sub-agents" or no instruction means `opus-delegate` (owner, 2026-12-06).
+  Codex is paused until a better Codex model ships (owner, 2026-12-06): "Codex" means
+  `codex-delegate` only when the user names it for the work at hand. "Neon" means `neon` (Gemini 4 Neon through the Antigravity CLI).
 - **GitHub** is the durable source of truth. Issues, pull requests, and commits outlive every session.
 
 ## Binding rules
@@ -94,13 +95,12 @@ link alone is not proof that the recipient received or read them.
    tests pass. Inspect the original requirement, actual diff, and execution
    evidence; a clean automated review is not proof of necessity or completion.
 
-9. **An independent Codex review is mandatory** after implementation and before
-   merging or reporting the work complete. Run `codex review -c model="gpt-6.2-sol"` with `-c sandbox_mode="read-only"`
-   on the final diff that will merge, after the last edit to it. The coordinator runs it; a delegated worker hands back its edits unreviewed. With nothing committed on top of the base use `--uncommitted`; otherwise commit, confirm nothing is untracked, and use `--base <base branch>`.
+9. **An independent review is mandatory** after implementation and before
+   merging or reporting the work complete. A fresh Claude reviewer through `opus-delegate` reviews
+   the final diff that will merge, after the last edit to it. The coordinator starts it; a delegated worker hands back its edits unreviewed.
    Give it the actual diff and the original requirement. The review applies to all implementation work, whoever implemented it.
    Its verdict is **evidence for the coordinator, not a substitute for its review and merge decision**.
-   **A separate Claude reviewer is optional, not mandatory.** For SQL privileges, grants, roles, or security boundaries,
-   start with `opus-delegate` because Codex's content filter stops these reviews partway. A diff entirely of that kind completes with the Claude review alone; Codex reviews any remaining diff.
+   **Codex review is paused** until a better Codex model ships (owner, 2026-12-06): run `codex review` only when the user asks for it.
 
 10. **Never open a Claude session solely to watch another one.** Routine
     progress comes from the current client's status and wait tools for the

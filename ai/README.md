@@ -301,6 +301,10 @@ Deleting that directory cannot disarm the rule.
 
 ### Codex delegation (codex-orchestrator)
 
+Paused since 2026-12-06 until a better Codex model ships: the plugin stays
+installed, but Claude uses it, and `codex review`, only when the owner names
+Codex for the work at hand.
+
 `codex-orchestrator` (flake input, pinned to the v0.5.1 tag) is loaded as a
 Claude Code plugin so Claude can hand precisely scoped implementation work to
 the real Codex CLI and keep supervising it. Its tools need Python 3.10+, which
@@ -318,8 +322,8 @@ disable all of it.
 `claude-skills/opus-delegate` is the sibling of `codex-delegate`: the same assignment,
 worktree, single-correction, and acceptance discipline, with the Agent tool as
 the mechanism instead of a runner, journal, and guard hook. Claude picks the
-model, effort, and agent type per piece. The global Roles rule routes "Codex"
-or no instruction to `codex-delegate` and "Opus" or "sub-agents" to `opus-delegate`. Both skills write their briefs from
+model, effort, and agent type per piece. The global Roles rule routes "Opus",
+"sub-agents" or no instruction to `opus-delegate`; "Codex" reaches `codex-delegate` only while the owner names it. Both skills write their briefs from
 `delegation/assignment.md`, copied beside each `SKILL.md`, so the two cannot
 drift.
 

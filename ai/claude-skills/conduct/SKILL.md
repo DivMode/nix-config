@@ -38,7 +38,7 @@ children. Run the independent review through the Codex CLI as described below.
 | Parallel implementation slices | Claude Sonnet 5.5 (Codex `gpt-6.2-sol` only when the owner names it) | high |
 | Clear-spec, many-file or mechanical work, scripts, migrations | Claude Sonnet 5.5 (Codex `gpt-6.2-sol` only when the owner names it) | medium for mechanical, high by default, xhigh for subtle logic |
 | A long, hard problem (design, a deep bug) | Claude Fable 5.2 | high; it hands execution back to you |
-| Independent review of the finished diff | `codex review -c model="gpt-6.2-sol" -c sandbox_mode="read-only"` | high by default |
+| Independent review of the finished diff | A fresh Claude reviewer through `opus-delegate` (Codex is paused; `codex review` only when the owner names it) | high by default |
 | Optional second opinion on a diff or plan | Claude Opus 5.5, or Antigravity Neon | high, read-only brief |
 | Lookups and chores | Claude Haiku 5.5 | default |
 
@@ -69,15 +69,10 @@ first to merge.
 - Read each child's report as claims. Inspect the actual diff in its
   worktree and run the acceptance checks yourself.
 - Before merging or reporting completion, independently review the final diff.
-  Follow global rule 9: with nothing committed on top of the base use
-  `codex review --uncommitted`; otherwise commit the final edits, confirm nothing
-  is untracked, and use `--base <branch>`. Always add
-  `-c sandbox_mode="read-only"` and pass the requirement in
-  `-c developer_instructions=...`. For SQL privileges, grants,
-  roles, or security boundaries, start with a Claude reviewer through
-  `opus-delegate`. For a mixed diff, use a custom Codex review prompt for the
-  remaining diff and the original requirement. Repeat the review after a
-  correction, a fix after review, or a combination of pieces.
+  Follow global rule 9: give a fresh Claude reviewer through `opus-delegate`
+  the final diff, the original requirement and the worktree's absolute path.
+  Repeat the review after a correction, a fix after review, or a combination
+  of pieces.
 - Commit through the repository's signed path, push, open the PR, and watch
   its checks until green. Nothing reaches `main` without a PR.
 - One correction per child, by messaging that same child. If it still fails,

@@ -37,13 +37,7 @@
 
   homebrew = {
     enable = true;
-    # Homebrew 6+ loads formulae and casks only from trusted taps. The
-    # official taps are always trusted; trust the rest (the DivMode tap,
-    # which carries BareDeck) as a whole, the way its README tells users to.
-    taps = map (name: {
-      inherit name;
-      trusted = !(lib.hasPrefix "homebrew/" name);
-    }) (builtins.attrNames config.nix-homebrew.taps);
+    taps = builtins.attrNames config.nix-homebrew.taps;
 
     # Portable command-line tools belong to Nix/Home Manager. Add a formula
     # here only when nixpkgs is concretely unavailable or broken, and document
@@ -307,12 +301,15 @@
 
       # Give activation's brew the same user configuration directory as the
       # owner's shells. bin/brew picks HOMEBREW_USER_CONFIG_HOME from
-      # XDG_CONFIG_HOME when it is set and ~/.homebrew otherwise, and tap trust
-      # lives in trust.json there (Library/Homebrew/trust/store.rb). Home
-      # Manager's xdg.enable (../home/caches.nix) exports XDG_CONFIG_HOME in
-      # every shell, while activation's `env` starts brew without it, so the
-      # trust activation recorded sat in ~/.homebrew/trust.json and every
+      # XDG_CONFIG_HOME, else HOMEBREW_XDG_CONFIG_HOME, else ~/.homebrew, and
+      # trust lives in trust.json there (Library/Homebrew/trust/store.rb).
+      # Home Manager's xdg.enable (../home/caches.nix) exports XDG_CONFIG_HOME
+      # in every shell, while activation's `env` starts brew without it, so
+      # the trust activation recorded for each declared cask (nix-darwin
+      # trusts casks by default) sat in ~/.homebrew/trust.json and every
       # `brew` the owner ran refused the DivMode tap's cask as untrusted.
+      # --force-cleanup rewrites that store to what the Brewfile declares, so
+      # a `brew trust` run by hand lasts only until the next activation.
       extraEnv.XDG_CONFIG_HOME = config.home-manager.users.${local.user}.xdg.configHome;
 
       # Never let activation reinstall a self-updating app over its own

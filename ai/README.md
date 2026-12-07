@@ -60,11 +60,11 @@ closes a way this rots silently:
 - **Rules that are binding because of where they sit are still there.** A rule
   moved out of the numbered list into the surrounding commentary keeps every
   word and loses its force, and the whole-document check cannot see that. The
-  reviewer of record and the rule that the user's words pick the worker (Codex
-  or Claude sub-agents) are pinned to `## Roles`; reconciliation, the
-  implementation/review split, no self-approval, the optional independent
-  reviewer, and the ban on monitor-only sessions are pinned to
-  `## Binding rules`.
+  reviewer of record and the rule that the user's words pick the worker (Claude
+  sub-agents by default; Codex is paused) are pinned to `## Roles`;
+  reconciliation, the implementation/review split, no self-approval, the
+  mandatory Claude review with Codex review paused, and the ban on monitor-only
+  sessions are pinned to `## Binding rules`.
 - **Both consumers equal the canonical text — not merely each other.** Added
   after PR #26. Mutual equality is satisfied by an *identical wrong edit to
   both*: give each of them `"preamble" + text` and the two files still match,
@@ -301,6 +301,10 @@ Deleting that directory cannot disarm the rule.
 
 ### Codex delegation (codex-orchestrator)
 
+Paused since 2026-12-06 until a better Codex model ships: the plugin stays
+installed, but Claude uses it, and `codex review`, only when the owner names
+Codex for the work at hand.
+
 `codex-orchestrator` (flake input, pinned to the v0.5.1 tag) is loaded as a
 Claude Code plugin so Claude can hand precisely scoped implementation work to
 the real Codex CLI and keep supervising it. Its tools need Python 3.10+, which
@@ -318,8 +322,8 @@ disable all of it.
 `claude-skills/opus-delegate` is the sibling of `codex-delegate`: the same assignment,
 worktree, single-correction, and acceptance discipline, with the Agent tool as
 the mechanism instead of a runner, journal, and guard hook. Claude picks the
-model, effort, and agent type per piece. The global Roles rule routes "Codex"
-or no instruction to `codex-delegate` and "Opus" or "sub-agents" to `opus-delegate`. Both skills write their briefs from
+model, effort, and agent type per piece. The global Roles rule routes "Opus",
+"sub-agents" or no instruction to `opus-delegate`; "Codex" reaches `codex-delegate` only while the owner names it. Both skills write their briefs from
 `delegation/assignment.md`, copied beside each `SKILL.md`, so the two cannot
 drift.
 
@@ -330,7 +334,7 @@ drift.
 splits the task and hands each piece to Claude, Codex or Antigravity with T3's
 `delegate_task`, in its own worktree, and it routes by job (Claude Sonnet for
 implementation slices and clear-spec work, Codex `gpt-6.2-sol` only when the
-owner names it, Fable for hard problems, cross-family review). A finished child wakes the lead, so it hands out work and
+owner names it, Fable for hard problems, a fresh-context Claude review). A finished child wakes the lead, so it hands out work and
 ends its turn instead of polling. Invoking it does not choose a worker: the Roles
 default applies unless the owner names one, for example "use Codex"; children leave their changes
 uncommitted and the lead commits. It never messages threads it did not start.

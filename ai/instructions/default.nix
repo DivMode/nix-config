@@ -79,29 +79,28 @@ let
   #
   # Who merges belongs in Roles because it is a standing fact about the
   # coordinator, not a step to follow; so does which worker the user's words
-  # pick. Both halves are pinned to hold codex-delegate as the default (owner,
-  # 2026-11-29, replacing the 2026-11-27 opus-delegate default) so it cannot
-  # quietly flip back to opus-delegate. The phrases under Binding
+  # pick. Both halves are pinned to hold opus-delegate as the default with Codex
+  # paused (owner, 2026-12-06, replacing the 2026-11-29 codex-delegate
+  # default) so it cannot quietly flip back to Codex. The phrases under Binding
   # rules are obligations, and an obligation that is not a binding rule is
   # a suggestion.
   sectionPhrases = {
     "## Roles" = [
       "delegates, verifies, and **merges verified work** for changes the user asked"
       "**The user's most recent instruction picks the worker:**"
-      "\"Codex\" or no instruction means `codex-delegate` (owner, 2026-11-29)."
-      "\"Opus\" or \"sub-agents\" means `opus-delegate`."
+      "\"Opus\", \"sub-agents\" or no instruction means `opus-delegate` (owner, 2026-12-06)."
+      "Codex is paused until a better Codex model ships (owner, 2026-12-06): \"Codex\" means"
     ];
     "## Binding rules" = [
       "**Reconcile before you open.**"
       "**Implementation and review stay separate**"
       "**Implementation workers do not self-approve**"
-      "**An independent Codex review is mandatory** after implementation and before"
-      "merging or reporting the work complete. Run `codex review -c model=\"gpt-6.2-sol\"`"
+      "**An independent review is mandatory** after implementation and before"
+      "merging or reporting the work complete. A fresh Claude reviewer through `opus-delegate` reviews"
       "Give it the actual diff and the original requirement."
       "The review applies to all implementation work, whoever implemented it."
-      "on the final diff that will merge, after the last edit to it."
-      "**A separate Claude reviewer is optional, not mandatory.**"
-      "start with `opus-delegate` because Codex's content filter stops these reviews partway."
+      "the final diff that will merge, after the last edit to it."
+      "**Codex review is paused** until a better Codex model ships (owner, 2026-12-06): run `codex review` only when the user asks for it."
       "**Never open a Claude session solely to watch another one.**"
     ];
   };
@@ -147,7 +146,7 @@ let
     # in `sectionPhrases` above. Both halves are pinned because either one
     # alone survives an edit that inverts the rule. "Implementation and review
     # stay separate" without "do not self-approve" still lets a worker approve
-    # itself so long as somebody else also looked. Mandatory Codex review
+    # itself so long as somebody else also looked. Mandatory review
     # without "not a substitute" turns its verdict into the merge decision.
     # A ban on monitoring sessions without the mechanism that replaces them
     # leaves a coordinator no way to see progress at all, which is how the

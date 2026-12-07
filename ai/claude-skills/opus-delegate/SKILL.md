@@ -1,6 +1,6 @@
 ---
 name: opus-delegate
-description: The Opus coordinator's sub-agents — hand implementation, debugging, review or research to Claude workers through the Agent tool, each on the model and effort its piece needs and writing in its own worktree, while the coordinator plans, supervises, reviews the real diff, and merges. Use when the user says Opus, sub-agents, or Claude agents for doing work (codex-delegate is the default since 2026-11-29), and for reviews routed here by the global orchestration policy.
+description: The Opus coordinator's sub-agents — hand implementation, debugging, review or research to Claude workers through the Agent tool, each on the model and effort its piece needs and writing in its own worktree, while the coordinator plans, supervises, reviews the real diff, and merges. The default for delegated work since 2026-12-06, while Codex is paused; use it unless the user names Codex or Neon for the work at hand, and for every independent review global rule 9 requires.
 ---
 
 # Delegate work from the Opus coordinator to Claude sub-agents
@@ -44,7 +44,7 @@ checks, and an accurate report of evidence and blockers. The worker leaves its c
 2026-12-03, replacing the 2026-10-09 rule that a worker never runs the coordinator's model). A
 worker starts with a fresh context, so sharing the coordinator's model costs it no independence.
 A reviewer's independence comes from that fresh context and from being given the diff and the
-requirement rather than your conclusions. The Codex review of global rule 9 is a separate gate.
+requirement rather than your conclusions. The independent review of global rule 9 is a separate gate.
 Choose each worker's model and effort for its piece; no model is off limits because the
 coordinator runs it. Pass `subagent_type`, `model`, and `effort` on every dispatch.
 
@@ -132,18 +132,10 @@ piece still fails, stop and bring the unresolved issue back for a fresh decision
    Account for every exception before going further.
 3. Read the actual diff, new untracked files included. Evaluate every acceptance criterion by
    observation and run the verification commands yourself.
-4. Apply global rule 9 before integrating or reporting completion. Give a fresh Codex review
-   the final diff and original requirement, even when Claude implemented it. In the handoff
-   worktree use `codex review --uncommitted -c model="gpt-6.2-sol" -c sandbox_mode="read-only"`
-   with the requirement in `-c developer_instructions=...`; once the branch has commits, commit
-   the final edits and use `--base <base branch>` instead. Repeat the review after a correction,
-   a fix after review, or a combination of pieces.
-
-   For SQL privileges, grants, roles, or security boundaries, a fresh Claude reviewer goes first.
-   A diff entirely of that kind completes with the Claude review alone, with no Codex review.
-   For a mixed diff, use Codex's custom review prompt for the remaining diff and original
-   requirement. A separate Claude reviewer is optional for other work. Give a Claude reviewer the
-   diff, the original requirement, and the worktree's absolute path. Use the review row's model,
+4. Apply global rule 9 before integrating or reporting completion. Give a fresh Claude reviewer
+   the final diff, the original requirement, and the worktree's absolute path, even when a Claude
+   worker implemented it. Repeat the review after a correction, a fix after review, or a
+   combination of pieces. Use the review row's model,
    or `opus` or `fable` when the review needs it.
 5. Integrate through the repository's workflow: commit in the worktree on a branch named for the
    change, push, open the pull request, merge, and record the outcome on the issue or pull request.

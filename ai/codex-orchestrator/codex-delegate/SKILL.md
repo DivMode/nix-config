@@ -1,6 +1,6 @@
 ---
 name: codex-delegate
-description: Codex workers — hand a coding job to a Codex CLI worker (gpt-6.2-sol at an effort Claude chooses per job; Fast tier only when the user asks for fast mode) while Claude plans, supervises, and accepts. The default for delegated work in every Claude Code session (owner, 2026-11-29, replacing the 2026-11-27 opus-delegate default); use it unless the user names another worker (Opus, sub-agents, Claude agents or Neon), and apply the per-piece exceptions below.
+description: Codex workers — hand a coding job to a Codex CLI worker (gpt-6.2-sol at an effort Claude chooses per job; Fast tier only when the user asks for fast mode) while Claude plans, supervises, and accepts. Paused until a better Codex model ships (owner, 2026-12-06): use it only when the user names Codex for the work at hand; otherwise delegate with opus-delegate.
 ---
 
 # Delegate an implementation to Codex
@@ -26,9 +26,9 @@ repository baseline in `run_started` as upstream describes.
 
 ## Codex or Claude: decide per piece of work
 
-Since 2026-11-29, `codex-delegate` is the default for delegated work in every Claude Code session
-(owner, replacing the 2026-11-27 `opus-delegate` default); a single Codex worker is the default
-implementation pass. Follow the user's explicit worker choice
+Codex is paused until a better Codex model ships (owner, 2026-12-06, replacing the 2026-11-29
+`codex-delegate` default): `opus-delegate` is the default for delegated work, and this skill runs
+only when the user names Codex for the work at hand. Follow the user's explicit worker choice
 for the work they name, including a small fix they hand to Codex; the credential, deploy and
 live-system exceptions below still stay with Claude.
 
@@ -58,8 +58,7 @@ widens product scope, introduces architecture, or decides unrelated improvements
   many as there are genuinely independent pieces. See "Running several jobs at once" below.
 - No `planning` or `planning_review` agents.
 - After acceptance, independently review the final diff before integrating it, as in Accept.
-  For Codex use `codex review -c model="gpt-6.2-sol" -c sandbox_mode="read-only"` and choose
-  effort as for implementation.
+  Use a fresh Claude reviewer through `opus-delegate` (global rule 9).
 - For each piece: one implementation execution, then Claude's verification. At most one targeted correction, by
   resuming the same session. If it still fails, stop and bring the unresolved issue back for a fresh
   decision. Never loop.
@@ -281,18 +280,9 @@ by default for big jobs that split cleanly.
      --criterion "<criterion>" --method command --check "<exact command>" \
      --result passed --observation "<what you observed>"
    ```
-5. Run the independent review on the final diff that will ship. For worker handoffs use
-   `codex review --uncommitted -c sandbox_mode="read-only"` so new untracked files are included.
-   Once the branch has commits, commit the final edits and use `--base <branch>` instead, only
-   for committed changes, after confirming with `git status --short --untracked-files=all` that
-   nothing is untracked. Pass the original requirement in `-c developer_instructions=...` because
-   the diff selectors cannot be combined with a positional prompt.
-
-   Reviews of SQL privileges, grants, roles, or security boundaries start with a Claude reviewer
-   through `opus-delegate`. Codex's provider content filter has repeatedly stopped these reviews
-   partway (2026-10-22/23). If that is the entire diff, run only the Claude review and record it
-   as the `verify` entry. For a mixed diff, give Codex only the remaining diff and the original
-   requirement in a custom prompt.
+5. Run the independent review on the final diff that will ship: a fresh Claude reviewer through
+   `opus-delegate` (global rule 9), given the diff with new untracked files, the original
+   requirement and the worktree's absolute path.
 
    Record each applicable review as a `verify` entry using the helper above. Resolve material
    findings and repeat the review after any correction, fix after review, or combination of

@@ -299,6 +299,19 @@
       # -E, which sudoers refuses on an entry without that tag.
       extraEnv.SUDO_ASKPASS = "${sudoAskpass}";
 
+      # Give activation's brew the same user configuration directory as the
+      # owner's shells. bin/brew picks HOMEBREW_USER_CONFIG_HOME from
+      # XDG_CONFIG_HOME, else HOMEBREW_XDG_CONFIG_HOME, else ~/.homebrew, and
+      # trust lives in trust.json there (Library/Homebrew/trust/store.rb).
+      # Home Manager's xdg.enable (../home/caches.nix) exports XDG_CONFIG_HOME
+      # in every shell, while activation's `env` starts brew without it, so
+      # the trust activation recorded for each declared cask (nix-darwin
+      # trusts casks by default) sat in ~/.homebrew/trust.json and every
+      # `brew` the owner ran refused the DivMode tap's cask as untrusted.
+      # --force-cleanup rewrites that store to what the Brewfile declares, so
+      # a `brew trust` run by hand lasts only until the next activation.
+      extraEnv.XDG_CONFIG_HOME = config.home-manager.users.${local.user}.xdg.configHome;
+
       # Never let activation reinstall a self-updating app over its own
       # running copy.
       #

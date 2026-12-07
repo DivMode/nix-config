@@ -39,7 +39,7 @@ children. Run the independent review through a fresh Claude reviewer (`opus-dele
 | Clear-spec, many-file or mechanical work, scripts, migrations | Claude Sonnet 5.5 (Codex `gpt-6.2-sol` only when the owner names it) | medium for mechanical, high by default, xhigh for subtle logic |
 | A long, hard problem (design, a deep bug) | Claude Fable 5.2 | high; it hands execution back to you |
 | Independent review of the finished diff | A fresh Claude reviewer through `opus-delegate` (Codex is paused; `codex review` only when the owner names it) | high by default |
-| Optional second opinion on a diff or plan | Claude Opus 5.5, or Antigravity Neon | high, read-only brief |
+| Optional second opinion on a diff or plan | Claude Opus 5.5, or Antigravity Neon when the owner names it | high, read-only brief |
 | Lookups and chores | Claude Haiku 5.5 | default |
 
 Effort is never `max` to start. Use it only after `high` visibly failed on that
@@ -77,7 +77,7 @@ first to merge.
   its checks until green. Nothing reaches `main` without a PR.
 - One correction per child, by messaging that same child. If it still fails,
   decide afresh: re-brief smaller, move it to another model, or do it yourself.
-- A usage limit on one vendor: move the slice to another.
+- A usage limit on one model: move the slice to another Claude model, not to Codex or Neon unless the owner names them.
 - A long-running child is not a stuck child. Check `task_status`; never
   relaunch a task because it is slow.
 

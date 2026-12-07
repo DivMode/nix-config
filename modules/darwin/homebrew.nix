@@ -48,14 +48,6 @@
       # on 5.x, which is the version its agent skills are written against.
       # Its environment settings are in ./xcode.nix.
       "asc"
-
-      # BareDeck, the Stream Deck app (DivMode/baredeck; ../home/baredeck.nix
-      # links its deck file). Installed the way its users install it, so the
-      # owner runs the released app and its own first start, token and login
-      # item rather than a source build Nix starts. The formula puts
-      # BareDeck.app under its keg; the app names the keg-independent opt path
-      # in its login item, so an upgrade keeps it starting.
-      "divmode/tap/baredeck"
     ];
     casks = [
       "google-chrome"

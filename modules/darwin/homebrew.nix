@@ -98,6 +98,16 @@
       # any version mismatch as outdated, so activation would downgrade it.
       "t3-code"
 
+      # BareDeck, the Stream Deck app (DivMode/baredeck; ../home/baredeck.nix
+      # links its deck file). Installed the way its users install it, from the
+      # DivMode tap's cask: BareDeck.app in /Applications, where Finder,
+      # Spotlight and Raycast list it, and the app's own first start, token and
+      # login item. A cask upgrade quits the running BareDeck and opens the new
+      # one. The cask is quarantined like any download, so the first launch
+      # after it is first installed needs "Open Anyway" once; upgrades keep
+      # that approval because every release is signed by the same identity.
+      "divmode/tap/baredeck"
+
       # Elgato's Stream Deck app is deliberately NOT declared. BareDeck
       # (`divmode/tap/baredeck` above) drives the Stream Deck MK.2 instead (#323),
       # and only one program can own the device. Elgato's app is still the only
@@ -108,8 +118,7 @@
       # update the firmware in Elgato's app, then remove the cask again and
       # activate. Homebrew's "uninstall" cleanup removes the app and, with it,
       # its SMAppService login item (com.elgato.StreamDeck.trampoline, inside
-      # the bundle). Then open BareDeck again:
-      # `open "$(brew --prefix baredeck)/BareDeck.app"`.
+      # the bundle). Then open BareDeck again from Applications.
 
       # Logitech G HUB is deliberately NOT declared. The G502 X runs from its
       # onboard memory and LinearMouse handles the rest, so G HUB has no job

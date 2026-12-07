@@ -17,7 +17,7 @@ worker unless the owner names another (global Roles), as the routes below say.
 ## How T3 Code runs the team
 
 T3 Code's orchestrator tools are in this session. Use them for delegated
-children. Run the independent review through the Codex CLI as described below.
+children. Run the independent review through a fresh Claude reviewer (`opus-delegate`) as described below.
 
 - `delegate_task` starts a child thread on any provider and model. Use
   `mode: "async"` (the default) and `isolation: "worktree"` for anything that

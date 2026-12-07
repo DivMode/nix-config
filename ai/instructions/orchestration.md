@@ -97,7 +97,7 @@ link alone is not proof that the recipient received or read them.
 
 9. **An independent review is mandatory** after implementation and before
    merging or reporting the work complete. A fresh Claude reviewer through `opus-delegate` reviews
-   the final diff that will merge, after the last edit to it. The coordinator starts it; a delegated worker hands back its edits unreviewed.
+   the final diff that will merge, after the last edit to it. It includes new untracked files. The coordinator starts it; a delegated worker hands back its edits unreviewed.
    Give it the actual diff and the original requirement. The review applies to all implementation work, whoever implemented it.
    Its verdict is **evidence for the coordinator, not a substitute for its review and merge decision**.
    **Codex review is paused** until a better Codex model ships (owner, 2026-12-06): run `codex review` only when the user asks for it.

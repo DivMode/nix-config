@@ -60,11 +60,11 @@ closes a way this rots silently:
 - **Rules that are binding because of where they sit are still there.** A rule
   moved out of the numbered list into the surrounding commentary keeps every
   word and loses its force, and the whole-document check cannot see that. The
-  reviewer of record and the rule that the user's words pick the worker (Codex
-  or Claude sub-agents) are pinned to `## Roles`; reconciliation, the
-  implementation/review split, no self-approval, the optional independent
-  reviewer, and the ban on monitor-only sessions are pinned to
-  `## Binding rules`.
+  reviewer of record and the rule that the user's words pick the worker (Claude
+  sub-agents by default; Codex is paused) are pinned to `## Roles`;
+  reconciliation, the implementation/review split, no self-approval, the
+  mandatory Claude review with Codex review paused, and the ban on monitor-only
+  sessions are pinned to `## Binding rules`.
 - **Both consumers equal the canonical text — not merely each other.** Added
   after PR #26. Mutual equality is satisfied by an *identical wrong edit to
   both*: give each of them `"preamble" + text` and the two files still match,
@@ -334,7 +334,7 @@ drift.
 splits the task and hands each piece to Claude, Codex or Antigravity with T3's
 `delegate_task`, in its own worktree, and it routes by job (Claude Sonnet for
 implementation slices and clear-spec work, Codex `gpt-6.2-sol` only when the
-owner names it, Fable for hard problems, cross-family review). A finished child wakes the lead, so it hands out work and
+owner names it, Fable for hard problems, a fresh-context Claude review). A finished child wakes the lead, so it hands out work and
 ends its turn instead of polling. Invoking it does not choose a worker: the Roles
 default applies unless the owner names one, for example "use Codex"; children leave their changes
 uncommitted and the lead commits. It never messages threads it did not start.

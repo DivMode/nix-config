@@ -121,7 +121,7 @@
     };
 
     # The DivMode Homebrew tap, which carries BareDeck, the Stream Deck app
-    # (modules/darwin/homebrew.nix). Its formula follows BareDeck's releases;
+    # (modules/darwin/homebrew.nix). Its cask follows BareDeck's releases;
     # `nixup baredeck` moves this pin, and activation upgrades the app to it.
     homebrew-divmode-tap = {
       url = "github:DivMode/homebrew-tap";

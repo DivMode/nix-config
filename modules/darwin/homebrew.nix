@@ -48,14 +48,6 @@
       # on 5.x, which is the version its agent skills are written against.
       # Its environment settings are in ./xcode.nix.
       "asc"
-
-      # BareDeck, the Stream Deck app (DivMode/baredeck; ../home/baredeck.nix
-      # links its deck file). Installed the way its users install it, so the
-      # owner runs the released app and its own first start, token and login
-      # item rather than a source build Nix starts. The formula puts
-      # BareDeck.app under its keg; the app names the keg-independent opt path
-      # in its login item, so an upgrade keeps it starting.
-      "divmode/tap/baredeck"
     ];
     casks = [
       "google-chrome"
@@ -106,6 +98,16 @@
       # any version mismatch as outdated, so activation would downgrade it.
       "t3-code"
 
+      # BareDeck, the Stream Deck app (DivMode/baredeck; ../home/baredeck.nix
+      # links its deck file). Installed the way its users install it, from the
+      # DivMode tap's cask: BareDeck.app in /Applications, where Finder,
+      # Spotlight and Raycast list it, and the app's own first start, token and
+      # login item. A cask upgrade quits the running BareDeck and opens the new
+      # one. The cask is quarantined like any download, so the first launch
+      # after it is first installed needs "Open Anyway" once; upgrades keep
+      # that approval because every release is signed by the same identity.
+      "divmode/tap/baredeck"
+
       # Elgato's Stream Deck app is deliberately NOT declared. BareDeck
       # (`divmode/tap/baredeck` above) drives the Stream Deck MK.2 instead (#323),
       # and only one program can own the device. Elgato's app is still the only
@@ -116,8 +118,7 @@
       # update the firmware in Elgato's app, then remove the cask again and
       # activate. Homebrew's "uninstall" cleanup removes the app and, with it,
       # its SMAppService login item (com.elgato.StreamDeck.trampoline, inside
-      # the bundle). Then open BareDeck again:
-      # `open "$(brew --prefix baredeck)/BareDeck.app"`.
+      # the bundle). Then open BareDeck again from Applications.
 
       # Logitech G HUB is deliberately NOT declared. The G502 X runs from its
       # onboard memory and LinearMouse handles the rest, so G HUB has no job

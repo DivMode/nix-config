@@ -1,6 +1,6 @@
 ---
 name: conduct
-description: Lead a piece of work from one T3 Code thread — split it, hand each piece to the right model with T3's delegate_task (Claude, Codex, Antigravity), check the results and merge. The owner's opt-in to cross-vendor routing for that work. `$conduct <task>` in a T3 Code Claude thread.
+description: Lead a piece of work from one T3 Code thread — split it, hand each piece to the right model with T3's delegate_task (Claude by default; Codex or Antigravity only when the owner names them), check the results and merge. `$conduct <task>` in a T3 Code Claude thread.
 argument-hint: "<the task or backlog to lead>"
 disable-model-invocation: true
 ---

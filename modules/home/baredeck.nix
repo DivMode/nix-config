@@ -43,7 +43,10 @@ let
   # meets a half-written file.
   writeUnifiKey = shell.writeShellApplication {
     name = "baredeck-unifi-key";
-    runtimeInputs = [ pkgs.coreutils ];
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.diffutils
+    ];
     text = ''
       file=${lib.escapeShellArg unifiKeyFile}
       key="$(${pkgs.python3}/bin/python3 ${../../scripts}/onepassword-connect-read.py \

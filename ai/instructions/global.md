@@ -116,8 +116,8 @@ warranted. Before several agents run at once, state which files each owns.
 
 ## Global instruction ownership
 
-`~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md` are generated declaratively by
-this Nix configuration from the one canonical instruction document. Do not
+`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` and `~/.gemini/{AGENTS,GEMINI}.md`
+are generated declaratively by this Nix configuration from the one canonical instruction document. Do not
 create repo-local root `CLAUDE.md` or `AGENTS.md` merely to add or patch global
 policy. Global behavior changes belong in `ai/instructions/`; repository-specific
 architecture belongs in that repository's ADRs/docs or its already-established

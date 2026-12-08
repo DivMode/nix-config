@@ -1,9 +1,9 @@
 # Assignment template
 
-The brief a delegated worker receives, shared by the `codex-delegate` (Codex) and `opus-delegate`
-(Claude sub-agent) skills. Fill every section; a section left empty or vague means the assignment is
-not ready to send. Point at source with paths and symbols rather than pasting whole files, long
-logs, or the conversation.
+The brief a delegated worker receives, shared by the `codex-delegate` (Codex), `opus-delegate`
+(Claude sub-agent) and `neon-delegate` (Gemini 4 Neon) skills. Fill every section; a section
+left empty or vague means the assignment is not ready to send. Point at source with paths and
+symbols rather than pasting whole files, long logs, or the conversation.
 
 The worker knows only what the assignment says. Copy every repository rule it depends on (worktree
 mechanism, test runner, forbidden commands) into IMPLEMENTATION DECISIONS, NON-GOALS, or

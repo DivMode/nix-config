@@ -4,13 +4,13 @@ Machine-level policy for how coding agents on this Mac coordinate. It is deliber
 no repository, issue, or client project is named. Anything specific to one codebase belongs in
 that codebase's own `AGENTS.md` or `CLAUDE.md`.
 
-**Who actually loads this file.** Two local clients, automatically, for every
-project: Claude Code reads it as user memory from `~/.claude/CLAUDE.md`, and
+**Who actually loads this file.** Three local clients, automatically, for every
+project: Claude Code reads it as user memory from `~/.claude/CLAUDE.md`,
 Codex reads it as global user instructions from `$CODEX_HOME/AGENTS.md`
-(`~/.codex/AGENTS.md` unless `CODEX_HOME` is set, which nothing here sets).
-That is the whole list. This is a policy for **local workers**.
+(`~/.codex/AGENTS.md`; nothing here sets `CODEX_HOME`), and agy (Gemini 4 Neon) reads it
+split across `~/.gemini/AGENTS.md` and `GEMINI.md`. This is a policy for **local workers**.
 
-**Remote workers do not read either file** — they are files on this Mac, and a cloud or browser
+**Remote workers read none of these files** — they are files on this Mac, and a cloud or browser
 session cannot see them. Do not assume a remote participant has read this policy. Supply relevant
 canonical policy excerpts and acceptance criteria with remote tasks, including review tasks; a
 link alone is not proof that the recipient received or read them.
@@ -25,7 +25,7 @@ link alone is not proof that the recipient received or read them.
 - **Workers.** **The user's most recent instruction picks the worker:**
   "Opus", "sub-agents" or no instruction means `opus-delegate` (owner, 2026-12-06).
   Codex is paused until a better Codex model ships (owner, 2026-12-06): "Codex" means
-  `codex-delegate` only when the user names it for the work at hand. "Neon" means `neon` (Gemini 4 Neon through the Antigravity CLI).
+  `codex-delegate` only when the user names it for the work at hand. "Neon" means `neon-delegate` (Gemini 4 Neon, on trial from 2026-12-07; `agy:neon` for a one-off review).
 - **GitHub** is the durable source of truth. Issues, pull requests, and commits outlive every session.
 
 ## Binding rules
@@ -119,7 +119,7 @@ link alone is not proof that the recipient received or read them.
     completed work, and never leave an important finding only in a terminal
     transcript that closes with the session. Preserve unrelated worktrees and
     files. Never commit secrets or private local state. Exception: a delegated
-    worker, Claude sub-agent or Codex job, leaves its changes uncommitted, and
+    worker, Claude sub-agent, Codex or Neon job, leaves its changes uncommitted, and
     its coordinator reviews, commits, and pushes them.
 
 12. **This machine is declarative.** Environment, settings, and configuration

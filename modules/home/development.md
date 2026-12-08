@@ -48,7 +48,11 @@ Runtime ownership is deliberately single-purpose:
   (3.9) is never chosen. All of this lives in `python.nix`. uv's downloaded CPython builds run on macOS as-is; a
   future NixOS host would need `programs.nix-ld` for them.
 - `rustup` owns Rust toolchains, targets, and components. Rust projects should
-  commit `rust-toolchain.toml` when a specific toolchain is required.
+  commit `rust-toolchain.toml` when a specific toolchain is required. When a
+  cache directory is configured, every `rustc` call goes through kache
+  (`RUSTC_WRAPPER`, set in `caches.nix`), so separate target directories reuse
+  each other's compiled dependencies; `KACHE_DISABLED=1` bypasses it for one
+  command.
 - `android.nix` owns the JDK (Temurin 25) and Android SDK (platform 36,
   build-tools 36.0.0) that a local Gradle build reads through `JAVA_HOME` and
   `ANDROID_HOME`/`ANDROID_SDK_ROOT`. Unlike the runtimes above, the SDK is a

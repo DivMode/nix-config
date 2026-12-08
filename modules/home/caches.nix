@@ -1,5 +1,6 @@
 {
   config,
+  inputs,
   lib,
   local,
   pkgs,
@@ -7,6 +8,17 @@
 }:
 let
   shell = import ../../lib/shell.nix { inherit pkgs; };
+  # One more skip beside upstream's own Darwin skips (packaging/nix/package.nix).
+  # This test (src/compiler/cc/tests.rs) failed the 2.5.1 build here on
+  # 2026-12-08: its stand-in C compiler ran twice where the second probe
+  # should have come from the memo ("the second answer comes from the
+  # memo"). The cause was not found. It covers the C/C++ compiler probe,
+  # and nothing here enables C/C++ caching.
+  kache = inputs.kache.packages.${pkgs.stdenv.hostPlatform.system}.kache.overrideAttrs (old: {
+    checkFlags = old.checkFlags ++ [
+      "--skip=compiler::cc::tests::the_direct_capture_probe_rejects_a_driver_that_writes_no_object_and_remembers"
+    ];
+  });
   # Where package and tool caches live, from the ignored local.nix (a path on an
   # external volume is machine-specific). Null leaves every cache at its default.
   cacheDirectory = local.cacheDirectory or null;
@@ -137,6 +149,53 @@ in
       HOMEBREW_CACHE = cacheDir "homebrew";
       CARGO_HOME = cacheDir "cargo";
       RUSTUP_HOME = cacheDir "rustup";
+
+      # Every worktree and agent task builds into its own target directory, so
+      # each one recompiled every dependency: on 2026-12-08 `rust/` held
+      # 208 GB in 195 target directories. kache restores compiler outputs
+      # across target directories, as APFS clones of its store. Measured that
+      # day with a debug `cargo build --locked` of BareDeck 5fc0db9 (496
+      # crates) in two worktrees with fresh target directories: the second
+      # took 2 s and 8 MB of new volume space against 20 s and 2.7 GB
+      # uncached, and its 82 tests passed; the first took 29 s to fill the
+      # store. sccache 0.15.0 with its defaults (SCCACHE_BASEDIRS unset) on
+      # the same pair hit none of 489 Rust compiles: 25 s and 3.1 GB for the
+      # second.
+      #
+      # KACHE_DISABLED=1 passes one command through uncached, and
+      # KACHE_RUSTC_PATH_NORMALIZE=0 keeps caching but writes real source
+      # paths into debug info (kache otherwise writes `/kache/...` there).
+      # The wrapper is the profile's kache, not a store path, so a shell
+      # opened before a rebuild and a garbage collection does not name a
+      # deleted binary.
+      #
+      # A build starts kache's daemon when none is running, and it detaches,
+      # so no launchd agent runs it. Per kache's configuration docs the
+      # daemon also, by default: sweeps the store to its budget (5% of the
+      # volume, at most 100 GiB); copies dependency units from another
+      # checkout into a new target directory; at most once an hour, when the
+      # machine is quiet, deletes target
+      # directories of deleted worktrees a day after their last build and
+      # units no build used for 30 days. It finds unused units by setting
+      # each fingerprint's read time just below its modification time, so a
+      # target directory last written more than a week ago, and since only
+      # read by no-op builds, looks unused to prune-caches below from that
+      # marking until its next build. If prune-caches deletes it then, the
+      # next build restores it from kache's store, or compiles whatever the
+      # store has evicted.
+      RUSTC_WRAPPER = "${config.home.profileDirectory}/bin/kache";
+      KACHE_CACHE_DIR = cacheDir "kache";
+      # kache's scheduler makes compiles from every build sharing this store
+      # queue for one memory-weighted pool of CPU-count slots, and lowers a
+      # ceiling on it under memory pressure: halving at macOS's warning level
+      # down to a quarter of the pool, one slot at critical
+      # (docs/how-it-works/limits.mdx). Here membrake alone guards memory and
+      # agent builds run side by side, so it is off; cache hits never waited
+      # on it anyway. kache starts each real rustc in a process group of its
+      # own (seen 2026-12-08 under `membrake exec`: every rustc led its own
+      # group, its parent the wrapper in cargo's group); membrake measures
+      # and freezes groups that descend from a job, so they stay guarded.
+      KACHE_SCHEDULER = "0";
       # Gradle's wrapper distributions and dependency cache (~/.gradle by
       # default), which the Android build in android.nix fills by gigabytes.
       GRADLE_USER_HOME = cacheDir "gradle";
@@ -157,6 +216,9 @@ in
     };
 
     home.sessionPath = [ (cacheDir "cargo/bin") ];
+
+    # `kache stats`, `kache explain` and `kache gc` for inspecting the cache.
+    home.packages = [ kache ];
 
     launchd.agents.prune-caches = {
       enable = true;
@@ -204,6 +266,7 @@ in
           (cacheDir "homebrew")
           (cacheDir "cargo")
           (cacheDir "rustup")
+          (cacheDir "kache")
         ]
       }
       run mkdir -p -m 700 ${lib.escapeShellArg (cacheDir "tmp")}

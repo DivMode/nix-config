@@ -283,6 +283,12 @@ in
         ripgrep
         mise
         rustup
+        # Dependency gates that Rust repositories run locally through `just
+        # check` (BareDeck since 2026-12-07: advisories, bans, licences,
+        # sources; unused dependencies). Without them that recipe stopped at
+        # "no such command: `deny`" on 2026-12-08.
+        cargo-deny
+        cargo-machete
         # Rust crates that vendor C/C++ (BoringSSL and friends, via *-sys build
         # scripts) shell out to cmake to compile it. Without it a from-scratch
         # cargo build of such a crate dies mid-gate with "is `cmake` not

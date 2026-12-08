@@ -24,6 +24,12 @@
     # benefit — the package is a signed vendor binary plus a wrapper.
     llm-agents.url = "github:numtide/llm-agents.nix";
 
+    # kache, the Rust compiler cache (modules/home/caches.nix), from upstream's
+    # own flake on its `stable` branch; nixos-26.05 does not package it. Its
+    # nixpkgs is not followed to ours: upstream builds it with the toolchain
+    # its rust-toolchain.toml pins through rust-overlay, against its own pins.
+    kache.url = "github:kunobi-ninja/kache/stable";
+
     # Matt Pocock's engineering skills. Consumed as a pinned source tree rather
     # than installed with `claude plugins install`, which writes mutable state
     # this repository could not restore. MIT licensed, so nothing is vendored:

@@ -16,18 +16,78 @@
   config,
   lib,
   local,
+  pkgs,
   ...
 }:
 let
+  shell = import ../../lib/shell.nix { inherit pkgs; };
+
   checkoutDeck =
     assert lib.assertMsg (
       local.projects ? nixconfig
     ) "baredeck: local.nix must set projects.nixconfig, the checkout the deck file links to";
     "${local.projects.nixconfig}/modules/home/baredeck.toml";
+
+  # The op:// reference of the UniFi Network Integration API key, from the
+  # ignored local.nix.
+  unifiKeyReference = local.onePassword.unifiApiKeyReference or null;
+  # The deck's `api_key_file` for the UniFi plugin (baredeck.toml).
+  unifiKeyFile = "${config.xdg.configHome}/baredeck/unifi-key";
+
+  # The UniFi plugin reads its API key from a file, never from deck.toml
+  # (DivMode/baredeck, README "UniFi plugin"). The key lives only in
+  # 1Password, and activation never reads 1Password (./secrets.nix), so this
+  # runs as an agent at login and whenever its plist changes, as oMLX's
+  # settings writer does (./omlx.nix): it reads the key through Connect and
+  # writes the file, mode 0600, only when the key differs, so the plugin never
+  # meets a half-written file.
+  writeUnifiKey = shell.writeShellApplication {
+    name = "baredeck-unifi-key";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.diffutils
+    ];
+    text = ''
+      file=${lib.escapeShellArg unifiKeyFile}
+      key="$(${pkgs.python3}/bin/python3 ${../../scripts}/onepassword-connect-read.py \
+        ${lib.escapeShellArg config.nixConfig.secrets.onePassword.connect.envPath} \
+        ${lib.escapeShellArg (toString unifiKeyReference)})"
+      if [[ -z "$key" || "$key" =~ [[:space:]] ]]; then
+        echo "the UniFi API key read from 1Password is empty or holds whitespace" >&2
+        exit 1
+      fi
+
+      mkdir -p "$(dirname "$file")"
+      umask 077
+      next="$(mktemp "$file.XXXXXX")"
+      printf '%s' "$key" > "$next"
+      if [[ -e "$file" ]] && cmp -s "$next" "$file"; then
+        rm "$next"
+      else
+        mv "$next" "$file"
+        echo "$(date -u +%FT%TZ) wrote $file"
+      fi
+    '';
+  };
 in
 {
   # A link to baredeck.toml in the checkout rather than a store copy, so the
   # app can save it and the deck reloads it on its own. While another branch
   # is checked out there, the deck shows that branch's baredeck.toml.
   xdg.configFile."baredeck/deck.toml".source = config.lib.file.mkOutOfStoreSymlink checkoutDeck;
+
+  # A failed run (Connect unreachable, no network at login) retries after
+  # the throttle interval; a successful one exits 0 and stays down.
+  launchd.agents.baredeck-unifi-key = lib.mkIf (unifiKeyReference != null) {
+    enable = true;
+    config = {
+      ProgramArguments = [ (lib.getExe writeUnifiKey) ];
+      RunAtLoad = true;
+      KeepAlive.SuccessfulExit = false;
+      ThrottleInterval = 60;
+      ProcessType = "Background";
+      StandardOutPath = "${config.home.homeDirectory}/Library/Logs/baredeck-unifi-key.log";
+      StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/baredeck-unifi-key.log";
+    };
+  };
 }

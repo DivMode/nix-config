@@ -97,6 +97,11 @@
   # (http://127.0.0.1:8000/admin), so the browser extension fills the login.
   onePassword.omlxApiKeyReference = "op://ExampleVault/dddddddddddddddddddddddddd/password";
 
+  # A UniFi Network Integration API key (modules/home/baredeck.nix): read
+  # through Connect at login and written, mode 0600, to the file BareDeck's
+  # UniFi plugin reads (its `api_key_file`). Omit for no UniFi key file.
+  # onePassword.unifiApiKeyReference = "op://ExampleVault/eeeeeeeeeeeeeeeeeeeeeeeeee/credential";
+
   # Where browser downloads land. modules/darwin/chrome.nix declares it as a
   # mandatory Chrome policy, modules/darwin/dock.nix pins it as a stack, and
   # modules/home/downloads.nix creates local directories, never mountpoints.

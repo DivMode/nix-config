@@ -1,7 +1,7 @@
 {
   # The global instruction document, as a directory to be imported with `pkgs`.
   # It composes the two tracked sources under it — owner prose and the agent
-  # orchestration policy — into the ONE document both clients are given, and
+  # orchestration policy — into the ONE document every client is given, and
   # carries the checks that keep them in step. See ./instructions/default.nix.
   instructions = ./instructions;
 
@@ -50,6 +50,11 @@
     # codexOrchestrator.delegateSkill, which Codex work uses only while the
     # owner names Codex (paused 2026-12-06).
     opus-delegate = ./claude-skills/opus-delegate;
+    # Delegation to Gemini 4 Neon, when the owner names Neon: T3 Code's
+    # delegate_task on the Antigravity provider, or the agy CLI elsewhere.
+    # Not inside the agy plugin like `neon`, because its main path is T3's
+    # tool, not the plugin's wrapper.
+    neon-delegate = ./claude-skills/neon-delegate;
     # `/pursue <condition>`: arm a goal this session may not stop short of,
     # enforced by the managed Stop hook (hooks/goal, Rust). Claude Code's own
     # /goal cannot run under the managed-only hook policy.
@@ -63,8 +68,8 @@
   # The `claude-goal` command line for that goal.
   goalCli = ./hooks/goal.nix;
 
-  # The worker brief both delegation skills write from. modules/home/ai puts a
-  # copy beside each skill's SKILL.md, so the two skills cannot drift apart.
+  # The worker brief the delegation skills write from. modules/home/ai puts a
+  # copy beside each skill's SKILL.md, so the three skills cannot drift apart.
   delegationAssignment = ./delegation/assignment.md;
 
   # Local addition to the agy (Antigravity CLI) Claude Code plugin: the skill

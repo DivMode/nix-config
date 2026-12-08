@@ -18,6 +18,9 @@ worker unless the owner names another (global Roles), as the routes below say.
 
 T3 Code's orchestrator tools are in this session. Use them for delegated
 children. Run the independent review through a fresh Claude reviewer (`opus-delegate`) as described below.
+When the owner names Neon for implementation, follow `neon-delegate`: its briefs carry
+extra rules, because Neon has none of the hooks that stop Claude and Codex committing,
+running heavy commands outside membrake, or calling `op`.
 
 - `delegate_task` starts a child thread on any provider and model. Use
   `mode: "async"` (the default) and `isolation: "worktree"` for anything that

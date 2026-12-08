@@ -13,16 +13,16 @@ previous machine's assistant configuration; everything here is restored by
 
 | Source | Rendered to |
 | --- | --- |
-| `instructions/` | `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` |
+| `instructions/` | `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.gemini/{AGENTS,GEMINI}.md` (split) |
 | `agents/*/prompt.md` | `~/.claude/agents/<name>.md`, `~/.codex/skills/<name>/SKILL.md` |
 | `skills/` | `~/.claude/skills/<name>/`, `~/.codex/skills/<name>/` |
 | `claude-skills/` | `~/.claude/skills/<name>/` (Claude Code only) |
 | `hooks/goal.nix` | `claude-goal` on PATH, the session goal's command line (`/pursue`) |
-| `delegation/assignment.md` | `assignment.md` beside both delegation skills |
+| `delegation/assignment.md` | `assignment.md` beside each delegation skill |
 | `hooks/default.nix` | Claude managed settings and `/etc/codex/requirements.toml`, through the build-time hook contract |
 | `codex/default.nix` | narrowly merged into mutable `~/.codex/config.toml` |
 | `mcp/servers.nix` | `~/.config/nix-config/ai/` review artifacts |
-| `shell-guard/kill-guard.sh` | sourced by every bash and zsh either client starts (`BASH_ENV`, ZDOTDIR's `.zshenv`) |
+| `shell-guard/kill-guard.sh` | sourced by every bash and zsh Claude Code, Codex or agy starts (`BASH_ENV`, ZDOTDIR's `.zshenv`) |
 | `shell-guard/bin/` | first on PATH in those shells: `kill`, `pkill`, `killall` for programs that run them without a shell |
 
 Instructions here are global, so they apply to every project. Repository facts
@@ -32,7 +32,7 @@ the two disagree.
 ## The global instruction document
 
 `instructions/` holds two tracked sources and composes them, in order, into the
-one document both clients are given:
+one document every client is given:
 
 - `global.md` — how the owner works, and what "done" means. Owner-edited prose.
 - `orchestration.md` — how agents on this machine coordinate with each other:
@@ -77,13 +77,15 @@ Both halves of the reviewer and monitor rules from PR #27, and of the
 reconciliation rule for existing workers, are pinned
 separately — either half alone survives an edit that inverts the rule.
 
-Both destinations are loaded automatically and machine-wide: Claude Code reads
+All destinations are loaded automatically and machine-wide: Claude Code reads
 `~/.claude/CLAUDE.md` as user memory for every project, and Codex reads
 `$CODEX_HOME/AGENTS.md` — `~/.codex/AGENTS.md` unless the environment overrides
-`CODEX_HOME`, which nothing here does — as global user instructions.
+`CODEX_HOME`, which nothing here does — as global user instructions, and agy
+reads `~/.gemini/AGENTS.md` and `~/.gemini/GEMINI.md`, the document split in
+two, as its global rules.
 
-**Those two clients are the whole audience of these files.** This is policy
-for LOCAL workers. Remote workers read neither — they are files on this
+**Those three clients are the whole audience of these files.** This is policy
+for LOCAL workers. Remote workers read none — they are files on this
 Mac and a browser session cannot see them.
 
 Coordination uses the active client's native tools. This repository does not
@@ -323,9 +325,24 @@ disable all of it.
 worktree, single-correction, and acceptance discipline, with the Agent tool as
 the mechanism instead of a runner, journal, and guard hook. Claude picks the
 model, effort, and agent type per piece. The global Roles rule routes "Opus",
-"sub-agents" or no instruction to `opus-delegate`; "Codex" reaches `codex-delegate` only while the owner names it. Both skills write their briefs from
-`delegation/assignment.md`, copied beside each `SKILL.md`, so the two cannot
+"sub-agents" or no instruction to `opus-delegate`; "Codex" reaches `codex-delegate` only while the owner names it. All three delegation skills write their briefs
+from `delegation/assignment.md`, copied beside each `SKILL.md`, so they cannot
 drift.
+
+### Gemini 4 Neon delegation (neon-delegate)
+
+`claude-skills/neon-delegate` is the third sibling, for when the owner names Neon
+(on trial from 2026-12-07). In T3 Code it starts each worker with `delegate_task`
+on the Antigravity provider (`gemini-4-neon`, a `thought_level` Claude picks per
+piece) in its own worktree; elsewhere it runs the agy CLI as the `agy:neon` skill
+describes. Neon gets the same policy as the other clients: the canonical
+document, split in two to fit agy's 24 KB rule-file limit, as
+`~/.gemini/AGENTS.md` and `~/.gemini/GEMINI.md`, the two global rule files T3
+Code copies into its Antigravity threads' private agy home. The `agy` launcher
+sets the signal guard environment and `OP_BIOMETRIC_UNLOCK_ENABLED=false`. No
+hook stops a Neon job committing, so the coordinator's scope and reflog checks
+are that enforcement. The independent review stays a fresh Claude reviewer. Its
+brief is the same `delegation/assignment.md`, linked beside its `SKILL.md`.
 
 ### Leading a team from T3 Code (conduct)
 

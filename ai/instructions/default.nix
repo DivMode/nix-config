@@ -1,15 +1,16 @@
 # The one canonical global instruction document, and the checks that keep it
 # honest.
 #
-# Two tracked sources, one rendered document, two destinations:
+# Two tracked sources, one rendered document, three destinations:
 #
 #   global.md        ─┐                     ┌─ ~/.claude/CLAUDE.md
-#                     ├─→ document (text) ──┤
-#   orchestration.md ─┘                     └─ ~/.codex/AGENTS.md
+#                     ├─→ document (text) ──┼─ ~/.codex/AGENTS.md
+#   orchestration.md ─┘                     └─ ~/.gemini/{AGENTS,GEMINI}.md (agy, split)
 #
-# Both clients load their file automatically for every project — Claude Code as
-# user memory, Codex as global user instructions under $CODEX_HOME. Neither is
-# read by remote workers, which is why the policy says so itself.
+# Each client loads its file automatically for every project — Claude Code as
+# user memory, Codex as global user instructions under $CODEX_HOME, agy as its
+# two global rule files. None is read by remote workers, which is why the
+# policy says so itself.
 #
 # The document is composed at EVALUATION time with `readFile` rather than built
 # as a derivation and handed to both consumers. That is not a stylistic choice:
@@ -42,6 +43,59 @@ let
   # For review and for the tests below. NOT what the clients are given; see the
   # comment above.
   document = pkgs.writeText "agent-instructions.md" text;
+
+  # The third consumer: Google's Antigravity CLI (`agy`, Gemini 4 Neon). Its
+  # global rules are ~/.gemini/AGENTS.md and ~/.gemini/GEMINI.md, always on,
+  # no frontmatter (agy 1.5.21's builtin agy-customizations docs and
+  # changelog). They are the only rule files T3 Code carries into the private
+  # agy home it gives each Antigravity thread (`antigravityUserConfigFiles` in
+  # its bundle: AGENTS.md, GEMINI.md, config/skills.json,
+  # config/mcp_config.json), so ~/.gemini/config/rules/ would reach the CLI
+  # but not T3's Neon workers.
+  #
+  # agy cuts each rule file at 24,000 bytes on a line boundary, silently, and
+  # the document is larger (43 KB on 2026-12-07). So it is split at its `## `
+  # headings into at most two parts, in order, one per file. A document that
+  # needs a third part has nowhere to go and fails evaluation instead of
+  # being cut.
+  agyRuleLimit = 24000;
+  agyRules =
+    let
+      sections =
+        let
+          parts = lib.splitString "\n## " text;
+        in
+        [ (builtins.head parts) ] ++ map (part: "\n## " + part) (builtins.tail parts);
+      pack =
+        chunks: section:
+        let
+          last = lib.last chunks;
+        in
+        if chunks != [ ] && builtins.stringLength (last + section) <= agyRuleLimit then
+          lib.init chunks ++ [ (last + section) ]
+        else
+          chunks ++ [ section ];
+      packed = builtins.foldl' pack [ ] sections;
+      oversized = builtins.filter (chunk: builtins.stringLength chunk > agyRuleLimit) packed;
+    in
+    if oversized != [ ] || builtins.length packed > 2 then
+      throw ''
+        ai/instructions: agy takes the policy as at most two rule files
+        (~/.gemini/AGENTS.md and ~/.gemini/GEMINI.md) of ${toString agyRuleLimit}
+        bytes each, and the document no longer fits: it packs into
+        ${toString (builtins.length packed)} parts at its `## ` headings. Shorten it.
+      ''
+    else
+      packed;
+
+  # agy's rule files carry the canonical document and nothing else: at most
+  # two, in order they are `text` byte for byte, and none is over agy's limit.
+  agyRulesMatchCanonical =
+    rules:
+    rules != [ ]
+    && builtins.length rules <= 2
+    && builtins.all (rule: rule != null && builtins.stringLength rule <= agyRuleLimit) rules
+    && builtins.concatStringsSep "" rules == text;
 
   # The rule both consumers are held to, as a function so that the assertion in
   # modules/home/ai and the regression test below exercise the SAME predicate
@@ -115,7 +169,7 @@ let
     # Where this document is loaded — and, just as binding, where it is not.
     "Codex reads it as global user instructions from `$CODEX_HOME/AGENTS.md`"
     "Claude Code reads it as user memory from `~/.claude/CLAUDE.md`"
-    "**Remote workers do not read either file**"
+    "**Remote workers read none of these files**"
 
     # Roles.
     "**GitHub** is the durable source of truth."
@@ -325,6 +379,8 @@ in
     text
     document
     consumersMatchCanonical
+    agyRules
+    agyRulesMatchCanonical
     tests
     ;
 }

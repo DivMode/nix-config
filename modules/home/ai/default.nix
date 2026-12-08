@@ -344,10 +344,10 @@ let
   codexConfig = import ../../../ai/codex { inherit pkgs; };
 
   # The single global instruction document, composed from the tracked sources
-  # under ai/instructions and given VERBATIM to both clients below. One string,
-  # two destinations — and the assertions further down hold the two consumers to
-  # that, both to each other and to this exact value, because "by construction"
-  # is only true while nobody edits either line.
+  # under ai/instructions and given VERBATIM to every client below (to agy split
+  # in two). One string, several destinations — and the assertions further
+  # down hold the consumers to that, to each other and to this exact value,
+  # because "by construction" is only true while nobody edits either line.
   #
   # A string, not a store path, and deliberately: `programs.claude-code.context`
   # is typed `either lines path` and branches on `lib.isPath`, which is false
@@ -355,6 +355,12 @@ let
   # there against `home.file.<name>.text`'s `nullOr lines` type. A hard
   # evaluation error, measured — see ai/instructions/default.nix.
   instructions = import ai.instructions { inherit pkgs; };
+  # The names of agy's parts of that document, in order (ai/instructions):
+  # `programs.antigravity-cli.context` writes each to ~/.gemini/<name>.md.
+  agyRuleNames = [
+    "AGENTS"
+    "GEMINI"
+  ];
 
   mcpRegistryJson = pkgs.writeText "ai-mcp-registry.json" (
     builtins.toJSON {
@@ -549,17 +555,47 @@ in
     # ~/.gemini/antigravity-cli/settings.json itself (model picker, trusted
     # workspaces, /config), so a store symlink there would break the client.
     # Sign-in lives in the login keychain, application-owned.
+    #
+    # The launcher also hands agy what Claude Code's and Codex's own settings
+    # hand their commands: the signal guard (ai.shellGuard.environment) and
+    # no Touch ID from `op`. agy has no setting for its commands' environment,
+    # and T3 Code starts this same `agy` for its Antigravity threads, whose
+    # shells had none of it (probe, 2026-12-07: AGENT_KILL_GUARD and BASH_ENV
+    # empty, `pkill` from /usr/bin). `env` rather than makeWrapper, because the
+    # guard's `BASH_FUNC_kill%%` names are not names bash can export.
     programs.antigravity-cli = {
       enable = true;
-      package = pkgs.symlinkJoin {
-        name = "antigravity-cli-${agyUpstream.version}";
-        paths = [ agyUpstream ];
-        nativeBuildInputs = [ pkgs.makeWrapper ];
-        postBuild = ''
-          wrapProgram $out/bin/agy --set AGY_CLI_DISABLE_AUTO_UPDATE true
-        '';
-        inherit (agyUpstream) meta;
-      };
+      package =
+        let
+          environment = {
+            AGY_CLI_DISABLE_AUTO_UPDATE = "true";
+            OP_BIOMETRIC_UNLOCK_ENABLED = "false";
+          }
+          // ai.shellGuard.environment;
+          launcher = shell.writeShellScript "agy" ''
+            exec ${pkgs.coreutils}/bin/env ${
+              lib.concatStringsSep " " (
+                lib.mapAttrsToList (name: value: lib.escapeShellArg "${name}=${value}") environment
+              )
+            } ${agyUpstream}/bin/agy "$@"
+          '';
+        in
+        pkgs.symlinkJoin {
+          name = "antigravity-cli-${agyUpstream.version}";
+          paths = [ agyUpstream ];
+          postBuild = ''
+            rm $out/bin/agy
+            ln -s ${launcher} $out/bin/agy
+          '';
+          inherit (agyUpstream) meta;
+        };
+      # agy (Gemini 4 Neon) reads its global rules from ~/.gemini/AGENTS.md
+      # and ~/.gemini/GEMINI.md, the two files T3 Code also carries into its
+      # Antigravity threads: the same document, split in two to fit agy's
+      # per-file limit (ai/instructions), so Neon workers get the policy too.
+      context = builtins.listToAttrs (
+        lib.zipListsWith (name: value: { inherit name value; }) agyRuleNames instructions.agyRules
+      );
     };
 
     # Session launchers, declared beside the client they launch.
@@ -660,6 +696,20 @@ in
           put a client-specific addition in that client's own configuration.
         '';
       }
+      # agy's two rule files carry the same document: in order they are
+      # `instructions.text` byte for byte, each within agy's per-file limit.
+      {
+        assertion = instructions.agyRulesMatchCanonical (
+          map (name: config.home.file.".gemini/${name}.md".text) (
+            lib.take (builtins.length instructions.agyRules) agyRuleNames
+          )
+        );
+        message = ''
+          ~/.gemini/AGENTS.md and ~/.gemini/GEMINI.md must together carry the
+          canonical document byte for byte, each within agy's 24,000-byte
+          limit. Edit the tracked sources under ai/instructions/ instead.
+        '';
+      }
     ];
 
     # Instructions and agent definitions are linked from the store. Nothing
@@ -683,15 +733,17 @@ in
         # environment overrides it, which nothing here does.
         ".codex/AGENTS.md".text = instructions.text;
 
-        # opus-delegate's copy of the shared worker brief, linked beside the
-        # skill's own files. Not a combined derivation handed to
+        # opus-delegate's and neon-delegate's copies of the shared worker
+        # brief, linked beside each skill's own files. Not a combined derivation handed to
         # `programs.claude-code.skills`: that option tests its value with
         # `lib.pathIsDirectory`, which would build a derivation during evaluation.
         "${config.programs.claude-code.configDir}/skills/opus-delegate/assignment.md".source =
           ai.delegationAssignment;
+        "${config.programs.claude-code.configDir}/skills/neon-delegate/assignment.md".source =
+          ai.delegationAssignment;
 
         # The same document as a single reviewable artifact, so the identity of
-        # what the two clients were given can be checked without reading either
+        # what the clients were given can be checked without reading either
         # client's directory.
         ".config/nix-config/ai/agent-instructions.md".source = instructions.document;
         # MCP endpoints remain a review artifact. Codex's live config paths and

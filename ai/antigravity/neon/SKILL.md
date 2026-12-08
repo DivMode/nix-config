@@ -1,6 +1,6 @@
 ---
 name: neon
-description: Gemini 4 Neon through the local Antigravity CLI (`agy`) on the owner's Google AI Pro subscription — an independent review of a diff, a second opinion on a plan, or a bounded task Claude delegates and then verifies. Use when the user names Neon ("have Neon review this diff", "ask Neon for an independent opinion on this plan", "delegate this to Neon").
+description: Gemini 4 Neon through the local Antigravity CLI (`agy`) on the owner's Google AI Pro subscription — an independent review of a diff, a second opinion on a plan, or a one-off bounded task outside T3 Code. Use when the user names Neon for a review or second opinion ("have Neon review this diff", "ask Neon for an independent opinion on this plan"); for Neon as an implementation worker, use neon-delegate.
 ---
 
 # Gemini 4 Neon through agy

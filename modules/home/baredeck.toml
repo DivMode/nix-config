@@ -14,8 +14,8 @@ brightness = 60
 # item to match.
 start_at_login = true
 
-# Fifteen keys, five per row, left to right and top to bottom, as the
-# OpenDeck layout had them.
+# Fifteen keys, five per row, left to right and top to bottom: what is
+# happening, what to do next, and the meters.
 keys = [
   # Row 1: how many threads are in each state.
   { type = "count", state = "working" },  # running now
@@ -24,21 +24,20 @@ keys = [
   { type = "unseen" },                    # finished but not looked at; press to open
   { type = "count", state = "failed" },   # stopped with an error
 
-  # Row 2: the controls Turnkey had.
-  { type = "most-urgent" },               # the thread that most needs you; press to open
-  { type = "new" },                       # open a blank thread in the last project
-  { type = "model" },                     # next favorite model for the last thread
-  { type = "effort" },                    # next effort level for that thread
-  { type = "plan" },                      # switch that thread between Build and Plan
+  # Row 2: what to do next, for the thread that needs it.
+  { type = "most-urgent" },                  # the thread that most needs you; press to open
+  { type = "new" },                          # open a blank thread in the last project
+  { type = "model" },                        # next favorite model for the last thread
+  { type = "effort" },                       # next effort level for that thread
+  { type = "send", template = "continue" },  # send "Continue." (press again to confirm)
 
-  # Row 3: the prompt and both weekly limits, then the UniFi console's WAN
-  # rate and gateway (BareDeck's UniFi plugin; a press fetches that key's
-  # figure at once). Gemini limits reach T3 Code only through a CLIProxyAPI
-  # usage source (apps/server/src/usage/UsageLimitSources.ts), and there is no
-  # Antigravity account in it.
-  { type = "send", template = "continue" },                        # send "Continue." (press again to confirm)
-  { type = "weekly-limit", provider = "codex" },                   # Codex weekly use left
-  { type = "weekly-limit", provider = "claudeAgent" },             # Claude weekly use left
+  # Row 3: the meters. Every usage limit, then the UniFi console's WAN rate
+  # and gateway (BareDeck's UniFi plugin; a press fetches that key's figure at
+  # once). The Antigravity key shows Gemini's five-hour and weekly share left
+  # on one key, from `agy usage` through T3 Code.
+  { type = "weekly-limit", provider = "codex" },                 # Codex weekly use left
+  { type = "weekly-limit", provider = "claudeAgent" },           # Claude weekly use left
+  { type = "weekly-limit", provider = "antigravity" },           # Gemini five-hour and weekly use left
   { type = "plugin", action = "com.divmode.unifi.throughput" },  # UniFi WAN download and upload
   { type = "plugin", action = "com.divmode.unifi.gateway" },     # UniFi gateway state, CPU, memory
 ]

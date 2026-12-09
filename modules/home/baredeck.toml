@@ -14,8 +14,8 @@ brightness = 60
 # item to match.
 start_at_login = true
 
-# Fifteen keys, five per row, left to right and top to bottom, as the
-# OpenDeck layout had them.
+# Fifteen keys, five per row, left to right and top to bottom: what is
+# happening, what to do next, and the meters.
 keys = [
   # Row 1: how many threads are in each state.
   { type = "count", state = "working" },  # running now

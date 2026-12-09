@@ -31,18 +31,16 @@ keys = [
   { type = "effort" },                    # next effort level for that thread
   { type = "plan" },                      # switch that thread between Build and Plan
 
-  # Row 3: Claude's weekly limit, then the UniFi console (BareDeck's UniFi
-  # plugin; a press fetches that key's figure at once). BareDeck has no pages,
-  # so these four took the slots of the overview key (row 1's counts in
-  # one), the "Continue." prompt and Codex's weekly limit (Codex is paused).
-  # Gemini limits reach T3 Code only through a CLIProxyAPI usage source
-  # (apps/server/src/usage/UsageLimitSources.ts), and there is no Antigravity
-  # account in it.
+  # Row 3: the prompt and both weekly limits, then the UniFi console's WAN
+  # rate and gateway (BareDeck's UniFi plugin; a press fetches that key's
+  # figure at once). Gemini limits reach T3 Code only through a CLIProxyAPI
+  # usage source (apps/server/src/usage/UsageLimitSources.ts), and there is no
+  # Antigravity account in it.
+  { type = "send", template = "continue" },                        # send "Continue." (press again to confirm)
+  { type = "weekly-limit", provider = "codex" },                   # Codex weekly use left
   { type = "weekly-limit", provider = "claudeAgent" },             # Claude weekly use left
-  { type = "plugin", action = "com.divmode.unifi.clients" },     # connected clients
-  { type = "plugin", action = "com.divmode.unifi.throughput" },  # WAN download and upload
-  { type = "plugin", action = "com.divmode.unifi.gateway" },     # gateway state, CPU, memory
-  { type = "plugin", action = "com.divmode.unifi.devices" },     # adopted devices online
+  { type = "plugin", action = "com.divmode.unifi.throughput" },  # UniFi WAN download and upload
+  { type = "plugin", action = "com.divmode.unifi.gateway" },     # UniFi gateway state, CPU, memory
 ]
 
 # The UniFi console. Its certificate is pinned on first use, in

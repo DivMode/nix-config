@@ -544,12 +544,35 @@ in
     };
 
     # Google's Antigravity CLI (`agy`), which Claude Code drives through the
-    # agy plugin above. Home Manager's own module installs it; the package is
-    # llm-agents' build, because nixos-26.05 does not package it. The store
-    # binary cannot replace itself, so its background updater is switched off
-    # with the variable the binary reads (`AGY_CLI_DISABLE_AUTO_UPDATE`, the
-    # same arrangement wimpysworld/nix-config uses); `nix flake update
-    # llm-agents` moves it instead.
+    # agy plugin above. agy updates ITSELF, the same split as Claude Code in
+    # ../development.nix: Google ships several releases a week, and the store
+    # build this used to run (llm-agents', updater switched off) sat on 1.5.21
+    # while 1.5.26 was out, which kept T3 Code from showing Antigravity's usage
+    # limits (they need `agy usage`, new in 1.5.22; 2026-12-08).
+    #
+    # So the binary is Google's native install at ~/.local/bin/agy, where
+    # Google's own install.sh puts it, and agy replaces it in place. Nix owns
+    # only this launcher, which is what `agy` on PATH resolves to, and the
+    # `agy-update` agent below. ~/.local/bin stays off the shell's PATH, as for
+    # `claude`, so nothing reaches the binary without the launcher's
+    # environment. The launcher names the binary by the absolute home path,
+    # not $HOME: T3 Code runs `agy usage` with HOME set to a private
+    # usage-home, where $HOME would find no install and seed a stale copy.
+    #
+    # A machine with no native install gets one on first launch: the launcher
+    # copies in llm-agents' build, the hash-pinned binary install.sh would
+    # download, whose version does not matter because the next update moves
+    # it on. The copy goes to a temporary name and is renamed into place, so
+    # two launchers starting at once never run a half-written file. It does
+    # not run `agy install`, which only edits shell profiles to put
+    # ~/.local/bin on PATH.
+    #
+    # The launcher must not set AGY_CLI_DISABLE_AUTO_UPDATE; that variable is
+    # the whole difference between this and what it replaced. T3 Code sets it
+    # itself for its Antigravity threads and its usage probe, so on a Mac
+    # where agy mostly runs inside T3 the background updater seldom gets a
+    # turn. The `agy-update` agent therefore runs Google's own `agy update`
+    # at login and every six hours, whatever runs agy.
     #
     # `settings` stays unset on purpose: agy rewrites
     # ~/.gemini/antigravity-cli/settings.json itself (model picker, trusted
@@ -568,20 +591,32 @@ in
       package =
         let
           environment = {
-            AGY_CLI_DISABLE_AUTO_UPDATE = "true";
             OP_BIOMETRIC_UNLOCK_ENABLED = "false";
           }
           // ai.shellGuard.environment;
+          native = "${config.home.homeDirectory}/.local/bin/agy";
           launcher = shell.writeShellScript "agy" ''
+            native=${lib.escapeShellArg native}
+            if [ ! -x "$native" ]; then
+              echo "agy: no native install at $native; installing from the pinned seed (${agyUpstream.version})" >&2
+              ${pkgs.coreutils}/bin/mkdir -p "''${native%/*}"
+              seed=$(${pkgs.coreutils}/bin/mktemp "$native.XXXXXX") || exit 1
+              if ! { ${pkgs.coreutils}/bin/install -m 755 ${agyUpstream}/bin/agy "$seed" \
+                && ${pkgs.coreutils}/bin/mv -f "$seed" "$native"; }; then
+                ${pkgs.coreutils}/bin/rm -f "$seed"
+                echo "agy: seeding $native failed" >&2
+                exit 1
+              fi
+            fi
             exec ${pkgs.coreutils}/bin/env ${
               lib.concatStringsSep " " (
                 lib.mapAttrsToList (name: value: lib.escapeShellArg "${name}=${value}") environment
               )
-            } ${agyUpstream}/bin/agy "$@"
+            } "$native" "$@"
           '';
         in
         pkgs.symlinkJoin {
-          name = "antigravity-cli-${agyUpstream.version}";
+          name = "antigravity-cli-launcher";
           paths = [ agyUpstream ];
           postBuild = ''
             rm $out/bin/agy
@@ -596,6 +631,23 @@ in
       context = builtins.listToAttrs (
         lib.zipListsWith (name: value: { inherit name value; }) agyRuleNames instructions.agyRules
       );
+    };
+
+    # Keeps agy current whatever runs it (see the launcher above): Google's
+    # own updater, through the launcher, at login and every six hours.
+    launchd.agents.agy-update = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
+      enable = true;
+      config = {
+        ProgramArguments = [
+          (lib.getExe config.programs.antigravity-cli.package)
+          "update"
+        ];
+        RunAtLoad = true;
+        StartInterval = 6 * 60 * 60;
+        ProcessType = "Background";
+        StandardOutPath = "${config.home.homeDirectory}/Library/Logs/agy-update.log";
+        StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/agy-update.log";
+      };
     };
 
     # Session launchers, declared beside the client they launch.

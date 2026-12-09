@@ -63,7 +63,12 @@ today and is intentionally structured to add NixOS servers later.
   `nixup` — so do not move the binary back into Nix or Homebrew, never set
   `DISABLE_AUTOUPDATER`, and do not put `~/.local/bin` on the shell's PATH ahead of
   the Nix profile, which would bypass the plugin wrapping. Never add the separate `claude` desktop
-  cask. Ghostty is the terminal, installed by Home Manager from
+  cask. Google's `agy` (Antigravity CLI) follows the same split: Google's
+  native install at `~/.local/bin/agy`, updated in place by `agy update`
+  (run by the `agy-update` launchd agent, since T3 Code switches agy's
+  background updater off in its own threads), behind the launcher in
+  `modules/home/ai/default.nix`. Never set `AGY_CLI_DISABLE_AUTO_UPDATE` there
+  or move agy back into Nix. Ghostty is the terminal, installed by Home Manager from
   `pkgs.ghostty-bin` because `pkgs.ghostty` is Linux-only; Herdr runs inside it.
   cmux was the superseded terminal and was removed entirely on 2026-08-14.
 - ChatGPT.app, which bundles the `codex` CLI, is a plain self-updating

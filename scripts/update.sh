@@ -83,7 +83,15 @@ for argument in "$@"; do
       echo "To move it right now, run: claude update" >&2
       exit 1
       ;;
-    # Herdr is llm-agents' package too (modules/home/herdr), served prebuilt
+    # agy is Google's self-updating native install behind a Nix launcher
+    # (modules/home/ai/default.nix), the same split as Claude Code. The
+    # llm-agents build it seeds from never runs once that install exists.
+    agy|antigravity|antigravity-cli)
+      echo "error: agy updates itself in the background; nothing in this repository pins it." >&2
+      echo "To move it right now, run: agy update" >&2
+      exit 1
+      ;;
+    # Herdr is llm-agents' package (modules/home/herdr), served prebuilt
     # from numtide's cache.
     herdr) inputs+=(llm-agents) ;;
     # ChatGPT.app, which bundles the codex CLI, updates itself through Sparkle

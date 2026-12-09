@@ -544,12 +544,24 @@ in
     };
 
     # Google's Antigravity CLI (`agy`), which Claude Code drives through the
-    # agy plugin above. Home Manager's own module installs it; the package is
-    # llm-agents' build, because nixos-26.05 does not package it. The store
-    # binary cannot replace itself, so its background updater is switched off
-    # with the variable the binary reads (`AGY_CLI_DISABLE_AUTO_UPDATE`, the
-    # same arrangement wimpysworld/nix-config uses); `nix flake update
-    # llm-agents` moves it instead.
+    # agy plugin above. agy updates ITSELF, the same split as Claude Code in
+    # ../development.nix: Google ships several releases a week, and the store
+    # build this used to run (llm-agents', updater switched off) sat on 1.5.21
+    # while 1.5.26 was out, which kept T3 Code from showing Antigravity's usage
+    # limits (they need `agy usage`, new in 1.5.22; 2026-12-09).
+    #
+    # So the binary is Google's native install at ~/.local/bin/agy, where
+    # Google's own install.sh puts it, and its background updater replaces it
+    # in place during regular runs. Nix owns only this launcher, which is what
+    # `agy` on PATH resolves to. ~/.local/bin stays off the shell's PATH, as for
+    # `claude`, so nothing reaches the binary without the launcher's
+    # environment. A machine with no native install gets one on first launch:
+    # the launcher copies in llm-agents' build, the hash-pinned binary that
+    # install.sh would download, whose version does not matter because the
+    # updater moves it on from there. It does not run `agy install`, which only
+    # edits shell profiles to put ~/.local/bin on PATH. The launcher must not
+    # set AGY_CLI_DISABLE_AUTO_UPDATE; that variable is the whole difference
+    # between this and what it replaced.
     #
     # `settings` stays unset on purpose: agy rewrites
     # ~/.gemini/antigravity-cli/settings.json itself (model picker, trusted
@@ -568,20 +580,25 @@ in
       package =
         let
           environment = {
-            AGY_CLI_DISABLE_AUTO_UPDATE = "true";
             OP_BIOMETRIC_UNLOCK_ENABLED = "false";
           }
           // ai.shellGuard.environment;
           launcher = shell.writeShellScript "agy" ''
+            native="$HOME/.local/bin/agy"
+            if [ ! -x "$native" ]; then
+              echo "agy: no native install at $native; installing from the pinned seed (${agyUpstream.version})" >&2
+              ${pkgs.coreutils}/bin/mkdir -p "$HOME/.local/bin"
+              ${pkgs.coreutils}/bin/install -m 755 ${agyUpstream}/bin/agy "$native"
+            fi
             exec ${pkgs.coreutils}/bin/env ${
               lib.concatStringsSep " " (
                 lib.mapAttrsToList (name: value: lib.escapeShellArg "${name}=${value}") environment
               )
-            } ${agyUpstream}/bin/agy "$@"
+            } "$native" "$@"
           '';
         in
         pkgs.symlinkJoin {
-          name = "antigravity-cli-${agyUpstream.version}";
+          name = "antigravity-cli-launcher";
           paths = [ agyUpstream ];
           postBuild = ''
             rm $out/bin/agy

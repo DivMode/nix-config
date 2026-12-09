@@ -24,20 +24,30 @@ keys = [
   { type = "unseen" },                    # finished but not looked at; press to open
   { type = "count", state = "failed" },   # stopped with an error
 
-  # Row 2: the overview and the controls Turnkey had.
-  { type = "overview" },                  # the four counts in one key
+  # Row 2: the controls Turnkey had.
   { type = "most-urgent" },               # the thread that most needs you; press to open
   { type = "new" },                       # open a blank thread in the last project
   { type = "model" },                     # next favorite model for the last thread
   { type = "effort" },                    # next effort level for that thread
+  { type = "plan" },                      # switch that thread between Build and Plan
 
-  # Row 3: prompts and weekly limits.
-  { type = "send", template = "continue" },        # send "Continue." (press again to confirm)
-  { type = "plan" },                               # switch that thread between Build and Plan
-  { type = "weekly-limit", provider = "codex" },        # Codex weekly use left
-  { type = "weekly-limit", provider = "claudeAgent" },  # Claude weekly use left
+  # Row 3: Claude's weekly limit, then the UniFi console (BareDeck's UniFi
+  # plugin; a press fetches that key's figure at once). BareDeck has no pages,
+  # so these four took the slots of the overview key (row 1's counts in
+  # one), the "Continue." prompt and Codex's weekly limit (Codex is paused).
   # Gemini limits reach T3 Code only through a CLIProxyAPI usage source
   # (apps/server/src/usage/UsageLimitSources.ts), and there is no Antigravity
   # account in it.
-  { type = "empty" },
+  { type = "weekly-limit", provider = "claudeAgent" },             # Claude weekly use left
+  { type = "plugin", action = "com.divmode.unifi.clients" },     # connected clients
+  { type = "plugin", action = "com.divmode.unifi.throughput" },  # WAN download and upload
+  { type = "plugin", action = "com.divmode.unifi.gateway" },     # gateway state, CPU, memory
+  { type = "plugin", action = "com.divmode.unifi.devices" },     # adopted devices online
 ]
+
+# The UniFi console. Its certificate is pinned on first use, in
+# ~/.config/baredeck/plugin-state/com.divmode.unifi.json.
+[plugins."com.divmode.unifi"]
+console = "https://192.168.1.1"
+# Written from 1Password by the baredeck-unifi-key agent (baredeck.nix).
+api_key_file = "~/.config/baredeck/unifi-key"

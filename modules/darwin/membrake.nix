@@ -33,8 +33,9 @@ in
   # README at https://github.com/DivMode/membrake has the policy and evidence.
   #
   # Root, because it must see and signal every user's jobs. The runner account
-  # is protected: its jobs are never frozen and are killed only when nothing
-  # else is left.
+  # is protected: its jobs are never frozen and never killed by membrake
+  # (DivMode/membrake `src/engine.rs` exempts protected users from cliff kills
+  # too).
   #
   # It waits for the Nix store at boot (lib/launchd.nix): on 2026-12-05 launchd
   # started it before the volume mounted and never retried.

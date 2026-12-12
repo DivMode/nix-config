@@ -62,67 +62,127 @@ instead of logging out.
   of a second update path (`t3 update`, outside the cask) and a
   remote-only desktop app.
 
-## Cutover to the background service (prepared, not live)
+## Threads across restarts
 
-Do this only at a quiet moment: it stops every running agent turn on the
-host. The T3 home, `~/.t3`, stays the same, so the environment ID, threads,
-projects, settings, provider logins and the T3 Connect link carry over.
+Threads, projects and settings live in `~/.t3/userdata` (`statev2.sqlite`),
+so every server on this home, the app's or the service's, shows the same
+ones. There is no setting for resuming a provider session after a restart:
+each provider runtime decides it (`canResumeAfterRestart`,
+`supportsNativeResume` in the 0.1.15 bundle); which providers do was not
+checked one by one. A turn that is running when the server stops is
+stopped, not resumed. `autoResumeLimitedThreads`, set by the machine policy
+(`modules/darwin/t3code.nix`), is about usage limits, not restarts.
 
-Run every `t3` command below from a terminal outside T3 Code (Terminal or
-Ghostty, not a T3 terminal or an agent's shell). On macOS, `t3 service
-install`, `t3 service restart` and a restarting `t3 update` started inside
-T3 can stop their own caller before the service starts
-(pingdotgg/t3code#28552, open).
+## The `t3` commands on this Mac
 
-1. Record the baseline:
+- `~/.t3/bin/t3`: written by the desktop app. It runs the app's bundled
+  server code (`ELECTRON_RUN_AS_NODE`), so it is always the app's version.
+  BareDeck runs this one.
+- `~/.local/bin/t3`: a symlink to `~/.t3/bin/t3`, what `t3` on PATH runs.
+- `~/.t3/runtime/versions/<version>/t3`: the standalone runtime the
+  background service runs. Absent until `t3 service install` (or upstream's
+  installer) downloads it.
+
+Nothing in this repository installs a standalone `t3`, and the cutover below
+does not need one. `t3 service install` downloads the runtime matching its
+own version itself (`ensurePinnedRuntimeInstalled` in the server bundle),
+checks it against the release's `SHA256SUMS`, and refuses one that does not
+print that version. Run from the app's launcher, that is the app's version
+by construction. "Only the standalone t3 can install itself" is `t3
+install`'s refusal, not `t3 service install`'s. A copy staged by Nix would
+be a second owner of `~/.t3/runtime/versions`, which T3 itself replaces on
+`t3 update` and prunes.
+
+Checked 2026-12-12 without touching `~/.t3`: the 0.1.15 darwin-arm64 archive
+matched `SHA256SUMS` (`df287940…09d64`), printed `t3 v0.1.15` with a
+throwaway `T3CODE_HOME`, and is signed by the same team (`ARK85ZXQ4Z`) as
+the app.
+
+## Cutover to the background service (ready, not live)
+
+No part of this can run without stopping the server that holds `~/.t3`, so
+it stops every running agent turn, including the session that runs it from
+inside T3. There is no hand-off to a second server on the same home. Do it
+at a quiet moment, by hand. The T3 home stays the same, so the environment
+ID, threads, projects, settings, provider logins and the T3 Connect link
+carry over.
+
+Do not install the service ahead of time beside the app's local server. It
+does not fight for the home: its server exits with code 78 when another one
+holds `server-owner.sqlite`, and the service launcher logs "Another T3 Code
+server owns this T3 home. This service starts again once it stops." It then
+checks every 30 seconds, and starts once the home has been free for two
+checks in a row (`serviceLauncher` in the server bundle, 0.1.15). An app
+relaunching after an update usually takes the home back first, but at the
+next login the service starts at once (`RunAtLoad`) and can get there
+before `start-login-apps` opens the app. At other times it takes over
+within a minute of the app quitting and staying quit. Then the service holds
+`~/.t3`, and the app, Local environment still on, refuses to start with
+"This T3 home is unavailable".
+
+1. Record the baseline, anywhere:
 
    ```sh
    cat ~/.t3/userdata/environment-id
-   t3 status --json
-   t3 connect status
-   t3 thread list --project "$PWD" --json | jq length   # per project, run in each checkout
+   ~/.t3/bin/t3 --version                 # the version the service will run
+   ~/.t3/bin/t3 status --json
+   ~/.t3/bin/t3 connect status
+   ~/.t3/bin/t3 thread list --project "$PWD" --json | jq length   # in each checkout
    ```
 
-2. Install the standalone CLI at the desktop app's version. Before doing
-   this for real, declare that install in this repository the way the
-   self-updating `claude` and `agy` launchers are
-   (`modules/home/development.nix`, `modules/home/ai/default.nix`) instead
-   of running the installer by hand (the desktop
-   launcher at `~/.t3/bin/t3` cannot install a service: "Only the standalone
-   t3 can install itself"):
-
-   What the declaration must reproduce, not a command to paste: upstream's
-   installer, `curl -fsSL https://t3.codes/install.sh` run with
-   `T3CODE_VERSION=0.1.15`, then `~/.local/bin/t3 --version` reading
-   0.1.15.
-
-3. Wait until no thread is working. In T3 Code, open **Settings →
+2. Wait until no thread is working. In T3 Code, open **Settings →
    Environments** and switch off **Local environment**. The app relaunches
-   with no local server and releases `~/.t3`.
-4. Start the service on the same home and check it:
+   with no local server and releases `~/.t3`. Every T3 terminal and agent
+   shell ends here, so the rest runs in Ghostty or Terminal.
+3. In Ghostty or Terminal, start the service on the same home and check it:
 
    ```sh
-   ~/.local/bin/t3 service install
-   ~/.local/bin/t3 service status
-   ~/.local/bin/t3 status --json          # connect.enabled: true
-   ~/.local/bin/t3 connect status         # "Other devices can reach this machine"
+   ~/.t3/bin/t3 service install           # downloads and verifies the matching runtime, then starts it
+   ~/.t3/bin/t3 service status
+   ~/.t3/bin/t3 status --json             # service.installed true, connect.enabled true
+   ~/.t3/bin/t3 connect status            # "Other devices can reach this machine"
    cat ~/.t3/userdata/environment-id      # same as step 1
+   jq .serviceManaged ~/.t3/userdata/server-runtime.json   # true, once service status says it runs
    ```
 
-5. In the desktop app the host now appears as a T3 Connect environment (same
-   account), or pair it locally with `t3 pair`. Check that the threads from
-   step 1 are there.
-6. In `local.nix`, `t3Code.startAtLogin` may stay true: the app then opens
-   as a remote-only client. Rebuild.
+   A first install also writes `T3CODE_LAN=false` to `~/.t3/service.env` and
+   suggests `t3 up`. That matches today's settings (no LAN access, T3
+   Connect on); `t3 up` is not needed.
+
+   Check that agents can still read the checkouts. Under the service they
+   run as `~/.t3/runtime/versions/<version>/t3` started by launchd, not as
+   T3 Code.app, so macOS privacy approvals for the app do not carry over,
+   and the checkouts are on `/Volumes/Data`. In a T3 terminal or an agent
+   turn, list a project there. If macOS refuses, grant Full Disk Access by
+   hand in System Settings to the `t3` path in
+   `~/Library/LaunchAgents/com.t3tools.t3code.service.plist`, as upstream's
+   background-service page says. That path changes with each `t3 update`, so
+   the grant may have to be repeated (not tested). Never automate that
+   approval.
+
+   Run these outside T3 from now on: on macOS, `t3 service install`,
+   `t3 service restart` and a restarting `t3 update` started from inside a
+   service-run T3 can stop their own caller before the service starts again
+   (pingdotgg/t3code#28552, open).
+
+4. In the desktop app, the host appears as a T3 Connect environment (same
+   account); otherwise pair it with `~/.t3/bin/t3 pair`. Check the thread
+   counts from step 1.
+5. `t3Code.startAtLogin` can stay true in `local.nix`: the app then opens at
+   login as a remote-only client, and the service starts itself at login.
+
+Afterwards the app's updates no longer move the server. Update the service
+with `t3 update` from outside T3. `~/.t3/bin/t3`, which BareDeck and `t3` on
+PATH run, keeps following the app, so its version can differ from the
+server's; whether that matters for any command was not tested.
 
 ### Rollback
 
-From a terminal outside T3:
+In Ghostty or Terminal:
 
 ```sh
-~/.local/bin/t3 service uninstall        # stops it and removes the LaunchAgent; keeps ~/.t3/userdata
+~/.t3/bin/t3 service uninstall           # stops it and removes the LaunchAgent; keeps ~/.t3/userdata
 ```
 
-Then switch **Local environment** back on in T3 Code (it relaunches and
-starts its own server on `~/.t3`), and repeat the checks from step 1. `t3 uninstall`
-also removes the standalone CLI and keeps `~/.t3/userdata`.
+Then switch **Local environment** back on in T3 Code. It relaunches and
+starts its own server on `~/.t3`. Repeat the checks from step 1.

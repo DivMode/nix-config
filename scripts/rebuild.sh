@@ -39,7 +39,11 @@ if [[ ! -f "$local_file" ]]; then
   exit 1
 fi
 
-export NIX_CONFIG_LOCAL="$local_file"
+if [[ -n "${BAREDECK_TESTED_REV:-}" ]]; then
+  cmp -s "$NIX_CONFIG_LOCAL" "$local_file" || { echo "Host settings changed before build" >&2; exit 1; }
+else
+  export NIX_CONFIG_LOCAL="$local_file"
+fi
 export SUDO_ASKPASS="$repository/scripts/sudo-askpass.sh"
 
 if [[ -n "${NIX_CONFIG_SETUP_BOOTSTRAP:-}" ]]; then
@@ -61,7 +65,12 @@ NIX_CONFIG_CHECKOUT_ID="$checkout_id" "$repository/scripts/require-live-ancestor
 
 revision="$(git rev-parse HEAD)"
 worktree_status="$(git status --porcelain --untracked-files=all)"
-if [[ -n "$worktree_status" ]]; then
+if [[ -n "${BAREDECK_TESTED_REV:-}" ]]; then
+  # Record the actual export. The live deck is outside the activated tree.
+  revision="$BAREDECK_BASE-dirty"
+  export NIX_CONFIG_REVISION_TREE="$BAREDECK_TREE"
+  export NIX_CONFIG_REVISION_CHECKOUT="$checkout_id"
+elif [[ -n "$worktree_status" ]]; then
   # Hash the worktree, including non-ignored untracked files, in a separate index.
   revision_index_dir="$(mktemp -d -t nix-config-revision)"
   revision_index="$revision_index_dir/index"
@@ -85,7 +94,14 @@ fi
 export NIX_CONFIG_REVISION="$revision"
 
 echo "==> Building $host"
-nix build --no-link --impure ".#darwinConfigurations.${host}.system"
+buildFlake=.
+switchSource="$repository"
+if [[ -n "${BAREDECK_TESTED_REV:-}" ]]; then
+  [[ "$BAREDECK_SOURCE" == /nix/store/*-source ]]
+  switchSource="$BAREDECK_SOURCE"
+  buildFlake="path:$switchSource"
+fi
+nix build --no-link --impure "$buildFlake#darwinConfigurations.${host}.system"
 
 
 echo "==> Activating $host (password dialog will appear)"
@@ -114,10 +130,16 @@ echo "==> Activating $host (password dialog will appear)"
 # application simply absent. A cask with a sudo installer therefore cannot be
 # installed by an unattended activation today. It needs either a terminal, or
 # an askpass path declared in sudo.conf(5), which no environment hop can strip.
+if [[ -n "${BAREDECK_TESTED_REV:-}" ]]; then
+  if ! deliveryReady || ! cmp -s "$switchSource/flake.lock" flake.lock || ! cmp -s "$NIX_CONFIG_LOCAL" "$local_file"; then
+    echo "Checkout or host settings changed before activation" >&2
+    exit 1
+  fi
+fi
 /usr/bin/sudo -A \
   --preserve-env=NIX_CONFIG_LOCAL,NIX_CONFIG_REVISION,NIX_CONFIG_REVISION_TREE,NIX_CONFIG_REVISION_CHECKOUT,SUDO_ASKPASS \
   /run/current-system/sw/bin/darwin-rebuild switch --impure \
-  --flake "path:${repository}#${host}"
+  --flake "path:${switchSource}#${host}"
 
 # ── Keep the 1Password copy of local.nix current, through Connect ───────────
 # The host's local.nix (Connect host, item IDs, AWS profiles: everything a new
@@ -133,7 +155,11 @@ if [[ -z "$vault" ]]; then
   exit 1
 fi
 note_bin="/etc/profiles/per-user/$(id -un)/bin/nix-config-connect-note"
-if ! outcome=$("$note_bin" save "$vault" "nix-config local.nix" "$local_file"); then
+if [[ -n "${BAREDECK_TESTED_REV:-}" ]] && ! cmp -s "$NIX_CONFIG_LOCAL" "$local_file"; then
+  echo "Host settings changed during activation, leaving the backup untouched" >&2
+  exit 1
+fi
+if ! outcome=$("$note_bin" save "$vault" "nix-config local.nix" "$NIX_CONFIG_LOCAL"); then
   echo "ERROR: activation succeeded, but the local.nix backup in 1Password could not be saved through Connect (see above)." >&2
   exit 1
 fi

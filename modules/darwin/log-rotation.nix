@@ -54,6 +54,9 @@ in
           herdrLauncherLog
           baredeckLog
         ]
+        ++ lib.optional (
+          agents ? baredeck-delivery && agents.baredeck-delivery.enable
+        ) agents.baredeck-delivery.config.StandardOutPath
         ++ ciRunnerLogs
       );
 }

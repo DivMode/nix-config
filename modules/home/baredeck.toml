@@ -24,22 +24,20 @@ keys = [
   { type = "unseen" },                    # finished but not looked at; press to open
   { type = "count", state = "failed" },   # stopped with an error
 
-  # Row 2: what to do next, for the thread that needs it.
+  # Row 2: thread controls, then this Mac's CPU use.
   { type = "most-urgent" },                  # the thread that most needs you; press to open
   { type = "new" },                          # open a blank thread in the last project
   { type = "model" },                        # next favorite model for the last thread
   { type = "effort" },                       # next effort level for that thread
-  { type = "send", template = "continue" },  # send "Continue." (press again to confirm)
+  { type = "plugin", action = "com.divmode.system-monitor.cpu" },  # CPU across all cores
 
-  # Row 3: the meters. Every usage limit, then the UniFi console's WAN rate
-  # and gateway (BareDeck's UniFi plugin; a press fetches that key's figure at
-  # once). The Antigravity key shows Gemini's five-hour and weekly share left
-  # on one key, from `agy usage` through T3 Code.
+  # Row 3: usage limits, UniFi WAN rates and this Mac's memory use.
+  # Antigravity shows both five-hour and weekly limits from `agy usage` through T3 Code.
   { type = "weekly-limit", provider = "codex" },                 # Codex weekly use left
   { type = "weekly-limit", provider = "claudeAgent" },           # Claude weekly use left
   { type = "weekly-limit", provider = "antigravity" },           # Gemini five-hour and weekly use left
   { type = "plugin", action = "com.divmode.unifi.throughput" },  # UniFi WAN download and upload
-  { type = "plugin", action = "com.divmode.unifi.gateway" },     # UniFi gateway state, CPU, memory
+  { type = "plugin", action = "com.divmode.system-monitor.memory" },  # RAM used and total
 ]
 
 # The UniFi console. Its certificate is pinned on first use, in

@@ -222,10 +222,14 @@ until their process restarts.
 
 `t3code.nix` writes T3 Code's machine policy,
 `/Library/Application Support/T3Code/policy.json`, which the app reads at
-startup (restart it after a change). It turns telemetry off, allows only the
-Claude, Codex and Antigravity drivers, pins each to this Mac's own launcher
-(`claude`, `codex`, `agy`) so T3 threads keep the managed hooks and guards, and
-enables the Antigravity instance. It refuses to overwrite a policy it did not
+startup (restart it after a change). It turns telemetry off and allows only
+Claude, Codex and Antigravity, pinned to this Mac's launchers (`claude`, `codex`,
+`agy`) so T3 threads keep the managed hooks and guards. It enables all three
+and lets T3 read their usage limits. T3 requires locking each whole instance
+to grant usage access, so users cannot edit or remove them in Settings.
+New Macs default to Codex GPT-6.3 Astra with high reasoning and Astra as the
+sole favorite. These defaults, thread preferences and the dismissed GitHub
+star prompt are unlocked. Activation refuses to overwrite a policy it did not
 write. Processes T3 Code starts cannot reach the local network until T3 Code
 is allowed under Privacy & Security → Local Network (measured 2026-11-25: a
 LAN `nc` from a T3 thread failed while the same command from a terminal

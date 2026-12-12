@@ -9,14 +9,25 @@ let
   shell = import ../../lib/shell.nix { inherit pkgs; };
   signingReference = local.git.signingKeyReference or "";
   signingPublicKey = pkgs.writeText "git-connect-public-key" local.git.signingKey;
+  # The delivery agent checks both program paths. Including the whole
+  # scripts directory made an ignored __pycache__ change those paths between
+  # the checkout and the Git export. Home Manager then unloaded the agent
+  # midway through its own activation (setupLaunchAgents, 2026-12-11).
+  gitConnect = lib.fileset.toSource {
+    root = ../../scripts;
+    fileset = lib.fileset.unions [
+      ../../scripts/git-connect-sign.py
+      ../../scripts/onepassword_connect.py
+    ];
+  };
   connectSigner = shell.writeShellScript "git-connect-sign" ''
-    exec ${pkgs.python3}/bin/python3 ${../../scripts}/git-connect-sign.py \
+    exec ${pkgs.python3}/bin/python3 ${gitConnect}/git-connect-sign.py \
       sign ${lib.escapeShellArg config.nixConfig.secrets.onePassword.connect.envPath} \
       ${pkgs.openssh}/bin/ssh-keygen ${pkgs.openssh}/bin/ssh \
       ${lib.escapeShellArg signingReference} ${signingPublicKey} "$@"
   '';
   connectTransport = shell.writeShellScript "git-connect-ssh" ''
-    exec ${pkgs.python3}/bin/python3 ${../../scripts}/git-connect-sign.py \
+    exec ${pkgs.python3}/bin/python3 ${gitConnect}/git-connect-sign.py \
       transport ${lib.escapeShellArg config.nixConfig.secrets.onePassword.connect.envPath} \
       ${pkgs.openssh}/bin/ssh-keygen ${pkgs.openssh}/bin/ssh \
       ${lib.escapeShellArg signingReference} ${signingPublicKey} "$@"

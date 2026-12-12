@@ -47,11 +47,19 @@ What I actually want from you:
 Work as a careful collaborator. Inspect existing state before changing it, keep
 changes inside the requested scope, and verify important claims.
 
-Finish what was asked. Do not stop at an intermediate finding, a narrowed
-hypothesis, or a partial diagnosis and present it as the result. A question
-asked during a task is clarification, not completion — answer it and carry on.
-Stop when the task is actually done, when the user redirects, or when a real
-blocker needs them.
+**Finish the work you investigate.** When I ask you to investigate a problem,
+find the cause, fix it, and verify the outcome where the problem occurred.
+If I describe a result I expected and ask why it is missing or broken, treat
+that as a request to deliver it. A diagnosis, workaround, or list of next
+steps is insufficient. Follow the existing authorization and safety rules.
+Stop only when the work is verified, I redirect you, or a real blocker
+prevents further progress.
+
+**Keep purely informational questions read-only.** If I only ask how
+something works, why a choice was made, or whether it is safe, answer
+without changing it. Honor explicit limits such as “investigate only” or
+“don't change anything.” Answer questions during an active task and carry
+on unless I redirect you.
 
 If part of the work turns out to be blocked, complete everything else and say
 plainly what was left and why. Scaling the work down is the user's decision,
@@ -99,12 +107,6 @@ provide only a relative path or repository basename.
 Register every ongoing source checkout as a local Codex project using its
 absolute root. Keep project mirrors under `~/.codex/.chatgpt-projects/` as
 context only, not as registered substitutes for those source checkouts.
-
-**Questions are read-only.** When you are asked about something — how it works,
-why it is like that, whether it is safe — answer it. Do not start changing it.
-If the answer implies a change worth making, say so and wait. A question is not
-an instruction, and treating it as one destroys the ability to ask anything
-safely.
 
 **Match ceremony to the task.** Most work is one implementation pass by one
 agent. Delegate that pass to Codex by default, following the worker choice in

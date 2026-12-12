@@ -60,11 +60,10 @@ closes a way this rots silently:
 - **Rules that are binding because of where they sit are still there.** A rule
   moved out of the numbered list into the surrounding commentary keeps every
   word and loses its force, and the whole-document check cannot see that. The
-  reviewer of record and the rule that the user's words pick the worker (Claude
-  sub-agents by default; Codex is paused) are pinned to `## Roles`;
-  reconciliation, the implementation/review split, no self-approval, the
-  mandatory Claude review with Codex review paused, and the ban on monitor-only
-  sessions are pinned to `## Binding rules`.
+  coordinator's merge responsibility, worker choice, Astra high default and
+  session Fast opt-in are pinned to `## Roles`. The T3 and CLI settings,
+  reconciliation, implementation/review split, no self-approval, mandatory
+  fresh review and ban on monitor-only sessions are pinned to `## Binding rules`.
 - **Both consumers equal the canonical text — not merely each other.** Added
   after PR #26. Mutual equality is satisfied by an *identical wrong edit to
   both*: give each of them `"preamble" + text` and the two files still match,
@@ -303,29 +302,33 @@ Deleting that directory cannot disarm the rule.
 
 ### Codex delegation (codex-orchestrator)
 
-Paused since 2026-12-06 until a better Codex model ships: the plugin stays
-installed, but Claude uses it, and `codex review`, only when the owner names
-Codex for the work at hand.
+The active client delegates to Codex GPT-6.3 Astra (`gpt-6.3-astra`) at
+`high` effort by default, including generic requests for sub-agents. An explicit
+worker choice applies to the work named. The coordinator starts a fresh,
+read-only Codex review after the last edit, unless the user names another
+reviewer. An unavailable selection stops that piece without substitution.
 
-`codex-orchestrator` (flake input, pinned to the v0.5.1 tag) is loaded as a
-Claude Code plugin so Claude can hand precisely scoped implementation work to
-the real Codex CLI and keep supervising it. Its tools need Python 3.10+, which
-the uv-backed `python3` launcher in `modules/home/development.nix` provides.
-`codex-orchestrator/` here adds the local policy skill
-(`/codex-orchestrator:codex-delegate`), its `codex-scope` post-run check, and the `codex-guard` hook that stops a delegated job committing, pushing, shipping, or deploying. The
-policy fixes the worker to `gpt-6.2-sol` with explicit flags, not a Codex
-profile: Codex 0.159.2 started a session with a missing `-p` profile instead of
-failing. Claude picks the reasoning effort per job, never `ultra`, and Fast runs
-only on request. Remove the plugin from `programs.claude-code.plugins` to
-disable all of it.
+T3 Code uses `delegate_task` with provider `codex`, `reasoningEffort: "high"`
+and `serviceTier: "default"`. An explicit Fast request selects `"priority"`
+until turned off or the session ends. The same choice applies to resumes and
+reviews. Delegation leaves the interactive model and effort unchanged.
+
+Outside T3, Claude Code uses the pinned `codex-orchestrator` plugin and the
+local `/codex-orchestrator:codex-delegate` skill. Dispatch and resume pass
+`-m gpt-6.3-astra -c 'model_reasoning_effort="high"'` and add
+`-c 'service_tier="fast"'` only in Fast mode. The plugin uses the uv-backed
+`python3` launcher in `modules/home/development.nix`. The local CLI route
+includes a journal, a `codex-scope` post-run check and a `codex-guard` hook
+against commits, pushes, shipping and deploys. T3 children need those limits
+in their brief and the coordinator checks their work directly.
 
 ### Claude sub-agent delegation (opus-delegate)
 
 `claude-skills/opus-delegate` is the sibling of `codex-delegate`: the same assignment,
 worktree, single-correction, and acceptance discipline, with the Agent tool as
 the mechanism instead of a runner, journal, and guard hook. Claude picks the
-model, effort, and agent type per piece. The global Roles rule routes "Opus",
-"sub-agents" or no instruction to `opus-delegate`; "Codex" reaches `codex-delegate` only while the owner names it. All three delegation skills write their briefs
+model, effort, and agent type per piece when the owner names Claude or Opus.
+All three delegation skills write their briefs
 from `delegation/assignment.md`, copied beside each `SKILL.md`, so they cannot
 drift.
 
@@ -341,20 +344,16 @@ document, split in two to fit agy's 24 KB rule-file limit, as
 Code copies into its Antigravity threads' private agy home. The `agy` launcher
 sets the signal guard environment and `OP_BIOMETRIC_UNLOCK_ENABLED=false`. No
 hook stops a Neon job committing, so the coordinator's scope and reflog checks
-are that enforcement. The independent review stays a fresh Claude reviewer. Its
-brief is the same `delegation/assignment.md`, linked beside its `SKILL.md`.
+are that enforcement. The independent review follows global rule 9.
+The brief is the same `delegation/assignment.md`, linked beside its `SKILL.md`.
 
 ### Leading a team from T3 Code (conduct)
 
 `claude-skills/conduct` is for a Claude thread inside T3 Code
-(`modules/darwin/t3code.nix`). `/conduct <task>` makes that thread the lead: it
-splits the task and hands each piece to Claude, Codex or Antigravity with T3's
-`delegate_task`, in its own worktree, and it routes by job (Claude Sonnet for
-implementation slices and clear-spec work, Codex `gpt-6.2-sol` only when the
-owner names it, Fable for hard problems, a fresh-context Claude review). A finished child wakes the lead, so it hands out work and
-ends its turn instead of polling. Invoking it does not choose a worker: the Roles
-default applies unless the owner names one, for example "use Codex"; children leave their changes
-uncommitted and the lead commits. It never messages threads it did not start.
+(`modules/darwin/t3code.nix`). `/conduct <task>` makes that thread the lead.
+It uses the same Codex defaults and named overrides as global Roles. Children
+leave changes uncommitted. The lead verifies them, dispatches a fresh review
+with access to the actual diff, and commits the reviewed work.
 
 ### Plugins and marketplaces are deliberately not declared
 

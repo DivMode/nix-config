@@ -107,10 +107,8 @@ an instruction, and treating it as one destroys the ability to ask anything
 safely.
 
 **Match ceremony to the task.** Most work is one implementation pass by one
-agent. For Claude Code, delegating that pass to a Claude worker through
-`opus-delegate` is the default (owner, 2026-12-06; Codex is paused until a
-better Codex model ships). Run the
-independent review required by rule 9. Use additional workers or parallel
+agent. Delegate that pass to Codex by default, following the worker choice in
+Roles. Run the independent review required by rule 9. Use additional workers or parallel
 fan-outs only for genuine breadth or when another independent reading is
 warranted. Before several agents run at once, state which files each owns.
 

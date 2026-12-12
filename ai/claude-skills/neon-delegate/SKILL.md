@@ -1,6 +1,6 @@
 ---
 name: neon-delegate
-description: Neon workers — hand implementation, debugging or research to Gemini 4 Neon (Google Antigravity) while Claude plans, supervises, reviews the real diff and merges. In T3 Code through delegate_task (Antigravity provider, its own worktree); elsewhere through the agy CLI. Use when the user names Neon for the work at hand ("use Neon", "Neon sub-agents"); otherwise delegate with opus-delegate.
+description: Delegate to Gemini 4 Neon when the user names Neon for the work. Use T3 Code's Antigravity provider or the agy CLI outside T3. The default for delegation and independent reviews is codex-delegate.
 ---
 
 # Delegate work to Gemini 4 Neon
@@ -8,7 +8,7 @@ description: Neon workers — hand implementation, debugging or research to Gemi
 The sibling of `opus-delegate` (Claude sub-agents) and `codex-delegate` (Codex), with the same
 assignment, worktree, single-correction and acceptance discipline. Claude stays the coordinator:
 Neon's output is evidence to check, never a verdict to relay. Repository rules outrank this skill
-on their own ground. A one-off review or second opinion from Neon goes through `agy:neon` instead.
+on their own ground. For a named Neon review use T3's review role or `agy:neon` outside T3.
 
 ## What Neon gets, and what it does not
 
@@ -54,13 +54,15 @@ When T3 Code's orchestrator tools are in the session, this is the mechanism. Cal
 `orchestrator_capabilities` once per thread first and confirm the `antigravity` provider lists
 `gemini-4-neon`; if it does not, say so and stop, never substitute another model.
 
-1. **Put the base in place.** `isolation: "worktree"` makes the child's checkout from this thread's
+1. **For implementation**, `isolation: "worktree"` makes the child's checkout from this thread's
    own commit (observed: a child started at the coordinator checkout's HEAD, not at `main`);
    uncommitted edits stay out. Before dispatching, move this thread's checkout to the
    intended base (commit or push what the child needs; for work that starts from `origin/main`,
    `git fetch` and check out `origin/main` detached in your own checkout when it is clean). Note
    that commit: Accept compares against it. Never tell the child to reset its own branch.
-2. **Dispatch:**
+2. **Dispatch.** For a named review use a fresh `role: "review"` child, a read-only brief and
+   the original requirement and actual final diff. Use shared isolation for uncommitted work.
+   For a writing child use the following settings.
 
    ```
    delegate_task(
@@ -81,13 +83,11 @@ When T3 Code's orchestrator tools are in the session, this is the mechanism. Cal
    for fully specified mechanical edits, `high` (the default) for a bounded implementation, `xhigh` for subtle logic,
    concurrency or tricky types. Never `low` for implementation. Say the level and its reason in
    the one-line announcement.
-4. A finished child wakes this thread. Do not poll `task_status` or wait; hand out everything that
-   can run now and end the turn. `task_status` reads the result when it wakes you; `task_cancel`
-   stops a child you no longer need.
+4. Follow the returned `next` for completion. Use `task_cancel` to stop a child you no longer need.
 5. **One correction**, by `t3_thread_send` to that same child thread: the failed criterion, the
    evidence and what done looks like. It keeps the level it was dispatched with; a correction that
    needs `xhigh` is a new child with a smaller brief. If the correction still fails, decide afresh:
-   re-brief smaller, move the piece to a Claude worker, or do it yourself.
+   narrow the brief or report the blocker. Never substitute another worker.
 6. Never message, steer or interrupt a thread this thread did not start.
 
 ## Dispatch elsewhere: the agy CLI
@@ -124,9 +124,9 @@ As in `opus-delegate`, the child's report is claims, not evidence.
    before going further.
 3. Read the actual diff, new untracked files included, against every acceptance criterion, and run
    the verification commands yourself.
-4. Global rule 9 applies whoever implemented the work: a fresh Claude reviewer through
-   `opus-delegate` reviews the final diff with the original requirement and the worktree's absolute
-   path, after the last edit.
+4. Global rule 9 applies whoever implemented the work. Use a fresh Codex reviewer through
+   `codex-delegate` unless the user names another reviewer. Give it the final diff including
+   untracked files, original requirement and worktree's absolute path after the last edit.
 5. Integrate through the repository's workflow: commit (signed) on a branch named for the change,
    push, open the pull request, merge, and remove the worktree and its branch.
 
@@ -138,5 +138,5 @@ report what exists, and decide afresh.
 The owner is testing whether Neon is any good (2026-12-07). For each Neon piece, comment on
 DivMode/nix-config#378, a public issue, so name private repositories generically: the piece and its
 brief size, the thought level, wall time, whether it passed acceptance first time, the correction
-if any, and every defect the Claude review or the coordinator found that Neon's own report missed.
+if any, and every defect the independent reviewer or coordinator found that Neon's own report missed.
 Report the tally plainly, good or bad.

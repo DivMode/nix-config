@@ -133,28 +133,33 @@ let
   #
   # Who merges belongs in Roles because it is a standing fact about the
   # coordinator, not a step to follow; so does which worker the user's words
-  # pick. Both halves are pinned to hold opus-delegate as the default with Codex
-  # paused (owner, 2026-12-06, replacing the 2026-11-29 codex-delegate
-  # default) so it cannot quietly flip back to Codex. The phrases under Binding
-  # rules are obligations, and an obligation that is not a binding rule is
-  # a suggestion.
+  # pick. Pin the worker, settings, Fast opt-in and independent reviewer to
+  # their sections so a change in one cannot silently undo another.
   sectionPhrases = {
     "## Roles" = [
       "delegates, verifies, and **merges verified work** for changes the user asked"
       "**The user's most recent instruction picks the worker:**"
-      "\"Opus\", \"sub-agents\" or no instruction means `opus-delegate` (owner, 2026-12-06)."
-      "Codex is paused until a better Codex model ships (owner, 2026-12-06): \"Codex\" means"
+      "\"Codex\", \"sub-agents\" or no instruction means `codex-delegate` (GPT-6.3 Astra, `high`)."
+      "\"Opus\" means `opus-delegate` and \"Neon\" means `neon-delegate` for the work named."
+      "Honor a named model or effort. Never substitute a provider or model on failure."
+      "Fast is off by default. Enable it only on explicit request and keep it on until turned off or the session ends."
     ];
     "## Binding rules" = [
+      "For Codex in T3 Code, use `delegate_task` with"
+      "providerInstanceId: \"codex\", model: \"gpt-6.3-astra\", options: { reasoningEffort: \"high\", serviceTier: \"default\" }"
+      "Use `serviceTier: \"priority\"` only in Fast mode."
+      "`-m gpt-6.3-astra -c 'model_reasoning_effort=\"high\"'` and add `-c 'service_tier=\"fast\"'` only in Fast mode."
       "**Reconcile before you open.**"
       "**Implementation and review stay separate**"
       "**Implementation workers do not self-approve**"
       "**An independent review is mandatory** after implementation and before"
-      "merging or reporting the work complete. A fresh Claude reviewer through `opus-delegate` reviews"
+      "merging or reporting the work complete. Use a fresh Codex reviewer through `codex-delegate`"
+      "unless the user names another reviewer. The coordinator starts a read-only review of"
       "Give it the actual diff and the original requirement."
       "The review applies to all implementation work, whoever implemented it."
       "the final diff that will merge, after the last edit to it."
-      "**Codex review is paused** until a better Codex model ships (owner, 2026-12-06): run `codex review` only when the user asks for it."
+      "Include new untracked files."
+      "Workers return edits unreviewed. Start a fresh review after any further edit."
       "**Never open a Claude session solely to watch another one.**"
     ];
   };

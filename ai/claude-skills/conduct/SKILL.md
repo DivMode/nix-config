@@ -1,6 +1,6 @@
 ---
 name: conduct
-description: Lead a piece of work from one T3 Code thread — split it, hand each piece to the right model with T3's delegate_task (Claude by default; Codex or Antigravity only when the owner names them), check the results and merge. `$conduct <task>` in a T3 Code Claude thread.
+description: Lead a task from a T3 Code Claude thread. Delegate to Codex GPT-6.3 Astra high by default, check the results, obtain an independent review and merge. Honor explicit worker choices.
 argument-hint: "<the task or backlog to lead>"
 disable-model-invocation: true
 ---
@@ -11,43 +11,38 @@ The task: `$ARGUMENTS`
 
 You are the lead for this task, in a T3 Code thread. You plan, split, delegate,
 check and merge. Write code yourself only when a piece is too small to hand off.
-Invoking this skill does not choose a worker: implementation goes to a Claude
-worker unless the owner names another (global Roles), as the routes below say.
+Follow global Roles for the work the owner names. Invoking this skill does
+not select a different worker.
 
 ## How T3 Code runs the team
 
-T3 Code's orchestrator tools are in this session. Use them for delegated
-children. Run the independent review through a fresh Claude reviewer (`opus-delegate`) as described below.
+Use the active thread's orchestrator tools for delegated children.
 When the owner names Neon for implementation, follow `neon-delegate`: its briefs carry
 extra rules, because Neon has none of the hooks that stop Claude and Codex committing,
 running heavy commands outside membrake, or calling `op`.
 
 - `delegate_task` starts a child thread on any provider and model. Use
   `mode: "async"` (the default) and `isolation: "worktree"` for anything that
-  edits files, so each child has its own checkout. A finished child **wakes
-  this thread**: do not poll or wait on it. Hand out everything that can run
-  now, then end your turn; you resume when a child finishes.
-- `task_status` and `task_cancel` manage children you started.
-  `orchestrator_capabilities` lists the providers and models this machine has.
+  edits files, so each child has its own checkout. Follow the returned `next`
+  for completion. Keep the task ID for `task_cancel` if needed.
+- Call `orchestrator_capabilities` before the first dispatch in the thread.
+  If the requested provider, model or settings are unavailable, report the
+  failure and stop that piece. Never substitute another worker.
 - `schedule_task` for recurring work, only when the owner asks for it.
 - Send messages only to children this thread started. Never `t3_thread_send`,
   interrupt or steer any other thread: the owner forbids anything that nudges
   other sessions.
 
-## Route by job
+## Choose the worker
 
-| Job | Target | Effort |
-| --- | --- | --- |
-| Parallel implementation slices | Claude Sonnet 5.5 (Codex `gpt-6.2-sol` only when the owner names it) | high |
-| Clear-spec, many-file or mechanical work, scripts, migrations | Claude Sonnet 5.5 (Codex `gpt-6.2-sol` only when the owner names it) | medium for mechanical, high by default, xhigh for subtle logic |
-| A long, hard problem (design, a deep bug) | Claude Fable 5.2 | high; it hands execution back to you |
-| Independent review of the finished diff | A fresh Claude reviewer through `opus-delegate` (Codex is paused; `codex review` only when the owner names it) | high by default |
-| Optional second opinion on a diff or plan | Claude Opus 5.5, or Antigravity Neon when the owner names it | high, read-only brief |
-| Lookups and chores | Claude Haiku 5.5 | default |
+Use `codex-delegate` for delegated work and mandatory independent reviews by
+default. Its T3 target selects Codex GPT-6.3 Astra at `high` with standard speed.
+Use Fast only on explicit request, then keep it on until turned off or the
+session ends. Apply the same policy to corrections and fresh review tasks.
 
-Effort is never `max` to start. Use it only after `high` visibly failed on that
-same piece. Global rule 9 applies whoever implemented the work. Give the
-reviewer the actual diff and the original requirement.
+If the owner names Claude or Neon for a piece, follow `opus-delegate` or
+`neon-delegate` for that piece using T3's provider tools. Choose the reviewer
+separately under global rule 9.
 
 ## Brief every child completely
 
@@ -72,17 +67,16 @@ first to merge.
 - Read each child's report as claims. Inspect the actual diff in its
   worktree and run the acceptance checks yourself.
 - Before merging or reporting completion, independently review the final diff.
-  Follow global rule 9: give a fresh Claude reviewer through `opus-delegate`
-  the final diff, the original requirement and the worktree's absolute path.
+  Start a fresh `delegate_task` with `role: "review"` and a read-only brief.
+  Give it the final diff including untracked files, the original requirement
+  and the worktree's absolute path. A new worktree omits uncommitted edits.
   Repeat the review after a correction, a fix after review, or a combination
   of pieces.
 - Commit through the repository's signed path, push, open the PR, and watch
   its checks until green. Nothing reaches `main` without a PR.
-- One correction per child, by messaging that same child. If it still fails,
-  decide afresh: re-brief smaller, move it to another model, or do it yourself.
-- A usage limit on one model: move the slice to another Claude model, not to Codex or Neon unless the owner names them.
-- A long-running child is not a stuck child. Check `task_status`; never
-  relaunch a task because it is slow.
+- Give the same implementation worker at most one targeted correction.
+  Report an unresolved failure or usage limit. Never change providers or
+  models on failure, or relaunch a task because it is slow.
 
 ## Stop only for
 

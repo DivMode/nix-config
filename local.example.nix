@@ -127,6 +127,19 @@
   # lets each backend take the first profile with cookies, Default first.
   agentReach.chromeProfile = null;
 
+  # "Start up when power is connected: Always" (modules/darwin/power.nix).
+  # Only for an always-plugged-in host (Mac mini 2024+, Mac Studio 2025+ or
+  # iMac 2024+, macOS 26.5+): the Mac then boots whenever AC returns, even
+  # after a normal shutdown. Leave it false on a Mac that travels or is
+  # unplugged and replugged during the day. Omit for false.
+  power.startOnPowerConnect = false;
+
+  # Open the T3 Code desktop app, and with it this machine's T3 server and T3
+  # Connect, at every login (modules/home/login-apps.nix). For a host other
+  # devices reach; a Mac that only connects to another host needs none.
+  # Omit for false.
+  t3Code.startAtLogin = false;
+
   # Recurring commands run by launchd from a dedicated, job-owned worktree kept
   # at origin/<branch> (modules/home/scheduled-commands.nix). Empty disables
   # it. Each job logs to ~/Library/Logs/scheduled-<job>.log.

@@ -139,9 +139,10 @@ let
     "## Roles" = [
       "delegates, verifies, and **merges verified work** for changes the user asked"
       "**The user's most recent instruction picks the worker:**"
-      "\"Codex\", \"sub-agents\" or no instruction means `codex-delegate` (GPT-6.3 Astra, `high`)."
+      "\"Codex\", \"sub-agents\" or no instruction means `codex-delegate` (GPT-6.3 Astra only, `high` by default)."
+      "The coordinator chooses `medium` only for simple, well-specified, low-risk tasks. Codex reviews always use `high`."
       "\"Opus\" means `opus-delegate` and \"Neon\" means `neon-delegate` for the work named."
-      "Honor a named model or effort. Never substitute a provider or model on failure."
+      "Honor named settings for both."
       "Fast is off by default. Enable it only on explicit request and keep it on until turned off or the session ends."
     ];
     "## Binding rules" = [
@@ -149,6 +150,8 @@ let
       "providerInstanceId: \"codex\", model: \"gpt-6.3-astra\", options: { reasoningEffort: \"high\", serviceTier: \"default\" }"
       "Use `serviceTier: \"priority\"` only in Fast mode."
       "`-m gpt-6.3-astra -c 'model_reasoning_effort=\"high\"'` and add `-c 'service_tier=\"fast\"'` only in Fast mode."
+      "Set `reasoningEffort` or `model_reasoning_effort` to the chosen effort on starts, resumes and reviews."
+      "Report unavailable settings and stop that piece. Never substitute a provider or model on failure."
       "**Reconcile before you open.**"
       "**Implementation and review stay separate**"
       "**Implementation workers do not self-approve**"

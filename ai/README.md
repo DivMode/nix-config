@@ -60,7 +60,7 @@ closes a way this rots silently:
 - **Rules that are binding because of where they sit are still there.** A rule
   moved out of the numbered list into the surrounding commentary keeps every
   word and loses its force, and the whole-document check cannot see that. The
-  coordinator's merge responsibility, worker choice, Astra high default and
+  coordinator's merge responsibility, worker choice, Astra effort rules and
   session Fast opt-in are pinned to `## Roles`. The T3 and CLI settings,
   reconciliation, implementation/review split, no self-approval, mandatory
   fresh review and ban on monitor-only sessions are pinned to `## Binding rules`.
@@ -302,20 +302,21 @@ Deleting that directory cannot disarm the rule.
 
 ### Codex delegation (codex-orchestrator)
 
-The active client delegates to Codex GPT-6.3 Astra (`gpt-6.3-astra`) at
-`high` effort by default, including generic requests for sub-agents. An explicit
-worker choice applies to the work named. The coordinator starts a fresh,
-read-only Codex review after the last edit, unless the user names another
-reviewer. An unavailable selection stops that piece without substitution.
+Delegation defaults to Codex, including generic requests for sub-agents.
+An explicit worker choice applies to the work named. Codex uses only GPT-6.3
+Astra (`gpt-6.3-astra`). The coordinator selects `high` by default and `medium`
+only for simple, well-specified, low-risk tasks. After the last edit, a fresh
+read-only Codex reviewer runs at `high` unless the user names another reviewer.
+An unavailable selection stops that piece without substitution.
 
-T3 Code uses `delegate_task` with provider `codex`, `reasoningEffort: "high"`
+T3 Code uses `delegate_task` with provider `codex`, the selected `reasoningEffort`
 and `serviceTier: "default"`. An explicit Fast request selects `"priority"`
-until turned off or the session ends. The same choice applies to resumes and
-reviews. Delegation leaves the interactive model and effort unchanged.
+until turned off or the session ends, including resumes and reviews.
+Delegation leaves the interactive model and effort unchanged.
 
 Outside T3, Claude Code uses the pinned `codex-orchestrator` plugin and the
 local `/codex-orchestrator:codex-delegate` skill. Dispatch and resume pass
-`-m gpt-6.3-astra -c 'model_reasoning_effort="high"'` and add
+`-m gpt-6.3-astra` and the selected `model_reasoning_effort` via `-c`, adding
 `-c 'service_tier="fast"'` only in Fast mode. The plugin uses the uv-backed
 `python3` launcher in `modules/home/development.nix`. The local CLI route
 includes a journal, a `codex-scope` post-run check and a `codex-guard` hook

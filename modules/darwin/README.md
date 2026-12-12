@@ -227,8 +227,10 @@ Claude, Codex and Antigravity, pinned to this Mac's launchers (`claude`, `codex`
 `agy`) so T3 threads keep the managed hooks and guards. It enables all three
 and lets T3 read their usage limits. T3 requires locking each whole instance
 to grant usage access, so users cannot edit or remove them in Settings.
-New Macs default to Codex GPT-6.3 Astra with high reasoning and Astra as the
-sole favorite. These defaults, thread preferences and the dismissed GitHub
+New threads default to Claude Opus 5.5 at high effort. Codex GPT-6.3 Astra
+remains the sole favorite and the default worker for delegation. When the
+policy changes, activation updates a saved model selection only if it matches
+the previous default exactly. These defaults, thread preferences and the dismissed GitHub
 star prompt are unlocked. Activation refuses to overwrite a policy it did not
 write. Processes T3 Code starts cannot reach the local network until T3 Code
 is allowed under Privacy & Security → Local Network (measured 2026-11-25: a

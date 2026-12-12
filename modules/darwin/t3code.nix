@@ -49,7 +49,6 @@ let
     inherit value;
     locked = false;
   };
-  model = "gpt-6.3-astra";
   policy = pkgs.writeText "t3code-policy.json" (
     builtins.toJSON {
       schemaVersion = 1;
@@ -58,27 +57,19 @@ let
       settings."providerInstances.codex" = managedInstance "codex";
       settings."providerInstances.antigravity" = managedInstance "antigravity";
       settings.defaultModelSelection = unlocked {
-        instanceId = "codex";
-        inherit model;
+        instanceId = "claudeAgent";
+        model = "claude-opus-5-5";
         options = [
           {
-            id = "reasoningEffort";
+            id = "effort";
             value = "high";
-          }
-          {
-            id = "serviceTier";
-            value = "default";
-          }
-          {
-            id = "cyberAccessProgram";
-            value = "standard";
           }
         ];
       };
       settings.favorites = unlocked [
         {
           provider = "codex";
-          inherit model;
+          model = "gpt-6.3-astra";
         }
       ];
       settings.idleCompaction = unlocked "onReturn";
@@ -118,6 +109,33 @@ let
   target = "${directory}/policy.json";
   receipt = "${directory}/.nix-config-policy.sha256";
 
+  # T3 v0.1.15's serverSettings.ts watches settings.json and gives saved
+  # choices precedence over unlocked defaults. Carry a saved copy of the old
+  # default forward only when the policy changes. Leave custom choices alone.
+  migrateDefault = shell.writeShellApplication {
+    name = "migrate-t3code-default";
+    runtimeInputs = [ pkgs.jq ];
+    text = ''
+      file="$HOME/.t3/userdata/settings.json"
+      if [[ ! -f "$file" || -L "$file" ]]; then exit 0; fi
+      before=$(/usr/bin/shasum -a 256 "$file")
+      next=$(/usr/bin/mktemp "$file.XXXXXX")
+      trap '/bin/rm -f "$next"' EXIT
+      jq --slurpfile old ${lib.escapeShellArg target} --slurpfile new ${policy} '
+        $old[0].settings.defaultModelSelection.value as $previous |
+        $new[0].settings.defaultModelSelection.value as $desired |
+        select($previous != null and .defaultModelSelection == $previous and $previous != $desired) |
+        .defaultModelSelection = $desired
+      ' "$file" > "$next"
+      if [[ ! -s "$next" ]]; then exit 0; fi
+      if [[ "$before" != "$(/usr/bin/shasum -a 256 "$file")" ]]; then
+        echo "T3 settings changed during activation" >&2
+        exit 1
+      fi
+      /bin/mv -f "$next" "$file"
+    '';
+  };
+
   # Install only bytes this repository wrote. A policy that someone else put
   # there (no receipt, or bytes the receipt does not match) stops activation.
   installPolicy = shell.writeShellApplication {
@@ -141,6 +159,7 @@ let
           echo "Refusing to overwrite a T3 Code policy not written by nix-config: $target" >&2
           exit 1
         fi
+        /usr/bin/sudo -H -u ${lib.escapeShellArg local.user} -- ${lib.getExe migrateDefault}
       fi
 
       /usr/bin/install -d -o root -g wheel -m 0755 "$directory"

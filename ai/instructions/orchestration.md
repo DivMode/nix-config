@@ -20,21 +20,21 @@ link alone is not proof that the recipient received or read them.
   for. It requests required repository reviews and handles small fixes,
   read-only research and audits by default.
 - **Workers.** **The user's most recent instruction picks the worker:**
-  "Codex", "sub-agents" or no instruction means `codex-delegate` (GPT-6.3 Astra, `high`).
-  "Opus" means `opus-delegate` and "Neon" means `neon-delegate` for the work named.
-  Honor a named model or effort. Never substitute a provider or model on failure.
+  "Codex", "sub-agents" or no instruction means `codex-delegate` (GPT-6.3 Astra only, `high` by default).
+  The coordinator chooses `medium` only for simple, well-specified, low-risk tasks. Codex reviews always use `high`.
+  "Opus" means `opus-delegate` and "Neon" means `neon-delegate` for the work named. Honor named settings for both.
   Fast is off by default. Enable it only on explicit request and keep it on until turned off or the session ends.
 - **GitHub** is the durable source of truth. Issues, pull requests, and commits outlive every session.
 
 ## Binding rules
 
-1. **Use the current client's native tools.** Delegate and track workers in the active client.
-   Never ask the user to relay prompts. For Codex in T3 Code, use `delegate_task` with
+1. **Use the current client's native tools.** Delegate and track workers in the active client even without skills.
+   Never ask the user to relay prompts. For Codex in T3 Code, use `delegate_task` with this default target
    `target: { providerInstanceId: "codex", model: "gpt-6.3-astra", options: { reasoningEffort: "high", serviceTier: "default" } }`.
-   Use `serviceTier: "priority"` only in Fast mode. For Claude Code's CLI route use
+   Use `serviceTier: "priority"` only in Fast mode. For Claude Code's CLI route default to
    `-m gpt-6.3-astra -c 'model_reasoning_effort="high"'` and add `-c 'service_tier="fast"'` only in Fast mode.
-   Apply these defaults to starts, resumes and reviews. Report unavailable settings and stop that piece.
-   Use the client’s own tools directly where the named skills are absent.
+   Set `reasoningEffort` or `model_reasoning_effort` to the chosen effort on starts, resumes and reviews.
+   Report unavailable settings and stop that piece. Never substitute a provider or model on failure.
 
 2. **List, then reuse, then create.** List existing sessions first and reattach to the one
    that owns the task. Name new workers for their task or issue and use the correct project directory.

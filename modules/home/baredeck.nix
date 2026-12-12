@@ -21,6 +21,13 @@
 }:
 let
   shell = import ../../lib/shell.nix { inherit pkgs; };
+  delivery = pkgs.rustPlatform.buildRustPackage {
+    pname = "baredeck-delivery";
+    version = "0.1.0";
+    src = ./baredeck-delivery;
+    cargoLock.lockFile = ./baredeck-delivery/Cargo.lock;
+    meta.mainProgram = "baredeck-delivery";
+  };
 
   checkoutDeck =
     assert lib.assertMsg (
@@ -75,6 +82,32 @@ in
   # app can save it and the deck reloads it on its own. While another branch
   # is checked out there, the deck shows that branch's baredeck.toml.
   xdg.configFile."baredeck/deck.toml".source = config.lib.file.mkOutOfStoreSymlink checkoutDeck;
+
+  # Only the development Mac has the signing checkout. launchd never runs
+  # two copies of the same job, and checks again after sleep or a missed run.
+  launchd.agents.baredeck-delivery = lib.mkIf (local.projects ? baredeck) {
+    enable = true;
+    config = {
+      ProgramArguments = [
+        (lib.getExe delivery)
+        "--apply"
+        local.projects.nixconfig
+        local.projects.baredeck
+      ];
+      EnvironmentVariables = {
+        PATH = "/etc/profiles/per-user/${local.user}/bin:/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin:/usr/bin:/bin:/usr/sbin:/sbin";
+        CONNECT_SIGNER = config.programs.git.settings.gpg.ssh.program;
+        CONNECT_TRANSPORT = config.programs.git.settings.core.sshCommand;
+        GH_PROMPT_DISABLED = "1";
+        GIT_TERMINAL_PROMPT = "0";
+      };
+      RunAtLoad = true;
+      StartInterval = 180;
+      ProcessType = "Background";
+      StandardOutPath = "${config.home.homeDirectory}/Library/Logs/baredeck-delivery.log";
+      StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/baredeck-delivery.log";
+    };
+  };
 
   # A failed run (Connect unreachable, no network at login) retries after
   # the throttle interval; a successful one exits 0 and stays down.

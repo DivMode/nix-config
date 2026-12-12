@@ -180,12 +180,47 @@ Two failure modes have already cost hours here, both in `modules/home/mouse.nix`
   source. LinearMouse's `whenAttentionNeeded`, for instance, means only that the
   battery indicator has a title — not that permissions or errors need attention.
 
+## BareDeck delivery
+
+The development Mac runs `baredeck-delivery` at login and every three
+minutes. It needs the declared BareDeck and Nix checkouts, the repository
+owner's GitHub CLI session and the configured Connect signer and transport.
+The Mac makes outbound requests only. While it sleeps, GitHub continues
+building. On wake the agent walks main's first-parent history in order.
+It finishes the previous publication and installation before tagging the
+next commit. A failed build blocks the queue until it succeeds.
+
+1. Successful BareDeck CI and packaging runs on main for that commit
+   permit the agent to sign and push the next version tag. A higher version
+   in Cargo.toml takes precedence over the next patch. Existing tags stay
+   in place, including when a release fails.
+2. After the tag workflow succeeds the Mac dispatches the tap's existing
+   workflow. If that run updates the tap, a second run tests the resulting
+   revision. The hourly GitHub schedule remains available.
+3. The agent passes the tested revision to the normal update command.
+   Under the rebuild lock it checks that only the tap pin moves. It builds
+   and activates an immutable export of main plus that pin. The recorded
+   tree is the same one Git exported. A private temporary copy of the host
+   settings stays outside the store. The job checks the checkout and host
+   settings again before activation and compares the settings again before
+   backup. It verifies the installed version and lands the lock change
+   through a pull request. An unstaged live layout edit stays in place.
+   Other pending changes or an unrelated branch defer deployment.
+   The agent creates `chore/baredeck-<tap revision>` before writing the
+   lock. It can resume from the original lock, the exact tested lock or
+   the signed pin commit on that branch, and reuse an open pull request.
+
+Inspect `~/Library/Logs/baredeck-delivery.log` and the Actions run for the
+reported commit or tag if a step fails. Fix the failing check before
+retrying the failed job. A pre-existing local tag pointing to another
+commit or a conflicting lock edit needs investigation before continuing.
+The next invocation checks remote state again.
+
 ## Lock updates
 
-`flake.lock` pins every declared input, so nothing on the Mac advances on its
-own. Updating is therefore an explicit act — but not a manual one. **You never
-edit a version by hand**; `nix flake update` rewrites the lock for you, and the
-pin is the receipt of what was pulled, not something you maintain.
+`flake.lock` pins every declared input. `nix flake update` writes the
+versions. BareDeck has a dedicated automatic update on the development
+Mac. Other inputs move when you run the update command.
 
 The command is `nixup`, a shell alias for `scripts/update.sh` that forwards
 its arguments; an application name is accepted wherever it is clearer than
@@ -195,6 +230,7 @@ both.
 ```sh
 nixup                  # every input and every pin, then build and activate
 nixup codex            # ChatGPT/Codex: the cask definition, plus where the installed app stands
+nixup baredeck         # only the DivMode Homebrew tap
 nixup gcx              # gcx: the release tag in flake.nix and the Go vendor hash
 nixup cli-proxy        # CLIProxyAPI and CPA Manager Plus: source releases and dependency hashes
 nixup homebrew-cask    # any flake input, by its name in flake.nix

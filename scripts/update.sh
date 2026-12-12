@@ -2,10 +2,8 @@
 #
 # Move the pinned inputs forward, then build and activate the result.
 #
-# Versions in this repository are pinned in flake.lock, so nothing on the Mac
-# advances on its own. That is deliberate — activation is reproducible, and a
-# version change arrives as a reviewable diff — but it means updating is an
-# explicit act. This is that act, as one command.
+# The BareDeck launch agent calls this same command with a tested tap
+# revision. Other updates are explicit.
 #
 # You never edit a version by hand. `nix flake update` rewrites the lock; this
 # script prints exactly what moved, builds it, activates, and then lands the
@@ -55,6 +53,27 @@ cd "$repository"
 # a concurrent rebuild cannot record one revision and activate these pins.
 # shellcheck source=scripts/rebuild-lock.sh
 . "$repository/scripts/rebuild-lock.sh"
+
+# The launch agent must never activate a development branch or sweep up a
+# user's edits. The live deck is an out-of-store link, never part of the pin.
+delivery="${BAREDECK_TESTED_REV:-}"
+deliveryBranch="chore/baredeck-$delivery"
+flake=.
+if [[ -n "$delivery" ]]; then
+  [[ "$#" == 1 && "$1" == baredeck && "$delivery" =~ ^[0-9a-f]{40}$ && -n "${BAREDECK_EXPECTED_VERSION:-}" ]]
+  BAREDECK_BASE=$(git rev-parse main)
+  BAREDECK_BRANCH=$(git branch --show-current)
+  export BAREDECK_BASE BAREDECK_BRANCH
+  [[ "$BAREDECK_BRANCH" == main || "$BAREDECK_BRANCH" == "$deliveryBranch" ]]
+  deliveryReady || { echo "Waiting for a clean, current nix-config main"; exit 1; }
+  if [[ "$(git branch --show-current)" == main ]]; then
+    git diff --quiet HEAD -- flake.lock
+  elif [[ "$(git rev-parse HEAD)" != "$(git rev-parse main)" ]]; then
+    [[ "$(git show -s --format=%P HEAD)" == "$(git rev-parse main)" ]]
+    git verify-commit HEAD
+    git diff --quiet HEAD -- flake.lock
+  fi
+fi
 
 if [[ ! -f local.nix ]]; then
   echo "error: $repository/local.nix is missing; see docs/setup/new-mac.md" >&2
@@ -287,6 +306,7 @@ if [[ "$fullUpdate" == true || "$cliProxyUpdate" == true ]]; then
   versionFiles+=("$cliProxyPin")
 fi
 for file in "${versionFiles[@]}"; do
+  if [[ -n "$delivery" && "$file" == flake.lock ]]; then continue; fi
   if ! git diff --quiet HEAD -- "$file"; then
     echo "error: $file has uncommitted changes; not updating or committing over them." >&2
     exit 1
@@ -313,7 +333,45 @@ for file in "${versionFiles[@]}"; do
   cp "$file" "$before/$file"
 done
 
-if [[ "$fullUpdate" == true ]]; then
+if [[ -n "$delivery" ]]; then
+  # The private input stays outside the export and the store, in the same
+  # private temporary directory that is removed when the update exits.
+  /usr/bin/install -m 600 "$repository/local.nix" "$before/local.nix"
+  NIX_CONFIG_LOCAL="$before/local.nix"
+  # Resolve separately: a newer, untested tap must never hit flake.lock.
+  git show "$BAREDECK_BASE:flake.lock" > "$before/base.lock"
+  nix flake update "${inputs[@]}" --refresh --output-lock-file "$before/tested.lock"
+  jq -e --arg rev "$delivery" --slurpfile old "$before/base.lock" '
+    .nodes["homebrew-divmode-tap"].locked.rev == $rev and
+    (del(.nodes["homebrew-divmode-tap"].locked) == ($old[0] | del(.nodes["homebrew-divmode-tap"].locked)))
+  ' "$before/tested.lock" >/dev/null
+  if ! deliveryReady || ! cmp -s "$before/flake.lock" flake.lock; then
+    echo "Checkout changed during tap resolution"; exit 1
+  fi
+  # The branch records ownership before the first write. On retry accept
+  # only the untouched base or the exact lock resolved for this revision.
+  if ! cmp -s "$before/tested.lock" flake.lock; then
+    cmp -s "$before/base.lock" flake.lock
+    if [[ "$BAREDECK_BRANCH" == main ]]; then
+      git switch -c "$deliveryBranch"
+      BAREDECK_BRANCH="$deliveryBranch"
+    fi
+    cp "$before/tested.lock" flake.lock
+  fi
+  # Test and activate the same immutable main tree plus the verified pin.
+  # No working-tree files, ignored secrets or live layout edits enter it.
+  lockBlob=$(git hash-object -w "$before/tested.lock")
+  GIT_INDEX_FILE="$before/index" git read-tree "$BAREDECK_BASE"
+  GIT_INDEX_FILE="$before/index" git update-index --cacheinfo "100644,$lockBlob,flake.lock"
+  BAREDECK_TREE=$(GIT_INDEX_FILE="$before/index" git write-tree)
+  export BAREDECK_TREE
+  mkdir "$before/source"
+  git archive "$BAREDECK_TREE" | tar -xf - -C "$before/source"
+  BAREDECK_SOURCE=$(nix store add "$before/source")
+  export BAREDECK_SOURCE
+  flake="path:$BAREDECK_SOURCE"
+  versionFiles=(flake.lock)
+elif [[ "$fullUpdate" == true ]]; then
   echo "==> Updating every input"
   nix flake update
 elif (( ${#inputs[@]} > 0 )); then
@@ -415,7 +473,7 @@ unchanged=true
 for file in "${versionFiles[@]}"; do
   /usr/bin/cmp -s "$before/$file" "$file" || unchanged=false
 done
-if [[ "$unchanged" == true ]]; then
+if [[ "$unchanged" == true && -z "$delivery" ]]; then
   echo "==> Already current; nothing moved"
   exit 0
 fi
@@ -440,7 +498,7 @@ fi
 # inspection.
 echo
 echo "==> Checking"
-nix flake check --impure
+nix flake check --impure "$flake"
 
 # Source release updates may change fixed-output dependency hashes. Refresh
 # only known dependency derivations for pins moved by this run, using Nix's
@@ -448,7 +506,7 @@ nix flake check --impure
 # panel dependency, Manager's dependent Go fetch, and a final checked build.
 # Patch failures and all other build errors remain fatal.
 buildSystem() {
-  nix build --no-link --keep-going --impure ".#darwinConfigurations.${host}.system" 2>&1 | tee "$before/build.log"
+  nix build --no-link --keep-going --impure "$flake#darwinConfigurations.${host}.system" 2>&1 | tee "$before/build.log"
   return "${PIPESTATUS[0]}"
 }
 
@@ -501,7 +559,19 @@ fi
 
 echo
 echo "==> Activating"
+if [[ -n "$delivery" ]]; then
+  if ! deliveryReady || ! cmp -s "$before/tested.lock" flake.lock; then
+    echo "Checkout changed during build"; exit 1
+  fi
+fi
 "$repository/scripts/rebuild.sh" "$host"
+if [[ -n "$delivery" ]]; then
+  installed=$(/Applications/BareDeck.app/Contents/MacOS/baredeck --version)
+  [[ "$installed" == "$BAREDECK_EXPECTED_VERSION" ]] || {
+    echo "Expected $BAREDECK_EXPECTED_VERSION, found $installed" >&2
+    exit 1
+  }
+fi
 
 # ── Land the lock bump ──────────────────────────────────────────────────────
 # A lock bump that only lives in this working tree is a machine that no longer
@@ -518,7 +588,9 @@ echo "==> Activating"
 echo
 echo "==> Landing the version bump on main"
 
-if git diff --quiet HEAD -- "${versionFiles[@]}"; then
+base=HEAD
+if [[ -n "$delivery" ]]; then base=main; fi
+if git diff --quiet "$base" -- "${versionFiles[@]}"; then
   echo "    ${versionFiles[*]} already match HEAD; nothing to land"
   exit 0
 fi
@@ -528,6 +600,11 @@ fi
 # sweep in work it does not own. Untracked files are fine — committing only
 # the version files cannot pick them up.
 excludes=()
+if [[ -n "$delivery" ]]; then
+  excludes+=(':(exclude)modules/home/baredeck.toml')
+  deliveryReady || { echo "Checkout changed during activation"; exit 1; }
+  cmp -s "$before/tested.lock" flake.lock || { echo "Lock changed during activation"; exit 1; }
+fi
 for file in "${versionFiles[@]}"; do
   excludes+=(":(exclude)$file")
 done
@@ -553,7 +630,7 @@ fi
 moved="flake inputs and pins (jq unavailable for the detailed listing)"
 if command -v jq >/dev/null 2>&1; then
   headLock="$(mktemp)"
-  git show HEAD:flake.lock > "$headLock"
+  git show "$base:flake.lock" > "$headLock"
   moved="$(
     (( ${#goMoveLines[@]} > 0 )) && printf '%s\n' "${goMoveLines[@]}"
     (( ${#tagMoveLines[@]} > 0 )) && printf '%s\n' "${tagMoveLines[@]}"
@@ -567,31 +644,53 @@ fi
 # The commit title names the lock only when the lock moved; a run that moved
 # only a pin file must not be recorded as a flake input update.
 title="chore(flake): update inputs"
-if git diff --quiet HEAD -- flake.lock; then
+if git diff --quiet "$base" -- flake.lock; then
   title="chore(pins): update pinned versions"
 fi
 
-branch="chore/flake-lock-$(date +%Y%m%d-%H%M%S)"
-git switch -c "$branch"
-git add "${versionFiles[@]}"
-git commit -m "$title" -m "Moved:
+if [[ -n "$delivery" ]]; then
+  branch="$deliveryBranch"
+  [[ "$startBranch" == "$branch" ]]
+  startBranch=main
+else
+  branch="chore/flake-lock-$(date +%Y%m%d-%H%M%S)"
+  git switch -c "$branch"
+fi
+if ! git diff --quiet HEAD -- "${versionFiles[@]}"; then
+  git commit -m "$title" -m "Moved:
 ${moved}
 
 Landed by scripts/update.sh after nix flake check, a full system build,
-and activation on the machine that ran the update."
-git push -u origin "$branch"
-gh pr create \
-  --title "$title" \
-  --body "Moved:
+and activation on the machine that ran the update." -- "${versionFiles[@]}"
+fi
+commit=$(git rev-parse "refs/heads/$branch")
+pr=""
+if [[ -n "$delivery" ]]; then
+  [[ "$(git rev-parse "$commit^{tree}")" == "$BAREDECK_TREE" ]] || {
+    echo "Refusing to push a different tree from the activated one" >&2
+    exit 1
+  }
+  git push origin "$commit:refs/heads/$branch"
+  pr=$(gh pr list --base main --head "$branch" --json number,headRefOid \
+    --jq ".[] | select(.headRefOid == \"$commit\") | .number")
+else
+  git push -u origin "$branch"
+fi
+if [[ -z "$pr" ]]; then
+  gh pr create \
+    --base main --head "$branch" \
+    --title "$title" \
+    --body "Moved:
 
 ${moved}
 
 Automated by \`scripts/update.sh\`: the versions were moved, \`nix flake check\` passed, the system built, and the result was activated before this commit was created."
+fi
 # --delete-branch also checks the default branch out afterwards and pulls it,
 # so a run started from main ends on an up-to-date main with a clean tree.
-gh pr merge --squash --delete-branch
+gh pr merge "${pr:-$branch}" --squash --delete-branch --match-head-commit "$commit"
 
-if [[ "$startBranch" != "$(git branch --show-current)" ]] \
+if [[ -z "$delivery" && "$startBranch" != "$(git branch --show-current)" ]] \
   && git show-ref --quiet "refs/heads/$startBranch"; then
   git switch "$startBranch"
 fi

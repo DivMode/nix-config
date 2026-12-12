@@ -1,10 +1,12 @@
 {
   lib,
+  local,
   pkgs,
   ...
 }:
 let
   shell = import ../../lib/shell.nix { inherit pkgs; };
+  startT3Code = (local.t3Code or { }).startAtLogin or false;
   # Applications that must be running after every login, by bundle id and
   # path. Their own "Start at login" switches are SMAppService registrations,
   # which no configuration can declare, so on a new home directory they are
@@ -13,6 +15,22 @@ let
   # mouse scrolled the trackpad's way until then.
   apps = {
     "com.lujjjh.LinearMouse" = "/Applications/LinearMouse.app";
+  }
+  # T3 Code on a host other devices reach through T3 Connect (local.nix
+  # `t3Code.startAtLogin`). The desktop app runs the server for ~/.t3 and
+  # keeps it running with no window open on macOS (its window-all-closed
+  # handler quits only off darwin, T3 Code 0.1.15), and it has no login item
+  # of its own, so after a restart nothing served the host until someone
+  # opened the app.
+  #
+  # Not `t3 service install`: on macOS that service is also a per-user
+  # LaunchAgent that "starts at login, stops at logout" (upstream
+  # docs/user/background-service.md), so it survives nothing the app does
+  # not, and it takes the same ~/.t3 ownership lock, after which the desktop
+  # app refuses to start ("This T3 home is unavailable"). One server per T3
+  # home: the app's.
+  // lib.optionalAttrs startT3Code {
+    "com.t3tools.t3code" = "/Applications/T3 Code (Beta).app";
   };
 
   # Launched through LaunchServices with `open`, never by exec'ing the binary.

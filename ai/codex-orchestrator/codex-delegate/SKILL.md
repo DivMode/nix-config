@@ -1,6 +1,6 @@
 ---
 name: codex-delegate
-description: Default delegation for implementation and independent review. Use Codex GPT-6.3 Astra at high effort through T3 Code or the guarded Codex CLI. Fast mode requires an explicit request. Honor named worker overrides.
+description: Default delegation through T3 Code or the guarded Codex CLI. Use only GPT-6.3 Astra for Codex, with high effort by default and medium for simple, well-specified, low-risk tasks. Fast requires an explicit request.
 ---
 
 # Delegate work to Codex
@@ -11,7 +11,9 @@ for Gemini 4 Neon use `neon-delegate`. A named implementation worker does not se
 Use the active client's own tools. If the selected provider, model, effort or tier is unavailable,
 report the failure and stop that piece. Never switch routes.
 
-Use GPT-6.3 Astra (`gpt-6.3-astra`) at `high` effort unless the user specifies otherwise.
+For Codex use only GPT-6.3 Astra (`gpt-6.3-astra`). The coordinator chooses effort per task.
+Use `medium` only for simple, well-specified, low-risk work. Default to `high` for everything
+else, including uncertain cases. Always use `high` for reviews.
 Start at standard speed. Only an explicit Fast request enables Fast for the rest of this
 session until the user turns it off. Apply the current choice to every launch, resume and review.
 Leave interactive preferences alone.
@@ -19,14 +21,15 @@ Leave interactive preferences alone.
 ## In T3 Code
 
 Call `orchestrator_capabilities` before the first `delegate_task` in the thread. Confirm the
-provider, model and options. Use this target for implementation and review:
+provider, model and selected options. Start with this default target:
 
 ```
 target: { providerInstanceId: "codex", model: "gpt-6.3-astra",
           options: { reasoningEffort: "high", serviceTier: "default" } }
 ```
 
-In Fast mode change only `serviceTier` to `"priority"`. Use [assignment.md](assignment.md) for
+Set `reasoningEffort` to `"medium"` when selected. In Fast mode change only `serviceTier`
+to `"priority"`. Use [assignment.md](assignment.md) for
 the brief, including the repository rules, scope, checks and prohibition on commits or deploys.
 T3 creates a writing child's worktree with `isolation: "worktree"` from the parent commit.
 Uncommitted edits stay out. For each independent review start a new `delegate_task` with
@@ -89,13 +92,15 @@ widens product scope, introduces architecture, or decides unrelated improvements
 
 ## CLI worker settings
 
-Use `-m gpt-6.3-astra -c 'model_reasoning_effort="high"'` for implementation, correction and
-independent review. Add `-c 'service_tier="fast"'` only while Fast mode is on. Record the actual
-model, effort, reason and tier in the journal. Apply explicit model or effort overrides to both
-the commands and the journal. Verify support once per session for the selected model and effort:
+Set `EFFORT` and `EFFORT_REASON` for each execution, including corrections and reviews.
+Use the chosen effort in both the command and the journal. Record the reason and actual tier.
+For simple, well-specified, low-risk work, set `EFFORT=medium`. Check support once per
+selected effort per session. Add `-c 'service_tier="fast"'` only while Fast mode is on.
 
 ```bash
-codex debug models | jq -e '.models[] | select(.slug=="gpt-6.3-astra") | .supported_reasoning_levels[].effort | select(.=="high")'
+EFFORT=high
+EFFORT_REASON="Default for work spanning multiple components"
+codex debug models | jq -e --arg effort "$EFFORT" '.models[] | select(.slug=="gpt-6.3-astra") | .supported_reasoning_levels[].effort | select(.==$effort)'
 ```
 
 ## Before dispatch
@@ -130,8 +135,8 @@ codex debug models | jq -e '.models[] | select(.slug=="gpt-6.3-astra") | .suppor
 
    ```bash
    "$JOURNAL" execution --run-dir "$RUN_DIR" --agent codex-impl-01 --execution execution-01 \
-     --task task-01 --role implementation --model gpt-6.3-astra --effort high --service-tier default \
-     --effort-reason "Delegation default" --worktree "$WORKTREE" --baseline-tree "$BASE_TREE" \
+     --task task-01 --role implementation --model gpt-6.3-astra --effort "$EFFORT" --service-tier default \
+     --effort-reason "$EFFORT_REASON" --worktree "$WORKTREE" --baseline-tree "$BASE_TREE" \
      --prompt "$EXECUTION_DIR/prompt.md" --events "$EXECUTION_DIR/events.jsonl" \
      --handoff "$EXECUTION_DIR/handoff.md"
    ```
@@ -151,7 +156,7 @@ gtimeout --foreground --signal=TERM --kill-after=60s 45m \
     --label codex-impl-01 --repo "$REPO" --role implementation \
     --events "$EXECUTION_DIR/events.jsonl" --prompt "$EXECUTION_DIR/prompt.md" \
   -- codex exec --json --output-last-message "$EXECUTION_DIR/handoff.md" \
-     -m gpt-6.3-astra -c 'model_reasoning_effort="high"' -c agents.max_threads=1 \
+     -m gpt-6.3-astra -c "model_reasoning_effort=\"$EFFORT\"" -c agents.max_threads=1 \
      -s danger-full-access -c approval_policy=never \
      -C "$WORKTREE" -
 ```
@@ -227,7 +232,7 @@ Use parallel workers only when a large job splits into independent pieces.
       --label codex-impl-01 --repo "$REPO" --role implementation \
       --events "$EXECUTION_DIR/events.jsonl" --prompt "$EXECUTION_DIR/prompt.md" \
     -- codex exec resume --json --output-last-message "$EXECUTION_DIR/handoff.md" \
-       -m gpt-6.3-astra -c 'model_reasoning_effort="high"' -c agents.max_threads=1 \
+       -m gpt-6.3-astra -c "model_reasoning_effort=\"$EFFORT\"" -c agents.max_threads=1 \
        -c 'sandbox_mode="danger-full-access"' -c approval_policy=never \
        "$SESSION_ID" -
   ```
@@ -263,8 +268,9 @@ Use parallel workers only when a large job splits into independent pieces.
    path and actual final diff, including new untracked files. Omit the implementation handoff and
    your conclusions. For the default Codex review, use the dispatch above in the reviewed worktree
    with a new `codex-review-NN` agent and session, `--role review` in the journal and runner,
-   and `-s read-only` in place of `-s danger-full-access`. Use the same model, effort and Fast
-   policy. Never resume an implementation or previous review session for this gate.
+   and `-s read-only` in place of `-s danger-full-access`. Set `EFFORT=high` and
+   `EFFORT_REASON="Independent review"` even after a medium implementation. Keep the current
+   Fast setting. Never resume an implementation or previous review session for this gate.
 
    Record each applicable review as a `verify` entry using the helper above. Resolve material
    findings and repeat the review after any correction, fix after review, or combination of

@@ -36,9 +36,10 @@ running heavy commands outside membrake, or calling `op`.
 ## Choose the worker
 
 Use `codex-delegate` for delegated work and mandatory independent reviews by
-default. Its T3 target selects Codex GPT-6.3 Astra at `high` with standard speed.
-Use Fast only on explicit request, then keep it on until turned off or the
-session ends. Apply the same policy to corrections and fresh review tasks.
+default. For Codex use only GPT-6.3 Astra. Choose `reasoningEffort` per task,
+including corrections. Use `medium` only for simple, well-specified, low-risk
+work and `high` otherwise. Always use `high` for reviews. Use Fast only on
+explicit request, then keep it on until turned off or the session ends.
 
 If the owner names Claude or Neon for a piece, follow `opus-delegate` or
 `neon-delegate` for that piece using T3's provider tools. Choose the reviewer

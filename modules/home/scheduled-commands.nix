@@ -33,6 +33,10 @@ let
     || !(absolute (job.repository or null))
     || !(absolute (job.worktree or null))
     || (job.commands or [ ]) == [ ]
+    || (
+      job ? intervalSeconds
+      && (!lib.isInt job.intervalSeconds || job.intervalSeconds < 1 || job ? hour || job ? minute)
+    )
   ) jobs;
 
   runner =
@@ -56,6 +60,19 @@ let
       # the ref stale.
       target="refs/remotes/origin/$branch"
       git -C "$repository" fetch --quiet origin "+refs/heads/$branch:$target"
+      # Pin the checked commit even if another fetch advances the tracking ref.
+      # Both worktree add and checkout can run the incoming post-checkout hook.
+      target=$(git -C "$repository" rev-parse --verify "$target^{commit}")
+      ${lib.optionalString (job ? pushWorkflow) ''
+        gate=$(gh run list --repo ${lib.escapeShellArg job.pushWorkflow.repository} \
+          --workflow ${lib.escapeShellArg job.pushWorkflow.workflow} --branch "$branch" \
+          --event push --commit "$target" --limit 1 --json headSha,conclusion \
+          --jq '.[0] | select(.conclusion == "success") | .headSha')
+        if [ "$gate" != "$target" ]; then
+          echo "$(date -u +%FT%TZ) ${name}: waiting for a successful push check on $target"
+          exit 0
+        fi
+      ''}
       if [ ! -e "$worktree" ]; then
         git -C "$repository" worktree add --quiet --detach "$worktree" "$target"
       fi
@@ -79,7 +96,7 @@ in
   assertions = [
     {
       assertion = invalid == { };
-      message = "local.scheduledCommands entries need a lowercase job name, absolute repository and worktree paths, and at least one command: ${lib.concatStringsSep ", " (builtins.attrNames invalid)}";
+      message = "local.scheduledCommands entries need a lowercase job name, absolute repository and worktree paths, at least one command, and either a daily schedule or a positive integer intervalSeconds: ${lib.concatStringsSep ", " (builtins.attrNames invalid)}";
     }
   ];
 
@@ -99,7 +116,8 @@ in
           "-c"
           "exec ${runner name job}"
         ];
-        StartCalendarInterval = [
+        StartInterval = lib.mkIf (job ? intervalSeconds) job.intervalSeconds;
+        StartCalendarInterval = lib.mkIf (!(job ? intervalSeconds)) [
           {
             Hour = job.hour or 6;
             Minute = job.minute or 0;

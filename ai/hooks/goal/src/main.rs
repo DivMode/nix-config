@@ -1,5 +1,8 @@
 //! A goal for one Claude Code session: its Stop hook, and the `claude-goal` CLI.
 //!
+//! The Stop hook and `claude-goal delegation` (a PreToolUse denial) also
+//! enforce the owner's working rules that prose did not hold; see policy.rs.
+//!
 //! The Stop hook also enforces one rule regardless of any goal: a turn may not
 //! end while a background shell is still running unless the final message says
 //! `<id>: running` or `<id>: waiting` for it (backticks or bold around the id
@@ -29,6 +32,8 @@
 //!
 //! The CLI finds its session through CLAUDE_CODE_SESSION_ID, which Claude Code
 //! sets for every command it runs; the hook reads `session_id` from its input.
+
+mod policy;
 
 use serde_json::{json, Value};
 use std::fs::{self, DirBuilder, OpenOptions};
@@ -251,11 +256,58 @@ fn hook() -> Option<String> {
     if event.get("hook_event_name")?.as_str()? != "Stop" {
         return None;
     }
-    // The goal step runs first so an expired or capped goal is still disarmed;
-    // it never blocks while a background task is pending, so the two blocks
-    // cannot both apply.
-    let goal = goal_line(&event);
-    unnamed_tasks_line(&event).or(goal)
+    // A running shell the message hides comes first. The goal step still runs
+    // then, so an expired or capped goal is disarmed; it never blocks while a
+    // background task is pending, so the two blocks cannot both apply.
+    if let Some(line) = unnamed_tasks_line(&event) {
+        let _ = goal_line(&event);
+        return Some(line);
+    }
+    // The owner's rules come before the goal, which would otherwise count a
+    // continuation it never sent.
+    policy_line(&event).or_else(|| goal_line(&event))
+}
+
+/// A block for a final message that asks the owner, or proposes a change the
+/// turn never made. At most once per stop: never while a Stop block is
+/// already being answered.
+fn policy_line(event: &Value) -> Option<String> {
+    if event.get("stop_hook_active").and_then(Value::as_bool) != Some(false) {
+        return None;
+    }
+    let message = event.get("last_assistant_message")?.as_str()?;
+    // Work still running will wake the session; its report is not a stop.
+    let pending = |key: &str| event.get(key).and_then(Value::as_array).is_some_and(|a| !a.is_empty());
+    let waiting = pending("background_tasks") || pending("session_crons");
+    let reason = if policy::asks_owner(message) {
+        policy::ASKS_REASON
+    } else if !waiting && policy::recommends_without_acting(message, event.get("transcript_path")?.as_str()?) {
+        policy::RECOMMENDS_REASON
+    } else {
+        return None;
+    };
+    Some(json!({"decision": "block", "reason": reason}).to_string())
+}
+
+/// The PreToolUse denial for a delegation that ignores the owner's choice of
+/// worker, effort or fast mode; None lets the call through.
+fn delegation() -> Option<String> {
+    let mut input = Vec::new();
+    std::io::stdin().read_to_end(&mut input).ok()?;
+    let event: Value = serde_json::from_slice(&input).ok()?;
+    if event.get("hook_event_name")?.as_str()? != "PreToolUse"
+        || event.get("tool_name")?.as_str()? != "mcp__t3-code__delegate_task"
+    {
+        return None;
+    }
+    // A transcript that was named but cannot be read lets the call through.
+    let owner = policy::owner_messages_from(event.get("transcript_path").and_then(Value::as_str))?;
+    let reason = policy::delegation_denial(event.get("tool_input")?, &owner)?;
+    Some(
+        json!({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                       "permissionDecisionReason": reason}})
+        .to_string(),
+    )
 }
 
 /// The armed goal's block, or None.
@@ -345,10 +397,15 @@ fn cli(arguments: &[String]) {
 
 fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
-    if arguments == ["hook"] {
-        // Fail open: a panic or any error lets the session stop.
+    let handler: Option<fn() -> Option<String>> = match arguments.as_slice() {
+        [command] if command == "hook" => Some(hook),
+        [command] if command == "delegation" => Some(delegation),
+        _ => None,
+    };
+    if let Some(handler) = handler {
+        // Fail open: a panic or any error lets the session stop, or the call run.
         std::panic::set_hook(Box::new(|_| {}));
-        if let Ok(Some(line)) = std::panic::catch_unwind(hook) {
+        if let Ok(Some(line)) = std::panic::catch_unwind(handler) {
             println!("{line}");
         }
         exit(0);

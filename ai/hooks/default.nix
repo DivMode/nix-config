@@ -211,10 +211,59 @@ let
         }
       ];
     }
+    # The owner's choice of worker, enforced on the delegation itself: Codex
+    # on GPT-6.3 Astra at medium or high, no fast mode, unless the owner's
+    # latest message names another worker, effort or fast mode
+    # (goal/src/policy.rs; 2026-12-11 sessions twice delegated to Opus
+    # against that choice).
+    {
+      name = "delegation-guard";
+      client = "claude";
+      event = "PreToolUse";
+      matcher = "mcp__t3-code__delegate_task";
+      kind = "deny";
+      timeout = 5;
+      argv = [
+        (lib.getExe goal)
+        "delegation"
+      ];
+      probes = [
+        {
+          label = "delegate to Opus when the owner named no worker";
+          tool_name = "mcp__t3-code__delegate_task";
+          tool_input = {
+            task = "fix it";
+            target = {
+              providerInstanceId = "claudeAgent";
+              model = "claude-opus-5-5";
+            };
+          };
+          deny = true;
+        }
+        {
+          label = "delegate to Codex on GPT-6.3 Astra at high";
+          tool_name = "mcp__t3-code__delegate_task";
+          tool_input = {
+            task = "fix it";
+            target = {
+              providerInstanceId = "codex";
+              model = "gpt-6.3-astra";
+              options = {
+                reasoningEffort = "high";
+                serviceTier = "default";
+              };
+            };
+          };
+          deny = false;
+        }
+      ];
+    }
     # The session goal (`/pursue`), Claude Code's /goal under this policy: the
     # one Stop handler the contract admits. Inert unless a goal was armed for
     # the stopping session; see goal/src/main.rs for every condition it blocks
-    # under.
+    # under. It also blocks, once per stop, a final message that offers work
+    # or asks the owner to choose, and one that proposes a change its turn
+    # never made (goal/src/policy.rs).
     {
       name = "session-goal";
       client = "claude";

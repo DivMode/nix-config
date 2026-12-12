@@ -136,6 +136,9 @@
     #   worktree = "/Users/replace-me/Developer/example-project-scheduled";
     #   branch = "main";
     #   commands = [ [ "make" "check" ] ];
+    #   # Optional GitHub check before checking out a revision
+    #   pushWorkflow = { repository = "example-owner/example-project"; workflow = "ci.yml"; };
+    #   # For recurring checks, replace hour and minute with intervalSeconds = 300;
     #   hour = 7;
     #   minute = 30;
     # };

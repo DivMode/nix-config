@@ -46,9 +46,8 @@
   # tool Codex does not have. Linked under ~/.claude/skills beside the shared
   # ones above.
   claudeSkills = {
-    # Delegation to Claude sub-agents through the Agent tool. The sibling of
-    # codexOrchestrator.delegateSkill, which Codex work uses only while the
-    # owner names Codex (paused 2026-12-06).
+    # Explicit Claude worker requests. codexOrchestrator.delegateSkill is
+    # the default for delegation and independent reviews.
     opus-delegate = ./claude-skills/opus-delegate;
     # Delegation to Gemini 4 Neon, when the owner names Neon: T3 Code's
     # delegate_task on the Antigravity provider, or the agy CLI elsewhere.

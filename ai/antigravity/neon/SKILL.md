@@ -1,6 +1,6 @@
 ---
 name: neon
-description: Gemini 4 Neon through the local Antigravity CLI (`agy`) on the owner's Google AI Pro subscription — an independent review of a diff, a second opinion on a plan, or a one-off bounded task outside T3 Code. Use when the user names Neon for a review or second opinion ("have Neon review this diff", "ask Neon for an independent opinion on this plan"); for Neon as an implementation worker, use neon-delegate.
+description: Use the local agy CLI outside T3 Code when the user names Gemini 4 Neon for review or a second opinion. In T3 Code or for Neon implementation, use neon-delegate. Delegation and independent reviews default to codex-delegate.
 ---
 
 # Gemini 4 Neon through agy
@@ -70,5 +70,5 @@ For a bounded implementation or investigation Neon should carry out itself:
    ```
 
 4. Verify the work yourself: read the real diff in the worktree, run the checks, compare against
-   the acceptance criteria. Neon's own account of its work is not a review. Then commit, fix, or
-   discard it as the coordinator.
+   the acceptance criteria. Before integrating, apply global rule 9 to the final diff. Use a
+   fresh Codex reviewer unless the user names another reviewer.

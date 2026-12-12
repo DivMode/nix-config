@@ -1,14 +1,14 @@
 ---
 name: opus-delegate
-description: The Opus coordinator's sub-agents — hand implementation, debugging, review or research to Claude workers through the Agent tool, each on the model and effort its piece needs and writing in its own worktree, while the coordinator plans, supervises, reviews the real diff, and merges. The default for delegated work since 2026-12-06, while Codex is paused; use it unless the user names Codex or Neon for the work at hand, and for every independent review global rule 9 requires.
+description: Delegate implementation, debugging, review or research to Claude workers when the user names Opus or Claude for that work. The default for delegation and independent reviews is codex-delegate.
 ---
 
 # Delegate work from the Opus coordinator to Claude sub-agents
 
-The Agent tool is the whole mechanism. Each worker is a Claude sub-agent that you, the coordinator,
-start, wait on through its completion notification, and correct with `SendMessage`. The sibling
-`delegate` skill hands work to Codex instead; the global Roles section says which one the user's
-words pick. Repository rules outrank this skill on their own ground.
+Use the active client's native tools. In T3 Code use its provider tools for Claude.
+Outside T3, use the Agent tool and `SendMessage` as described below. Follow global Roles for
+worker selection. A named model takes precedence over the Claude routing table. Report an
+unavailable selection and stop that piece without substituting a different worker.
 
 ## Delegate or do it yourself
 
@@ -48,7 +48,7 @@ requirement rather than your conclusions. The independent review of global rule 
 Choose each worker's model and effort for its piece; no model is off limits because the
 coordinator runs it. Pass `subagent_type`, `model`, and `effort` on every dispatch.
 
-Default routing:
+Routing within an explicit Claude assignment:
 
 | Piece | `subagent_type` | `model` | `effort` |
 | --- | --- | --- | --- |
@@ -94,7 +94,7 @@ share files. Read-only pieces need none.
 
 ## Assign
 
-Write each brief from [assignment.md](assignment.md), the template the Codex `delegate` skill uses
+Write each brief from [assignment.md](assignment.md), the template `codex-delegate` uses
 too. Its REPOSITORY AND WORKTREE section carries the root check every worker runs first.
 
 ## Dispatch
@@ -132,11 +132,10 @@ piece still fails, stop and bring the unresolved issue back for a fresh decision
    Account for every exception before going further.
 3. Read the actual diff, new untracked files included. Evaluate every acceptance criterion by
    observation and run the verification commands yourself.
-4. Apply global rule 9 before integrating or reporting completion. Give a fresh Claude reviewer
-   the final diff, the original requirement, and the worktree's absolute path, even when a Claude
-   worker implemented it. Repeat the review after a correction, a fix after review, or a
-   combination of pieces. Use the review row's model,
-   or `opus` or `fable` when the review needs it.
+4. Apply global rule 9 before integrating or reporting completion. Use a fresh Codex reviewer
+   through `codex-delegate` unless the user names another reviewer. Give it the actual final diff,
+   new untracked files, original requirement and worktree's absolute path. Repeat after a correction,
+   a fix after review or a combination of pieces.
 5. Integrate through the repository's workflow: commit in the worktree on a branch named for the
    change, push, open the pull request, merge, and record the outcome on the issue or pull request.
 6. After the merge, `git worktree remove <path>` and delete the worker's branch.

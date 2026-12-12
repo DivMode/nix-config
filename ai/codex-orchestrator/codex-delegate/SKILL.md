@@ -1,20 +1,47 @@
 ---
 name: codex-delegate
-description: Codex workers — hand a coding job to a Codex CLI worker (gpt-6.2-sol at an effort Claude chooses per job; Fast tier only when the user asks for fast mode) while Claude plans, supervises, and accepts. Paused until a better Codex model ships (owner, 2026-12-06): use it only when the user names Codex for the work at hand; otherwise delegate with opus-delegate.
+description: Default delegation for implementation and independent review. Use Codex GPT-6.3 Astra at high effort through T3 Code or the guarded Codex CLI. Fast mode requires an explicit request. Honor named worker overrides.
 ---
 
-# Delegate an implementation to Codex
+# Delegate work to Codex
 
-Local policy layered onto codex-orchestrator by nix-config. It narrows the plugin's `workflow` and
-`orchestrate` skills; where they differ, this skill wins. The run layout, journal records, runner,
-monitoring, and handoff format are upstream's. Before the first dispatch in a session, read
-`${CLAUDE_PLUGIN_ROOT}/skills/orchestrate/SKILL.md`,
+Use Codex for delegated work, including "sub-agents" and the independent review in global rule 9.
+Follow the user's latest choice for the work they name. For Claude workers use `opus-delegate`,
+for Gemini 4 Neon use `neon-delegate`. A named implementation worker does not select the reviewer.
+Use the active client's own tools. If the selected provider, model, effort or tier is unavailable,
+report the failure and stop that piece. Never switch routes.
+
+Use GPT-6.3 Astra (`gpt-6.3-astra`) at `high` effort unless the user specifies otherwise.
+Start at standard speed. Only an explicit Fast request enables Fast for the rest of this
+session until the user turns it off. Apply the current choice to every launch, resume and review.
+Leave interactive preferences alone.
+
+## In T3 Code
+
+Call `orchestrator_capabilities` before the first `delegate_task` in the thread. Confirm the
+provider, model and options. Use this target for implementation and review:
+
+```
+target: { providerInstanceId: "codex", model: "gpt-6.3-astra",
+          options: { reasoningEffort: "high", serviceTier: "default" } }
+```
+
+In Fast mode change only `serviceTier` to `"priority"`. Use [assignment.md](assignment.md) for
+the brief, including the repository rules, scope, checks and prohibition on commits or deploys.
+T3 creates a writing child's worktree with `isolation: "worktree"` from the parent commit.
+Uncommitted edits stay out. For each independent review start a new `delegate_task` with
+`role: "review"`, a read-only brief and the original requirement and actual final diff, including
+untracked files. Use shared isolation to inspect the original working tree when needed.
+Follow T3's returned `next` and verify the worktree, scope, HEAD, diff and checks yourself.
+The CLI guard and journal below apply only to the CLI route. Do not launch a CLI worker in T3.
+
+## In Claude Code outside T3
+
+This policy takes precedence over the plugin's `workflow` and `orchestrate` defaults. Before
+the first CLI dispatch read `${CLAUDE_PLUGIN_ROOT}/skills/orchestrate/SKILL.md`,
 `${CLAUDE_PLUGIN_ROOT}/skills/orchestrate/references/monitoring.md`, and
-`${CLAUDE_PLUGIN_ROOT}/docs/orchestration-contract.md`.
-
-Repository rules outrank this skill on their own ground. Codex reads a repository's `AGENTS.md`
-itself but not `CLAUDE.md`, so the assignment carries every rule it depends on. A repository that
-needs different delegation defaults (timeout, checks) states them in its own instruction file.
+`${CLAUDE_PLUGIN_ROOT}/docs/orchestration-contract.md`. Include applicable repository rules in
+the brief. Codex loads `AGENTS.md` but does not load `CLAUDE.md`.
 
 Run records live outside every repository, at `$HOME/.claude/codex-runs/<repo-name>/<run-id>/`,
 in upstream's layout (`journal.jsonl`, `<agent>/execution-NN/{prompt.md,events.jsonl,handoff.md}`).
@@ -24,13 +51,7 @@ records kept inside a worktree, and they stay out of the worker's own working tr
 upstream's `info/exclude` step, which only exists to hide the in-repo directory; still record the
 repository baseline in `run_started` as upstream describes.
 
-## Codex or Claude: decide per piece of work
-
-Codex is paused until a better Codex model ships (owner, 2026-12-06, replacing the 2026-11-29
-`codex-delegate` default): `opus-delegate` is the default for delegated work, and this skill runs
-only when the user names Codex for the work at hand. Follow the user's explicit worker choice
-for the work they name, including a small fix they hand to Codex; the credential, deploy and
-live-system exceptions below still stay with Claude.
+## What stays with the coordinator
 
 Do it in Claude directly when any of these hold:
 - It is a small fix with a known exact edit, affecting a few files and roughly under 50 lines,
@@ -58,48 +79,24 @@ widens product scope, introduces architecture, or decides unrelated improvements
   many as there are genuinely independent pieces. See "Running several jobs at once" below.
 - No `planning` or `planning_review` agents.
 - After acceptance, independently review the final diff before integrating it, as in Accept.
-  Use a fresh Claude reviewer through `opus-delegate` (global rule 9).
+  Use a fresh Codex reviewer by default (global rule 9).
 - For each piece: one implementation execution, then Claude's verification. At most one targeted correction, by
   resuming the same session. If it still fails, stop and bring the unresolved issue back for a fresh
   decision. Never loop.
-- Do not run `config init` or create `.codex-orchestrator/config.ini`: its generated policy is
-  `gpt-5.6-sol`, Fast tier, and `xhigh`+. Worker settings are the explicit flags below.
+- Skip `config init` and `.codex-orchestrator/config.ini`. Pass worker settings explicitly.
 - No `report.md` unless asked. Close a run with `local/codex-journal close`, which validates and
   appends `run_closed`.
 
-## Worker settings
+## CLI worker settings
 
-Model: always `-m gpt-6.2-sol` (owner-delegated decision, 2026-11-17: in a blind side-by-side review comparison it found every defect gpt-6.1-sol found plus real ones 6.1 missed, with no false positives). If Codex rejects it, stop and report it; never substitute another.
-
-Effort: Claude chooses it for each job, as `-c model_reasoning_effort="<effort>"`. The user does not
-pick it (2026-10-03). Choose the lowest level the piece needs, because higher levels are slower and
-use more of the Codex allowance:
-
-- `medium`: fully specified mechanical edits, such as renames, moves, or one known pattern applied
-  repeatedly.
-- `high`: the default for a normal bounded implementation with clear acceptance criteria.
-- `xhigh`: subtle logic, concurrency, tricky types, a change that cuts across the piece, or the
-  correction attempt after a failed execution.
-- `max`: only after `gpt-6.2-sol` at `high` has visibly failed on that same piece, never to start a
-  job or a fan-out.
-- Never `low` for implementation. Never `ultra`: it adds automatic task delegation, which starts
-  Codex helper agents in the same worktree.
-
-Record the chosen effort and a one-line reason in the `execution` entry, and say it in the
-one-line announcement for each piece. Choose again for a resume rather than copying the previous
-value. Confirm once per session that the model offers the level you chose:
+Use `-m gpt-6.3-astra -c 'model_reasoning_effort="high"'` for implementation, correction and
+independent review. Add `-c 'service_tier="fast"'` only while Fast mode is on. Record the actual
+model, effort, reason and tier in the journal. Apply explicit model or effort overrides to both
+the commands and the journal. Verify support once per session for the selected model and effort:
 
 ```bash
-codex debug models | jq -e --arg e "<effort>" '.models[] | select(.slug=="gpt-6.2-sol") | .supported_reasoning_levels[].effort | select(.==$e)'
+codex debug models | jq -e '.models[] | select(.slug=="gpt-6.3-astra") | .supported_reasoning_levels[].effort | select(.=="high")'
 ```
-
-Speed: standard by default. Add `-c service_tier="fast"` to dispatch and resume only when the user
-asks for fast mode ("use fast mode", "run Codex fast"). Keep it on for the rest of the session
-until they say otherwise. Fast is about 2x faster at roughly 2x the Codex usage; it was measured
-working in `codex exec` 0.159.2 at 14.5–15 tok/s standard versus 29–30 tok/s fast on the same
-prompt. Do not judge it from the server's `service_tier` field: `response.completed` reports
-"default" either way, and rollouts do not record the tier. Authentication comes from the user's
-Codex login unchanged.
 
 ## Before dispatch
 
@@ -128,13 +125,13 @@ Codex login unchanged.
    too. Every launch attempt gets a new `execution-NN` directory: the runner creates
    `events.jsonl` exclusively and refuses one that exists (`could not create events file …
    File exists`), so a relaunch after a failed start is the next number, never a reuse. Before
-   launch, append the execution (the helper captures worktree HEAD and branch); add
-   `--service-tier fast` only when Fast is on:
+   launch, append the execution (the helper captures worktree HEAD and branch). Change
+   `--service-tier default` to `--service-tier fast` only in Fast mode.
 
    ```bash
    "$JOURNAL" execution --run-dir "$RUN_DIR" --agent codex-impl-01 --execution execution-01 \
-     --task task-01 --role implementation --model gpt-6.2-sol --effort "<effort>" \
-     --effort-reason "<one-line reason>" --worktree "$WORKTREE" --baseline-tree "$BASE_TREE" \
+     --task task-01 --role implementation --model gpt-6.3-astra --effort high --service-tier default \
+     --effort-reason "Delegation default" --worktree "$WORKTREE" --baseline-tree "$BASE_TREE" \
      --prompt "$EXECUTION_DIR/prompt.md" --events "$EXECUTION_DIR/events.jsonl" \
      --handoff "$EXECUTION_DIR/handoff.md"
    ```
@@ -154,7 +151,7 @@ gtimeout --foreground --signal=TERM --kill-after=60s 45m \
     --label codex-impl-01 --repo "$REPO" --role implementation \
     --events "$EXECUTION_DIR/events.jsonl" --prompt "$EXECUTION_DIR/prompt.md" \
   -- codex exec --json --output-last-message "$EXECUTION_DIR/handoff.md" \
-     -m gpt-6.2-sol -c model_reasoning_effort="<effort>" -c agents.max_threads=1 \
+     -m gpt-6.3-astra -c 'model_reasoning_effort="high"' -c agents.max_threads=1 \
      -s danger-full-access -c approval_policy=never \
      -C "$WORKTREE" -
 ```
@@ -180,21 +177,13 @@ and `close --judgment`, never in a status:
 
 ## Running several jobs at once
 
-Codex is slow, so a big job finishes fastest as independent pieces running side by side. Do this
-by default for big jobs that split cleanly.
+Use parallel workers only when a large job splits into independent pieces.
 
 1. **Split.** Break the job into pieces that touch disjoint files and do not need each other's
    results. A piece that needs another piece's code waits until that piece is accepted. Size each
-   piece to finish well inside Codex's context. `gpt-6.2-sol` has a 500k-token window (catalog,
-   2026-11-17), compacted at about 95%, and Codex's own instructions use part of it. A piece that
-   needs most of a package read, or dozens of files changed, is too big; split it again. The routing
-   exceptions above still apply to each piece.
-2. **Scale.** No fixed cap on concurrent jobs or on how many of them run heavy work (Rust builds,
-   test suites, bundlers): the machine has 96 GB of memory and Codex usage is effectively
-   unlimited (the user, 2026-10-06). The number of pieces is set by how the work splits, not by a
-   quota; do not split work that is not independent just to run more jobs. If memory pressure
-   actually appears (`memory_pressure`, swap growth), hold new heavy jobs until it clears. A
-   repository's own instructions may set a tighter limit for its own reasons. Parallel Rust pieces
+   piece to fit the worker's context, including the instructions and verification output.
+2. **Scale.** Follow the repository's concurrency limits. Run heavy work through
+   `membrake exec` as required by the shared instructions. Parallel Rust pieces
    need separate cargo target dirs, which some repositories' worktree recipes create per worktree.
    Without separate dirs they queue on cargo's build lock.
 3. **Isolate.** Give each piece its own worktree from the repository's mechanism, its own agent name
@@ -221,9 +210,9 @@ by default for big jobs that split cleanly.
   (`passed` or `blocked`) and `validation`, the pre-close validation output; `close` writes both.
   Every record's fields are in `${CLAUDE_PLUGIN_ROOT}/docs/orchestration-contract.md`.
 - Correction: the one allowed correction resumes the same session as the next `execution-NN` under
-  the same agent, with its own `prompt.md`, `execution` entry, and scope baseline. Choose its effort
-  again; a correction after a failure usually warrants `xhigh`. Add `-c service_tier="fast"` only
-  when Fast is on, and never use `--last`. `codex exec resume` rejects `-s` and `-C` (`error:
+  the same agent, with its own `prompt.md`, `execution` entry, and scope baseline. Apply the current
+  CLI settings, including `-c 'service_tier="fast"'` only in Fast mode. Never use `--last`.
+  `codex exec resume` rejects `-s` and `-C` (`error:
   unexpected argument '-s' found`), and upstream's resume example in `monitoring.md` does not carry
   the guard, so use this one: the sandbox goes in as `-c`, and `env -C` makes the worktree its
   working directory, and `SESSION_ID` comes from the previous execution's `thread.started` event.
@@ -238,23 +227,13 @@ by default for big jobs that split cleanly.
       --label codex-impl-01 --repo "$REPO" --role implementation \
       --events "$EXECUTION_DIR/events.jsonl" --prompt "$EXECUTION_DIR/prompt.md" \
     -- codex exec resume --json --output-last-message "$EXECUTION_DIR/handoff.md" \
-       -m gpt-6.2-sol -c model_reasoning_effort="<effort>" -c agents.max_threads=1 \
+       -m gpt-6.3-astra -c 'model_reasoning_effort="high"' -c agents.max_threads=1 \
        -c 'sandbox_mode="danger-full-access"' -c approval_policy=never \
        "$SESSION_ID" -
   ```
 - Cancel: stop the background task. The runner exits 143 after stopping Codex. A timeout exits 124.
-- A timeout stops Codex but not the command Codex was running: its shell commands run in their
-  own process group, and a `sleep` outlived a timeout as an orphan (observed 2026-10-03; stopping
-  the task did reap it). After any cancel or timeout, list what still runs in the worktree and stop
-  it before inspecting anything:
-
-  ```bash
-  lsof -d cwd -Fpn 2>/dev/null | awk -v w="$WORKTREE" '/^p/{p=substr($0,2)} /^n/ {d=substr($0,2); if (d==w || index(d, w "/")==1) print p}'
-  ```
-
-  This matches the worktree and its subdirectories only, never a sibling worktree whose name
-  starts the same way. A leftover whose working directory is elsewhere is not listed, so check
-  the process list as well if a command was running when the job stopped.
+- Commands Codex started can outlive a timeout. Follow the global process rules. For jobs
+  that require cleanup use `membrake exec --reap` at launch. Never search for processes to signal.
 
 - After a cancel, timeout, or failure, keep the worktree exactly as it is. Do not reset, discard,
   or accept. Run the scope check, use `"$JOURNAL" result` with `--status blocked` or `failed` and what
@@ -280,9 +259,12 @@ by default for big jobs that split cleanly.
      --criterion "<criterion>" --method command --check "<exact command>" \
      --result passed --observation "<what you observed>"
    ```
-5. Run the independent review on the final diff that will ship: a fresh Claude reviewer through
-   `opus-delegate` (global rule 9), given the diff with new untracked files, the original
-   requirement and the worktree's absolute path.
+5. Follow global rule 9. Give the fresh reviewer the original requirement, worktree's absolute
+   path and actual final diff, including new untracked files. Omit the implementation handoff and
+   your conclusions. For the default Codex review, use the dispatch above in the reviewed worktree
+   with a new `codex-review-NN` agent and session, `--role review` in the journal and runner,
+   and `-s read-only` in place of `-s danger-full-access`. Use the same model, effort and Fast
+   policy. Never resume an implementation or previous review session for this gate.
 
    Record each applicable review as a `verify` entry using the helper above. Resolve material
    findings and repeat the review after any correction, fix after review, or combination of
@@ -293,7 +275,7 @@ by default for big jobs that split cleanly.
 
 ## What actually constrains the worker
 
-- No sandbox. The user chose `danger-full-access` on 2026-10-03, matching their everyday Codex
+- Implementation runs without a sandbox. The user chose `danger-full-access` on 2026-10-03, matching their everyday Codex
   config. `workspace-write` blocked Rust: crate downloads need the network, and cargo writes to the
   shared cargo home outside the worktree. Codex can therefore write anywhere the user can and use
   the network. `approval_policy=never` means it is never stopped to ask. `agents.max_threads=1` caps
@@ -307,8 +289,7 @@ by default for big jobs that split cleanly.
   command typed into an already-open interactive shell may not pass through the hook at all; that
   is a hypothesis, untested. A `codex-guard-canary` command is always refused, which proves the
   hook is loaded.
-- Enforced by the launcher: the `gtimeout` limit, for Codex itself. Commands Codex started can
-  outlive it; see the orphan check above.
+- The launcher's `gtimeout` limit covers Codex itself. See the timeout rule above.
 - Detected after the run: `codex-scope` (content changes outside scope, including untracked,
   staged, and unstaged), HEAD movement, and Claude's diff review.
 - Prompt instructions only: everything under RULES, including no sub-agents.

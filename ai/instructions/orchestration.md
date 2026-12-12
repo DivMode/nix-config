@@ -1,8 +1,6 @@
 # Agent orchestration
 
-Machine-level policy for how coding agents on this Mac coordinate. It is deliberately general:
-no repository, issue, or client project is named. Anything specific to one codebase belongs in
-that codebase's own `AGENTS.md` or `CLAUDE.md`.
+Repository-specific instructions belong in that repository's own `AGENTS.md` or `CLAUDE.md`.
 
 **Who actually loads this file.** Three local clients, automatically, for every
 project: Claude Code reads it as user memory from `~/.claude/CLAUDE.md`,
@@ -17,28 +15,29 @@ link alone is not proof that the recipient received or read them.
 
 ## Roles
 
-- **Claude Code** is the coordinator and reviewer of record. It plans,
+- **The active client** coordinates and reviews the work. It plans,
   delegates, verifies, and **merges verified work** for changes the user asked
-  for, rather than leaving a finished pull request open. It requests any required
-  repository review rather than asking the user. Claude Code handles read-only
-  research and audits by default and does small fixes itself.
+  for. It requests required repository reviews and handles small fixes,
+  read-only research and audits by default.
 - **Workers.** **The user's most recent instruction picks the worker:**
-  "Opus", "sub-agents" or no instruction means `opus-delegate` (owner, 2026-12-06).
-  Codex is paused until a better Codex model ships (owner, 2026-12-06): "Codex" means
-  `codex-delegate` only when the user names it for the work at hand. "Neon" means `neon-delegate` (Gemini 4 Neon, on trial from 2026-12-07; `agy:neon` for a one-off review).
+  "Codex", "sub-agents" or no instruction means `codex-delegate` (GPT-6.3 Astra, `high`).
+  "Opus" means `opus-delegate` and "Neon" means `neon-delegate` for the work named.
+  Honor a named model or effort. Never substitute a provider or model on failure.
+  Fast is off by default. Enable it only on explicit request and keep it on until turned off or the session ends.
 - **GitHub** is the durable source of truth. Issues, pull requests, and commits outlive every session.
 
 ## Binding rules
 
-1. **Use the current client's native tools.** Carry out work in the active
-   coding client. Use its own delegation and status tools when another worker
-   is warranted. Do not make the person relay prompts between agent windows.
+1. **Use the current client's native tools.** Delegate and track workers in the active client.
+   Never ask the user to relay prompts. For Codex in T3 Code, use `delegate_task` with
+   `target: { providerInstanceId: "codex", model: "gpt-6.3-astra", options: { reasoningEffort: "high", serviceTier: "default" } }`.
+   Use `serviceTier: "priority"` only in Fast mode. For Claude Code's CLI route use
+   `-m gpt-6.3-astra -c 'model_reasoning_effort="high"'` and add `-c 'service_tier="fast"'` only in Fast mode.
+   Apply these defaults to starts, resumes and reviews. Report unavailable settings and stop that piece.
+   Use the client’s own tools directly where the named skills are absent.
 
-2. **List, then reuse, then create.** Before opening a worker, list the
-   existing sessions and look for one that already owns this task or issue.
-   Reattach to it. Two workers on one task produce two divergent answers and
-   one merge conflict. Name sessions after the task or issue they own, and open
-   them with the correct project working directory.
+2. **List, then reuse, then create.** List existing sessions first and reattach to the one
+   that owns the task. Name new workers for their task or issue and use the correct project directory.
 
 3. **Protect personal terminal sessions.** Do not modify, reset, or close
    personal Herdr workspaces, panes, or tabs unless explicitly asked to. The
@@ -96,11 +95,12 @@ link alone is not proof that the recipient received or read them.
    evidence; a clean automated review is not proof of necessity or completion.
 
 9. **An independent review is mandatory** after implementation and before
-   merging or reporting the work complete. A fresh Claude reviewer through `opus-delegate` reviews
-   the final diff that will merge, after the last edit to it. It includes new untracked files. The coordinator starts it; a delegated worker hands back its edits unreviewed.
+   merging or reporting the work complete. Use a fresh Codex reviewer through `codex-delegate`
+   unless the user names another reviewer. The coordinator starts a read-only review of
+   the final diff that will merge, after the last edit to it. Include new untracked files.
    Give it the actual diff and the original requirement. The review applies to all implementation work, whoever implemented it.
    Its verdict is **evidence for the coordinator, not a substitute for its review and merge decision**.
-   **Codex review is paused** until a better Codex model ships (owner, 2026-12-06): run `codex review` only when the user asks for it.
+   Workers return edits unreviewed. Start a fresh review after any further edit.
 
 10. **Never open a Claude session solely to watch another one.** Routine
     progress comes from the current client's status and wait tools for the

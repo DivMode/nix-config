@@ -12,7 +12,7 @@ let
   # tasks start work on a timer, and finished threads land in its inbox.
   #
   # It reads this machine policy at startup (docs/user/managed-policy.md in
-  # pingdotgg/t3code). The policy exists for two reasons:
+  # pingdotgg/t3code). Alongside portable user defaults it enforces:
   #
   # - Telemetry off. T3 Code sends product usage events by default, and until
   #   v0.1.12 (2026-11-25; pingdotgg/t3code#42299) it read the account IDs in
@@ -36,27 +36,60 @@ let
     locked = true;
     binaryPath = bin name;
   };
+  # T3 policy check accepts usageAccess only on a whole locked instance.
+  managedInstance = driver: {
+    value = {
+      inherit driver;
+      enabled = true;
+      usageAccess = "allowed";
+    };
+    locked = true;
+  };
+  unlocked = value: {
+    inherit value;
+    locked = false;
+  };
+  model = "gpt-6.3-astra";
   policy = pkgs.writeText "t3code-policy.json" (
     builtins.toJSON {
       schemaVersion = 1;
       organization = "nix-config";
-      # Claude and Codex instances are on by default; Antigravity's is off
-      # until enabled. A policy may only add an instance users cannot remove,
-      # so it is locked (`t3 policy check` refuses `locked = false` here).
-      settings."providerInstances.antigravity" = {
-        value = {
-          driver = "antigravity";
-          enabled = true;
-        };
-        locked = true;
+      settings."providerInstances.claudeAgent" = managedInstance "claudeAgent";
+      settings."providerInstances.codex" = managedInstance "codex";
+      settings."providerInstances.antigravity" = managedInstance "antigravity";
+      settings.defaultModelSelection = unlocked {
+        instanceId = "codex";
+        inherit model;
+        options = [
+          {
+            id = "reasoningEffort";
+            value = "high";
+          }
+          {
+            id = "serviceTier";
+            value = "default";
+          }
+          {
+            id = "cyberAccessProgram";
+            value = "standard";
+          }
+        ];
       };
+      settings.favorites = unlocked [
+        {
+          provider = "codex";
+          inherit model;
+        }
+      ];
+      settings.idleCompaction = unlocked "onReturn";
+      settings.snoozeLimitedThreads = unlocked true;
+      settings.autoResumeLimitedThreads = unlocked true;
+      settings.sidebarAutoSettleKeepPullRequests = unlocked true;
+      settings.githubStarPromptDismissed = unlocked true;
       # Checkouts live in the folder that holds this repository's checkout, not
       # under the home folder where the Add Project browser opens by default.
       # Unlocked, it only replaces that default; Settings can still change it.
-      settings.addProjectBaseDirectory = {
-        value = developer;
-        locked = false;
-      };
+      settings.addProjectBaseDirectory = unlocked developer;
       # delegate_task worktrees default to ~/.t3/worktrees on the internal
       # disk, where source checkouts are not allowed; keep them beside the
       # checkouts instead. Locked so no thread can move them back.

@@ -24,12 +24,12 @@ keys = [
   { type = "unseen" },                    # finished but not looked at; press to open
   { type = "count", state = "failed" },   # stopped with an error
 
-  # Row 2: thread controls, with one spare key.
+  # Row 2: thread controls, swap used and free startup disk space.
   { type = "most-urgent" },                  # the thread that most needs you; press to open
   { type = "new" },                          # open a blank thread in the last project
   { type = "model" },                        # next favorite model for the last thread
   { type = "effort" },                       # next effort level for that thread
-  { type = "empty" },
+  { type = "plugin", action = "com.divmode.system-monitor.storage" },
 
   # Row 3: usage limits, UniFi WAN rates and this Mac's system monitor.
   # Antigravity shows both five-hour and weekly limits from `agy usage` through T3 Code.

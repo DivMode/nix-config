@@ -18,7 +18,17 @@ use std::process::{Command, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-const LIVE_STATUSES: [&str; 5] = ["queued", "preparing", "starting", "running", "waiting"];
+// Thread statuses that are not live (T3 0.1.15: OrchestratorMcpThreadStatus is
+// "idle" or an OrchestrationV2RunStatus; the live ones are queued, preparing,
+// starting, running and waiting). Anything else, or no status, counts as busy.
+const SETTLED_STATUSES: [&str; 6] = [
+    "idle",
+    "completed",
+    "interrupted",
+    "failed",
+    "cancelled",
+    "rolled_back",
+];
 const TERMINAL: [&str; 5] = [
     "completed",
     "rolled_back",
@@ -240,10 +250,17 @@ fn busy_threads(cfg: &Cfg) -> Result<Vec<String>, String> {
                 continue;
             }
         };
-        for t in threads.as_array().into_iter().flatten() {
-            let status = t["status"].as_str().unwrap_or("unknown");
+        let Some(threads) = threads.as_array() else {
+            busy.push(format!("{name}:unparseable thread list"));
+            continue;
+        };
+        for t in threads {
+            let status = t["status"].as_str().unwrap_or("missing");
             let bg = t["pendingBackgroundTasks"].as_array().map_or(0, Vec::len);
-            if LIVE_STATUSES.contains(&status) || bg > 0 || t["blockedOnThreadWait"] == json!(true)
+            // Fail closed: only a known settled status counts as quiet.
+            if !SETTLED_STATUSES.contains(&status)
+                || bg > 0
+                || t["blockedOnThreadWait"] == json!(true)
             {
                 busy.push(format!(
                     "{name}:{status}{}",
@@ -341,23 +358,22 @@ fn process_tree(root: u64) -> Vec<u64> {
 }
 
 /// Listening TCP addresses of the given processes.
-fn listeners(pids: &[u64]) -> Vec<String> {
+fn listeners(pids: &[u64]) -> Result<Vec<String>, String> {
     let list = pids
         .iter()
         .map(u64::to_string)
         .collect::<Vec<_>>()
         .join(",");
-    let out = run(
+    let out = run_ok(
         "/usr/sbin/lsof",
         &["-nP", "-a", "-p", &list, "-iTCP", "-sTCP:LISTEN", "-Fn"],
         Duration::from_secs(20),
-    )
-    .map(|(_, out, _)| out)
-    .unwrap_or_default();
-    out.lines()
+    )?;
+    Ok(out
+        .lines()
         .filter_map(|l| l.strip_prefix('n'))
         .map(str::to_string)
-        .collect()
+        .collect())
 }
 
 fn is_loopback(addr: &str) -> bool {
@@ -430,21 +446,26 @@ fn verify_service(cfg: &Cfg, env_id: &str) -> Result<Vec<String>, String> {
         uid(),
         keepalive.trim()
     ));
-    let addrs = listeners(&tree);
+    let port_s = rt["port"]
+        .as_u64()
+        .ok_or("server-runtime.json has no port")?
+        .to_string();
+    // Positive evidence only: an lsof failure or an empty answer proves nothing.
+    let addrs = listeners(&tree)?;
+    if !addrs.iter().any(|a| a.ends_with(&format!(":{port_s}"))) {
+        return Err(format!("lsof shows no service listener on port {port_s}"));
+    }
     if let Some(open) = addrs.iter().find(|a| !is_loopback(a)) {
         return Err(format!("service tree listens on non-loopback {open}"));
     }
     ev.push(format!("service tree listeners: {}", addrs.join(" ")));
-    let port_s = rt["port"].as_u64().unwrap_or(3773).to_string();
-    let owners = run(
+    let owners = run_ok(
         "/usr/sbin/lsof",
         &["-nP", &format!("-iTCP:{port_s}"), "-sTCP:LISTEN", "-t"],
         Duration::from_secs(20),
-    )
-    .map(|(_, o, _)| o)
-    .unwrap_or_default();
+    )?;
     let owners: Vec<&str> = owners.split_whitespace().collect();
-    if owners.iter().any(|p| p.parse::<u64>().ok() != Some(pid)) {
+    if owners.is_empty() || owners.iter().any(|p| p.parse::<u64>().ok() != Some(pid)) {
         return Err(format!(
             "port {port_s} has listeners other than the service: {owners:?}"
         ));
@@ -472,18 +493,10 @@ fn verify_service(cfg: &Cfg, env_id: &str) -> Result<Vec<String>, String> {
     Ok(ev)
 }
 
-/// Evidence that the reopened desktop is a client of this environment.
-fn attachment(cfg: &Cfg, env_id: &str, since: u64) -> Option<String> {
-    if let Some(saved) = read_json(&cfg.userdata("saved-environments.json")) {
-        if saved["records"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .any(|r| r["environmentId"] == json!(env_id))
-        {
-            return Some("saved-environments.json has this environment".into());
-        }
-    }
+/// Evidence that the reopened desktop is a client of this environment: a
+/// desktop session connected since it opened. A saved-environment record is
+/// not evidence on its own; it can be stale.
+fn attachment(cfg: &Cfg, since: u64) -> Option<String> {
     let since = utc(since);
     let sessions = t3_json(cfg, &["auth", "session", "list", "--json"], 60).ok()?;
     sessions.as_array().into_iter().flatten().find_map(|s| {
@@ -631,7 +644,22 @@ impl Handoff {
         if !desktop_toggled {
             let path = self.cfg.settings_path();
             let backup = self.cfg.state_dir.join("desktop-settings.before.json");
-            let mut doc = read_json(&path).unwrap_or_else(|| json!({}));
+            let mut doc = if path.exists() {
+                match read_json(&path) {
+                    Some(doc) if doc.is_object() => doc,
+                    _ => {
+                        // Never replace settings we cannot read. Nothing has
+                        // changed but the quit: give the app its home back.
+                        let _ = open_desktop(&self.cfg);
+                        return self.phase(
+                            "blocked",
+                            "desktop-settings.json is not a readable JSON object; left untouched and T3 Code reopened",
+                        );
+                    }
+                }
+            } else {
+                json!({})
+            };
             if path.exists() {
                 if let Err(e) = fs::copy(&path, &backup) {
                     return self.rollback(&format!("could not back up desktop settings: {e}"));
@@ -710,7 +738,7 @@ impl Handoff {
         );
         let mut seen = None;
         for _ in 0..30 {
-            seen = attachment(&self.cfg, &env, opened_at);
+            seen = attachment(&self.cfg, opened_at);
             if seen.is_some() {
                 break;
             }
@@ -753,11 +781,14 @@ impl Handoff {
                 // Still rolling_back (a restart resumes here): the setting can
                 // only change while the app is quit, so wait for a manual quit.
                 log("the client desktop did not quit; waiting up to 24 h for it to be quit");
-                if !wait_for(86_400, || !desktop_running(cfg)) {
-                    return self.phase(
-                        "rollback_failed",
-                        &format!("{reason}; the client desktop was not quit, setting not restored"),
-                    );
+                // Turning Local environment back on also ends the wait: the
+                // app relaunches as host, which is the rollback's goal.
+                let hosting =
+                    || live_owner(cfg).is_some_and(|rt| rt["serviceManaged"] != json!(true));
+                if !wait_for(86_400, || !desktop_running(cfg) || hosting()) {
+                    // Not terminal: the next start (login) resumes the rollback.
+                    log("the client desktop is still open; the rollback resumes at the next start");
+                    return;
                 }
             }
         }

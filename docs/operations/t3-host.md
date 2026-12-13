@@ -113,10 +113,12 @@ declares the `t3-service-handoff` launchd agent
 from launchd, outside T3's process tree:
 
 1. **Waiting.** Every minute it lists every project's threads through
-   `~/.t3/bin/t3 thread list`. A thread is busy when its status is queued,
-   preparing, starting, running or waiting (T3's live statuses), or when it
-   has pending background tasks or is blocked on a thread wait. A project it
-   cannot list counts as busy.
+   `~/.t3/bin/t3 thread list`. A thread is quiet only when its status is a
+   settled one (idle, completed, interrupted, failed, cancelled,
+   rolled_back) and it has no pending background tasks and no thread wait.
+   Live statuses (queued, preparing, starting, running, waiting), an unknown
+   or missing status, and a project whose list cannot be read all count as
+   busy.
 2. After three quiet checks in a row and one more check right before, it asks
    T3 Code to quit once with `NSRunningApplication.terminate`, the standard
    quit request (no signal, no UI scripting). If the app declines, nothing
@@ -125,24 +127,27 @@ from launchd, outside T3's process tree:
 3. **Switching.** With the app quit and the home free, it copies
    `~/.t3/userdata/desktop-settings.json` to its state directory, writes
    `localEnvironmentEnabled: false` atomically, and runs
-   `~/.t3/bin/t3 service install`.
+   `~/.t3/bin/t3 service install`. A settings file it cannot read as a JSON
+   object is left alone: it reopens T3 Code and ends **blocked**.
 4. It checks the service for up to 5 minutes: `serviceManaged: true` in
    `server-runtime.json`, the environment ID recorded at arming, launchd job
    `gui/<uid>/com.t3tools.t3code.service` running with `KeepAlive` true and
-   the server in its process tree, only loopback listeners in that tree, no
-   other listener on the server's port, `t3 connect status` reachable, and
+   the server in its process tree, `lsof` showing that tree listening on the
+   server's port and only on loopback (no answer from `lsof` fails the
+   check), no other listener on that port, `t3 connect status` reachable, and
    every project's threads listed through the service. Then it opens
    T3 Code, which starts as a client, and after 30 seconds checks again for
    up to 2 minutes.
 5. **Completed** when those pass. Every 30 seconds for 15 minutes more it
-   looks for the desktop attaching: a saved environment with this
-   environment ID, or a connected desktop session. The result is recorded,
+   looks for the desktop attaching: a desktop session connected since it
+   opened (a saved-environment record alone can be stale). The result is recorded,
    not acted on: a desktop that has not attached yet is a client to connect
    in its Connections settings, not a reason to undo the service.
 
 Any failure after a change rolls back: `t3 service uninstall`, then the
 plist and the launchd job must be gone; quit the client app (if it does not
-quit, it waits up to 24 hours for a manual quit), remove
+quit, it waits up to 24 hours for a manual quit or for Local environment
+to be switched back on, and otherwise resumes at the next login), remove
 `localEnvironmentEnabled`, open T3 Code, and wait for it to host the same
 environment ID again (**rolled_back**, or **rollback_failed** with the
 reason). If nothing is quiet within

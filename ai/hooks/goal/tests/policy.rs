@@ -361,6 +361,10 @@ fn opus_takes_over_once_a_codex_task_fails_on_its_usage_limit() {
                         credits or try again at Dec 18th, 2026 5:59 PM.");
     let start = owner("Turn the no-comments rule on and fix what it finds.");
     assert_eq!(delegate(opus.clone(), &[start.clone(), failed.clone()]), "");
+    // The same notice arriving mid-turn is a queued command.
+    let queued = json!({"type": "attachment", "attachment": {"type": "queued_command",
+        "prompt": failed["message"]["content"].as_str().unwrap()}});
+    assert_eq!(delegate(opus.clone(), &[start.clone(), queued]), "");
     // The owner having chosen Codex earlier does not stop the fallback.
     assert_eq!(delegate(opus.clone(), &[owner("Use Codex delegation."), failed.clone()]), "");
     // Fast mode stays off on the fallback too.

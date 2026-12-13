@@ -579,7 +579,8 @@ pub fn delegation_denial(input: &Value, owner: &[String], codex_out: bool) -> Op
 /// T3 Code reports a delegated task that ended on its provider's limit as
 /// "Delegated task … [failed]:\nYou've hit your usage limit. …" (2026-12-12).
 fn codex_out(entries: &[Value]) -> bool {
-    entries.iter().filter_map(prompt_text).any(|text| {
+    // A notice that lands mid-turn is a queued command, not a user entry (2026-12-12).
+    entries.iter().filter_map(|entry| prompt_text(entry).or_else(|| queued_text(entry))).any(|text| {
         text.starts_with("Delegated task") && text.contains("[failed]") && text.contains("usage limit")
     })
 }

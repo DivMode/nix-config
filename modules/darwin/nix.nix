@@ -96,21 +96,55 @@
   # had not rebooted since 2026-12-05, so the state that run left behind seems
   # to last until a reboot.
   #
-  # Public reports of syspolicyd hangs after store optimisation:
+  # Public reports of the same .links directory walk, or of hangs after store
+  # optimisation:
+  # - github.com/automic-vault/automic-vault/issues/400 (macOS 27.0.1, about
+  #   560,000 .links entries): a long-running process reported its executable
+  #   as /nix/store/.links/<hash>, the name the kernel kept after the optimiser
+  #   relinked the running binary, until a restart. Security then created a
+  #   CFBundle for the parent directory and read every entry of .links:
+  #   _CFBundleCreate -> _CFIterateDirectory -> __getdirentries64, the same
+  #   CFBundle -> getdirentries64 tail seen here.
+  # - github.com/kunchenguid/no-mistakes/issues/1674 (macOS 27.0.1, same
+  #   reporter): tccd took 23 s for one privacy check for a daemon started from
+  #   .links/<hash>; a byte-identical copy outside .links took 1.6 ms.
+  # - github.com/nix-darwin/nix-darwin/issues/1307: syspolicyd froze the Mac
+  #   after scheduled optimise runs; it stopped once the reporter turned off
+  #   scheduled optimise and GC. A later commenter, whose socketfilterfw held
+  #   .links open, fixed it by turning optimisation off and deleting
+  #   /nix/store/.links.
   # - github.com/cameronraysmith/vanixiets/pull/3202: after a nightly optimise
   #   relinked binaries, a burst of executions at display wake saturated
   #   syspolicyd and blocked authd, then the WindowServer main thread. Its
   #   explanation is that relinking bumps ctime and discards syspolicyd's cached
   #   scan verdict.
-  # - github.com/nix-darwin/nix-darwin/issues/1307: syspolicyd opens
-  #   /nix/store/.links. A commenter who saw socketfilterfw hold .links open
-  #   suggests that resolving a hard-linked binary can land on its .links alias
-  #   and walk that directory.
-  # The crash report does not record which directory those threads were
-  # reading. Both mechanisms, and the link from the optimise run to the hang,
-  # are hypotheses backed by the timing above.
-  #
-  # `nix store optimise` can still be run by hand; given the above, reboot
-  # afterwards.
+  # The crash report here does not record which directory the syspolicyd
+  # threads were reading, so the .links walk is a hypothesis, though it
+  # matches the stack and the reboot behaviour above.
   nix.optimise.automatic = false;
+
+  # Activation also empties /nix/store/.links, so no process can resolve to an
+  # entry in a huge directory, even after a manual `nix store optimise`. The
+  # directory is only the optimiser's index: store paths that already share
+  # files stay hard-linked to each other, so the disk space saved so far is
+  # kept. Nix recreates the empty directory whenever it opens the store
+  # (LocalStore's constructor), and GC reads it to drop unused links.
+  #
+  # Deleting the entries changes the ctime of every deduplicated file; if the
+  # vanixiets explanation holds, each such program gets one fresh malware scan
+  # at its next launch. The step runs on `darwin-rebuild switch`, not at boot,
+  # so after a manual optimise run a rebuild and then reboot: a process whose
+  # executable already reports as .links/<hash> keeps that name until a
+  # restart.
+  system.activationScripts.postActivation.text = lib.mkAfter ''
+    if [ -n "$(/usr/bin/find /nix/store/.links -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)" ]; then
+      echo "emptying the store optimisation index /nix/store/.links..."
+      /usr/bin/find /nix/store/.links -mindepth 1 -maxdepth 1 -delete
+      # BSD find reports a failed unlink on stderr but still exits 0.
+      if [ -n "$(/usr/bin/find /nix/store/.links -mindepth 1 -maxdepth 1 -print -quit)" ]; then
+        echo "/nix/store/.links still has entries after cleanup" >&2
+        exit 1
+      fi
+    fi
+  '';
 }

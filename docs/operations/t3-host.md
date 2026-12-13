@@ -1,8 +1,23 @@
 # Always-on T3 Code host
 
 How a home Mac that other devices reach through T3 Connect comes back after an
-outage, and how to move its T3 server to T3's background service if that is
-ever wanted. Checked against T3 Code 0.1.15 on macOS 27.0.1, 2026-12-12.
+outage, and how its T3 server moved to T3's background service. Checked
+against T3 Code 0.1.15 and 0.1.16 on macOS 27.0.1, 2026-12-12 and 13.
+
+## Live state
+
+Since 2026-12-13 01:18 UTC the Mac Studio host runs T3's background service
+(`com.t3tools.t3code.service`, `~/.t3/runtime/versions/0.1.16/t3`) on the
+same `~/.t3`, and T3 Code runs as a client (`localEnvironmentEnabled: false`).
+The automated handoff below did it, and checked the result:
+- The service is launchd-managed with `KeepAlive` and `RunAtLoad`.
+- The environment ID is unchanged, and the only listener is `127.0.0.1:3773`.
+- T3 Connect is reachable, all 8 projects list, and agent shells under the
+  service read the checkouts on `/Volumes/Data`.
+
+The reopened app attached through T3 Connect. Within one second of each other,
+the app wrote its connection catalog, the server approved a "T3 Code Desktop"
+Connect device, and a "T3 Connect" desktop session connected.
 
 ## What is declared
 
@@ -44,7 +59,10 @@ service is also a per-user LaunchAgent that "starts at login, stops at
 logout" (upstream `docs/user/background-service.md`). Lock the screen
 instead of logging out.
 
-## Why the desktop app owns the server
+## Desktop server or background service
+
+Why the desktop app owned the server until the switch, and what the switch
+trades:
 
 - One server per T3 home. A server holds `~/.t3/userdata/server-owner.sqlite`
   for its lifetime. When the background service holds it, the desktop app
@@ -148,7 +166,8 @@ from launchd, outside T3's process tree:
 Any failure after a change rolls back: `t3 service uninstall`, then the
 plist and the launchd job must be gone; quit the client app (if it does not
 quit, it waits up to 24 hours for a manual quit or for Local environment
-to be switched back on, and otherwise resumes at its next start, such as a login), remove
+to be switched back on, and otherwise resumes at its next start, such as a
+login), remove
 `localEnvironmentEnabled`, open T3 Code, and wait for it to host the same
 environment ID again (**rolled_back**, or **rollback_failed** with the
 reason). If nothing is quiet within
@@ -164,6 +183,31 @@ Status, with no tokens in either:
   beside it.
 - `t3-service-handoff-check` prints the read-only preflight and the busy
   threads now.
+
+#### What the 2026-12-13 run did
+
+The owner waived the quiet window. The quit, NSRunningApplication's normal
+request, was honoured both times.
+
+**First attempt (rolled back).** At 01:14 UTC `t3 service install` failed in
+three seconds with "Background setup failed while downloading the t3 release
+archive". The helper's log keeps only the first 400 characters, so the HTTP
+status and host it failed on are not known. The same archive downloaded with
+`curl` a minute later. The rollback restored the desktop host in five seconds.
+
+**Second attempt (completed).** The 0.1.16 runtime was staged by hand the way
+T3's installer lays it out:
+- The official darwin-arm64 archive matched `SHA256SUMS`, is signed by team
+  `ARK85ZXQ4Z`, and printed `t3 v0.1.16` in a throwaway home.
+- It was extracted to `~/.t3/runtime/versions/0.1.16` with a
+  `.install-complete` sentinel. With that in place, `ensurePinnedRuntimeInstalled`
+  skips the network and only runs `--version` (upstream
+  `apps/server/src/cloud/pinnedRuntime.ts`, v0.1.16).
+
+A Nix-built copy of the merged helper then ran from a separate Ghostty window,
+with a new state directory, `~/.local/state/t3-service-handoff/2026-12-13-retry`.
+It finished at 01:19 UTC. The launchd agent's own run ended `rolled_back` and is
+inert.
 
 ### By hand
 

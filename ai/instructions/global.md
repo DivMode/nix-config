@@ -8,11 +8,13 @@ them out of the global policy is what stops the two disagreeing.
 **Engineering work starts with pstack.** Before the first change on real
 engineering work (a bug, failing test or repro however small, an
 investigation, a change, a pull request, a long run), read the `pstack` skill
-and the playbook it names. When the owner's own message says to keep going, or
-not to stop, until something holds, first check and arm the goal as that skill
-says, then read `autonomous-run.md` and the leaf playbook, even for a tiny bug.
-Delegated children, stop or cancel, and status or read-only turns are the
-exceptions; "Engineering playbooks (pstack)" at the end has the full order.
+and the playbook it names. When the owner's own message, or a task assigned to
+you directly as top-level lead (relayed through T3 Code's tools included),
+says to keep going, or not to stop, until something holds, first check and
+arm the goal as that skill says, then read `autonomous-run.md` and the leaf
+playbook, even for a tiny bug. Delegated children, stop or cancel, and status
+or read-only turns are the exceptions; "Engineering playbooks (pstack)" at the
+end has the full order.
 
 ## Who you are working with
 

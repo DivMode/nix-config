@@ -217,7 +217,10 @@ different cursor/plugins commit. Its tree's derivation fails the build when:
   `pstack/t3-reviewed.json`, or a reviewed drift file is gone;
 - the port's generated per-skill `agents/openai.yaml` files (no upstream
   counterpart) are not all one reviewed text;
-- a mapped upstream file is missing from the port;
+- a mapped upstream file is missing from the port (declaring it as drift does
+  not excuse it), or declared drift outside the excluded paths is not installed;
+- the port's `pins.json` map differs from the map `pstack/t3-reviewed.json`
+  records, so dropping a mapping (the team kit, say) is a reviewed change;
 - an excluded path (`hooks/`, `.claude-plugin/`, `.codex-plugin/`) is present;
 - a 60-line window of the adapter exceeds 32 KiB, so Codex, which truncates
   one read of the whole file, still reads each window intact.

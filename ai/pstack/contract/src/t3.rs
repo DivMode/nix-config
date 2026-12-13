@@ -172,7 +172,9 @@ pub fn run(
             } else {
                 format!("{to}/{rest}")
             };
-            let installed = paths.contains(&rel) || drift.contains_key(&rel);
+            // Presence, not a drift declaration: declaring a deleted file as
+            // drift must not excuse it.
+            let installed = paths.contains(&rel);
             let excluded = EXCLUDED
                 .iter()
                 .any(|e| rel == *e || rel.starts_with(&format!("{e}/")));
@@ -188,11 +190,26 @@ pub fn run(
             }
         }
     }
+    // Declared drift outside the excluded paths must be installed, so a
+    // deletion declared as drift is not a change that escapes review.
+    for rel in drift.keys() {
+        let excluded = EXCLUDED
+            .iter()
+            .any(|e| rel == e || rel.starts_with(&format!("{e}/")));
+        if !excluded && !paths.contains(rel) {
+            problems.insert(format!("{rel}: declared drift not installed"));
+        }
+    }
     let old = if refresh {
         Value::Null
     } else {
         read_json(reviewed)?
     };
+    // The map decides which upstream files the port must carry, so it is
+    // pinned too: dropping a mapping (the team kit, say) is a reviewed change.
+    if !refresh && old["map"] != Value::Object(map.clone()) {
+        problems.insert("pins.json: upstream.map differs from the reviewed map".into());
+    }
     for (rel, hash) in &hashes {
         match old["drift"].get(rel) {
             None if !refresh => {
@@ -213,7 +230,10 @@ pub fn run(
         return Err(problems.into_iter().collect::<Vec<_>>().join("\n").into());
     }
     if refresh {
-        fs::write(reviewed, format!("{:#}\n", json!({ "drift": hashes })))?;
+        fs::write(
+            reviewed,
+            format!("{:#}\n", json!({ "drift": hashes, "map": map })),
+        )?;
     }
     Ok(())
 }

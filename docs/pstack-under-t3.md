@@ -55,7 +55,8 @@ subagents).
    - a file outside `drift.json` is not byte-identical to cursor/plugins;
    - a drift file is not one of the reviewed hashes, or the port's
      generated `agents/openai.yaml` files are not all one reviewed text;
-   - a mapped upstream file is missing from the port;
+   - a mapped upstream file is missing from the port, even when declared as
+     drift, or the `pins.json` map differs from the reviewed one;
    - an excluded path is present;
    - a 60-line window of the adapter exceeds 32 KiB.
 
@@ -81,6 +82,9 @@ subagents).
 
 - Both roots describe the same cursor/plugins commit, so a playbook name
   routes to the same text on either root, except for the reviewed drift.
+- Upstream's Claude Code tree does not ship Cursor's team-kit skills
+  (`deslop`, `control-ui`, `control-cli`). The port does, with their licence,
+  so the route reads them from the T3 root on either root.
 - The adapter is third-party text ranked above the playbooks. The route's
   precedence list and its never-list hold it below the owner's rules.
   The adapter itself says that T3 Code's injected instructions win over it.

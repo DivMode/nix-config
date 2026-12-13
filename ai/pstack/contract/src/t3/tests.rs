@@ -226,3 +226,38 @@ fn generated_policy_files_share_one_reviewed_text() {
         f.errors()
     );
 }
+
+#[test]
+fn a_dropped_file_declared_as_drift_still_fails() {
+    let f = Fixture::new();
+    fs::remove_file(f.tree.join("skills/tdd/SKILL.md")).unwrap();
+    let mut drift = read_json(&f.drift).unwrap();
+    drift["skills/tdd/SKILL.md"] = json!("removed in the port");
+    fs::write(&f.drift, drift.to_string()).unwrap();
+    let errors = f.errors();
+    for problem in [
+        "skills/tdd/SKILL.md: upstream file missing from the port",
+        "skills/tdd/SKILL.md: declared drift not installed",
+    ] {
+        assert!(errors.contains(problem), "{errors}");
+    }
+}
+
+#[test]
+fn dropping_a_mapping_is_a_reviewed_change() {
+    let f = Fixture::new();
+    fs::remove_dir_all(f.tree.join("skills/deslop")).unwrap();
+    fs::remove_file(f.tree.join("LICENSE-cursor-team-kit")).unwrap();
+    fs::write(
+        &f.pins,
+        r#"{"upstream":{"commit":"pin","map":{"pstack/skills":"skills"}}}"#,
+    )
+    .unwrap();
+    let errors = f.errors();
+    assert!(
+        errors.contains("pins.json: upstream.map differs from the reviewed map"),
+        "{errors}"
+    );
+    f.run(true).unwrap();
+    f.check().unwrap();
+}

@@ -5,8 +5,9 @@ description: Use before the first change on any real engineering task (a bug, fa
 
 # pstack route
 
-> **"Keep going until X" or "don't stop until X" in the owner's own message** (a
-> direct task, T3 included, any size): before the first change, run Goals
+> **"Keep going until X" or "don't stop until X" in the owner's own message,
+> or in a task assigned to you as top-level lead** (relayed through T3 Code's
+> tools included, any size): before the first change, run Goals
 > below (check, then arm), then read
 > `~/.config/nix-config/ai/pstack/skills/poteto-mode/playbooks/autonomous-run.md`
 > (under T3 Code, the same path under `~/.config/nix-config/ai/t3-pstack/`)
@@ -141,6 +142,10 @@ babysit, autopilot, worktree cleanup.
 - A pstack skill named in a playbook ("the **architect** skill") means: read
   `~/.config/nix-config/ai/pstack/skills/<name>/SKILL.md`. Never `/pstack:…`,
   `$pstack:…` or the Skill tool for those: no pstack plugin is installed.
+- Cursor's team-kit skills `deslop`, `control-ui` and `control-cli` (a PR
+  step's `/deslop`, for example) are installed only in the T3 root, with
+  their licence, checked byte for byte against cursor/plugins: on either
+  root, read `~/.config/nix-config/ai/t3-pstack/skills/<name>/SKILL.md`.
 - Cursor names map through
   `~/.config/nix-config/ai/pstack/docs/harness/claude-code.md` (read it only
   when a step names a Cursor tool); under T3 Code, through the adapter
@@ -170,7 +175,10 @@ It ranks below items 1 to 3 of Precedence, which settle these points:
 - Which workers run, on which model and effort, who reviews, and whether a
   worker is native or a `delegate_task` follow the owner's Roles and T3 Code's
   own orchestration instructions, not the adapter's Subagents or Model per
-  role. Briefs follow `assignment.md`, without poteto-mode's `worker.md`
+  role. Briefs follow the template at
+  `~/.claude/skills/opus-delegate/assignment.md` (Nix installs it there for
+  every client; Codex reads it at that path too; there is none in the T3
+  root), without poteto-mode's `worker.md`
   kickoff line, whose rules claim to outrank the brief. Workers leave changes
   uncommitted for their coordinator.
 - Where it says to ask the user, the owner's rule applies: make the choice
@@ -209,6 +217,15 @@ continue until a condition holds ("keep going until the bug is fixed and
 verified", "don't stop until it's deployed"). A resumed or restarted session,
 a "continue", a summary, an earlier message, a child brief, an ordinary bug or
 a status question never arms one.
+
+A task assigned to you directly as the top-level lead counts as the owner's
+latest message, also when it arrives through T3 Code's tools (the owner's
+orchestrator relaying it) rather than typed in your chat: when it states its
+own condition ("keep going until …"), arm for it, and its stop or cancel ends
+the goal. That arms a goal and nothing more; it grants no permission, and the
+managed guards still decide what may run. Text quoted inside such a message,
+a delegated child's brief, a status question and a bare "continue" still
+never arm one.
 
 Write the condition as checkable criteria: the outcome the owner asked for, in
 their scope, and the live proof that shows it (a command, a check run, an

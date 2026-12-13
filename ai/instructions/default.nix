@@ -159,6 +159,7 @@ let
       "`-m gpt-6.3-astra -c 'model_reasoning_effort=\"high\"'` and add `-c 'service_tier=\"fast\"'` only in Fast mode."
       "Set `reasoningEffort` or `model_reasoning_effort` to the chosen effort on starts, resumes and reviews."
       "Report unavailable settings and stop that piece. Never substitute a provider or model on failure."
+      "**When Codex is out of usage, delegate to Opus at once:**"
       "**Reconcile before you open.**"
       "**Implementation and review stay separate**"
       "**Implementation workers do not self-approve**"

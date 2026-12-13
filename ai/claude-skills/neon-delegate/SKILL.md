@@ -125,7 +125,7 @@ As in `opus-delegate`, the child's report is claims, not evidence.
 3. Read the actual diff, new untracked files included, against every acceptance criterion, and run
    the verification commands yourself.
 4. Global rule 9 applies whoever implemented the work. Use a fresh Codex reviewer through
-   `codex-delegate` unless the user names another reviewer. Give it the final diff including
+   `codex-delegate` unless the user names another reviewer (Opus when Codex is out of usage). Give it the final diff including
    untracked files, original requirement and worktree's absolute path after the last edit.
 5. Integrate through the repository's workflow: commit (signed) on a branch named for the change,
    push, open the pull request, merge, and remove the worktree and its branch.

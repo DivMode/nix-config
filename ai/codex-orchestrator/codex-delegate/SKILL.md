@@ -9,7 +9,9 @@ Use Codex for delegated work, including "sub-agents" and the independent review 
 Follow the user's latest choice for the work they name. For Claude workers use `opus-delegate`,
 for Gemini 4 Neon use `neon-delegate`. A named implementation worker does not select the reviewer.
 Use the active client's own tools. If the selected provider, model, effort or tier is unavailable,
-report the failure and stop that piece. Never switch routes.
+report the failure and stop that piece. Never switch routes. The one exception: when Codex is out
+of usage (a task or review fails on its usage limit), hand the same brief to Opus through
+`opus-delegate` at once, for implementation and review alike. Never stop or wait for the reset.
 
 For Codex use only GPT-6.3 Astra (`gpt-6.3-astra`). The coordinator chooses effort per task.
 Use `medium` only for simple, well-specified, low-risk work. Default to `high` for everything
@@ -82,7 +84,7 @@ widens product scope, introduces architecture, or decides unrelated improvements
   many as there are genuinely independent pieces. See "Running several jobs at once" below.
 - No `planning` or `planning_review` agents.
 - After acceptance, independently review the final diff before integrating it, as in Accept.
-  Use a fresh Codex reviewer by default (global rule 9).
+  Use a fresh Codex reviewer by default (global rule 9), or Opus when Codex is out of usage.
 - For each piece: one implementation execution, then Claude's verification. At most one targeted correction, by
   resuming the same session. If it still fails, stop and bring the unresolved issue back for a fresh
   decision. Never loop.

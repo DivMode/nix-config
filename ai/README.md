@@ -430,7 +430,8 @@ An explicit worker choice applies to the work named. Codex uses only GPT-6.3
 Astra (`gpt-6.3-astra`). The coordinator selects `high` by default and `medium`
 only for simple, well-specified, low-risk tasks. After the last edit, a fresh
 read-only Codex reviewer runs at `high` unless the user names another reviewer.
-An unavailable selection stops that piece without substitution.
+An unavailable selection stops that piece without substitution, except that a
+Codex usage limit moves the work and its review to Opus at once.
 
 T3 Code uses `delegate_task` with provider `codex`, the selected `reasoningEffort`
 and `serviceTier: "default"`. An explicit Fast request selects `"priority"`

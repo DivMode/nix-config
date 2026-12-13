@@ -8,7 +8,8 @@ description: Delegate implementation, debugging, review or research to Claude wo
 Use the active client's native tools. In T3 Code use its provider tools for Claude.
 Outside T3, use the Agent tool and `SendMessage` as described below. Follow global Roles for
 worker selection. A named model takes precedence over the Claude routing table. Report an
-unavailable selection and stop that piece without substituting a different worker.
+unavailable selection and stop that piece without substituting a different worker. When Codex is
+out of usage, this skill is the worker and the reviewer for every piece Codex would have taken.
 
 ## Delegate or do it yourself
 
@@ -133,7 +134,8 @@ piece still fails, stop and bring the unresolved issue back for a fresh decision
 3. Read the actual diff, new untracked files included. Evaluate every acceptance criterion by
    observation and run the verification commands yourself.
 4. Apply global rule 9 before integrating or reporting completion. Use a fresh Codex reviewer
-   through `codex-delegate` unless the user names another reviewer. Give it the actual final diff,
+   through `codex-delegate` unless the user names another reviewer, or a fresh Opus reviewer when
+   Codex is out of usage. Give it the actual final diff,
    new untracked files, original requirement and worktree's absolute path. Repeat after a correction,
    a fix after review or a combination of pieces.
 5. Integrate through the repository's workflow: commit in the worktree on a branch named for the

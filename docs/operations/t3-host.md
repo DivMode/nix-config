@@ -139,15 +139,16 @@ from launchd, outside T3's process tree:
    T3 Code, which starts as a client, and after 30 seconds checks again for
    up to 2 minutes.
 5. **Completed** when those pass. Every 30 seconds for 15 minutes more it
-   looks for the desktop attaching: a desktop session connected since it
-   opened (a saved-environment record alone can be stale). The result is recorded,
-   not acted on: a desktop that has not attached yet is a client to connect
+   looks for the desktop attaching: a desktop session whose last connect is
+   after it opened (its `connected` flag reads false even for the hosting
+   desktop, and a saved-environment record alone can be stale). The result
+   is recorded, not acted on: a desktop that has not attached yet is a client to connect
    in its Connections settings, not a reason to undo the service.
 
 Any failure after a change rolls back: `t3 service uninstall`, then the
 plist and the launchd job must be gone; quit the client app (if it does not
 quit, it waits up to 24 hours for a manual quit or for Local environment
-to be switched back on, and otherwise resumes at the next login), remove
+to be switched back on, and otherwise resumes at its next start, such as a login), remove
 `localEnvironmentEnabled`, open T3 Code, and wait for it to host the same
 environment ID again (**rolled_back**, or **rollback_failed** with the
 reason). If nothing is quiet within

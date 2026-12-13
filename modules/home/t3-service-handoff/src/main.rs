@@ -364,7 +364,10 @@ fn listeners(pids: &[u64]) -> Result<Vec<String>, String> {
         .map(u64::to_string)
         .collect::<Vec<_>>()
         .join(",");
-    let out = run_ok(
+    // lsof exits 1 when any listed pid has gone (a provider's short-lived
+    // tool child) even after printing the rest, so its status is not used;
+    // the caller requires a listener on the server's port instead.
+    let (_, out, _) = run(
         "/usr/sbin/lsof",
         &["-nP", "-a", "-p", &list, "-iTCP", "-sTCP:LISTEN", "-Fn"],
         Duration::from_secs(20),
@@ -499,14 +502,19 @@ fn verify_service(cfg: &Cfg, env_id: &str) -> Result<Vec<String>, String> {
 fn attachment(cfg: &Cfg, since: u64) -> Option<String> {
     let since = utc(since);
     let sessions = t3_json(cfg, &["auth", "session", "list", "--json"], 60).ok()?;
+    // `connected` reads false even for the desktop that hosts the server
+    // (0.1.16, 2026-12-13), so a connect time after the reopen is the evidence.
     sessions.as_array().into_iter().flatten().find_map(|s| {
-        let connected = s["connected"] == json!(true);
         let desktop = s["client"]["deviceType"] == json!("desktop");
         let recent = s["lastConnectedAt"]
             .as_str()
             .is_some_and(|t| t >= since.as_str());
-        (connected && desktop && recent)
-            .then(|| format!("connected desktop session ({})", s["client"]["label"]))
+        (desktop && recent).then(|| {
+            format!(
+                "desktop session ({}) connected at {}",
+                s["client"]["label"], s["lastConnectedAt"]
+            )
+        })
     })
 }
 

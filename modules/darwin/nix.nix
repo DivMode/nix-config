@@ -60,8 +60,7 @@
   # retained since the 2026-08-13 reset and 31.2 GB of dead paths
   # (`nix-store --gc --print-dead | xargs du -sck`), on an internal volume that
   # had 1.0 GB free. Weekly collection with a 7-day generation window keeps a
-  # week of rollback targets and bounds the store; store optimisation
-  # hard-links identical files the way `auto-optimise-store` would.
+  # week of rollback targets and bounds the store.
   nix.gc = {
     automatic = true;
     interval = {
@@ -71,5 +70,47 @@
     };
     options = "--delete-older-than 7d";
   };
-  nix.optimise.automatic = true;
+
+  # No scheduled store optimisation on macOS. It hard-links identical store
+  # files through /nix/store/.links, one flat directory (559,144 entries,
+  # 2026-12-13).
+  #
+  # Observed on 2026-12-13:
+  # - The Sunday optimise run started at 04:15 and had written at least 8.6 GB
+  #   by 04:52 (/Library/Logs/DiagnosticReports/nix_2026-12-13-045219_*.diag,
+  #   coalition org.nixos.nix-optimise).
+  # - syspolicyd logged no "Couldn't find a cached target ... during malware
+  #   scan" between the 04:00 GC run and 04:18:11. From then it logged about
+  #   1,000-2,500 per hour until the reboot (`log show`, process syspolicyd).
+  # - At display wake, WindowServer's main thread waited on tccd, and tccd
+  #   waited on syspolicyd. 30 syspolicyd threads, each with about 143 s of
+  #   system time, sat in SecStaticCodeCreateWithPath -> CFBundle ->
+  #   getdirentries64: 28 waiting on one kernel read-write lock, 2 running.
+  #   watchdogd killed WindowServer after 40 s, ending the session
+  #   (WindowServer-2026-12-13-104221.ips, symbolicated).
+  # - After the reboot at 10:48 the scans stopped by 10:55.
+  #
+  # The same syspolicyd stack used 90 s of CPU at 00:41 on 2026-12-12
+  # (syspolicyd_2026-12-12-004436_*.cpu_resource.diag). That was almost six
+  # days after the previous Sunday run (nix_2026-12-06-041814_*.diag). The Mac
+  # had not rebooted since 2026-12-05, so the state that run left behind seems
+  # to last until a reboot.
+  #
+  # Public reports of syspolicyd hangs after store optimisation:
+  # - github.com/cameronraysmith/vanixiets/pull/3202: after a nightly optimise
+  #   relinked binaries, a burst of executions at display wake saturated
+  #   syspolicyd and blocked authd, then the WindowServer main thread. Its
+  #   explanation is that relinking bumps ctime and discards syspolicyd's cached
+  #   scan verdict.
+  # - github.com/nix-darwin/nix-darwin/issues/1307: syspolicyd opens
+  #   /nix/store/.links. A commenter who saw socketfilterfw hold .links open
+  #   suggests that resolving a hard-linked binary can land on its .links alias
+  #   and walk that directory.
+  # The crash report does not record which directory those threads were
+  # reading. Both mechanisms, and the link from the optimise run to the hang,
+  # are hypotheses backed by the timing above.
+  #
+  # `nix store optimise` can still be run by hand; given the above, reboot
+  # afterwards.
+  nix.optimise.automatic = false;
 }

@@ -23,12 +23,12 @@ let
   # of its own, so after a restart nothing served the host until someone
   # opened the app.
   #
-  # Not `t3 service install`: on macOS that service is also a per-user
-  # LaunchAgent that "starts at login, stops at logout" (upstream
-  # docs/user/background-service.md), so it survives nothing the app does
-  # not, and it takes the same ~/.t3 ownership lock, after which the desktop
-  # app refuses to start ("This T3 home is unavailable"). One server per T3
-  # home: the app's.
+  # One server per T3 home. Until t3-service-handoff.nix moves ~/.t3 to T3's
+  # background service, that server is the app's; after it, the service (a
+  # per-user LaunchAgent that "starts at login, stops at logout", upstream
+  # docs/user/background-service.md) serves the home and the app opened here
+  # is only a client (`localEnvironmentEnabled: false`), so it does not
+  # compete for the ownership lock.
   // lib.optionalAttrs startT3Code {
     "com.t3tools.t3code" = "/Applications/T3 Code (Beta).app";
   };

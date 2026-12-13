@@ -24,23 +24,41 @@
 //! 6. Link the old inode to a stale name, then rename the locked successor
 //!    over the lock path. rename(2) is atomic: the path always names either
 //!    the held old inode or the held successor, never nothing.
-//! 7. Repeat the evidence against the stale name and the path while still
-//!    holding the successor. Release only when it is clean; otherwise keep
-//!    holding and report.
+//! 7. While still holding the successor, check that the old inode is open
+//!    only by the holder (or no longer, if it exited) and the pin, and that
+//!    no rebuild or activation process exists other than those holding the
+//!    new path (rebuilds waiting on the successor, which serialise normally).
+//!    Release only when that is clean; otherwise keep holding and report.
 //!
-//! A failure before the rename restores the original mode and removes only
-//! the names this tool created. After the rename there is no rollback: the
-//! swapped state is the safe one. Without --apply it only checks and reports.
+//! A failure or panic before the rename restores the original mode and
+//! removes only the names this tool created. After the rename there is no
+//! rollback: the swapped state is the safe one. Without --apply it only
+//! checks and reports. Output never panics, so a closed terminal or pipe
+//! cannot unwind through any of this.
 //!
 //! Interrupted window: HUP, INT, QUIT and TERM are blocked from step 3 until
-//! the swap is done; only SIGKILL can stop it in between. While step 7 holds
-//! the successor they are deliverable again, and stopping the tool there
-//! releases the new lock (an operator's decision). Killed after the fence,
+//! the release, so only SIGKILL can stop it in between. Killed after the
+//! release step began holding, the new lock is released with the process
+//! (flock), as for any holder. Killed after the fence,
 //! the path keeps the old inode with mode 000, so every rebuild fails loudly
 //! (permission denied) instead of waiting; killed after the link, the old
 //! inode has a second name. The tool prints the original mode first, and its
 //! next run refuses the half-done state (mode, link count, leftover
 //! successor) rather than guessing.
+
+macro_rules! say {
+    ($($t:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout(), $($t)*);
+    }};
+}
+
+macro_rules! complain {
+    ($($t:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), $($t)*);
+    }};
+}
 
 use std::{
     fs::{self, File, OpenOptions},
@@ -95,6 +113,9 @@ pub trait Evidence {
     fn openers(&self, path: &Path) -> Result<Vec<Opener>, String>;
     fn process(&self, pid: i32, shape: &ArgvShape) -> Result<Proc, String>;
     fn table(&self) -> Result<Vec<Row>, String>;
+    /// The path of the executable image the kernel is running for `pid`
+    /// (not argv, which a process sets for itself); None when unproven.
+    fn executable(&self, pid: i32) -> Option<String>;
 }
 
 pub struct System {
@@ -185,6 +206,20 @@ impl Evidence for System {
         }
         parse_ps(&String::from_utf8_lossy(&out.stdout))
     }
+
+    /// proc_pidpath, the path of the vnode the kernel executes for the pid,
+    /// called without privilege: a process it refuses (another user's) stays
+    /// unproven and so counts as a rebuild.
+    fn executable(&self, pid: i32) -> Option<String> {
+        let mut buf = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+        // SAFETY: the buffer is writable for the length passed.
+        let n = unsafe { libc::proc_pidpath(pid, buf.as_mut_ptr().cast(), buf.len() as u32) };
+        if n <= 0 {
+            return None;
+        }
+        buf.truncate(n as usize);
+        String::from_utf8(buf).ok()
+    }
 }
 
 pub fn parse_lsof(text: &str) -> Result<Vec<Opener>, String> {
@@ -197,14 +232,15 @@ pub fn parse_lsof(text: &str) -> Result<Vec<Opener>, String> {
                 pid = Some(
                     value
                         .parse::<i32>()
-                        .map_err(|_| format!("lsof pid line {line:?}"))?,
+                        .map_err(|_| "lsof: a pid line did not parse".to_string())?,
                 )
             }
             "f" => openers.push(Opener {
-                pid: pid.ok_or_else(|| format!("lsof fd before pid: {line:?}"))?,
+                pid: pid
+                    .ok_or_else(|| "lsof: a descriptor line came before any pid".to_string())?,
                 fd: value.to_string(),
             }),
-            _ => return Err(format!("unexpected lsof line {line:?}")),
+            _ => return Err(format!("lsof: unexpected field {tag:?}")),
         }
     }
     openers.sort();
@@ -214,7 +250,8 @@ pub fn parse_lsof(text: &str) -> Result<Vec<Opener>, String> {
 pub fn parse_ps(text: &str) -> Result<Vec<Row>, String> {
     text.lines()
         .filter(|l| !l.trim().is_empty())
-        .map(|line| {
+        .enumerate()
+        .map(|(n, line)| {
             let mut rest = line.trim_start();
             let mut field = || {
                 let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
@@ -224,8 +261,12 @@ pub fn parse_ps(text: &str) -> Result<Vec<Row>, String> {
             };
             let (pid, ppid, stat) = (field(), field(), field());
             Ok(Row {
-                pid: pid.parse().map_err(|_| format!("ps line {line:?}"))?,
-                ppid: ppid.parse().map_err(|_| format!("ps line {line:?}"))?,
+                pid: pid
+                    .parse()
+                    .map_err(|_| format!("ps: row {} has no numeric pid", n + 1))?,
+                ppid: ppid
+                    .parse()
+                    .map_err(|_| format!("ps: row {} has no numeric ppid", n + 1))?,
                 stat,
                 command: rest.to_string(),
             })
@@ -262,7 +303,7 @@ fn process_info(
     let text = String::from_utf8_lossy(&out.stdout);
     let f: Vec<&str> = text.split_whitespace().collect();
     if f.len() != 10 || f[0] != pid.to_string() {
-        return Err(format!("unexpected ps output for {pid}: {text:?}"));
+        return Err(format!("unexpected ps output for {pid}"));
     }
     let num = |s: &str| {
         s.parse::<u32>()
@@ -366,8 +407,13 @@ pub struct Policy {
     /// The holder's descriptor on the lock.
     pub fd: String,
     /// A live process whose command contains any of these is a rebuild client
-    /// or an activation, and refuses recovery.
+    /// or an activation, and refuses recovery...
     pub markers: Vec<String>,
+    /// ...unless the kernel runs one of these images for it: programs that
+    /// only read a file and never execute one, so a marker in their argv is a
+    /// file they read (`tail -f …/rebuild.sh`), not a rebuild they run. An
+    /// opener of the lock is refused by the opener checks whatever its image.
+    pub readers: Vec<String>,
 }
 
 impl Policy {
@@ -385,9 +431,12 @@ impl Policy {
                 "nixup",
                 "darwin-rebuild",
                 "-darwin-system-",
+                "-home-manager-generation",
+                "activate-user",
             ]
             .map(String::from)
             .to_vec(),
+            readers: vec!["/usr/bin/tail".into()],
         }
     }
 }
@@ -491,9 +540,8 @@ pub fn check_holder(p: &Proc, uid: u32, policy: &Policy) -> Result<(), String> {
     }
 }
 
-/// The holder's children must be exactly one zombie, and no other rebuild
-/// client or activation may exist.
-pub fn check_table(rows: &[Row], holder: i32, own: i32, policy: &Policy) -> Result<(), String> {
+/// The holder's children must be exactly one zombie.
+pub fn check_children(rows: &[Row], holder: i32) -> Result<(), String> {
     let children: Vec<&Row> = rows.iter().filter(|r| r.ppid == holder).collect();
     if children.len() != 1 || !children[0].stat.starts_with('Z') {
         let shown: Vec<String> = children
@@ -505,21 +553,37 @@ pub fn check_table(rows: &[Row], holder: i32, own: i32, policy: &Policy) -> Resu
             shown.join(", ")
         ));
     }
+    Ok(())
+}
+
+/// No live rebuild client or activation may exist, apart from the holder,
+/// its children, the pids in `allowed`, and processes whose kernel-reported
+/// image is a listed reader. An image that cannot be proven counts as a
+/// rebuild. Only pids are reported: the commands come from a privileged ps.
+pub fn check_foreign(
+    rows: &[Row],
+    holder: i32,
+    allowed: &[i32],
+    policy: &Policy,
+    executable: &dyn Fn(i32) -> Option<String>,
+) -> Result<(), String> {
     let foreign: Vec<String> = rows
         .iter()
-        .filter(|r| r.pid != holder && r.pid != own && r.ppid != holder && !r.stat.starts_with('Z'))
+        .filter(|r| r.pid != holder && r.ppid != holder && !allowed.contains(&r.pid))
+        .filter(|r| !r.stat.starts_with('Z'))
         .filter(|r| {
             policy
                 .markers
                 .iter()
                 .any(|m| r.command.contains(m.as_str()))
         })
-        .map(|r| format!("pid {}", r.pid))
+        .filter(|r| !executable(r.pid).is_some_and(|exe| policy.readers.contains(&exe)))
+        .map(|r| r.pid.to_string())
         .collect();
     if !foreign.is_empty() {
         return Err(format!(
-            "rebuild or activation processes are running:\n  {}",
-            foreign.join("\n  ")
+            "rebuild or activation processes are running: pids {}",
+            foreign.join(", ")
         ));
     }
     Ok(())
@@ -549,6 +613,7 @@ pub enum FailAt {
     None,
     AfterFence,
     AfterLink,
+    PanicAfterLink,
 }
 
 pub struct Plan<'a> {
@@ -566,10 +631,7 @@ pub struct Plan<'a> {
 }
 
 fn sibling(lock: &Path, suffix: &str) -> PathBuf {
-    let mut name = lock
-        .file_name()
-        .expect("lock path has a file name")
-        .to_os_string();
+    let mut name = lock.file_name().unwrap_or_default().to_os_string();
     name.push(suffix);
     lock.with_file_name(name)
 }
@@ -604,7 +666,7 @@ fn err<T>(e: impl std::fmt::Display) -> Result<T, String> {
     Err(e.to_string())
 }
 
-/// Block or restore HUP, INT, QUIT and TERM for this thread.
+/// Block HUP, INT, QUIT and TERM for this thread until dropped.
 struct SignalsBlocked(libc::sigset_t);
 
 impl SignalsBlocked {
@@ -632,6 +694,77 @@ impl Drop for SignalsBlocked {
     }
 }
 
+/// What the mutation has done so far, undone on an error or a panic before
+/// the swap: the original mode back, and only names this tool created, while
+/// they still name what it created.
+struct Undo<'a> {
+    lock: &'a Path,
+    pin: &'a File,
+    pinned: &'a fs::Metadata,
+    mode: u32,
+    successor: &'a File,
+    successor_path: &'a Path,
+    fenced: bool,
+    stale: Option<PathBuf>,
+    armed: bool,
+}
+
+impl Undo<'_> {
+    fn rollback(&mut self) -> String {
+        self.armed = false;
+        let mut notes = Vec::new();
+        if self.fenced {
+            match fchmod(self.pin, self.mode) {
+                Ok(()) => notes.push(format!("mode {:o} restored", self.mode)),
+                Err(e) => notes.push(format!("RESTORING MODE {:o} FAILED: {e}", self.mode)),
+            }
+        }
+        if let Some(name) = &self.stale {
+            let names_pin = |p: &Path| {
+                lstat(p)
+                    .map(|m| same_inode(&m, self.pinned))
+                    .unwrap_or(false)
+            };
+            if names_pin(name) && names_pin(self.lock) {
+                match fs::remove_file(name) {
+                    Ok(()) => notes.push("stale name removed".into()),
+                    Err(e) => notes.push(format!("REMOVING {} FAILED: {e}", name.display())),
+                }
+            } else {
+                notes.push(format!(
+                    "LEFT {} IN PLACE: it no longer names the pinned inode",
+                    name.display()
+                ));
+            }
+        }
+        let own_successor = self
+            .successor
+            .metadata()
+            .ok()
+            .zip(lstat(self.successor_path).ok())
+            .is_some_and(|(a, b)| same_inode(&a, &b));
+        if own_successor {
+            match fs::remove_file(self.successor_path) {
+                Ok(()) => notes.push("successor removed".into()),
+                Err(e) => notes.push(format!(
+                    "REMOVING {} FAILED: {e}",
+                    self.successor_path.display()
+                )),
+            }
+        }
+        notes.join(", ")
+    }
+}
+
+impl Drop for Undo<'_> {
+    fn drop(&mut self) {
+        if self.armed {
+            let notes = self.rollback();
+            say!("    rolled back after a panic: {notes}");
+        }
+    }
+}
+
 impl Plan<'_> {
     fn fd_of(file: &File) -> String {
         file.as_raw_fd().to_string()
@@ -650,15 +783,11 @@ impl Plan<'_> {
         Ok(())
     }
 
-    /// Everything that must hold at every check: the old inode's openers
-    /// (seen through `old_path`), the holder, its zombie child, no rebuilds.
-    fn evidence(
-        &self,
-        old_path: &Path,
-        pin: &File,
-        first: &Proc,
-        phase: &str,
-    ) -> Result<(), String> {
+    /// Everything that must hold at every check before the swap: the old
+    /// inode's openers are exactly the holder and this tool's pin, the path
+    /// still names it, the holder is unchanged with one zombie child, and no
+    /// rebuild or activation process exists.
+    fn evidence(&self, pin: &File, first: &Proc, phase: &str) -> Result<(), String> {
         let own = std::process::id() as i32;
         let expected = [
             Opener {
@@ -670,39 +799,47 @@ impl Plan<'_> {
                 fd: Self::fd_of(pin),
             },
         ];
-        let found = self.evidence.openers(old_path)?;
+        let found = self.evidence.openers(&self.lock)?;
         check_openers(&found, &expected, &format!("the old lock inode ({phase})"))?;
         let pinned = pin.metadata().map_err(|e| e.to_string())?;
-        if !same_inode(&lstat(old_path)?, &pinned) {
+        if !same_inode(&lstat(&self.lock)?, &pinned) {
             return err(format!(
                 "{} no longer names the pinned inode ({phase})",
-                old_path.display()
+                self.lock.display()
             ));
         }
         self.holder_unchanged(first)?;
-        check_table(&self.evidence.table()?, self.holder, own, &self.policy)?;
-        println!("    evidence clean ({phase})");
+        let rows = self.evidence.table()?;
+        check_children(&rows, self.holder)?;
+        check_foreign(&rows, self.holder, &[own], &self.policy, &|p| {
+            self.evidence.executable(p)
+        })?;
+        say!("    evidence clean ({phase})");
         Ok(())
     }
 
-    /// After the swap the question is only whether anything but the holder
-    /// can still take the old inode. Its fence stops new unprivileged opens,
-    /// so its openers must be this tool's pin and, unless it has since exited
-    /// (which releases the old inode harmlessly), the holder's descriptor.
-    /// Rebuilds that opened the path since the swap wait on the successor
-    /// this tool holds: they are expected, and serialise normally after it.
+    /// After the swap the question is whether anything but the holder can
+    /// still take the old inode, and whether anything else is running. The
+    /// fence stops new unprivileged opens, so the old inode's openers must be
+    /// this tool's pin and, unless it has since exited (which releases the
+    /// old inode harmlessly), the holder. Processes holding the new path,
+    /// that is rebuilds waiting on the successor, are expected: they
+    /// serialise normally after the release. Any other rebuild or activation
+    /// process keeps the successor held.
     fn after_swap(
         &self,
-        lock: &Path,
         stale: &Path,
         pin: &File,
         pinned: &fs::Metadata,
         successor: &File,
-        successor_meta: &fs::Metadata,
     ) -> Result<(), String> {
         let own = std::process::id() as i32;
-        if !same_inode(&lstat(lock)?, successor_meta) {
-            return err(format!("{} no longer names the successor", lock.display()));
+        let successor_meta = successor.metadata().map_err(|e| e.to_string())?;
+        if !same_inode(&lstat(&self.lock)?, &successor_meta) {
+            return err(format!(
+                "{} no longer names the successor",
+                self.lock.display()
+            ));
         }
         if !same_inode(&lstat(stale)?, pinned) {
             return err(format!("{} no longer names the old inode", stale.display()));
@@ -716,30 +853,36 @@ impl Plan<'_> {
             fd: self.policy.fd.clone(),
         };
         let old = self.evidence.openers(stale)?;
-        let unexpected: Vec<&Opener> = old
-            .iter()
-            .filter(|o| **o != pin_opener && **o != holder_opener)
-            .collect();
-        if !unexpected.is_empty() || !old.contains(&pin_opener) {
-            return err(format!("the old lock inode (swapped) is open by {old:?}; only the holder and this tool may have it"));
+        if old.iter().any(|o| *o != pin_opener && *o != holder_opener) || !old.contains(&pin_opener)
+        {
+            return err(format!(
+                "the old lock inode (swapped) is open by {old:?}; only the holder and this tool may have it"
+            ));
         }
-        if !old.contains(&holder_opener) {
-            println!("    the holder has released the old inode");
-        }
-        let new = self.evidence.openers(lock)?;
+        let new = self.evidence.openers(&self.lock)?;
         if !new.contains(&Opener {
             pid: own,
             fd: Self::fd_of(successor),
         }) {
             return err("this tool no longer holds the successor");
         }
+        let mut allowed: Vec<i32> = new.iter().map(|o| o.pid).collect();
+        allowed.push(own);
+        check_foreign(
+            &self.evidence.table()?,
+            self.holder,
+            &allowed,
+            &self.policy,
+            &|p| self.evidence.executable(p),
+        )?;
+        if !old.contains(&holder_opener) {
+            say!("    the holder has released the old inode");
+        }
         let waiters: Vec<i32> = new.iter().map(|o| o.pid).filter(|&p| p != own).collect();
         if !waiters.is_empty() {
-            println!(
-                "    rebuilds waiting on the new lock (they proceed after release): {waiters:?}"
-            );
+            say!("    rebuilds waiting on the new lock (they proceed after release): {waiters:?}");
         }
-        println!("    evidence clean (swapped)");
+        say!("    evidence clean (swapped)");
         Ok(())
     }
 
@@ -792,7 +935,7 @@ impl Plan<'_> {
             ));
         }
         let mode = pinned.mode() & 0o7777;
-        println!(
+        say!(
             "==> Lock {} inode {} mode {:o}",
             lock.display(),
             pinned.ino(),
@@ -801,7 +944,7 @@ impl Plan<'_> {
         match flock(&pin, libc::LOCK_EX | libc::LOCK_NB) {
             Ok(()) => {
                 flock(&pin, libc::LOCK_UN).map_err(|e| e.to_string())?;
-                println!("    the lock is free: nothing to recover");
+                say!("    the lock is free: nothing to recover");
                 return Ok(Outcome::NotHeld);
             }
             Err(e) if e.raw_os_error() == Some(libc::EWOULDBLOCK) => {}
@@ -810,18 +953,20 @@ impl Plan<'_> {
 
         let first = self.evidence.process(self.holder, &self.policy.argv)?;
         check_holder(&first, self.uid, &self.policy)?;
-        println!(
+        say!(
             "    holder {} matches the orphaned rebuild sudo, started {:?}",
-            self.holder, first.start
+            self.holder,
+            first.start
         );
-        self.evidence(lock, &pin, &first, "initial")?;
+        self.evidence(&pin, &first, "initial")?;
         if !self.apply {
-            println!(
-                "==> Eligible for recovery. Nothing was changed; rerun with --apply to recover."
-            );
+            say!("==> Eligible for recovery. Nothing was changed; rerun with --apply to recover.");
             return Ok(Outcome::Eligible);
         }
 
+        // HUP, INT, QUIT and TERM stay blocked until the new lock is released
+        // on clean evidence: a session teardown cannot cut the mutation short
+        // or release the successor early. Only SIGKILL can.
         let _blocked = SignalsBlocked::new();
 
         // 3. The successor, locked before the old inode is touched.
@@ -839,11 +984,19 @@ impl Plan<'_> {
                     successor_path.display()
                 )
             })?;
-        let mut stale: Option<PathBuf> = None;
-        let mut fenced = false;
-        let mut swapped = false;
+        let mut undo = Undo {
+            lock,
+            pin: &pin,
+            pinned: &pinned,
+            mode,
+            successor: &successor,
+            successor_path: &successor_path,
+            fenced: false,
+            stale: None,
+            armed: true,
+        };
 
-        let result = (|| -> Result<(), String> {
+        let result = (|| -> Result<PathBuf, String> {
             fchmod(&successor, mode).map_err(|e| e.to_string())?;
             flock(&successor, libc::LOCK_EX | libc::LOCK_NB)
                 .map_err(|e| format!("locking the successor: {e}"))?;
@@ -865,34 +1018,36 @@ impl Plan<'_> {
                 }],
                 "the successor",
             )?;
-            println!("    successor {} locked", successor_path.display());
-            self.evidence(lock, &pin, &first, "successor locked")?;
+            say!("    successor {} locked", successor_path.display());
+            self.evidence(&pin, &first, "successor locked")?;
 
             // 4. Fence the old inode.
             fchmod(&pin, 0).map_err(|e| format!("fencing: {e}"))?;
-            fenced = true;
+            undo.fenced = true;
             if pin.metadata().map_err(|e| e.to_string())?.mode() & 0o7777 != 0 {
                 return err("the fence did not take");
             }
-            println!("    old inode fenced (mode 000)");
+            say!("    old inode fenced (mode 000)");
             if self.fail_at == FailAt::AfterFence {
                 return err("injected failure after the fence");
             }
-            self.evidence(lock, &pin, &first, "fenced")?;
+            self.evidence(&pin, &first, "fenced")?;
 
             // 5. Keep the old inode under a stale name.
             let name = sibling(lock, &format!(".stale-{}", self.holder));
             fs::hard_link(lock, &name).map_err(|e| format!("{}: {e}", name.display()))?;
-            stale = Some(name.clone());
+            undo.stale = Some(name.clone());
             if !same_inode(&lstat(&name)?, &pinned)
                 || pin.metadata().map_err(|e| e.to_string())?.nlink() != 2
             {
                 return err("the stale name does not hold exactly the pinned inode");
             }
-            if self.fail_at == FailAt::AfterLink {
-                return err("injected failure after the link");
+            match self.fail_at {
+                FailAt::AfterLink => return err("injected failure after the link"),
+                FailAt::PanicAfterLink => panic!("injected panic after the link"),
+                _ => {}
             }
-            self.evidence(lock, &pin, &first, "linked")?;
+            self.evidence(&pin, &first, "linked")?;
 
             // 6. The swap: atomic, and the path never names an unlocked inode.
             let named = lstat(&successor_path)?;
@@ -900,87 +1055,39 @@ impl Plan<'_> {
                 return err("the successor name no longer names the locked successor alone");
             }
             fs::rename(&successor_path, lock).map_err(|e| format!("rename: {e}"))?;
-            swapped = true;
-            Ok(())
+            Ok(name)
         })();
 
-        if let (Err(e), false) = (&result, swapped) {
-            // Roll back to exactly the state found: names this tool created
-            // are removed only while they still name what it created.
-            let mut notes = Vec::new();
-            if fenced {
-                match fchmod(&pin, mode) {
-                    Ok(()) => notes.push(format!("mode {mode:o} restored")),
-                    Err(e) => notes.push(format!("RESTORING MODE {mode:o} FAILED: {e}")),
-                }
+        let stale = match result {
+            Ok(stale) => {
+                undo.armed = false;
+                stale
             }
-            if let Some(name) = &stale {
-                let ok = lstat(name)
-                    .map(|m| same_inode(&m, &pinned))
-                    .unwrap_or(false)
-                    && lstat(lock)
-                        .map(|m| same_inode(&m, &pinned))
-                        .unwrap_or(false);
-                if ok {
-                    match fs::remove_file(name) {
-                        Ok(()) => notes.push("stale name removed".into()),
-                        Err(e) => notes.push(format!("REMOVING {} FAILED: {e}", name.display())),
-                    }
-                } else {
-                    notes.push(format!(
-                        "LEFT {} IN PLACE: it no longer names the pinned inode",
-                        name.display()
-                    ));
-                }
+            Err(e) => {
+                let notes = undo.rollback();
+                return err(format!("{e}\n    rolled back: {notes}"));
             }
-            let own_successor = successor
-                .metadata()
-                .ok()
-                .zip(lstat(&successor_path).ok())
-                .is_some_and(|(a, b)| same_inode(&a, &b));
-            if own_successor {
-                match fs::remove_file(&successor_path) {
-                    Ok(()) => notes.push("successor removed".into()),
-                    Err(e) => {
-                        notes.push(format!("REMOVING {} FAILED: {e}", successor_path.display()))
-                    }
-                }
-            }
-            return err(format!("{e}\n    rolled back: {}", notes.join(", ")));
-        }
-
-        let stale = stale.expect("linked before the swap");
-        if let Err(e) = result {
-            // Only a failure after the rename itself can reach here.
-            println!("    after the swap: {e}");
-        }
-        println!(
+        };
+        say!(
             "    swapped: {} names the locked successor; old inode kept as {}",
             lock.display(),
             stale.display()
         );
 
-        // 7. Release only on clean evidence; HUP/INT/TERM are deliverable
-        // while holding, so an operator can stop it (that releases the lock).
-        drop(_blocked);
-        let successor_meta = successor.metadata().map_err(|e| e.to_string())?;
+        // 7. Release only on clean evidence. Every failure here, including
+        // one reading metadata, keeps holding.
         let mut unclean = 0;
-        loop {
-            let check = self.after_swap(lock, &stale, &pin, &pinned, &successor, &successor_meta);
-            match check {
-                Ok(()) => break,
-                Err(e) => {
-                    unclean += 1;
-                    println!("    HOLDING the new lock: {e}");
-                    if self.hold_limit.is_some_and(|n| unclean >= n) {
-                        return err(format!("evidence still unclean after the swap: {e}"));
-                    }
-                    thread::sleep(self.poll);
-                }
+        while let Err(e) = self.after_swap(&stale, &pin, &pinned, &successor) {
+            unclean += 1;
+            say!("    HOLDING the new lock: {e}");
+            if self.hold_limit.is_some_and(|n| unclean >= n) {
+                return err(format!("evidence still unclean after the swap: {e}"));
             }
+            thread::sleep(self.poll);
         }
+        drop(undo);
         drop(successor);
-        println!("==> Recovered: the rebuild lock is free on a new inode.");
+        say!("==> Recovered: the rebuild lock is free on a new inode.");
         Ok(Outcome::Recovered { stale })
     }
 }
@@ -996,7 +1103,7 @@ fn check_holder_argv(pid: &str) -> i32 {
     let (exe, argc, strings) = match procargs(pid) {
         Ok(found) => found,
         Err(e) => {
-            eprintln!("{e}");
+            complain!("{e}");
             return 2;
         }
     };
@@ -1007,11 +1114,11 @@ fn check_holder_argv(pid: &str) -> i32 {
     };
     match check_rebuild_sudo(argc, &strings) {
         Ok(()) => {
-            println!("{exe}\t");
+            say!("{exe}\t");
             0
         }
         Err(reason) => {
-            println!("{exe}\t{reason}");
+            say!("{exe}\t{reason}");
             1
         }
     }
@@ -1033,7 +1140,7 @@ fn main() {
         }
     }
     let Some(holder) = holder.filter(|&p| p > 1) else {
-        eprintln!("usage: rebuild-lock-recover --holder <pid> [--apply]");
+        complain!("usage: rebuild-lock-recover --holder <pid> [--apply]");
         std::process::exit(2);
     };
     let home = std::env::var_os("HOME").expect("HOME is set");
@@ -1055,7 +1162,7 @@ fn main() {
     match plan.run() {
         Ok(_) => {}
         Err(e) => {
-            eprintln!("REFUSED: {e}");
+            complain!("REFUSED: {e}");
             std::process::exit(1);
         }
     }

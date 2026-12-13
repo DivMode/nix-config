@@ -129,7 +129,7 @@ fn row(pid: i32, ppid: i32, stat: &str, command: &str) -> Row {
 }
 
 #[test]
-fn table_requires_one_zombie_child_and_no_rebuild_processes() {
+fn table_requires_one_zombie_child_and_no_rebuild_or_activation_processes() {
     let policy = Policy::rebuild_sudo();
     let holder = row(
         500,
@@ -138,15 +138,12 @@ fn table_requires_one_zombie_child_and_no_rebuild_processes() {
         "/usr/bin/sudo -A … /run/current-system/sw/bin/darwin-rebuild",
     );
     let zombie = row(501, 500, "Z", "<defunct>");
-    check_table(
-        &[holder.clone(), zombie.clone(), row(9, 1, "S", "/bin/zsh")],
-        500,
-        600,
-        &policy,
-    )
-    .unwrap();
+    let quiet = [holder.clone(), zombie.clone(), row(9, 1, "S", "/bin/zsh")];
+    check_children(&quiet, 500).unwrap();
+    let unproven = |_: i32| None;
+    check_foreign(&quiet, 500, &[600], &policy, &unproven).unwrap();
 
-    let refused = [
+    for rows in [
         vec![holder.clone()],
         vec![holder.clone(), row(501, 500, "S", "darwin-rebuild switch")],
         vec![
@@ -154,33 +151,50 @@ fn table_requires_one_zombie_child_and_no_rebuild_processes() {
             zombie.clone(),
             row(502, 500, "Z", "<defunct>"),
         ],
-        vec![
-            holder.clone(),
-            zombie.clone(),
-            row(700, 1, "S", "bash ./scripts/rebuild.sh"),
-        ],
-        vec![
-            holder.clone(),
-            zombie.clone(),
-            row(701, 1, "S", "bash scripts/update.sh"),
-        ],
-        vec![
-            holder.clone(),
-            zombie.clone(),
-            row(702, 1, "Ss", "/nix/store/x-darwin-system-1/activate"),
-        ],
-        vec![
-            holder.clone(),
-            zombie.clone(),
-            row(703, 1, "S", "/usr/bin/lockf -s 9 rebuild-lock.sh"),
-        ],
-    ];
-    for rows in refused {
+    ] {
         assert!(
-            check_table(&rows, 500, 600, &policy).is_err(),
-            "accepted {rows:?}"
+            check_children(&rows, 500).is_err(),
+            "accepted children {rows:?}"
         );
     }
+
+    let running = [
+        "bash ./scripts/rebuild.sh",
+        "bash scripts/update.sh",
+        "/nix/store/x-darwin-system-1/activate",
+        "/nix/store/x-home-manager-generation/activate --driver-version 1",
+        "/usr/bin/lockf -s 9 rebuild-lock.sh",
+    ];
+    for command in running {
+        let rows = [holder.clone(), zombie.clone(), row(700, 1, "S", command)];
+        let e = check_foreign(&rows, 500, &[600], &policy, &unproven).unwrap_err();
+        assert!(
+            !e.contains(command),
+            "a privileged command line leaked: {e}"
+        );
+        // A rebuild that holds the new path (waiting on the successor) is allowed.
+        check_foreign(&rows, 500, &[600, 700], &policy, &unproven).unwrap();
+        // The image decides, not argv: only a listed reader is tolerated.
+        for (image, tolerated) in [
+            ("/bin/bash", false),
+            ("/usr/bin/tail.sh", false),
+            ("/tmp/usr/bin/tail", false),
+            ("/usr/bin/tail", true),
+        ] {
+            let exe = |p: i32| (p == 700).then(|| image.to_string());
+            let found = check_foreign(&rows, 500, &[600], &policy, &exe);
+            assert_eq!(found.is_ok(), tolerated, "{command} run by {image}");
+        }
+    }
+    // A command line that claims tail proves nothing.
+    let rows = [
+        holder,
+        zombie,
+        row(700, 1, "S", "/usr/bin/tail -f ./scripts/rebuild.sh"),
+    ];
+    let bash = |p: i32| (p == 700).then(|| "/bin/bash".to_string());
+    assert!(check_foreign(&rows, 500, &[600], &policy, &bash).is_err());
+    assert!(check_foreign(&rows, 500, &[600], &policy, &unproven).is_err());
 }
 
 #[test]
@@ -225,6 +239,11 @@ fn lsof_and_ps_output_parse() {
 }
 
 // ── Integration: real files, real flock, processes the test starts ──────────
+//
+// Every child is registered with its Fixture the moment it is spawned, and
+// the Fixture's Drop stops it by that handle, also when a test panics. Every
+// child ends by itself within 30 seconds anyway, and none inherits the test's
+// stdout or stderr (a leftover must not hold the runner's output open).
 
 static DIRS: AtomicUsize = AtomicUsize::new(0);
 
@@ -237,7 +256,7 @@ static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 struct Fixture {
     dir: PathBuf,
     lock: PathBuf,
-    children: Vec<Child>,
+    children: std::cell::RefCell<Vec<Child>>,
     // Last, so it is released after Drop has stopped the children.
     _serial: std::sync::MutexGuard<'static, ()>,
 }
@@ -245,7 +264,7 @@ struct Fixture {
 impl Drop for Fixture {
     fn drop(&mut self) {
         // Only processes this test started, by their recorded handles.
-        for c in &mut self.children {
+        for c in self.children.get_mut().iter_mut() {
             let _ = c.kill();
             let _ = c.wait();
         }
@@ -270,41 +289,117 @@ impl Fixture {
         Fixture {
             dir,
             lock,
-            children: Vec::new(),
+            children: std::cell::RefCell::new(Vec::new()),
             _serial: serial,
         }
     }
 
-    fn spawn(&mut self, script: &str, args: &[&Path]) -> i32 {
+    /// `bash -c script fixture args…`, quiet, registered at once.
+    fn bash(&self, script: &str, args: &[&Path]) -> i32 {
         let child = Command::new("/bin/bash")
             .arg("-c")
             .arg(script)
             .arg("fixture")
             .args(args)
             .env("LK", &self.lock)
+            .env("DIR", &self.dir)
             .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
             .spawn()
             .unwrap();
         let pid = child.id() as i32;
-        self.children.push(child);
+        self.children.borrow_mut().push(child);
         pid
+    }
+
+    /// Stop one registered child by its handle.
+    fn stop(&self, pid: i32) {
+        let mut children = self.children.borrow_mut();
+        let i = children
+            .iter()
+            .position(|c| c.id() as i32 == pid)
+            .expect("a registered child");
+        let mut c = children.remove(i);
+        c.kill().unwrap();
+        c.wait().unwrap();
     }
 
     /// A stand-in for the orphaned front-end: holds the lock on descriptor 9,
     /// then becomes /bin/sleep with one unreaped (zombie) child.
-    fn holder(&mut self) -> i32 {
-        let pid = self.spawn(
+    fn holder(&self) -> i32 {
+        let pid = self.bash(
             r#"exec 9>>"$LK" && /usr/bin/lockf -s 9 && { /bin/sleep 0.2 9>&- & exec /bin/sleep 30; }"#,
             &[],
         );
         wait_until(|| {
-            let rows = System { privileged: false }.table().unwrap();
-            rows.iter()
+            let system = System { privileged: false };
+            system
+                .table()
+                .unwrap()
+                .iter()
                 .any(|r| r.ppid == pid && r.stat.starts_with('Z'))
-                && System { privileged: false }
+                && system
                     .process(pid, &ArgvShape::Exact(s(&["/bin/sleep", "30"])))
                     .map(|p| p.exe == "/bin/sleep")
                     .unwrap_or(false)
+        });
+        pid
+    }
+
+    /// Start a process whose command line names `<dir>/rebuild.sh` (so it
+    /// carries the marker), in the given role, and wait until it is in place.
+    /// Each ends by itself within 30 seconds.
+    fn start(&self, role: Role) -> i32 {
+        let named = self.dir.join("rebuild.sh");
+        let (script, pid) = match role {
+            Role::Script | Role::ScriptHoldingLock | Role::DisguisedScript => {
+                fs::write(&named, "/bin/sleep 30; :\n").unwrap();
+                let script = match role {
+                    Role::Script => r#"exec /bin/bash "$1""#,
+                    Role::ScriptHoldingLock => r#"exec 9>>"$LK"; exec /bin/bash "$1""#,
+                    _ => r#"exec -a /usr/bin/tail /bin/bash "$1""#,
+                };
+                (true, self.bash(script, &[named.as_path()]))
+            }
+            Role::Tail | Role::TailHoldingLock => {
+                let made = Command::new("/usr/bin/mkfifo")
+                    .arg(&named)
+                    .stdin(Stdio::null())
+                    .status()
+                    .unwrap();
+                assert!(made.success());
+                // The writer gets the path from the environment, so its own
+                // command line carries no marker; tail reads to EOF, when
+                // the writer's sleep ends.
+                self.bash(r#"exec /bin/sleep 30 >"$DIR/rebuild.sh""#, &[]);
+                let script = match role {
+                    Role::Tail => r#"exec /usr/bin/tail "$1""#,
+                    _ => r#"exec 9>>"$LK"; exec /usr/bin/tail "$1""#,
+                };
+                (false, self.bash(script, &[named.as_path()]))
+            }
+        };
+        let system = System { privileged: false };
+        let want = if script { "/bin/bash" } else { "/usr/bin/tail" };
+        let shown = if role == Role::DisguisedScript {
+            "/usr/bin/tail "
+        } else {
+            want
+        };
+        wait_until(|| {
+            system.executable(pid).as_deref() == Some(want)
+                && system.table().unwrap().iter().any(|r| {
+                    r.pid == pid
+                        && r.command.starts_with(shown)
+                        && r.command.ends_with(&*named.to_string_lossy())
+                })
+                && (!role.holds_lock()
+                    || system
+                        .openers(&self.lock)
+                        .unwrap()
+                        .iter()
+                        .any(|o| o.pid == pid))
         });
         pid
     }
@@ -318,6 +413,7 @@ impl Fixture {
             fd: "9".into(),
             // With the separator, so directory -1 does not match -10.
             markers: vec![format!("{}/", self.dir.display())],
+            readers: vec!["/usr/bin/tail".into()],
         }
     }
 
@@ -366,6 +462,9 @@ fn lock_is_free(path: &Path) -> bool {
         .args(["-k", "-s", "-t", "0"])
         .arg(path)
         .arg("/usr/bin/true")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
         .status()
         .unwrap()
         .success()
@@ -373,7 +472,7 @@ fn lock_is_free(path: &Path) -> bool {
 
 #[test]
 fn recovers_onto_a_new_inode_and_keeps_the_old_one_fenced_and_held() {
-    let mut f = Fixture::new();
+    let f = Fixture::new();
     let holder = f.holder();
     let old = fs::metadata(&f.lock).unwrap().ino();
     let system = System { privileged: false };
@@ -413,7 +512,7 @@ fn recovers_onto_a_new_inode_and_keeps_the_old_one_fenced_and_held() {
 
 #[test]
 fn check_only_and_a_free_lock_change_nothing() {
-    let mut f = Fixture::new();
+    let f = Fixture::new();
     let system = System { privileged: false };
     let before = f.state();
     assert_eq!(f.plan(4242, &system, true).run().unwrap(), Outcome::NotHeld);
@@ -430,11 +529,12 @@ fn check_only_and_a_free_lock_change_nothing() {
 
 #[test]
 fn refuses_while_another_client_has_the_old_inode_open() {
-    let mut f = Fixture::new();
+    let f = Fixture::new();
     let holder = f.holder();
-    // An old-code client that opened the lock and waits on it. Its command
-    // line carries no marker, so only the opener check can catch it.
-    let waiter = f.spawn(r#"exec 9>>"$LK"; exec /usr/bin/lockf -s 9"#, &[]);
+    // An old-code client that opened the lock and waits on it (until the
+    // holder's 30 seconds end). Its command line carries no marker, so only
+    // the opener check can catch it.
+    let waiter = f.bash(r#"exec 9>>"$LK"; exec /usr/bin/lockf -s 9"#, &[]);
     let system = System { privileged: false };
     wait_until(|| {
         system
@@ -450,35 +550,77 @@ fn refuses_while_another_client_has_the_old_inode_open() {
     assert_eq!(f.state(), before);
 }
 
-#[test]
-fn refuses_while_a_rebuild_process_runs() {
-    let mut f = Fixture::new();
-    let holder = f.holder();
-    // One process (no child to outlive it) whose command names a rebuild.sh.
-    let script = f.dir.join("rebuild.sh");
-    fs::write(&script, "").unwrap();
-    let runner = f.spawn(r#"exec /usr/bin/tail -f "$1""#, &[script.as_path()]);
-    let system = System { privileged: false };
-    wait_until(|| system.table().unwrap().iter().any(|r| r.pid == runner));
-    let before = f.state();
+/// A process whose command line names a rebuild script, by what it really is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Role {
+    /// bash running the script.
+    Script,
+    /// The same, with the lock open on descriptor 9.
+    ScriptHoldingLock,
+    /// bash running the script with argv[0] set to /usr/bin/tail.
+    DisguisedScript,
+    /// /usr/bin/tail reading a file of that name.
+    Tail,
+    /// The same, with the lock open on descriptor 9.
+    TailHoldingLock,
+}
 
-    let e = f.plan(holder, &system, true).run().unwrap_err();
-    assert!(e.contains("rebuild or activation processes"), "{e}");
-    assert_eq!(f.state(), before);
+impl Role {
+    const ALL: [Role; 5] = [
+        Role::Script,
+        Role::ScriptHoldingLock,
+        Role::DisguisedScript,
+        Role::Tail,
+        Role::TailHoldingLock,
+    ];
+    fn holds_lock(self) -> bool {
+        matches!(self, Role::ScriptHoldingLock | Role::TailHoldingLock)
+    }
+}
+
+#[test]
+fn before_the_swap_only_a_proven_reader_without_the_lock_is_tolerated() {
+    for role in Role::ALL {
+        let f = Fixture::new();
+        let holder = f.holder();
+        f.start(role);
+        let system = System { privileged: false };
+        let before = f.state();
+
+        let outcome = f.plan(holder, &system, true).run();
+        let refusal = match role {
+            Role::Tail => None,
+            Role::Script | Role::DisguisedScript => Some("rebuild or activation processes"),
+            Role::ScriptHoldingLock | Role::TailHoldingLock => Some("old lock inode"),
+        };
+        match (refusal, outcome) {
+            (None, Ok(Outcome::Recovered { .. })) => {}
+            (Some(why), Err(e)) if e.contains(why) => assert_eq!(f.state(), before, "{role:?}"),
+            (_, other) => panic!("{role:?}: {other:?}"),
+        }
+    }
 }
 
 #[test]
 fn a_failure_before_the_swap_restores_the_original_state() {
-    for fail_at in [FailAt::AfterFence, FailAt::AfterLink] {
-        let mut f = Fixture::new();
+    for fail_at in [
+        FailAt::AfterFence,
+        FailAt::AfterLink,
+        FailAt::PanicAfterLink,
+    ] {
+        let f = Fixture::new();
         let holder = f.holder();
         let system = System { privileged: false };
         let before = f.state();
         let mut plan = f.plan(holder, &system, true);
         plan.fail_at = fail_at;
 
-        let e = plan.run().unwrap_err();
-        assert!(e.contains("rolled back"), "{e}");
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| plan.run()));
+        match (fail_at, outcome) {
+            (FailAt::PanicAfterLink, Err(_)) => {}
+            (_, Ok(Err(e))) => assert!(e.contains("rolled back"), "{e}"),
+            (_, other) => panic!("{fail_at:?}: {other:?}"),
+        }
         assert_eq!(f.state(), before, "{fail_at:?}");
         assert!(
             !lock_is_free(&f.lock),
@@ -489,7 +631,7 @@ fn a_failure_before_the_swap_restores_the_original_state() {
 
 #[test]
 fn refuses_concurrent_or_leftover_recoveries() {
-    let mut f = Fixture::new();
+    let f = Fixture::new();
     let holder = f.holder();
     let system = System { privileged: false };
     let recovery = File::create(sibling(&f.lock, ".recovery")).unwrap();
@@ -509,7 +651,7 @@ fn refuses_concurrent_or_leftover_recoveries() {
 
 #[test]
 fn refuses_a_symlinked_or_multiply_linked_lock() {
-    let mut f = Fixture::new();
+    let f = Fixture::new();
     let holder = f.holder();
     let system = System { privileged: false };
 
@@ -534,14 +676,54 @@ fn refuses_a_symlinked_or_multiply_linked_lock() {
     assert_eq!(f.state(), before);
 }
 
-/// Reports one extra opener of the stale inode, as a process that opened it
-/// during the swap would appear.
-struct StaleGainsOpener<'a>(&'a System);
+type Action<'a> = Box<dyn FnOnce() + 'a>;
 
-impl Evidence for StaleGainsOpener<'_> {
+/// Evidence that watches the release step. Every time the stale name is
+/// examined (only after the swap), it first runs `action` once, then proves
+/// the successor is still held: an independent non-blocking lock attempt on
+/// the path must meet contention. `extra_stale_opener` reports one more
+/// opener of the old inode, as a process that had it open would appear.
+struct Probe<'a> {
+    inner: &'a System,
+    lock: PathBuf,
+    action: std::cell::RefCell<Option<Action<'a>>>,
+    extra_stale_opener: bool,
+    held_checks: std::cell::Cell<u32>,
+}
+
+impl<'a> Probe<'a> {
+    fn new(
+        inner: &'a System,
+        lock: &Path,
+        action: Option<Action<'a>>,
+        extra_stale_opener: bool,
+    ) -> Self {
+        Probe {
+            inner,
+            lock: lock.to_path_buf(),
+            action: std::cell::RefCell::new(action),
+            extra_stale_opener,
+            held_checks: std::cell::Cell::new(0),
+        }
+    }
+}
+
+impl Evidence for Probe<'_> {
     fn openers(&self, path: &Path) -> Result<Vec<Opener>, String> {
-        let mut found = self.0.openers(path)?;
-        if path.to_string_lossy().contains(".stale-") {
+        let stale = path.to_string_lossy().contains(".stale-");
+        if stale {
+            let action = self.action.borrow_mut().take();
+            if let Some(action) = action {
+                action();
+            }
+            assert!(
+                !lock_is_free(&self.lock),
+                "the successor was released while the evidence was being checked"
+            );
+            self.held_checks.set(self.held_checks.get() + 1);
+        }
+        let mut found = self.inner.openers(path)?;
+        if stale && self.extra_stale_opener {
             found.push(Opener {
                 pid: 1,
                 fd: "3".into(),
@@ -551,115 +733,139 @@ impl Evidence for StaleGainsOpener<'_> {
         Ok(found)
     }
     fn process(&self, pid: i32, shape: &ArgvShape) -> Result<Proc, String> {
-        self.0.process(pid, shape)
-    }
-    fn table(&self) -> Result<Vec<Row>, String> {
-        self.0.table()
-    }
-}
-
-#[test]
-fn keeps_holding_the_new_lock_while_the_stale_inode_has_an_unexpected_opener() {
-    let mut f = Fixture::new();
-    let holder = f.holder();
-    let system = System { privileged: false };
-    let evidence = StaleGainsOpener(&system);
-    let old = fs::metadata(&f.lock).unwrap().ino();
-
-    let mut plan = f.plan(holder, &evidence, true);
-    plan.hold_limit = Some(3);
-    let e = plan.run().unwrap_err();
-    assert!(e.contains("unclean after the swap"), "{e}");
-    // The swap stands (no rollback onto the old inode).
-    assert_ne!(fs::symlink_metadata(&f.lock).unwrap().ino(), old);
-}
-
-/// Runs `action` once, the first time the stale name is examined: that is,
-/// just after the swap and before the release.
-type Action<'a> = Box<dyn FnOnce() + 'a>;
-
-struct OnSwap<'a> {
-    inner: &'a System,
-    action: std::cell::RefCell<Option<Action<'a>>>,
-}
-
-impl Evidence for OnSwap<'_> {
-    fn openers(&self, path: &Path) -> Result<Vec<Opener>, String> {
-        if path.to_string_lossy().contains(".stale-") {
-            if let Some(action) = self.action.borrow_mut().take() {
-                action();
-            }
-        }
-        self.inner.openers(path)
-    }
-    fn process(&self, pid: i32, shape: &ArgvShape) -> Result<Proc, String> {
         self.inner.process(pid, shape)
     }
     fn table(&self) -> Result<Vec<Row>, String> {
         self.inner.table()
     }
+    fn executable(&self, pid: i32) -> Option<String> {
+        self.inner.executable(pid)
+    }
+}
+
+#[test]
+fn keeps_holding_the_new_lock_while_the_stale_inode_has_an_unexpected_opener() {
+    let f = Fixture::new();
+    let holder = f.holder();
+    let system = System { privileged: false };
+    let probe = Probe::new(&system, &f.lock, None, true);
+    let old = fs::metadata(&f.lock).unwrap().ino();
+
+    let mut plan = f.plan(holder, &probe, true);
+    plan.hold_limit = Some(3);
+    let e = plan.run().unwrap_err();
+    assert!(e.contains("unclean after the swap"), "{e}");
+    assert_eq!(
+        probe.held_checks.get(),
+        3,
+        "held through every unclean check"
+    );
+    // The swap stands (no rollback onto the old inode).
+    assert_ne!(fs::symlink_metadata(&f.lock).unwrap().ino(), old);
+}
+
+/// After the swap the path names the successor, so a process that opens it
+/// holds the new lock and serialises behind this tool: tolerated whatever it
+/// runs. One that does not open it is tolerated only as a proven reader.
+#[test]
+fn after_the_swap_a_rebuild_process_keeps_the_successor_held_unless_it_waits_on_it() {
+    for role in Role::ALL {
+        let f = Fixture::new();
+        let holder = f.holder();
+        let system = System { privileged: false };
+        let probe = Probe::new(
+            &system,
+            &f.lock,
+            Some(Box::new(|| {
+                f.start(role);
+            })),
+            false,
+        );
+
+        let mut plan = f.plan(holder, &probe, true);
+        plan.hold_limit = Some(2);
+        let outcome = plan.run();
+        match role {
+            Role::Script | Role::DisguisedScript => {
+                let Err(e) = outcome else {
+                    panic!("{role:?}: {outcome:?}")
+                };
+                assert!(
+                    e.contains("rebuild or activation processes"),
+                    "{role:?}: {e}"
+                );
+                assert_eq!(
+                    probe.held_checks.get(),
+                    2,
+                    "{role:?}: held through every check"
+                );
+            }
+            Role::ScriptHoldingLock | Role::Tail | Role::TailHoldingLock => {
+                assert!(
+                    matches!(outcome, Ok(Outcome::Recovered { .. })),
+                    "{role:?}: {outcome:?}"
+                );
+            }
+        }
+    }
 }
 
 #[test]
 fn a_rebuild_that_opens_the_path_after_the_swap_waits_on_the_successor_and_gets_it() {
-    let mut f = Fixture::new();
+    let f = Fixture::new();
     let holder = f.holder();
     let system = System { privileged: false };
-    let lock = f.lock.clone();
-    let mut client = Command::new("/bin/bash");
-    client
-        .arg("-c")
-        .arg(r#"exec 9>>"$LK"; /usr/bin/lockf -s 9 && exec /bin/sleep 30"#)
-        .env("LK", &lock);
-    let started = std::cell::RefCell::new(None);
-    let evidence = OnSwap {
-        inner: &system,
-        action: std::cell::RefCell::new(Some(Box::new(|| {
-            let child = client.spawn().unwrap();
-            let pid = child.id() as i32;
-            *started.borrow_mut() = Some(child);
-            wait_until(|| system.openers(&lock).unwrap().iter().any(|o| o.pid == pid));
-        }))),
-    };
+    // Its command line names a rebuild.sh, so only its hold on the new path
+    // makes it acceptable.
+    let script = f.dir.join("rebuild.sh");
+    let waiter = std::cell::Cell::new(0);
+    let probe = Probe::new(
+        &system,
+        &f.lock,
+        Some(Box::new(|| {
+            let pid = f.bash(
+                r#"exec 9>>"$LK"; /usr/bin/lockf -s -t 30 9 && exec /bin/sleep 30"#,
+                &[script.as_path()],
+            );
+            waiter.set(pid);
+            wait_until(|| {
+                system
+                    .openers(&f.lock)
+                    .unwrap()
+                    .iter()
+                    .any(|o| o.pid == pid)
+            });
+        })),
+        false,
+    );
 
-    let outcome = f.plan(holder, &evidence, true).run();
-    drop(evidence);
-    let child = started
-        .into_inner()
-        .expect("the client started during the swap");
-    let waiter = child.id() as i32;
-    f.children.push(child);
+    let outcome = f.plan(holder, &probe, true).run();
     assert!(
         matches!(outcome, Ok(Outcome::Recovered { .. })),
         "{outcome:?}"
     );
-    // After the release the waiting client acquires the new lock.
-    wait_until(|| !lock_is_free(&f.lock));
-    assert_eq!(
-        system.openers(&f.lock).unwrap(),
-        vec![Opener {
-            pid: waiter,
-            fd: "9".into()
-        }]
-    );
+    assert!(probe.held_checks.get() >= 1);
+    // After the release the waiting client acquires the new lock and is its
+    // only holder (its lockf child exits once it has the lock).
+    let waiter = waiter.get();
+    wait_until(|| {
+        system.openers(&f.lock).unwrap()
+            == vec![Opener {
+                pid: waiter,
+                fd: "9".into(),
+            }]
+    });
+    assert!(!lock_is_free(&f.lock));
 }
 
 #[test]
 fn the_holder_exiting_after_the_swap_still_recovers() {
-    let mut f = Fixture::new();
+    let f = Fixture::new();
     let holder = f.holder();
-    let mut holder_child = f.children.remove(0);
     let system = System { privileged: false };
-    let evidence = OnSwap {
-        inner: &system,
-        action: std::cell::RefCell::new(Some(Box::new(move || {
-            // The test's own process, by its recorded handle.
-            holder_child.kill().unwrap();
-            holder_child.wait().unwrap();
-        }))),
-    };
+    let probe = Probe::new(&system, &f.lock, Some(Box::new(|| f.stop(holder))), false);
 
-    let outcome = f.plan(holder, &evidence, true).run();
+    let outcome = f.plan(holder, &probe, true).run();
     let Ok(Outcome::Recovered { stale }) = outcome else {
         panic!("{outcome:?}")
     };

@@ -66,11 +66,16 @@ instead of logging out.
 
 Threads, projects and settings live in `~/.t3/userdata` (`statev2.sqlite`),
 so every server on this home, the app's or the service's, shows the same
-ones. There is no setting for resuming a provider session after a restart:
-each provider runtime decides it (`canResumeAfterRestart`,
-`supportsNativeResume` in the 0.1.15 bundle); which providers do was not
-checked one by one. A turn that is running when the server stops is
-stopped, not resumed. `autoResumeLimitedThreads`, set by the machine policy
+ones. **Settings → Continue threads after restarts**
+(`continueThreadsAfterServerUpdate`, default true in 0.1.15, upstream
+`apps/server/src/orchestration-v2/RestartContinuation.ts`) continues eligible
+threads that a restart cut short. It is best effort: whether a provider
+session resumes is up to its runtime (`canResumeAfterRestart`,
+`supportsNativeResume`), not checked provider by provider, and it is no
+reason to stop a server under active work. On this host
+`~/.t3/userdata/settings.json` has no value for it and the machine policy
+does not set it, so the default, on, applies (2026-12-12).
+`autoResumeLimitedThreads`, set by the machine policy
 (`modules/darwin/t3code.nix`), is about usage limits, not restarts.
 
 ## The `t3` commands on this Mac
@@ -121,23 +126,26 @@ from launchd, outside T3's process tree:
    `~/.t3/userdata/desktop-settings.json` to its state directory, writes
    `localEnvironmentEnabled: false` atomically, and runs
    `~/.t3/bin/t3 service install`.
-4. It checks the service for up to 5 minutes: `serviceManaged: true` and the
-   same port in `server-runtime.json`, the same environment ID, launchd job
-   `gui/<uid>/com.t3tools.t3code.service` running with the server in its
-   process tree, only loopback listeners in that tree, no other listener on
-   the port, `t3 connect status` reachable, and every project's threads
-   listed through the service. Then it opens T3 Code, which starts as a
-   client, and checks the service again 30 seconds later.
-5. **Completed** when those pass. For 15 minutes more it looks for the
-   desktop attaching: a saved environment with this environment ID, or a
-   connected desktop session. The result is recorded, not acted on: a
-   desktop that has not attached yet is a client to connect in its
-   Connections settings, not a reason to undo the service.
+4. It checks the service for up to 5 minutes: `serviceManaged: true` in
+   `server-runtime.json`, the environment ID recorded at arming, launchd job
+   `gui/<uid>/com.t3tools.t3code.service` running with `KeepAlive` true and
+   the server in its process tree, only loopback listeners in that tree, no
+   other listener on the server's port, `t3 connect status` reachable, and
+   every project's threads listed through the service. Then it opens
+   T3 Code, which starts as a client, and after 30 seconds checks again for
+   up to 2 minutes.
+5. **Completed** when those pass. Every 30 seconds for 15 minutes more it
+   looks for the desktop attaching: a saved environment with this
+   environment ID, or a connected desktop session. The result is recorded,
+   not acted on: a desktop that has not attached yet is a client to connect
+   in its Connections settings, not a reason to undo the service.
 
-Any failure after a change rolls back: `t3 service uninstall`, quit the
-client app, remove `localEnvironmentEnabled`, open T3 Code, and wait for it
-to host the same environment ID again (**rolled_back**, or
-**rollback_failed** with the reason). If nothing is quiet within
+Any failure after a change rolls back: `t3 service uninstall`, then the
+plist and the launchd job must be gone; quit the client app (if it does not
+quit, it waits up to 24 hours for a manual quit), remove
+`localEnvironmentEnabled`, open T3 Code, and wait for it to host the same
+environment ID again (**rolled_back**, or **rollback_failed** with the
+reason). If nothing is quiet within
 `maxWaitHours`, it ends **expired** with nothing changed. Once it has ended
 it is inert, including at later logins; remove `serviceHandoff` from
 `local.nix` afterwards. A new `id` arms it again.

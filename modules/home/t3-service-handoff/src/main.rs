@@ -293,6 +293,17 @@ fn open_desktop(cfg: &Cfg) -> Result<(), String> {
     .map(|_| ())
 }
 
+/// The service's plist is removed and launchd no longer has the job.
+fn service_gone(cfg: &Cfg) -> bool {
+    !cfg.service_plist().exists()
+        && run(
+            "/bin/launchctl",
+            &["print", &format!("gui/{}/{SERVICE_LABEL}", uid())],
+            Duration::from_secs(10),
+        )
+        .is_ok_and(|(ok, _, _)| !ok)
+}
+
 fn uid() -> String {
     run_ok("/usr/bin/id", &["-u"], Duration::from_secs(5))
         .map(|s| s.trim().to_string())
@@ -354,7 +365,7 @@ fn is_loopback(addr: &str) -> bool {
 }
 
 /// The service checks. Ok carries the evidence lines; Err the first failure.
-fn verify_service(cfg: &Cfg, env_id: &str, port: Option<u64>) -> Result<Vec<String>, String> {
+fn verify_service(cfg: &Cfg, env_id: &str) -> Result<Vec<String>, String> {
     let mut ev = Vec::new();
     let rt = live_owner(cfg).ok_or("no live server owns the T3 home")?;
     if rt["serviceManaged"] != json!(true) {
@@ -364,12 +375,6 @@ fn verify_service(cfg: &Cfg, env_id: &str, port: Option<u64>) -> Result<Vec<Stri
         ));
     }
     let pid = rt["pid"].as_u64().unwrap_or(0);
-    if port.is_some() && rt["port"].as_u64() != port {
-        return Err(format!(
-            "server port {} differs from {:?}",
-            rt["port"], port
-        ));
-    }
     ev.push(format!(
         "server pid {pid} serviceManaged=true port={} version={}",
         rt["port"], rt["serverVersion"]
@@ -408,6 +413,12 @@ fn verify_service(cfg: &Cfg, env_id: &str, port: Option<u64>) -> Result<Vec<Stri
         Duration::from_secs(5),
     )
     .unwrap_or_default();
+    if keepalive.trim() != "true" {
+        return Err(format!(
+            "service KeepAlive is {:?}, not true",
+            keepalive.trim()
+        ));
+    }
     let tree = process_tree(job_pid);
     if !tree.contains(&pid) {
         return Err(format!(
@@ -539,7 +550,10 @@ impl Handoff {
                     free = 0;
                     match busy_threads(&self.cfg) {
                         Ok(b) if b.is_empty() => quiet += 1,
-                        Ok(b) => {
+                        Ok(mut b) => {
+                            // Threads list newest first; sort so an unchanged
+                            // set is not logged again.
+                            b.sort();
                             if quiet > 0 || self.st["lastBusy"] != json!(b) {
                                 log(&format!("busy: {}", b.join(", ")));
                             }
@@ -639,22 +653,30 @@ impl Handoff {
         self.finish_switch(desktop_toggled)
     }
 
-    fn finish_switch(&mut self, desktop_running_already: bool) {
-        let (env, port) = (self.env_id(), self.st["port"].as_u64());
+    /// Retries the service checks for up to `secs`, logging each new failure.
+    fn verify_until(&self, env: &str, secs: u64) -> Result<Vec<String>, String> {
         let mut last = String::new();
         let start = Instant::now();
-        let evidence = loop {
-            match verify_service(&self.cfg, &env, port) {
-                Ok(ev) => break ev,
-                Err(e) if start.elapsed() < Duration::from_secs(300) => {
+        loop {
+            match verify_service(&self.cfg, env) {
+                Ok(ev) => return Ok(ev),
+                Err(e) if start.elapsed() < Duration::from_secs(secs) => {
                     if e != last {
                         log(&format!("waiting for service: {e}"));
                         last = e;
                     }
                     sleep(Duration::from_secs(5));
                 }
-                Err(e) => return self.rollback(&format!("service checks failed: {e}")),
+                Err(e) => return Err(e),
             }
+        }
+    }
+
+    fn finish_switch(&mut self, desktop_running_already: bool) {
+        let env = self.env_id();
+        let evidence = match self.verify_until(&env, 300) {
+            Ok(ev) => ev,
+            Err(e) => return self.rollback(&format!("service checks failed: {e}")),
         };
         for line in &evidence {
             log(&format!("check: {line}"));
@@ -676,7 +698,7 @@ impl Handoff {
         if !desktop_running(&self.cfg) {
             return self.rollback("the desktop exited after opening");
         }
-        if let Err(e) = verify_service(&self.cfg, &env, port) {
+        if let Err(e) = self.verify_until(&env, 120) {
             return self.rollback(&format!(
                 "service checks failed after the desktop opened: {e}"
             ));
@@ -686,12 +708,14 @@ impl Handoff {
             "completed",
             "service owns the T3 home; desktop reopened as a client",
         );
-        let cfg = &self.cfg;
         let mut seen = None;
-        wait_for(900, || {
-            seen = attachment(cfg, &env, opened_at);
-            seen.is_some()
-        });
+        for _ in 0..30 {
+            seen = attachment(&self.cfg, &env, opened_at);
+            if seen.is_some() {
+                break;
+            }
+            sleep(Duration::from_secs(30));
+        }
         let note = seen.unwrap_or_else(|| "not observed within 15 minutes".into());
         log(&format!("desktop attachment: {note}"));
         self.set("desktopAttachment", json!(note));
@@ -707,6 +731,12 @@ impl Handoff {
                 Err(e) => log(&format!("service uninstall: {e}")),
             }
         }
+        if !wait_for(60, || service_gone(cfg)) {
+            return self.phase(
+                "rollback_failed",
+                &format!("{reason}; the service is still installed ({SERVICE_LABEL})"),
+            );
+        }
         if !wait_for(120, || {
             live_owner(cfg).is_none_or(|rt| rt["serviceManaged"] != json!(true))
         }) {
@@ -720,10 +750,15 @@ impl Handoff {
             // setting is read at its next start.
             let _ = request_desktop_quit(cfg);
             if !wait_for(120, || !desktop_running(cfg)) {
-                return self.phase(
-                    "rollback_failed",
-                    &format!("{reason}; the client desktop did not quit, setting not restored"),
-                );
+                // Still rolling_back (a restart resumes here): the setting can
+                // only change while the app is quit, so wait for a manual quit.
+                log("the client desktop did not quit; waiting up to 24 h for it to be quit");
+                if !wait_for(86_400, || !desktop_running(cfg)) {
+                    return self.phase(
+                        "rollback_failed",
+                        &format!("{reason}; the client desktop was not quit, setting not restored"),
+                    );
+                }
             }
         }
         let path = cfg.settings_path();

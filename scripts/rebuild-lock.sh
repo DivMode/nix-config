@@ -4,10 +4,12 @@
 # nix-config rebuild lock, so two sessions cannot interleave a checkout's
 # changes, its build and its activation (#345).
 #
-# The lock is held on descriptor 9 of the sourcing script, which every child
-# inherits (nix, sudo, darwin-rebuild): it stays held until the last of them
-# exits, so signalling the script cannot release it while activation still
-# runs. lockf's fd form (lockf(1)) takes it without a wrapping process. The
+# The lock is held on descriptor 9 of the sourcing script, which its children
+# inherit (nix, the Connect and check helpers): it stays held until the last of
+# them exits. sudo is the exception: rebuild.sh closes the descriptor for it,
+# and activation holds a root-side lock of its own instead, so a sudo
+# front-end that outlives its command cannot hold this lock (#423). lockf's fd
+# form (lockf(1)) takes it without a wrapping process. The
 # lock is per user, because the build runs unprivileged and every agent
 # session runs as the owner. NIX_CONFIG_REBUILD_LOCKED tells a rebuild.sh that
 # nixup starts that it already holds the inherited lock.

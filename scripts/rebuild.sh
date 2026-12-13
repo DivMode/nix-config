@@ -117,10 +117,23 @@ if [[ -n "$changes" || "$(git rev-parse HEAD)" != "$revision" ]]; then
   echo "Checkout changed during build. Commit, push with git push -u origin <branch>, then rerun ./scripts/rebuild.sh." >&2
   exit 1
 fi
+# Activation holds a root-side lock of its own, and sudo is not handed the
+# rebuild lock (9>&-). sudo already closes descriptor 9 in darwin-rebuild, so
+# passing it made the sudo front-end the only holder, and a front-end that
+# outlived its command kept every later rebuild waiting (#423). The root shell
+# below holds the activation lock until darwin-rebuild exits: it defers HUP,
+# INT and TERM (which sudo relays to it) rather than dying, and darwin-rebuild
+# does not inherit the descriptor. So a rebuild.sh killed mid-activation
+# releases the rebuild lock, and the next one builds, then waits here.
+activate_locked='exec 9>>/var/run/nix-config-activation.lock || exit
+/usr/bin/lockf -s -t 0 9 || { printf "==> Waiting for another nix-config activation to finish\n" >&2; /usr/bin/lockf -s 9 || exit; }
+trap : HUP INT TERM
+"$@" 9>&-'
 /usr/bin/sudo -A \
   --preserve-env=NIX_CONFIG_LOCAL,NIX_CONFIG_REVISION,SUDO_ASKPASS \
+  /bin/sh -c "$activate_locked" sh \
   /run/current-system/sw/bin/darwin-rebuild switch --impure \
-  --flake "path:${switchSource}#${host}"
+  --flake "path:${switchSource}#${host}" 9>&-
 
 # ── Keep the 1Password copy of local.nix current, through Connect ───────────
 # The host's local.nix (Connect host, item IDs, AWS profiles: everything a new

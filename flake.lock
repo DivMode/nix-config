@@ -439,6 +439,23 @@
         "type": "github"
       }
     },
+    "pstack-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796349621,
+        "narHash": "sha256-6wOkJsopuLqWx6L+3lY41EQVU7k956MBTOnxwnrr1kg=",
+        "owner": "cursor",
+        "repo": "plugins",
+        "rev": "aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb",
+        "type": "github"
+      },
+      "original": {
+        "owner": "cursor",
+        "repo": "plugins",
+        "rev": "aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb",
+        "type": "github"
+      }
+    },
     "root": {
       "inputs": {
         "alchemy-src": "alchemy-src",
@@ -460,9 +477,11 @@
         "nix-darwin": "nix-darwin",
         "nix-homebrew": "nix-homebrew",
         "nixpkgs": "nixpkgs_3",
+        "pstack-src": "pstack-src",
         "swift-concurrency-skill": "swift-concurrency-skill",
         "swift-testing-skill": "swift-testing-skill",
-        "swiftui-skill": "swiftui-skill"
+        "swiftui-skill": "swiftui-skill",
+        "t3-pstack-src": "t3-pstack-src"
       }
     },
     "rust-overlay": {
@@ -546,6 +565,23 @@
       "original": {
         "owner": "nix-systems",
         "repo": "default",
+        "type": "github"
+      }
+    },
+    "t3-pstack-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797083602,
+        "narHash": "sha256-Xm80rWb9e/C8wPxwCLqUgrAZn5Eraa8P1nrengD4W8M=",
+        "owner": "pmwoz",
+        "repo": "t3-pstack",
+        "rev": "37c1318593204a8fbb2db0c62cae83a7a16e5326",
+        "type": "github"
+      },
+      "original": {
+        "owner": "pmwoz",
+        "repo": "t3-pstack",
+        "rev": "37c1318593204a8fbb2db0c62cae83a7a16e5326",
         "type": "github"
       }
     },

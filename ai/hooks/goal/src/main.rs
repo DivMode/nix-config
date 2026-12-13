@@ -25,7 +25,12 @@
 //!                      when this session has an armed, unexpired goal under
 //!                      its continuation cap, nothing is scheduled to wake the
 //!                      session, and the new count was saved first.
-//!   arm [--hours N]    Arm this session's goal; the condition is read on stdin.
+//!   arm [--once] [--hours N]  Read the condition on stdin. An active goal
+//!                      always refuses replacement (exit 3). An ended goal
+//!                      leaves a tombstone (event and time only), which also
+//!                      refuses the automatic `--once`; the owner's plain arm
+//!                      may start a new goal after one ends. Every change to
+//!                      a goal file holds one lock, so nothing resurrects one.
 //!   status             Show this session's goal.
 //!   met EVIDENCE       The condition holds: record the evidence, disarm.
 //!   clear REASON       Disarm without meeting it (owner's cancel, dead end).
@@ -36,12 +41,12 @@
 mod policy;
 
 use serde_json::{json, Value};
-use std::fs::{self, DirBuilder, OpenOptions};
+use std::fs::{self, DirBuilder, File, OpenOptions, TryLockError};
 use std::io::{Read, Write};
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::exit;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const DEFAULT_HOURS: f64 = 24.0;
 const MAX_HOURS: f64 = 24.0 * 7.0;
@@ -53,11 +58,43 @@ const MAX_CONDITION: usize = 4000;
 /// PIPE_BUF is 512 bytes), so the whole JSON line must stay under it.
 const MAX_OUTPUT: usize = 500;
 
+/// How long the hook waits for another goal command to finish before it lets
+/// the session stop uncounted; and how long the CLI waits before giving up.
+const HOOK_LOCK_WAIT: Duration = Duration::from_secs(2);
+const CLI_LOCK_WAIT: Duration = Duration::from_secs(5);
+
 struct Goal {
     condition: String,
     armed: f64,
     deadline: f64,
     continuations: i64,
+}
+
+/// What a session's goal file holds. An ended goal leaves only a tombstone,
+/// `{"ended": {"event", "at"}}`: no condition and no evidence, and no top-level
+/// `condition`, so a Stop hook from before tombstones (still running in a
+/// session that started before activation) reads it as no goal at all.
+enum Record {
+    Absent,
+    Active(Goal),
+    Ended { event: String, at: f64 },
+    Unreadable,
+}
+
+impl Record {
+    fn status(&self, session: &str) -> String {
+        match self {
+            Record::Absent => format!("No goal armed for session {session}."),
+            Record::Unreadable => format!("The goal record for session {session} cannot be read."),
+            Record::Ended { event, at } => format!("Goal for session {session} ended ({event} at {}).", utc(*at)),
+            Record::Active(goal) => format!(
+                "Goal for session {session}, until {}, {}/{MAX_CONTINUATIONS} forced continuations used:\n{}",
+                utc(goal.deadline),
+                goal.continuations,
+                goal.condition
+            ),
+        }
+    }
 }
 
 fn now() -> f64 {
@@ -99,8 +136,7 @@ fn goal_path(directory: &Path, session: &str) -> Option<PathBuf> {
     valid_session(session).then(|| directory.join(format!("{session}.json")))
 }
 
-fn read_goal(path: &Path) -> Option<Goal> {
-    let value: Value = serde_json::from_str(&fs::read_to_string(path).ok()?).ok()?;
+fn parse_goal(value: &Value) -> Option<Goal> {
     let condition = value.get("condition")?.as_str()?.to_string();
     if condition.trim().is_empty() {
         return None;
@@ -113,14 +149,64 @@ fn read_goal(path: &Path) -> Option<Goal> {
     })
 }
 
+fn read_record(path: &Path) -> Record {
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Record::Absent,
+        Err(_) => return Record::Unreadable,
+    };
+    let Ok(value) = serde_json::from_str::<Value>(&text) else {
+        return Record::Unreadable;
+    };
+    if let Some(end) = value.get("ended") {
+        return match (end.get("event").and_then(Value::as_str), end.get("at").and_then(Value::as_f64)) {
+            (Some(event), Some(at)) => Record::Ended { event: event.to_string(), at },
+            _ => Record::Unreadable,
+        };
+    }
+    parse_goal(&value).map_or(Record::Unreadable, Record::Active)
+}
+
+/// The armed goal the hook enforces, or None for anything else.
+fn read_goal(path: &Path) -> Option<Goal> {
+    match read_record(path) {
+        Record::Active(goal) => Some(goal),
+        _ => None,
+    }
+}
+
+/// Every change to a goal file happens while holding this lock, after any
+/// stdin is read: arm's check and write, met and clear, and the hook's
+/// continuation count and expiry. Without it a hook that read the goal before
+/// a `clear` could write the count back and resurrect it. A lock file rather
+/// than the directory itself, so the same flock works on every platform. None
+/// when it is not free within `wait`.
+fn lock(directory: &Path, wait: Duration) -> Option<File> {
+    DirBuilder::new().recursive(true).mode(0o700).create(directory).ok()?;
+    let file = OpenOptions::new().create(true).append(true).mode(0o600).open(directory.join(".lock")).ok()?;
+    let start = Instant::now();
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Some(file),
+            Err(TryLockError::WouldBlock) if start.elapsed() < wait => std::thread::sleep(Duration::from_millis(20)),
+            Err(_) => return None,
+        }
+    }
+}
+
 fn write_atomically(path: &Path, goal: &Goal) -> std::io::Result<()> {
+    write_json(
+        path,
+        &json!({
+            "condition": goal.condition, "armed": goal.armed,
+            "deadline": goal.deadline, "continuations": goal.continuations,
+        }),
+    )
+}
+
+fn write_json(path: &Path, body: &Value) -> std::io::Result<()> {
     let directory = path.parent().expect("goal path has a parent");
-    DirBuilder::new().recursive(true).mode(0o700).create(directory)?;
     let temporary = directory.join(format!(".goal-{}-{}", std::process::id(), now().to_bits()));
-    let body = json!({
-        "condition": goal.condition, "armed": goal.armed,
-        "deadline": goal.deadline, "continuations": goal.continuations,
-    });
     let result = (|| {
         let mut file = OpenOptions::new().write(true).create_new(true).open(&temporary)?;
         file.write_all(body.to_string().as_bytes())?;
@@ -131,6 +217,11 @@ fn write_atomically(path: &Path, goal: &Goal) -> std::io::Result<()> {
         let _ = fs::remove_file(&temporary);
     }
     result
+}
+
+/// Replace the goal with its tombstone.
+fn end_goal(path: &Path, event: &str) -> std::io::Result<()> {
+    write_json(path, &json!({"ended": {"event": event, "at": now()}}))
 }
 
 fn log(directory: &Path, session: &str, event: &str, detail: Value) {
@@ -315,11 +406,17 @@ fn goal_line(event: &Value) -> Option<String> {
     let directory = state_directory()?;
     let session = event.get("session_id")?.as_str()?;
     let path = goal_path(&directory, session)?;
+    // Sessions without a goal never touch the lock.
+    read_goal(&path)?;
+    // Another goal command holds the lock: let the session stop uncounted
+    // rather than outwait the client's hook timeout. Read again under it, so a
+    // goal met or cleared meanwhile is never written back.
+    let _lock = lock(&directory, HOOK_LOCK_WAIT)?;
     let goal = read_goal(&path)?;
     let expired = now() >= goal.deadline;
     if expired || goal.continuations >= MAX_CONTINUATIONS {
-        fs::remove_file(&path).ok()?;
         let event = if expired { "expired" } else { "capped" };
+        end_goal(&path, event).ok()?;
         log(&directory, session, event, json!({"continuations": goal.continuations}));
         return None;
     }
@@ -342,6 +439,43 @@ fn fail(message: &str) -> ! {
     exit(1)
 }
 
+/// Under the lock: return to arm, or refuse with exit 3. An active goal is
+/// never replaced. `--once` (automatic arming) also refuses an ended or
+/// unreadable record, so a resumed session never re-arms a goal that expired,
+/// hit its cap, or was met or cleared. The owner's plain `arm` may start a new
+/// goal after one ended, and may overwrite a record nothing can read, which
+/// the hook already treats as no goal.
+fn check_arm(directory: &Path, session: &str, path: &Path, once: bool) {
+    let record = read_record(path);
+    match &record {
+        Record::Absent => return,
+        Record::Ended { .. } | Record::Unreadable if !once => return,
+        Record::Active(_) => {
+            eprintln!("{}", record.status(session));
+            eprintln!("If the owner asked to replace it, run `claude-goal clear REASON` first.");
+        }
+        _ => eprintln!("{}\n--once never arms a session that already had a goal.", record.status(session)),
+    }
+    log(directory, session, "refused", json!({}));
+    exit(3)
+}
+
+/// Under the lock: end an active goal whose deadline has passed, exactly as
+/// the Stop hook would. A session can idle past its deadline with no Stop in
+/// between, and the owner's next goal must not be refused by a dead one.
+fn expire_if_due(directory: &Path, session: &str, path: &Path) {
+    if let Some(goal) = read_goal(path).filter(|goal| now() >= goal.deadline) {
+        if end_goal(path, "expired").is_ok() {
+            log(directory, session, "expired", json!({"continuations": goal.continuations}));
+        }
+    }
+}
+
+fn locked(directory: &Path) -> File {
+    lock(directory, CLI_LOCK_WAIT)
+        .unwrap_or_else(|| fail("the goal state is locked by another claude-goal command; try again"))
+}
+
 fn cli(arguments: &[String]) {
     let directory = state_directory().unwrap_or_else(|| fail("no state directory (HOME unset)"));
     let session = std::env::var("CLAUDE_CODE_SESSION_ID").unwrap_or_default();
@@ -350,48 +484,64 @@ fn cli(arguments: &[String]) {
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
     match arguments.as_slice() {
         ["arm", rest @ ..] => {
-            let hours = match rest {
-                [] => DEFAULT_HOURS,
-                ["--hours", value] => value
+            let (once, hours) = match rest {
+                [] => (false, None),
+                ["--once"] => (true, None),
+                ["--hours", value] => (false, Some(value)),
+                ["--once", "--hours", value] | ["--hours", value, "--once"] => (true, Some(value)),
+                _ => fail("usage: claude-goal arm [--once] [--hours N] < condition"),
+            };
+            let hours = match hours {
+                None => DEFAULT_HOURS,
+                Some(value) => value
                     .parse::<f64>()
                     .ok()
                     .filter(|h| *h > 0.0 && *h <= MAX_HOURS)
                     .unwrap_or_else(|| fail(&format!("--hours must be above 0 and at most {MAX_HOURS}"))),
-                _ => fail("usage: claude-goal arm [--hours N] < condition"),
             };
+            // Read stdin before taking the lock, so a slow writer never holds it.
             let mut condition = String::new();
             let _ = std::io::stdin().read_to_string(&mut condition);
             let condition = condition.trim().to_string();
+            let lock = locked(&directory);
+            expire_if_due(&directory, &session, &path);
+            check_arm(&directory, &session, &path, once);
             if condition.is_empty() || condition.chars().count() > MAX_CONDITION {
                 fail(&format!("the condition (on stdin) must be 1-{MAX_CONDITION} characters"));
             }
-            let goal = Goal { condition, armed: now(), deadline: now() + hours * 3600.0, continuations: 0 };
+            let armed = now();
+            let goal = Goal { condition, armed, deadline: armed + hours * 3600.0, continuations: 0 };
             write_atomically(&path, &goal).unwrap_or_else(|e| fail(&format!("cannot save the goal: {e}")));
-            log(&directory, &session, "armed", json!({"hours": hours}));
+            log(&directory, &session, "armed", json!({"hours": hours, "once": once}));
+            drop(lock);
             println!(
                 "Goal armed for session {session} until {} (at most {MAX_CONTINUATIONS} forced continuations):\n{}",
                 utc(goal.deadline),
                 goal.condition
             );
         }
-        [] | ["status"] => match path.is_file().then(|| read_goal(&path)).flatten() {
-            None => println!("No goal armed for session {session}."),
-            Some(goal) => println!(
-                "Goal for session {session}, until {}, {}/{MAX_CONTINUATIONS} forced continuations used:\n{}",
-                utc(goal.deadline),
-                goal.continuations,
-                goal.condition
-            ),
-        },
-        [command @ ("met" | "clear"), note] if !note.trim().is_empty() => {
-            if !path.is_file() {
-                fail(&format!("no goal armed for session {session}"));
+        [] | ["status"] => {
+            // Only a session with a goal takes the lock; a busy lock still
+            // reports, without reconciling.
+            if read_goal(&path).is_some() {
+                if let Some(_lock) = lock(&directory, CLI_LOCK_WAIT) {
+                    expire_if_due(&directory, &session, &path);
+                }
             }
-            fs::remove_file(&path).unwrap_or_else(|e| fail(&format!("cannot disarm: {e}")));
-            log(&directory, &session, command, json!({"note": note.trim()}));
+            println!("{}", read_record(&path).status(&session));
+        }
+        [command @ ("met" | "clear"), note] if !note.trim().is_empty() => {
+            let lock = locked(&directory);
+            expire_if_due(&directory, &session, &path);
+            read_goal(&path).unwrap_or_else(|| fail(&format!("no goal armed for session {session}")));
+            end_goal(&path, command).unwrap_or_else(|e| fail(&format!("cannot disarm: {e}")));
+            // The note (evidence or reason) goes to the session only: neither
+            // the tombstone nor the log keeps it.
+            log(&directory, &session, command, json!({}));
+            drop(lock);
             println!("Goal {}: {}", if *command == "met" { "met" } else { "cleared" }, note.trim());
         }
-        _ => fail("usage: claude-goal [status | arm [--hours N] < condition | met EVIDENCE | clear REASON]"),
+        _ => fail("usage: claude-goal [status | arm [--once] [--hours N] < condition | met EVIDENCE | clear REASON]"),
     }
 }
 

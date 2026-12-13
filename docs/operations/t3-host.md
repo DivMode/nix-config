@@ -66,11 +66,16 @@ instead of logging out.
 
 Threads, projects and settings live in `~/.t3/userdata` (`statev2.sqlite`),
 so every server on this home, the app's or the service's, shows the same
-ones. There is no setting for resuming a provider session after a restart:
-each provider runtime decides it (`canResumeAfterRestart`,
-`supportsNativeResume` in the 0.1.15 bundle); which providers do was not
-checked one by one. A turn that is running when the server stops is
-stopped, not resumed. `autoResumeLimitedThreads`, set by the machine policy
+ones. **Settings → Continue threads after restarts**
+(`continueThreadsAfterServerUpdate`, default true in 0.1.15, upstream
+`apps/server/src/orchestration-v2/RestartContinuation.ts`) continues eligible
+threads that a restart cut short. It is best effort: whether a provider
+session resumes is up to its runtime (`canResumeAfterRestart`,
+`supportsNativeResume`), not checked provider by provider, and it is no
+reason to stop a server under active work. On this host
+`~/.t3/userdata/settings.json` has no value for it and the machine policy
+does not set it, so the default, on, applies (2026-12-12).
+`autoResumeLimitedThreads`, set by the machine policy
 (`modules/darwin/t3code.nix`), is about usage limits, not restarts.
 
 ## The `t3` commands on this Mac
@@ -98,7 +103,69 @@ matched `SHA256SUMS` (`df287940…09d64`), printed `t3 v0.1.15` with a
 throwaway `T3CODE_HOME`, and is signed by the same team (`ARK85ZXQ4Z`) as
 the app.
 
-## Cutover to the background service (ready, not live)
+## Cutover to the background service
+
+### Automated handoff
+
+`t3Code.serviceHandoff = { id = "…"; maxWaitHours = 48; }` in `local.nix`
+declares the `t3-service-handoff` launchd agent
+(`modules/home/t3-service-handoff.nix`, Rust source beside it). It runs once,
+from launchd, outside T3's process tree:
+
+1. **Waiting.** Every minute it lists every project's threads through
+   `~/.t3/bin/t3 thread list`. A thread is quiet only when its status is a
+   settled one (idle, completed, interrupted, failed, cancelled,
+   rolled_back) and it has no pending background tasks and no thread wait.
+   Live statuses (queued, preparing, starting, running, waiting), an unknown
+   or missing status, and a project whose list cannot be read all count as
+   busy.
+2. After three quiet checks in a row and one more check right before, it asks
+   T3 Code to quit once with `NSRunningApplication.terminate`, the standard
+   quit request (no signal, no UI scripting). If the app declines, nothing
+   has changed, and the agent waits: quitting T3 Code once by hand, or
+   switching off **Local environment**, starts the switch.
+3. **Switching.** With the app quit and the home free, it copies
+   `~/.t3/userdata/desktop-settings.json` to its state directory, writes
+   `localEnvironmentEnabled: false` atomically, and runs
+   `~/.t3/bin/t3 service install`. A settings file it cannot read as a JSON
+   object is left alone: it reopens T3 Code and ends **blocked**.
+4. It checks the service for up to 5 minutes: `serviceManaged: true` in
+   `server-runtime.json`, the environment ID recorded at arming, launchd job
+   `gui/<uid>/com.t3tools.t3code.service` running with `KeepAlive` true and
+   the server in its process tree, `lsof` showing that tree listening on the
+   server's port and only on loopback (no answer from `lsof` fails the
+   check), no other listener on that port, `t3 connect status` reachable, and
+   every project's threads listed through the service. Then it opens
+   T3 Code, which starts as a client, and after 30 seconds checks again for
+   up to 2 minutes.
+5. **Completed** when those pass. Every 30 seconds for 15 minutes more it
+   looks for the desktop attaching: a desktop session whose last connect is
+   after it opened (its `connected` flag reads false even for the hosting
+   desktop, and a saved-environment record alone can be stale). The result
+   is recorded, not acted on: a desktop that has not attached yet is a client to connect
+   in its Connections settings, not a reason to undo the service.
+
+Any failure after a change rolls back: `t3 service uninstall`, then the
+plist and the launchd job must be gone; quit the client app (if it does not
+quit, it waits up to 24 hours for a manual quit or for Local environment
+to be switched back on, and otherwise resumes at its next start, such as a login), remove
+`localEnvironmentEnabled`, open T3 Code, and wait for it to host the same
+environment ID again (**rolled_back**, or **rollback_failed** with the
+reason). If nothing is quiet within
+`maxWaitHours`, it ends **expired** with nothing changed. Once it has ended
+it is inert, including at later logins; remove `serviceHandoff` from
+`local.nix` afterwards. A new `id` arms it again.
+
+Status, with no tokens in either:
+
+- `~/Library/Logs/t3-service-handoff.log`, one line per step.
+- `~/Library/Application Support/t3-service-handoff/<id>/state.json`: the
+  phase, detail, check results and attachment note, plus the settings backup
+  beside it.
+- `t3-service-handoff-check` prints the read-only preflight and the busy
+  threads now.
+
+### By hand
 
 No part of this can run without stopping the server that holds `~/.t3`, so
 it stops every running agent turn, including the session that runs it from
@@ -176,7 +243,7 @@ with `t3 update` from outside T3. `~/.t3/bin/t3`, which BareDeck and `t3` on
 PATH run, keeps following the app, so its version can differ from the
 server's; whether that matters for any command was not tested.
 
-### Rollback
+### Rollback by hand
 
 In Ghostty or Terminal:
 

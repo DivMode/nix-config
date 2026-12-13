@@ -140,6 +140,14 @@
   # Omit for false.
   t3Code.startAtLogin = false;
 
+  # One-shot move of ~/.t3 from the desktop app's server to T3's background
+  # service (modules/home/t3-service-handoff.nix, docs/operations/t3-host.md).
+  # It waits for a moment when no thread is live, at most maxWaitHours, then
+  # quits the app, installs the service and reopens the app as a client, or
+  # rolls back. A new `id` arms it again. Omit (null) to leave it off.
+  t3Code.serviceHandoff = null;
+  # t3Code.serviceHandoff = { id = "2026-01-01"; maxWaitHours = 48; };
+
   # Recurring commands run by launchd from a dedicated, job-owned worktree kept
   # at origin/<branch> (modules/home/scheduled-commands.nix). Empty disables
   # it. Each job logs to ~/Library/Logs/scheduled-<job>.log.

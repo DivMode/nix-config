@@ -22,6 +22,19 @@ if [[ "${NIX_CONFIG_REBUILD_LOCKED:-}" != 1 ]]; then
     printf '==> Waiting for another nix-config rebuild to finish\n' >&2
     /usr/bin/lockf -s 9
   fi
+  # An activation outlives a rebuild that was killed during it, holding only
+  # its root-side lock (rebuild.sh). Wait it out before anything reads the
+  # live system, so every check after this sees the generation it leaves.
+  # Read-only: the file is root's, and flock needs no write access.
+  activation_lock_file=/var/run/nix-config-activation.lock
+  if [[ -e "$activation_lock_file" ]]; then
+    exec 8<"$activation_lock_file"
+    if ! /usr/bin/lockf -s -t 0 8; then
+      printf '==> Waiting for a nix-config activation still running from an interrupted rebuild\n' >&2
+      /usr/bin/lockf -s 8
+    fi
+    exec 8<&-
+  fi
   export NIX_CONFIG_REBUILD_LOCKED=1
 fi
 

@@ -81,9 +81,10 @@ echo "==> Building $host"
 nix build --no-link --impure "path:$switchSource#darwinConfigurations.${host}.system"
 
 echo "==> Activating $host (password dialog will appear)"
-# --preserve-env, NOT an `env` wrapper: sudoers matches the literal command,
-# and the NOPASSWD rule names darwin-rebuild — wrapping in `env` makes sudo
-# see `env` and prompt despite the rule (measured 2026-08-14).
+# --preserve-env, NOT an `env` wrapper: that measurement (2026-08-14) was made
+# when the NOPASSWD rule named darwin-rebuild, and an `env` wrapper made sudo
+# prompt. The rule is ALL now (modules/darwin/sudo.nix), which is what lets
+# the activation-lock shell below run without a prompt.
 #
 # SUDO_ASKPASS is preserved alongside NIX_CONFIG_LOCAL and the revision metadata.
 # That preserves the helper for the first sudo call only.
@@ -124,9 +125,12 @@ fi
 # below holds the activation lock until darwin-rebuild exits: it defers HUP,
 # INT and TERM (which sudo relays to it) rather than dying, and darwin-rebuild
 # does not inherit the descriptor. So a rebuild.sh killed mid-activation
-# releases the rebuild lock, and the next one builds, then waits here.
+# releases the rebuild lock, and the next rebuild waits for the surviving
+# activation in rebuild-lock.sh, before its checks. Finding the lock held here
+# means an activation began after those checks; activating would act on a
+# stale baseline, so this refuses instead of waiting.
 activate_locked='exec 9>>/var/run/nix-config-activation.lock || exit
-/usr/bin/lockf -s -t 0 9 || { printf "==> Waiting for another nix-config activation to finish\n" >&2; /usr/bin/lockf -s 9 || exit; }
+/usr/bin/lockf -s -t 0 9 || { printf "error: another nix-config activation started after this rebuild checked the system; rebuild again\n" >&2; exit 75; }
 trap : HUP INT TERM
 "$@" 9>&-'
 /usr/bin/sudo -A \

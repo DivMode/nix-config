@@ -385,12 +385,27 @@ let
   # and a client that resolves a skill's supporting files relative to a real
   # directory sees a store path instead. Linking the entries individually keeps
   # the tree shaped the way each client expects.
+  #
+  # pstack is the exception: one directory link at `pstack-route`. Codex
+  # 0.177.1 leaves out of its skill list any skill whose SKILL.md is a
+  # symlink, but lists a symlinked skill directory under its frontmatter name
+  # (offline `codex debug prompt-input` probe, 2026-12-12). The new path keeps
+  # Home Manager from meeting the old real `pstack` directory: it retires that
+  # generation's SKILL.md link and its emptied directory on its own, and a
+  # rollback reverses both without a collision. The route needs no supporting
+  # files beside it; it names the pinned tree by absolute path.
   sharedCodexSkills = mapAttrs' (
     name: path:
-    nameValuePair ".codex/skills/${name}" {
-      source = path;
-      recursive = true;
-    }
+    if name == "pstack" then
+      nameValuePair ".codex/skills/pstack-route" {
+        source = path;
+        recursive = false;
+      }
+    else
+      nameValuePair ".codex/skills/${name}" {
+        source = path;
+        recursive = true;
+      }
   ) ai.skills;
 
   # Claude Code's user-scoped settings. This is desired configuration, so it is
@@ -688,7 +703,7 @@ in
       # The two global instruction files must carry the same bytes.
       #
       # `checks.<system>.agent-instructions` proves the DOCUMENT is exactly its
-      # two tracked sources, which is a different claim: it says nothing about
+      # three tracked sources, which is a different claim: it says nothing about
       # what the two consumers below are actually handed. Adding a client-
       # specific preamble to either one passed `nix flake check` and evaluated
       # the whole system cleanly, shipping two different policies to the two
@@ -718,7 +733,7 @@ in
       # The assertion above pins the two consumers TO ONE ANOTHER, which an
       # identical wrong edit to both satisfies: give each of them a shared
       # preamble and they still match, `checks.<system>.agent-instructions`
-      # still proves the rendered document is exactly its two tracked sources,
+      # still proves the rendered document is exactly its three tracked sources,
       # and both clients are handed a policy that is not that document. Nothing
       # tied either consumer to `instructions.text` itself. This does.
       #

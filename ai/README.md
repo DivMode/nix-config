@@ -16,7 +16,7 @@ previous machine's assistant configuration; everything here is restored by
 | `instructions/` | `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.gemini/{AGENTS,GEMINI}.md` (split) |
 | `pstack/` + flake input `pstack-src` | `~/.config/nix-config/ai/pstack/`, upstream pstack's Claude Code tree, read-only, after the contract check |
 | `agents/*/prompt.md` | `~/.claude/agents/<name>.md`, `~/.codex/skills/<name>/SKILL.md` |
-| `skills/` | `~/.claude/skills/<name>/`, `~/.codex/skills/<name>/` |
+| `skills/` | `~/.claude/skills/<name>/`, `~/.codex/skills/<name>/` (pstack: one directory link, `~/.codex/skills/pstack-route`, which Codex lists; it leaves out a symlinked `SKILL.md`) |
 | `claude-skills/` | `~/.claude/skills/<name>/` (Claude Code only) |
 | `hooks/goal.nix` | `claude-goal` on PATH, the session goal's command line (`/pursue`) |
 | `delegation/assignment.md` | `assignment.md` beside each delegation skill |
@@ -123,14 +123,16 @@ model rules and scripts are never installed or run.
 
 Discovery has three layers, each loaded only when needed:
 
-1. `instructions/playbooks.md`, always loaded in Claude Code, Codex and agy.
+1. `instructions/playbooks.md`, always loaded in Claude Code, Codex and agy,
+   with a short trigger near the top of `global.md` so it is read first.
    In order: a delegated child uses its brief's playbook and never routes
    again; the owner's "stop" or "cancel" ends the work, never as a handoff;
    casual, status and read-only turns get no playbook; everything else that is
    real engineering work routes without being asked. Every playbook ranks
    below the owner's rules, the caller's brief and the repository's process,
    and goals arm only on an explicit durable request.
-2. The `pstack` skill (`skills/pstack/SKILL.md`, both clients): the route
+2. The `pstack` skill (`skills/pstack/SKILL.md`, both clients; Codex finds it at
+   `~/.codex/skills/pstack-route/`): the route
    table from a kind of task to one playbook, the list of upstream steps that
    never apply here unless already authorized (external posts, transcripts,
    unrequested logs or audit trails, upstream scripts and setup, unrequested

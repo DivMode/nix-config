@@ -1,9 +1,16 @@
 ---
 name: pstack
-description: Route a real engineering task (a bug or failing test however small, a failure investigation, a hang, performance, a feature, a refactor, a pull request, an eval, a long or unattended run) to the matching playbook from Lauren Tan's pinned pstack, under this Mac's rules. Not for casual chat, status questions or read-only explanations.
+description: Use before the first change on any real engineering task (a bug, failing test or repro however small, a failure investigation, a hang, performance, a feature, a refactor, a pull request, an eval, a long or unattended run), and first of all when the owner says to keep going or not stop until something holds, which arms a goal. Routes to the matching playbook from Lauren Tan's pinned pstack under this Mac's rules. Not for casual chat, status questions or read-only explanations.
 ---
 
 # pstack route
+
+> **"Keep going until X" or "don't stop until X" in the owner's own message** (a
+> direct task, T3 included, any size): before the first change, run Goals
+> below (check, then arm), then read
+> `~/.config/nix-config/ai/pstack/skills/poteto-mode/playbooks/autonomous-run.md`
+> and the leaf playbook from Route. Not for a delegated child, a stop or
+> cancel, or a read-only turn.
 
 Lauren Tan's pstack (cursor/plugins, MIT) is installed read-only at
 `~/.config/nix-config/ai/pstack/`: upstream's own Claude Code tree at a pinned,

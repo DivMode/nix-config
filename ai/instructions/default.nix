@@ -111,7 +111,7 @@ let
   # the other one. That distinction is the whole point. Mutual equality is
   # satisfied by an IDENTICAL wrong edit to both consumers: give each of them
   # `"preamble" + text` and the two files still match each other, the rendered
-  # document is still exactly its two tracked sources, and every check that
+  # document is still exactly its tracked sources, and every check that
   # existed before this one passes while both clients are handed a policy that
   # is not the canonical document.
   consumersMatchCanonical =
@@ -237,6 +237,7 @@ let
 
     # The pstack playbooks: automatic routing, their rank below every rule
     # here, the limits on children, and goals only on an explicit request.
+    "**Engineering work starts with pstack.** Before the first change on real"
     "**Route real engineering work without being asked.**"
     "**Playbooks rank last.** This document, the caller's brief and the"
     "**Delegated children** follow the playbook their brief names, inside the"

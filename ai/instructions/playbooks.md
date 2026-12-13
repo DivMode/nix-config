@@ -15,7 +15,7 @@ They never widen what you may do. Decide in this order:
 4. **Route real engineering work without being asked.** Before a task that
    fixes a failure, investigates one, changes code or configuration, measures
    performance, opens a pull request, or runs long or unattended, read the
-   `pstack` skill (`~/.codex/skills/pstack/SKILL.md`; in Claude Code, its Skill
+   `pstack` skill (`~/.codex/skills/pstack-route/SKILL.md`; in Claude Code, its Skill
    tool) and then only the playbook it names. A failing test or reproducible
    bug routes however small.
 

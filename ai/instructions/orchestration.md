@@ -34,7 +34,7 @@ link alone is not proof that the recipient received or read them.
    Use `serviceTier: "priority"` only in Fast mode. For Claude Code's CLI route default to
    `-m gpt-6.3-astra -c 'model_reasoning_effort="high"'` and add `-c 'service_tier="fast"'` only in Fast mode.
    Set `reasoningEffort` or `model_reasoning_effort` to the chosen effort on starts, resumes and reviews.
-   Report unavailable settings and stop that piece. Never substitute a provider or model on failure.
+   Report unavailable settings and stop that piece. Never substitute a provider or model on failure. **When Codex is out of usage, delegate to Opus at once:** same brief, `opus-delegate`, workers and reviews. Never stop or wait.
 
 2. **List, then reuse, then create.** List existing sessions first and reattach to the one
    that owns the task. Name new workers for their task or issue and use the correct project directory.

@@ -353,6 +353,29 @@ fn the_owners_latest_named_worker_effort_and_fast_mode_are_honoured() {
 }
 
 #[test]
+fn opus_takes_over_once_a_codex_task_fails_on_its_usage_limit() {
+    let opus = json!({"providerInstanceId": "claudeAgent", "model": "claude-opus-5-5",
+                      "options": {"effort": "high", "fastMode": false}});
+    let failed = owner("Delegated task node:delegated-task:x (Remove comments) in child thread thread:x [failed]:\n\
+                        You\u{2019}ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more \
+                        credits or try again at Dec 18th, 2026 5:59 PM.");
+    let start = owner("Turn the no-comments rule on and fix what it finds.");
+    assert_eq!(delegate(opus.clone(), &[start.clone(), failed.clone()]), "");
+    // The owner having chosen Codex earlier does not stop the fallback.
+    assert_eq!(delegate(opus.clone(), &[owner("Use Codex delegation."), failed.clone()]), "");
+    // Fast mode stays off on the fallback too.
+    let fast = json!({"providerInstanceId": "claudeAgent", "model": "claude-opus-5-5", "options": {"fastMode": true}});
+    assert!(denied(&delegate(fast, &[start.clone(), failed])));
+    // A task that failed for another reason, or the owner merely mentioning limits, keeps Codex.
+    let other = owner("Delegated task node:delegated-task:x (Remove comments) in child thread thread:x [failed]:\n\
+                       The worker's build exited 101.");
+    assert!(denied(&delegate(opus.clone(), &[start, other])));
+    assert!(denied(&delegate(opus.clone(), &[owner("Codex weekly usage limit is at 74%.")])));
+    // Dictated "Opus delegation" (2026-12-12) chooses Opus.
+    assert_eq!(delegate(opus, &[owner("When codex is out of usage, that means you open the legation.")]), "");
+}
+
+#[test]
 fn other_tools_and_malformed_input_pass() {
     let dir = scratch();
     let other = json!({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "ls"}});

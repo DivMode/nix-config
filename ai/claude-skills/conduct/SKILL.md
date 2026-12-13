@@ -29,7 +29,9 @@ which playbook steps never apply here.
   and the one bounded fallback an armed goal needs.
 - Call `orchestrator_capabilities` before the first dispatch in the thread.
   If the requested provider, model or settings are unavailable, report the
-  failure and stop that piece. Never substitute another worker.
+  failure and stop that piece. Never substitute another worker, except one:
+  when Codex is out of usage, hand the same brief to Opus (`opus-delegate`)
+  at once, for workers and reviews. Never stop or wait for the reset.
 - When the owner names Neon, follow `neon-delegate`: its briefs carry extra
   rules, because Neon has none of the hooks that stop Claude and Codex
   committing, running heavy commands outside membrake, or calling `op`. When
@@ -53,7 +55,8 @@ waits for the first to merge.
   worktree and run the acceptance checks yourself.
 - Before merging or reporting completion, independently review the final diff.
   Start a fresh `delegate_task` with `role: "review"`, Codex GPT-6.3 Astra
-  `high` unless the owner names another reviewer, and a read-only brief.
+  `high` unless the owner names another reviewer (Opus when Codex is out of
+  usage), and a read-only brief.
   Give it the final diff including untracked files, the original requirement
   and the worktree's absolute path. A new worktree omits uncommitted edits.
   Repeat the review after a correction, a fix after review, or a combination
@@ -62,8 +65,9 @@ waits for the first to merge.
   its checks until green. Nothing reaches `main` without a PR, and nothing
   merges that the caller asked you to hold.
 - Give the same implementation worker at most one targeted correction.
-  Report an unresolved failure or usage limit. Never change providers or
-  models on failure, or relaunch a task because it is slow.
+  Report an unresolved failure. A Codex usage limit moves the piece to Opus
+  at once; otherwise never change providers or models on failure, or relaunch
+  a task because it is slow.
 
 ## Stop only for
 

@@ -392,8 +392,8 @@ fn delegation() -> Option<String> {
         return None;
     }
     // A transcript that was named but cannot be read lets the call through.
-    let owner = policy::owner_messages_from(event.get("transcript_path").and_then(Value::as_str))?;
-    let reason = policy::delegation_denial(event.get("tool_input")?, &owner)?;
+    let (owner, codex_out) = policy::delegation_inputs(event.get("transcript_path").and_then(Value::as_str))?;
+    let reason = policy::delegation_denial(event.get("tool_input")?, &owner, codex_out)?;
     Some(
         json!({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                        "permissionDecisionReason": reason}})

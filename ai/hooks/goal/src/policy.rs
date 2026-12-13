@@ -12,7 +12,10 @@
 //!   the work you investigate" had been added the day before (nix-config #413).
 //! * `delegation_denial`: on 2026-12-11 sessions twice sent work to Opus when
 //!   the owner's standing choice was Codex on GPT-6.3 Astra, and on 2026-12-12
-//!   one did so right after the owner wrote "Use Astra delegations".
+//!   one did so right after the owner wrote "Use Astra delegations". The same
+//!   day a Codex worker failed on its usage limit and the session stopped the
+//!   piece instead of handing it to Opus: once a Codex task in the session has
+//!   failed on its usage limit, Opus is the worker without being named.
 //!
 //! Every doubt lets the session continue: a missing message, an unreadable
 //! transcript or an unexpected shape never blocks.
@@ -436,8 +439,8 @@ fn instruction_words(text: &str) -> Vec<String> {
 }
 
 const SELECT_BEFORE: [&str; 9] = ["use", "using", "with", "through", "via", "to", "have", "ask", "on"];
-const SELECT_AFTER: [&str; 8] =
-    ["delegation", "delegate", "worker", "workers", "subagent", "subagents", "sub", "agents"];
+const SELECT_AFTER: [&str; 9] =
+    ["delegation", "legation", "delegate", "worker", "workers", "subagent", "subagents", "sub", "agents"];
 
 /// The worker the owner selects in one message, if any: a name used as a
 /// choice ("use Opus", "Opus delegation", "Neon workers"), not mentioned in
@@ -448,10 +451,10 @@ fn selected_provider(text: &str) -> Option<&'static str> {
     let mut selected = None;
     for (at, word) in words.iter().enumerate() {
         let next = |n: usize| words.get(at + n).map(String::as_str);
-        // Dictation of "Opus": "open delegation", "open's delegation".
+        // Dictation of "Opus": "open delegation", "open's delegation", "open the legation".
         let provider = match word.as_str() {
             "opus" | "opes" | "claude" | "sonnet" | "fable" | "haiku" => "claudeAgent",
-            "open" | "opens" if next(1) == Some("delegation") || next(2) == Some("delegation") => "claudeAgent",
+            "open" | "opens" if [next(1), next(2)].iter().any(|w| matches!(w, Some("delegation" | "legation"))) => "claudeAgent",
             "neon" | "gemini" | "antigravity" | "agy" => "antigravity",
             "codex" | "astra" | "astro" | "astral" => "codex",
             _ => continue,
@@ -529,12 +532,14 @@ fn fast_mode(owner: &[String]) -> Option<bool> {
 }
 
 pub const PROVIDER_REASON: &str = "Owner policy: delegate to Codex unless the owner's latest instruction \
-choosing a worker asks for another one. Use target {providerInstanceId: \"codex\", model: \"gpt-6.3-astra\", \
-options: {reasoningEffort: \"high\", serviceTier: \"default\"}}.";
+choosing a worker asks for another one, or a Codex task in this session failed on its usage limit (then use \
+Opus: providerInstanceId \"claudeAgent\", model \"claude-opus-5-5\"). Use target {providerInstanceId: \"codex\", \
+model: \"gpt-6.3-astra\", options: {reasoningEffort: \"high\", serviceTier: \"default\"}}.";
 
 /// The denial for a delegation that ignores the owner's choice, or None.
-/// `owner` holds what the owner typed, oldest first.
-pub fn delegation_denial(input: &Value, owner: &[String]) -> Option<&'static str> {
+/// `owner` holds what the owner typed, oldest first; `codex_out` says a Codex
+/// task in this session failed on its usage limit, which makes Opus the worker.
+pub fn delegation_denial(input: &Value, owner: &[String], codex_out: bool) -> Option<&'static str> {
     let target = input.get("target");
     let field = |key: &str| target.and_then(|t| t.get(key)).and_then(Value::as_str);
     let option = |key: &str| target.and_then(|t| t.get("options")).and_then(|o| o.get(key));
@@ -542,7 +547,8 @@ pub fn delegation_denial(input: &Value, owner: &[String]) -> Option<&'static str
     let provider = field("providerInstanceId").unwrap_or("claudeAgent");
 
     let chosen = owner.iter().rev().find_map(|text| selected_provider(text));
-    if provider != "codex" && chosen != Some(provider) {
+    let fallback = codex_out && provider == "claudeAgent" && chosen.is_none_or(|c| c == "codex");
+    if provider != "codex" && chosen != Some(provider) && !fallback {
         return Some(PROVIDER_REASON);
     }
     if provider == "codex" {
@@ -570,11 +576,19 @@ pub fn delegation_denial(input: &Value, owner: &[String]) -> Option<&'static str
     None
 }
 
-/// The owner's messages from a transcript, oldest first: empty when there is
-/// no transcript, None when one was named but cannot be read.
-pub fn owner_messages_from(transcript: Option<&str>) -> Option<Vec<String>> {
+/// T3 Code reports a delegated task that ended on its provider's limit as
+/// "Delegated task … [failed]:\nYou've hit your usage limit. …" (2026-12-12).
+fn codex_out(entries: &[Value]) -> bool {
+    entries.iter().filter_map(prompt_text).any(|text| {
+        text.starts_with("Delegated task") && text.contains("[failed]") && text.contains("usage limit")
+    })
+}
+
+/// The owner's messages and whether Codex ran out of usage, from one read of
+/// the transcript; None when one was named but cannot be read.
+pub fn delegation_inputs(transcript: Option<&str>) -> Option<(Vec<String>, bool)> {
     match transcript {
-        None => Some(Vec::new()),
-        Some(path) => entries(path).map(|entries| owner_messages(&entries)),
+        None => Some((Vec::new(), false)),
+        Some(path) => entries(path).map(|entries| (owner_messages(&entries), codex_out(&entries))),
     }
 }

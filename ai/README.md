@@ -14,6 +14,7 @@ previous machine's assistant configuration; everything here is restored by
 | Source | Rendered to |
 | --- | --- |
 | `instructions/` | `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.gemini/{AGENTS,GEMINI}.md` (split) |
+| `pstack/` + flake input `pstack-src` | `~/.config/nix-config/ai/pstack/`, upstream pstack's Claude Code tree, read-only, after the contract check |
 | `agents/*/prompt.md` | `~/.claude/agents/<name>.md`, `~/.codex/skills/<name>/SKILL.md` |
 | `skills/` | `~/.claude/skills/<name>/`, `~/.codex/skills/<name>/` |
 | `claude-skills/` | `~/.claude/skills/<name>/` (Claude Code only) |
@@ -31,7 +32,7 @@ the two disagree.
 
 ## The global instruction document
 
-`instructions/` holds two tracked sources and composes them, in order, into the
+`instructions/` holds three tracked sources and composes them, in order, into the
 one document every client is given:
 
 - `global.md` — how the owner works, and what "done" means. Owner-edited prose.
@@ -42,6 +43,10 @@ one document every client is given:
   repository rather than in a shell. General by design; it names no project. It
   carries a line budget, because it is loaded into every session of every
   project.
+- `playbooks.md` — when agents use the pinned pstack playbooks, that every
+  other rule outranks them, and the limits on children and goals. Thirty
+  lines at most; the route itself is the `pstack` skill, read on demand. See
+  [pstack playbooks](#pstack-playbooks).
 
 `instructions/default.nix` builds that document and `flake.nix` exposes its
 checks as `checks.<system>.agent-instructions`. Reword a rule freely; deleting
@@ -49,11 +54,13 @@ one, moving it out of its section, or handing a client anything other than the
 canonical text fails `nix flake check`. Five things are asserted, and each
 closes a way this rots silently:
 
-- **The rendered document is exactly `global.md` followed by `orchestration.md`.**
+- **The rendered document is exactly `global.md`, `orchestration.md` and
+  `playbooks.md`, in that order.**
   Without this, "one canonical source" is a convention rather than a fact, and
   anything could be appended downstream of the sources.
-- **`orchestration.md` is within its line budget.** It is loaded into every
-  session of every project, so its size is a per-prompt tax on everything.
+- **`orchestration.md` and `playbooks.md` are within their line budgets.** They
+  are loaded into every session of every project, so their size is a
+  per-prompt tax on everything.
 - **Every binding rule's text is still present** in the rendered document,
   matched as a fixed string. These were asked for explicitly and must not be
   lost to a tidy-up.
@@ -67,7 +74,7 @@ closes a way this rots silently:
 - **Both consumers equal the canonical text — not merely each other.** Added
   after PR #26. Mutual equality is satisfied by an *identical wrong edit to
   both*: give each of them `"preamble" + text` and the two files still match,
-  the rendered document is still exactly its two sources, and every earlier
+  the rendered document is still exactly its three sources, and every earlier
   check passes while both clients are handed a policy that is not canonical.
   The predicate is defined once and shared by the regression test here and the
   assertion in `modules/home/ai`, so the two cannot restate it differently.
@@ -101,6 +108,83 @@ derivation, so passing one takes the `.text` branch and is rejected there by
 measured against the pinned home-manager rather than assumed.
 `~/.config/nix-config/ai/agent-instructions.md` links the same document for
 review.
+
+## pstack playbooks
+
+Lauren Tan's [pstack](https://github.com/cursor/plugins/tree/main/pstack)
+(MIT) is the source of the engineering playbooks agents follow here. It is
+referenced, not forked: the flake input `pstack-src` pins one cursor/plugins
+commit by rev, and upstream's own generated Claude Code tree
+(`harness/pstack/claude-code`) is linked unmodified at
+`~/.config/nix-config/ai/pstack/`. That path is outside every skill directory
+the clients scan, so none of pstack's ~60 skills costs context until one is
+read. Nothing from it is installed as a plugin, and its hooks, `setup-pstack`,
+model rules and scripts are never installed or run.
+
+Discovery has three layers, each loaded only when needed:
+
+1. `instructions/playbooks.md`, always loaded in Claude Code, Codex and agy.
+   In order: a delegated child uses its brief's playbook and never routes
+   again; the owner's "stop" or "cancel" ends the work, never as a handoff;
+   casual, status and read-only turns get no playbook; everything else that is
+   real engineering work routes without being asked. Every playbook ranks
+   below the owner's rules, the caller's brief and the repository's process,
+   and goals arm only on an explicit durable request.
+2. The `pstack` skill (`skills/pstack/SKILL.md`, both clients): the route
+   table from a kind of task to one playbook, the list of upstream steps that
+   never apply here unless already authorized (external posts, transcripts,
+   unrequested logs or audit trails, upstream scripts and setup, unrequested
+   PRs, merges, deploys, model choices, touching running processes,
+   permissions or hooks, Cursor-only machinery), how children, goals and
+   waits work.
+3. The one playbook it names, and the principle or skill files that playbook
+   calls for.
+
+Delegated children get the playbook through the brief's PLAYBOOK section in
+`delegation/assignment.md`; they arm no goal and delegate no further.
+`conduct` routes each piece through the same skill instead of restating it.
+
+### Goals
+
+Only an explicit owner request for work to continue until a condition holds
+arms a goal. In Claude Code that is `claude-goal arm --once` (see
+`claude-skills/pursue`): it refuses when the session has or ever had a goal,
+because an ended goal stays on record, so a resumed session never re-arms an
+expired, capped, met or cleared goal, and `claude-goal arm` never replaces an
+armed one. Codex uses its own thread goal tools (`get_goal`, `create_goal`,
+`update_goal`; codex-cli 0.177 lists `goals` as stable) and never replaces an
+existing goal. Its tool contract allows `paused` only at the owner's explicit
+request, so a cancel maps to it, and `blocked` only after the same blocker
+has repeated for three consecutive goal turns. `/pursue` changes goal state
+only when the owner invokes it in their own words, never from quoted text. The Stop hook sees only background tasks and session crons, not
+T3 Code notifications, so an armed lead whose only wake is a T3 notification
+adds one `CronCreate` one-shot fallback and deletes it when the notification
+arrives.
+
+### Updating the pin
+
+`nixup pstack` moves the rev to upstream's latest commit touching `pstack/`
+or the generated `harness/pstack/claude-code/` this repository installs,
+prints every such commit since the pin (paginated, never truncated), and
+re-locks. A full `nixup`
+never moves it. The tree's derivation runs `pstack-contract check` (Rust,
+`pstack/contract`), so a build, and therefore activation, fails until the new
+pin is reviewed. The check fails when:
+
+- the rev differs from the one `pstack/reviewed.json` records;
+- a file the route names is missing;
+- an upstream playbook is neither routed nor excluded with a reason in
+  `reviewed.json`, or an exclusion is stale;
+- a relative link in a reachable file does not resolve inside the tree;
+- any reachable file's sha256 changed: the route's files, everything their
+  links, inline-code file references and skill names reach, the router, `worker.md` and the Claude Code
+  mapping;
+- the tree gained hooks, or a manifest declaring hooks or MCP servers.
+
+After reading the upstream diff of the files it names,
+`pstack-contract refresh` rewrites `reviewed.json`, and that diff is the
+reviewed change in the pull request. `checks.<system>.pstack-contract` runs
+the same check in `nix flake check`.
 
 ## Agent shells refuse to signal what they did not start
 

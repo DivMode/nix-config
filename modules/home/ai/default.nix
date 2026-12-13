@@ -8,6 +8,7 @@
 }:
 let
   shell = import ../../../lib/shell.nix { inherit pkgs; };
+  pstack = import ai.pstack { inherit inputs pkgs; };
   inherit (lib)
     concatMapStringsSep
     elem
@@ -740,7 +741,7 @@ in
         message = ''
           ~/.claude/CLAUDE.md and ~/.codex/AGENTS.md must each carry the
           canonical document byte for byte — `instructions.text`, composed from
-          ai/instructions/global.md and ai/instructions/orchestration.md.
+          ai/instructions/global.md, orchestration.md and playbooks.md.
 
           One of them is something else. Matching each other is not enough: the
           same wrong bytes in both files is still the wrong policy in both
@@ -798,6 +799,8 @@ in
         # what the clients were given can be checked without reading either
         # client's directory.
         ".config/nix-config/ai/agent-instructions.md".source = instructions.document;
+        # Only our route is a skill. Keep the upstream tree outside plugin and skill discovery.
+        ".config/nix-config/ai/pstack".source = pstack.tree;
         # MCP endpoints remain a review artifact. Codex's live config paths and
         # plugin state are application-owned and may include private metadata.
         ".config/nix-config/ai/codex-config.toml".source = codexToml;

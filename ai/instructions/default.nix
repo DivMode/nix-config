@@ -1,11 +1,11 @@
 # The one canonical global instruction document, and the checks that keep it
 # honest.
 #
-# Two tracked sources, one rendered document, three destinations:
+# Three tracked sources, one rendered document, three destinations:
 #
 #   global.md        ─┐                     ┌─ ~/.claude/CLAUDE.md
-#                     ├─→ document (text) ──┼─ ~/.codex/AGENTS.md
-#   orchestration.md ─┘                     └─ ~/.gemini/{AGENTS,GEMINI}.md (agy, split)
+#   orchestration.md ─┼─→ document (text) ──┼─ ~/.codex/AGENTS.md
+#   playbooks.md     ─┘                     └─ ~/.gemini/{AGENTS,GEMINI}.md (agy, split)
 #
 # Each client loads its file automatically for every project — Claude Code as
 # user memory, Codex as global user instructions under $CODEX_HOME, agy as its
@@ -38,7 +38,13 @@ let
   # loaded into every session of every project, so it stays short.
   orchestration = builtins.readFile ./orchestration.md;
 
-  text = global + "\n" + orchestration;
+  # When and how agents use the pinned pstack playbooks (ai/skills/pstack is
+  # the route; ai/pstack pins and checks the upstream tree). Its own source and
+  # line budget: it is always loaded, so it stays a trigger and a precedence
+  # rule, and the route itself loads only on demand.
+  playbooks = builtins.readFile ./playbooks.md;
+
+  text = global + "\n" + orchestration + "\n" + playbooks;
 
   # For review and for the tests below. NOT what the clients are given; see the
   # comment above.
@@ -187,7 +193,7 @@ let
     "**List, then reuse, then create.**"
     "**Protect personal terminal sessions.**"
     "**Interrupting the coordinator does not stop the workers.**"
-    "re-list the sessions and resume polling the"
+    "re-list the sessions and resume following the"
     "same named worker**"
     "authority. Resume the worker that owns the task before creating another."
 
@@ -228,6 +234,13 @@ let
     "**Work in the intended checkout.**"
     "**No hidden fleets.**"
     "**A more specific instruction file wins on its own ground.**"
+
+    # The pstack playbooks: automatic routing, their rank below every rule
+    # here, the limits on children, and goals only on an explicit request.
+    "**Route real engineering work without being asked.**"
+    "**Playbooks rank last.** This document, the caller's brief and the"
+    "**Delegated children** follow the playbook their brief names, inside the"
+    "**Goals only on an explicit durable request.**"
   ];
 
   # One phrase per line. Every phrase is therefore a SINGLE line of the policy,
@@ -273,6 +286,7 @@ let
   );
 
   maxOrchestrationLines = 150;
+  maxPlaybooksLines = 30;
 
   tests =
     pkgs.runCommand "agent-instructions-tests"
@@ -280,6 +294,7 @@ let
         inherit document;
         globalSource = ./global.md;
         orchestrationSource = ./orchestration.md;
+        playbooksSource = ./playbooks.md;
 
         # One verdict per scenario. The pair is what the two Home Manager
         # consumers would be given; the answer is what the assertion makes
@@ -312,15 +327,21 @@ let
       ''
         fail() { echo "agent-instructions: $*" >&2; exit 1; }
 
-        # The rendered document is exactly its two tracked sources, in order.
+        # The rendered document is exactly its three tracked sources, in order.
         # This is what makes "one canonical source" a checked claim rather than
         # a convention: nothing can be appended to the rendered file that is not
         # in a source file.
         cat "$globalSource" > expected
         printf '\n' >> expected
         cat "$orchestrationSource" >> expected
+        printf '\n' >> expected
+        cat "$playbooksSource" >> expected
         cmp -s expected "$document" \
-          || fail "the rendered document is not global.md followed by orchestration.md"
+          || fail "the rendered document is not global.md, orchestration.md and playbooks.md in order"
+
+        lines=$(wc -l < "$playbooksSource")
+        [ "$lines" -le ${toString maxPlaybooksLines} ] \
+          || fail "playbooks.md is $lines lines, over the ${toString maxPlaybooksLines}-line budget"
 
         # The policy is loaded into every session of every project, so its size
         # is a per-prompt tax on everything. Keep it a policy, not a manual.
@@ -329,7 +350,7 @@ let
           || fail "orchestration.md is $lines lines, over the ${toString maxOrchestrationLines}-line budget"
 
         # Fixed strings, not patterns, and matched against the whole rendered
-        # document so a rule moved between the two sources still counts.
+        # document so a rule moved between the sources still counts.
         while IFS= read -r phrase; do
           [ -n "$phrase" ] || continue
           grep -qF -- "$phrase" "$document" \

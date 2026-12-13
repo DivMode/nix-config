@@ -34,6 +34,14 @@ before you changed anything, in your handoff.
 ## IMPLEMENTATION DECISIONS
 <Interfaces, patterns, and components to reuse; decisions already made.>
 
+## PLAYBOOK
+<The absolute path of the one pstack playbook the `pstack` skill's route picked for this piece,
+e.g. ~/.config/nix-config/ai/pstack/skills/poteto-mode/playbooks/bug-fix.md, or "none".>
+Follow that playbook's steps inside this assignment and nothing beyond it. Its steps that delegate,
+arm goals, post, open or merge pull requests, run upstream scripts, write logs or audit trails the
+assignment did not ask for, read or copy any session transcript (this one included), or choose
+models do not apply to you; this assignment's RULES win over it.
+
 ## NON-GOALS
 <What must not change; tempting additions that are out of scope.>
 
@@ -54,8 +62,8 @@ before you changed anything, in your handoff.
 - Add tests only for the requested behavior and its material failure risks.
 - Never weaken assertions, skip checks, or replace real behavior with mocks to get a pass.
 - Never change orchestration policy, sandbox, hooks, or permissions to unblock yourself.
-- Do not spawn sub-agents. Do not commit, push, open pull requests, ship, deploy, or change cluster
-  or cloud state. Leave your changes uncommitted. Do not touch files outside ALLOWED WRITE SCOPE.
+- Do not spawn sub-agents or arm goals (`claude-goal`, Codex goal tools). Do not commit, push, open
+  pull requests, ship, deploy, or change cluster or cloud state. Leave your changes uncommitted. Do not touch files outside ALLOWED WRITE SCOPE.
 - Never run `sh -c`, `bash -c`, `zsh -c` or `eval` with a script string, and never put `rm` inside
   heredocs or command substitutions: each puts a permission prompt in front of the owner, who must
   never see one. Write a multi-step script to a file and run it with `bash <file>`.

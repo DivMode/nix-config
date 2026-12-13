@@ -102,16 +102,73 @@ fn a_pending_wake_lets_the_session_idle_uncounted() {
 }
 
 #[test]
-fn deadline_and_cap_disarm() {
+fn arm_cannot_reset_an_active_goal() {
+    let state = armed("original condition");
+    stop(&state);
+    let original = fs::read(goal_file(&state)).unwrap();
+    for args in [&["arm"][..], &["arm", "--hours", "2", "--once"]] {
+        let output = run(&state, args, "replacement", SESSION);
+        assert_eq!(output.status.code(), Some(3));
+        assert_eq!(fs::read(goal_file(&state)).unwrap(), original);
+        let message = String::from_utf8(output.stderr).unwrap();
+        assert!(message.contains("original condition") && message.contains("1/200"), "{message}");
+        assert!(message.contains("claude-goal clear REASON"), "{message}");
+    }
+}
+
+/// An ended goal leaves only `{"ended": {"event", "at"}}`: no condition or
+/// evidence kept, and nothing a Stop hook from before tombstones (still
+/// running in an older session) would read as an armed goal.
+fn assert_ended(state: &Path, event: &str) {
+    let record = fs::read(goal_file(state)).unwrap();
+    let goal: Value = serde_json::from_slice(&record).unwrap();
+    assert_eq!(goal.as_object().unwrap().keys().collect::<Vec<_>>(), ["ended"]);
+    assert_eq!(goal["ended"]["event"], event);
+    assert!(goal["ended"]["at"].as_f64().unwrap() > 0.0);
+    assert_eq!(goal["ended"].as_object().unwrap().len(), 2);
+    assert_eq!(stop(state), "");
+    assert_eq!(run(state, &["arm", "--once"], "replacement", SESSION).status.code(), Some(3));
+    assert_eq!(fs::read(goal_file(state)).unwrap(), record);
+}
+
+#[test]
+fn expiry_ends_the_goal_and_prevents_automatic_rearming() {
     let state = armed("x");
     edit(&state, "deadline", json!(1.0));
     assert_eq!(stop(&state), "");
-    assert!(!goal_file(&state).exists());
+    assert_ended(&state, "expired");
+}
 
+/// A session can idle past its deadline with no Stop between. The CLI ends
+/// the dead goal itself, so status tells the truth and the owner's next,
+/// different goal arms; automatic arming still never re-arms.
+#[test]
+fn expiry_without_a_stop_is_reconciled_by_status_and_arm() {
+    let state = armed("x");
+    edit(&state, "deadline", json!(1.0));
+    let status = String::from_utf8(run(&state, &["status"], "", SESSION).stdout).unwrap();
+    assert!(status.contains("ended (expired at "), "{status}");
+    assert_ended(&state, "expired");
+
+    let state = armed("x");
+    edit(&state, "deadline", json!(1.0));
+    assert_eq!(run(&state, &["arm", "--once"], "y", SESSION).status.code(), Some(3));
+    assert_ended(&state, "expired");
+    assert!(run(&state, &["arm"], "a different goal", SESSION).status.success());
+    assert!(stop(&state).contains("a different goal"));
+}
+
+#[test]
+fn reaching_the_cap_ends_the_goal_and_prevents_automatic_rearming() {
     let state = armed("x");
     edit(&state, "continuations", json!(200));
     assert_eq!(stop(&state), "");
-    assert!(!goal_file(&state).exists());
+    assert_ended(&state, "capped");
+    let log = fs::read_to_string(state.join("claude-goals/log.jsonl")).unwrap();
+    assert!(log.lines().any(|l| {
+        let entry: Value = serde_json::from_str(l).unwrap();
+        entry["event"] == "capped" && entry["continuations"] == 200
+    }));
 }
 
 #[test]
@@ -163,18 +220,89 @@ fn cli_status_met_clear_and_log() {
     let status = String::from_utf8(run(&state, &["status"], "", SESSION).stdout).unwrap();
     assert!(status.contains("PR 12 is merged") && status.contains("1/200"), "{status}");
     assert!(run(&state, &["met", "gh pr view 12: MERGED"], "", SESSION).status.success());
-    assert!(!goal_file(&state).exists());
-    assert_eq!(stop(&state), "");
+    assert_ended(&state, "met");
+    let status = run(&state, &["status"], "", SESSION);
+    assert!(status.status.success());
+    let message = String::from_utf8(status.stdout).unwrap();
+    assert!(message.starts_with(&format!("Goal for session {SESSION} ended (met at ")), "{message}");
+    assert!(message.ends_with(" UTC).\n"), "{message}");
     let log = fs::read_to_string(state.join("claude-goals/log.jsonl")).unwrap();
     let events: Vec<String> = log
         .lines()
         .map(|l| serde_json::from_str::<Value>(l).unwrap()["event"].as_str().unwrap().to_string())
         .collect();
-    assert_eq!(events, ["armed", "continued", "met"]);
-    assert!(!run(&state, &["clear", "nothing"], "", SESSION).status.success());
+    assert_eq!(events, ["armed", "continued", "met", "refused"]);
+    assert!(!log.contains("MERGED") && !log.contains("PR 12"), "{log}");
+    for command in ["clear", "met"] {
+        let output = run(&state, &[command, "nothing"], "", SESSION);
+        assert!(!output.status.success());
+        assert!(String::from_utf8(output.stderr).unwrap().contains("no goal armed"));
+    }
     assert!(!run(&state, &["arm"], "  ", SESSION).status.success());
     assert!(!run(&state, &["arm", "--hours", "1000"], "x", SESSION).status.success());
     assert!(!run(&state, &["status"], "", "").status.success());
+    assert!(run(&state, &["arm"], "replacement", SESSION).status.success());
+    assert!(stop(&state).contains("replacement"));
+}
+
+#[test]
+fn once_accepts_either_hours_order_and_respects_clear() {
+    for args in [["arm", "--once", "--hours", "2"], ["arm", "--hours", "2", "--once"]] {
+        let state = state();
+        assert!(run(&state, &args, "x", SESSION).status.success());
+        let goal: Value = serde_json::from_slice(&fs::read(goal_file(&state)).unwrap()).unwrap();
+        let duration = goal["deadline"].as_f64().unwrap() - goal["armed"].as_f64().unwrap();
+        assert!((duration - 7200.0).abs() < 1.0);
+        assert!(run(&state, &["clear", "cancelled"], "", SESSION).status.success());
+        assert_ended(&state, "clear");
+    }
+}
+
+fn hold_lock(state: &Path) -> fs::File {
+    let file = fs::OpenOptions::new().create(true).append(true).open(state.join("claude-goals/.lock")).unwrap();
+    file.lock().unwrap();
+    file
+}
+
+/// A Stop hook that read the goal just before a `clear` must not write its
+/// count back over the tombstone, which would resurrect the goal with a used
+/// budget. The test holds the lock while the hook waits, ends the goal the
+/// way `clear` does under that lock, then lets the hook go.
+#[test]
+fn a_waiting_hook_never_resurrects_a_goal_ended_under_the_lock() {
+    let state = armed("x");
+    let lock = hold_lock(&state);
+    let waiting = {
+        let state = state.clone();
+        std::thread::spawn(move || stop(&state))
+    };
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    fs::write(goal_file(&state), json!({"ended": {"event": "clear", "at": 1.0}}).to_string()).unwrap();
+    drop(lock);
+    assert_eq!(waiting.join().unwrap(), "");
+    assert_ended(&state, "clear");
+}
+
+/// A hook that cannot get the lock within its wait lets the session stop
+/// uncounted, inside the client's hook timeout; `met` waits for the lock
+/// rather than racing whoever holds it.
+#[test]
+fn a_held_lock_fails_the_hook_open_and_serializes_met() {
+    let state = armed("x");
+    let lock = hold_lock(&state);
+    let started = std::time::Instant::now();
+    assert_eq!(stop(&state), "");
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    assert_eq!(count(&state), 0);
+    let met = {
+        let state = state.clone();
+        std::thread::spawn(move || run(&state, &["met", "observed"], "", SESSION))
+    };
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert_eq!(count(&state), 0, "met wrote while another holder had the lock");
+    drop(lock);
+    assert!(met.join().unwrap().status.success());
+    assert_ended(&state, "met");
 }
 
 /// 2026-12-03: a session called branches "ready" while its only running shell
@@ -229,5 +357,5 @@ fn an_expired_goal_is_disarmed_even_when_a_running_shell_blocks() {
     let tasks = json!([{"id": "b1", "type": "shell", "status": "running"}]);
     let output = stop_with(&state, SESSION, json!({"background_tasks": tasks, "last_assistant_message": ""}));
     assert_eq!(serde_json::from_str::<Value>(&output).unwrap()["decision"], "block");
-    assert!(!goal_file(&state).exists());
+    assert_ended(&state, "expired");
 }

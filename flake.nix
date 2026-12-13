@@ -50,6 +50,15 @@
       flake = false;
     };
 
+    # Lauren Tan's pstack playbooks, read on demand from the generated
+    # Claude Code tree. Pin the revision so a routine flake update cannot
+    # change reviewed instructions. MIT licensed, referenced without
+    # vendoring. Update with `nixup pstack` and review the diff.
+    pstack-src = {
+      url = "github:cursor/plugins/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb";
+      flake = false;
+    };
+
     # Paul Bakaus's Impeccable design skill, which grew out of Anthropic's
     # frontend-design. Upstream installs it with `npx skills add` or its
     # plugin marketplace, both of which write a mutable copy under ~/.claude;
@@ -304,6 +313,11 @@
                 touch "$out"
               '';
             agent-instructions = (import ./ai/instructions { pkgs = nixpkgs.legacyPackages.${system}; }).tests;
+            pstack-contract =
+              (import ai.pstack {
+                inherit inputs;
+                pkgs = nixpkgs.legacyPackages.${system};
+              }).tree;
             heredoc-safe-bash =
               let
                 pkgs = nixpkgs.legacyPackages.${system};

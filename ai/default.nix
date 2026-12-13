@@ -27,6 +27,8 @@
   # API, and gates itself on HERDR_ENV=1 so it stays inert outside a Herdr
   # pane. Refresh it by re-running that command when Herdr updates.
   skills = {
+    # Route to one reviewed playbook under the owner's and repository's rules.
+    pstack = ./skills/pstack;
     herdr = ./skills/herdr;
     # Hands work to a fresh agent in a new Herdr pane: reconcile live sessions,
     # checkpoint durably, write the handoff, transfer scheduled jobs, start it.
@@ -66,6 +68,9 @@
 
   # The `claude-goal` command line for that goal.
   goalCli = ./hooks/goal.nix;
+
+  # The checked reference tree behind the pstack route.
+  pstack = ./pstack;
 
   # The worker brief the delegation skills write from. modules/home/ai puts a
   # copy beside each skill's SKILL.md, so the three skills cannot drift apart.

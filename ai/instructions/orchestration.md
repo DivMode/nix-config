@@ -47,18 +47,18 @@ link alone is not proof that the recipient received or read them.
    handed-off sessions otherwise pile up (owner, 2026-11-27).
 
 4. **A long turn is not a stuck turn.** `status: running` is the normal state
-   for real work. Follow the same worker using the current client's status tools
-   and the continuation cursor when one is available. Never resend the task
-   because a soft wait expired or a prompt-stalled signal appeared — that
-   signal is a heuristic, it is wrong often enough to matter, and a resend
-   duplicates work already in flight. Do not hammer output reads; rely on the
-   reported working/idle state and space the polls out.
+   for real work. Follow the same worker through the client's own completion
+   delivery when it has one (T3 Code's `delegate_task`: follow `next`, never
+   poll); otherwise through its status tools and continuation cursor, spacing
+   the polls out. Never resend the task because a soft wait expired or a
+   prompt-stalled signal appeared — that signal is a heuristic, wrong often
+   enough to matter, and a resend duplicates work already in flight.
 
 5. **Interrupting the coordinator does not stop the workers.** A new user message
    interrupts the conversation you are having; it does not cancel a worker
    that is mid-turn, and it must not be read as an instruction to kill,
    restart, or replace one. After any interruption, redirection, or context
-   loss, the first move is to **re-list the sessions and resume polling the
+   loss, the first move is to **re-list the sessions and resume following the
    same named worker** from where it was. Stop or replace a worker only when
    the user explicitly asks for that, or when they have changed the task that
    worker owns. If you cannot tell whether in-flight work is still wanted,

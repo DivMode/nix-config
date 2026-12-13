@@ -36,11 +36,16 @@ before you changed anything, in your handoff.
 
 ## PLAYBOOK
 <The absolute path of the one pstack playbook the `pstack` skill's route picked for this piece,
-e.g. ~/.config/nix-config/ai/pstack/skills/poteto-mode/playbooks/bug-fix.md, or "none".>
+e.g. ~/.config/nix-config/ai/pstack/skills/poteto-mode/playbooks/bug-fix.md (under T3 Code, the same
+path in ~/.config/nix-config/ai/t3-pstack/), or "none".>
 Follow that playbook's steps inside this assignment and nothing beyond it. Its steps that delegate,
 arm goals, post, open or merge pull requests, run upstream scripts, write logs or audit trails the
 assignment did not ask for, read or copy any session transcript (this one included), or choose
-models do not apply to you; this assignment's RULES win over it.
+models do not apply to you; this assignment's RULES win over it. Under T3 Code, a Cursor construct
+the playbook names maps through `skills/poteto-mode/references/t3-adapter.md` in that root (Codex:
+read it with `sed -n` in windows of at most 60 lines), and the adapter ranks below this assignment
+too: its worker kickoff line, model sheet, `~/.pstack/store` logs, watch-pr and worktree-audit
+scripts, its broken-mapping pull request and user-skill writes do not apply to you.
 
 ## NON-GOALS
 <What must not change; tempting additions that are out of scope.>

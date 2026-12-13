@@ -59,6 +59,15 @@
       flake = false;
     };
 
+    # pmwoz's T3 Code port of the same playbooks, read under T3 instead of the
+    # tree above. Its pins.json must name pstack-src's revision; ai/pstack
+    # checks every undeclared file against those upstream bytes. MIT
+    # licensed, referenced without vendoring. Update with `nixup t3-pstack`.
+    t3-pstack-src = {
+      url = "github:pmwoz/t3-pstack/37c1318593204a8fbb2db0c62cae83a7a16e5326";
+      flake = false;
+    };
+
     # Paul Bakaus's Impeccable design skill, which grew out of Anthropic's
     # frontend-design. Upstream installs it with `npx skills add` or its
     # plugin marketplace, both of which write a mutable copy under ~/.claude;
@@ -318,6 +327,11 @@
                 inherit inputs;
                 pkgs = nixpkgs.legacyPackages.${system};
               }).tree;
+            t3-pstack-contract =
+              (import ai.pstack {
+                inherit inputs;
+                pkgs = nixpkgs.legacyPackages.${system};
+              }).t3Tree;
             heredoc-safe-bash =
               let
                 pkgs = nixpkgs.legacyPackages.${system};

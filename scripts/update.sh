@@ -14,7 +14,8 @@
 # through — so nobody types this path:
 #
 #   nixup                    # rolling inputs and automatic pins
-#   nixup pstack             # review upstream playbooks and move the revision
+#   nixup pstack             # review upstream playbooks; moves only to t3-pstack's pin
+#   nixup t3-pstack pstack   # move pmwoz's T3 port and pstack to the revision it pins
 #   nixup codex              # ChatGPT/Codex: the cask definition, plus where the app stands
 #   nixup gcx                # gcx: the release tag in flake.nix and the Go vendor hash
 #   nixup go                 # Go toolchain for source-built Go programs (go-pin.json)
@@ -37,7 +38,7 @@
 # in go-pin.json and moves first, so a tag never outruns the Go it needs.
 # Gateway/dashboard source releases in cli-proxy-pin.json move on a full run
 # or `nixup cli-proxy`; local patches and dependency hashes are checked by Nix.
-# The pstack revision only moves by name. Alchemy follows the projects' release.
+# The pstack and t3-pstack revisions only move by name. Alchemy follows the projects' release.
 #
 # Most declared casks carry Homebrew's `auto_updates` flag and update themselves,
 # so they are unaffected either way — ChatGPT.app, which carries the codex CLI,
@@ -124,6 +125,7 @@ for argument in "$@"; do
     # gcx is a release-tag pin; naming it moves the tag (see the tag section).
     gcx) inputs+=(gcx-src) ;;
     pstack) inputs+=(pstack-src) ;;
+    t3-pstack) inputs+=(t3-pstack-src) ;;
     cli-proxy|cliproxyapi|cpa-manager-plus) cliProxyUpdate=true ;;
     go) goUpdate=true ;;
     baredeck) inputs+=(homebrew-divmode-tap) ;;
@@ -134,7 +136,7 @@ for argument in "$@"; do
     *)
       if ! grep -qx -- "$argument" <<<"$knownInputs"; then
         echo "error: '$argument' is neither an application name nor a flake input." >&2
-        echo "applications: baredeck, cli-proxy, codex, gcx, go, herdr, pstack" >&2
+        echo "applications: baredeck, cli-proxy, codex, gcx, go, herdr, pstack, t3-pstack" >&2
         echo "flake inputs: $(tr '\n' ' ' <<<"$knownInputs")" >&2
         exit 1
       fi
@@ -241,6 +243,34 @@ else
     | @tsv' flake.lock)
 fi
 
+# pmwoz's T3 port pins one cursor/plugins revision in its pins.json, and the
+# contract in ai/pstack requires pstack-src to be exactly that revision. So
+# the port moves only together with pstack, and pstack moves only to the
+# revision the port pins: `nixup t3-pstack pstack` moves both.
+t3Pin=""
+if [[ "$fullUpdate" == false ]] && { wantsInput t3-pstack-src || wantsInput pstack-src; }; then
+  t3Ref="$(jq -er '.nodes["t3-pstack-src"].locked.rev' flake.lock)"
+  t3Latest="$t3Ref"
+  if wantsInput t3-pstack-src; then
+    t3Latest="$(gh api repos/pmwoz/t3-pstack/commits/HEAD --jq .sha)"
+  fi
+  t3Pin="$(gh api -H 'Accept: application/vnd.github.raw' \
+    "repos/pmwoz/t3-pstack/contents/pins.json?ref=$t3Latest" | jq -er '.upstream.commit')"
+  [[ "$t3Pin" =~ ^[0-9a-f]{40}$ ]] || { echo "error: no cursor revision in t3-pstack's pins.json" >&2; exit 1; }
+  pstackRef="$(jq -er '.nodes["pstack-src"].locked.rev' flake.lock)"
+  if [[ "$t3Pin" != "$pstackRef" ]] && ! wantsInput pstack-src; then
+    echo "error: t3-pstack ${t3Latest:0:8} pins cursor/plugins $t3Pin, but pstack-src is $pstackRef." >&2
+    echo "Move both together: nixup t3-pstack pstack" >&2
+    exit 1
+  fi
+  if [[ "$t3Ref" != "$t3Latest" ]]; then
+    echo "==> Review t3-pstack: $t3Ref -> $t3Latest (pins cursor/plugins $t3Pin)"
+    gh api "repos/pmwoz/t3-pstack/compare/$t3Ref...$t3Latest" \
+      --jq '.commits[] | [.sha[0:8], (.commit.message | split("\n")[0])] | join(" ")'
+    tagMoves+=($'t3-pstack-src\tpmwoz\tt3-pstack\t'"$t3Ref"$'\t'"$t3Latest")
+  fi
+fi
+
 # Use the same clean-file guard and URL rewrite as release tags. The contract
 # check fails after a move and prints the refresh command for use after review.
 if [[ "$fullUpdate" == false ]] && wantsInput pstack-src; then
@@ -256,11 +286,17 @@ if [[ "$fullUpdate" == false ]] && wantsInput pstack-src; then
         exit 1 # both histories or none: a partial list could hide a change
     done | sort -ru
   )"
-  latest="$(head -n 1 <<<"$pstackChanges" | cut -f 2)"
+  # The T3 port's pin, not upstream's newest commit (see t3-pstack above).
+  latest="$t3Pin"
   [[ "$latest" =~ ^[0-9a-f]{40}$ ]] || { echo "error: no pstack revision" >&2; exit 1; }
+  newest="$(head -n 1 <<<"$pstackChanges" | cut -f 2)"
+  if [[ "$newest" != "$latest" ]]; then
+    echo "==> pstack: upstream has ${newest:0:8}; t3-pstack pins ${latest:0:8}, so pstack-src stops there"
+  fi
   if [[ "$ref" != "$latest" ]]; then
     echo "==> Review pstack: $ref -> $latest"
-    awk -F '\t' -v ref="$ref" '$2 == ref { exit } { print substr($2, 1, 8), $3 }' <<<"$pstackChanges"
+    cutoff="$(gh api "repos/cursor/plugins/commits/$latest" --jq '.commit.committer.date')"
+    awk -F '\t' -v ref="$ref" -v cutoff="$cutoff" '$2 == ref { exit } $1 <= cutoff { print substr($2, 1, 8), $3 }' <<<"$pstackChanges"
     tagMoves+=($'pstack-src\tcursor\tplugins\t'"$ref"$'\t'"$latest")
   fi
 fi
@@ -451,7 +487,7 @@ heldLines=()
 for move in "${tagMoves[@]}"; do
   IFS=$'\t' read -r name owner repo ref latest <<<"$move"
   requiredGo=""
-  if [[ "$name" != pstack-src ]]; then
+  if [[ "$name" != pstack-src && "$name" != t3-pstack-src ]]; then
     requiredGo="$(curl -fsSL --max-time 30 \
       "https://raw.githubusercontent.com/${owner}/${repo}/${latest}/go.mod" 2>/dev/null \
       | sed -n 's/^go \([0-9][0-9.]*\).*/\1/p' || true)"

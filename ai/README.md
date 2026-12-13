@@ -15,6 +15,7 @@ previous machine's assistant configuration; everything here is restored by
 | --- | --- |
 | `instructions/` | `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.gemini/{AGENTS,GEMINI}.md` (split) |
 | `pstack/` + flake input `pstack-src` | `~/.config/nix-config/ai/pstack/`, upstream pstack's Claude Code tree, read-only, after the contract check |
+| `pstack/` + flake input `t3-pstack-src` | `~/.config/nix-config/ai/t3-pstack/`, pmwoz's T3 Code port (`plugins/pstack` without hooks or plugin manifests), read-only, after the contract check |
 | `agents/*/prompt.md` | `~/.claude/agents/<name>.md`, `~/.codex/skills/<name>/SKILL.md` |
 | `skills/` | `~/.claude/skills/<name>/`, `~/.codex/skills/<name>/` (pstack: one directory link, `~/.codex/skills/pstack-route`, which Codex lists; it leaves out a symlinked `SKILL.md`) |
 | `claude-skills/` | `~/.claude/skills/<name>/` (Claude Code only) |
@@ -121,6 +122,20 @@ the clients scan, so none of pstack's ~60 skills costs context until one is
 read. Nothing from it is installed as a plugin, and its hooks, `setup-pstack`,
 model rules and scripts are never installed or run.
 
+Under T3 Code, with either provider, agents read
+[pmwoz's t3-pstack](https://github.com/pmwoz/t3-pstack) port instead: the
+flake input `t3-pstack-src` pins one commit, and its `plugins/pstack` is
+linked at `~/.config/nix-config/ai/t3-pstack/` without `hooks/`,
+`.claude-plugin/` or `.codex-plugin/`. It holds the same skills (plus Cursor's
+team-kit `deslop`, `control-ui` and `control-cli`) and the adapter
+`skills/poteto-mode/references/t3-adapter.md`, which maps every Cursor
+construct the skills name to T3 Code. This repository keeps no copy of those
+mappings. The route reads the adapter once per context before the first
+edit, ranked below the owner's security and privacy rules, the owner's role,
+model and delegation choices, and the route's goal, cancel and proof rules,
+and above the playbooks. The route lists the adapter steps that never apply
+here. Why: [pstack under T3 Code](../docs/pstack-under-t3.md).
+
 Discovery has three layers, each loaded only when needed:
 
 1. `instructions/playbooks.md`, always loaded in Claude Code, Codex and agy,
@@ -137,8 +152,8 @@ Discovery has three layers, each loaded only when needed:
    never apply here unless already authorized (external posts, transcripts,
    unrequested logs or audit trails, upstream scripts and setup, unrequested
    PRs, merges, deploys, model choices, touching running processes,
-   permissions or hooks, Cursor-only machinery), how children, goals and
-   waits work.
+   permissions or hooks, Cursor-only machinery), the T3 root and the
+   adapter's rank, how children, goals and waits work.
 3. The one playbook it names, and the principle or skill files that playbook
    calls for.
 
@@ -165,11 +180,11 @@ arrives.
 
 ### Updating the pin
 
-`nixup pstack` moves the rev to upstream's latest commit touching `pstack/`
-or the generated `harness/pstack/claude-code/` this repository installs,
-prints every such commit since the pin (paginated, never truncated), and
-re-locks. A full `nixup`
-never moves it. The tree's derivation runs `pstack-contract check` (Rust,
+`nixup pstack` moves the rev up to the cursor/plugins commit that the T3
+port's `pins.json` names (see below), never past it, prints every commit
+touching `pstack/` or the generated `harness/pstack/claude-code/` since the
+pin up to that commit (paginated, never truncated), and re-locks. A full
+`nixup` never moves it. The tree's derivation runs `pstack-contract check` (Rust,
 `pstack/contract`), so a build, and therefore activation, fails until the new
 pin is reviewed. The check fails when:
 
@@ -187,6 +202,25 @@ After reading the upstream diff of the files it names,
 `pstack-contract refresh` rewrites `reviewed.json`, and that diff is the
 reviewed change in the pull request. `checks.<system>.pstack-contract` runs
 the same check in `nix flake check`.
+
+The T3 port moves only by name, never with a full `nixup`:
+`nixup t3-pstack pstack` moves the port to pmwoz's latest commit and
+`pstack-src` to the cursor/plugins commit that port pins, and lists both
+histories for review. `nixup t3-pstack` alone refuses a port pin that names a
+different cursor/plugins commit. Its tree's derivation fails the build when:
+
+- the cursor/plugins commit the port's `pins.json` names differs from the
+  `pstack-src` rev, so the two roots never describe different upstreams;
+- a port file not listed in its `drift.json` differs from cursor/plugins
+  byte for byte, through the `pins.json` map, team kit included;
+- a drift file's sha256 differs from the reviewed hash in
+  `pstack/t3-reviewed.json`, or a reviewed drift file is gone;
+- the port's generated per-skill `agents/openai.yaml` files (no upstream
+  counterpart) are not all one reviewed text;
+- a mapped upstream file is missing from the port;
+- an excluded path (`hooks/`, `.claude-plugin/`, `.codex-plugin/`) is present;
+- a 60-line window of the adapter exceeds 32 KiB, so Codex, which truncates
+  one read of the whole file, still reads each window intact.
 
 ## Agent shells refuse to signal what they did not start
 

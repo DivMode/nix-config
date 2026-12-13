@@ -480,7 +480,8 @@
         "pstack-src": "pstack-src",
         "swift-concurrency-skill": "swift-concurrency-skill",
         "swift-testing-skill": "swift-testing-skill",
-        "swiftui-skill": "swiftui-skill"
+        "swiftui-skill": "swiftui-skill",
+        "t3-pstack-src": "t3-pstack-src"
       }
     },
     "rust-overlay": {
@@ -564,6 +565,23 @@
       "original": {
         "owner": "nix-systems",
         "repo": "default",
+        "type": "github"
+      }
+    },
+    "t3-pstack-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797083602,
+        "narHash": "sha256-Xm80rWb9e/C8wPxwCLqUgrAZn5Eraa8P1nrengD4W8M=",
+        "owner": "pmwoz",
+        "repo": "t3-pstack",
+        "rev": "37c1318593204a8fbb2db0c62cae83a7a16e5326",
+        "type": "github"
+      },
+      "original": {
+        "owner": "pmwoz",
+        "repo": "t3-pstack",
+        "rev": "37c1318593204a8fbb2db0c62cae83a7a16e5326",
         "type": "github"
       }
     },

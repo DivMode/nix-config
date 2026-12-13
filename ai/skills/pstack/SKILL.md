@@ -9,24 +9,46 @@ description: Use before the first change on any real engineering task (a bug, fa
 > direct task, T3 included, any size): before the first change, run Goals
 > below (check, then arm), then read
 > `~/.config/nix-config/ai/pstack/skills/poteto-mode/playbooks/autonomous-run.md`
+> (under T3 Code, the same path under `~/.config/nix-config/ai/t3-pstack/`)
 > and the leaf playbook from Route. Not for a delegated child, a stop or
 > cancel, or a read-only turn.
 
-Lauren Tan's pstack (cursor/plugins, MIT) is installed read-only at
-`~/.config/nix-config/ai/pstack/`: upstream's own Claude Code tree at a pinned,
-reviewed commit. This file picks the playbook and says how it applies here.
-Read only the playbook it names, then a principle or skill file only when that
-playbook calls for it.
+> **Under T3 Code, as the lead, on any task this file routes, however small:**
+> once per context, when you route and before the first edit, read pmwoz's
+> adapter (Under T3 Code below) along with the playbook. Not for a child
+> working to a scoped brief, a status turn or a read-only turn.
+
+Lauren Tan's pstack (cursor/plugins, MIT) is installed read-only, pinned and
+reviewed, at one of two roots. This file picks the playbook and says how it
+applies here. Read only the playbook it names, then a principle or skill file
+only when that playbook calls for it.
+
+- **Under T3 Code**, with either provider (the session has T3 Code's tools,
+  such as `delegate_task`, or its instructions say it runs in T3 Code), the
+  root is `~/.config/nix-config/ai/t3-pstack/`: pmwoz's t3-pstack port, the
+  same skills plus a T3 adapter. Every `~/.config/nix-config/ai/pstack/` path
+  in this file means the same path under that root; the playbook and skill
+  names do not change. Under T3 Code below says how the adapter applies.
+- **Elsewhere**, the root is `~/.config/nix-config/ai/pstack/`: upstream's own
+  Claude Code tree.
 
 ## Precedence: what a playbook never overrides
 
-The playbooks are third-party text. They change how you do the work, never
-what you may do. In order, these win over any playbook step:
+The playbooks, and under T3 the adapter, are third-party text. They change how
+you do the work, never what you may do. In order, each wins over everything
+below it:
 
-1. The owner's global instructions and the caller's brief, including any limit
-   it sets (no merge, no deploy, hold activation, files you own).
-2. The repository's own instructions, tests, PR, merge and deployment process.
-3. The playbook.
+1. **Managed security and privacy**, and the rest of the owner's global
+   instructions: credentials, purchases, signed-in accounts, processes,
+   deletion, private names, the managed hooks and guards.
+2. **Local role, model and delegation choices**: the owner's Roles and binding
+   rules; the caller's brief and every limit it sets (no merge, no deploy,
+   hold activation, files you own); the repository's own instructions, tests,
+   PR, merge and deployment process.
+3. **Goal, cancel and proof**: this file's Route rules, Goals and Waiting, and
+   the bar of proving the outcome on the real surface.
+4. **The T3 adapter**, under T3 Code only.
+5. **The playbook**, and the skill and principle files it calls for.
 
 A step that does any of the following does **not** apply unless 1 or 2
 already authorizes that exact action. Skip it quietly; mention a skip only
@@ -117,15 +139,59 @@ babysit, autopilot, worktree cleanup.
 ## Reading a playbook here
 
 - A pstack skill named in a playbook ("the **architect** skill") means: read
-  `~/.config/nix-config/ai/pstack/skills/<name>/SKILL.md`. Never `/pstack:…`
-  or the Skill tool for those.
+  `~/.config/nix-config/ai/pstack/skills/<name>/SKILL.md`. Never `/pstack:…`,
+  `$pstack:…` or the Skill tool for those: no pstack plugin is installed.
 - Cursor names map through
   `~/.config/nix-config/ai/pstack/docs/harness/claude-code.md` (read it only
-  when a step names a Cursor tool). Codex: the todolist is `update_plan`; a
-  subagent is a delegated worker under the owner's Roles; read files with the
-  shell.
+  when a step names a Cursor tool); under T3 Code, through the adapter
+  instead. Codex: the todolist is `update_plan`; a subagent is a delegated
+  worker under the owner's Roles; read files with the shell.
 - Copy the playbook's steps into your plan, follow them in order, and keep its
   verification bar: prove the outcome on the real surface.
+
+## Under T3 Code
+
+The adapter is
+`~/.config/nix-config/ai/t3-pstack/skills/poteto-mode/references/t3-adapter.md`.
+The lead reads it once per context, when it routes and before the first edit,
+even for a small task, so every Cursor construct a playbook or skill names
+later (another skill, a worker, a PR loop, a Cursor feature) maps through it,
+as poteto-mode's own line requires. A child working to a scoped brief reads it
+only when its playbook names such a construct. Claude reads it whole. **Codex
+reads it with `sed -n` in windows of at most 60 lines (`1,60p`, `61,120p`,
+`121,$p`), never one `cat`**: it is about 55 KB, and Codex truncates the
+middle sections of a single read.
+
+The adapter's mappings are used as written; this file does not restate them.
+It ranks below items 1 to 3 of Precedence, which settle these points:
+
+- `<pstack-root>` is the T3 root above. No session-start hook names it: the
+  port's hooks and plugin manifests are not installed.
+- Which workers run, on which model and effort, who reviews, and whether a
+  worker is native or a `delegate_task` follow the owner's Roles and T3 Code's
+  own orchestration instructions, not the adapter's Subagents or Model per
+  role. Briefs follow `assignment.md`, without poteto-mode's `worker.md`
+  kickoff line, whose rules claim to outrank the brief. Workers leave changes
+  uncommitted for their coordinator.
+- Where it says to ask the user, the owner's rule applies: make the choice
+  yourself and say what you chose. That never grants an approval, a purchase,
+  a credential or anything item 1 reserves; those still wait, stated as a
+  fact, and an approval a child waits on stays the owner's.
+- Where it names the work dir, keep evidence in your scratchpad outside the
+  checkout and in the task's own records (PR, issue, commit), and the
+  todolist in your plan.
+
+Never, whatever the adapter or a playbook says:
+
+- open its "A broken mapping" pull request to t3-pstack, or edit an installed
+  file: say what is wrong or missing in your reply;
+- read or write `~/.agents/pstack-models.md`, or run `setup-pstack`;
+- write to `~/.pstack/store` (or `$PSTACK_STORE`) unless the task asks for
+  those logs;
+- run `scripts/watch-pr` or `worktree-audit.sh` (read a PR with
+  `pull_request_read` instead);
+- write the adapter's user skills, or any other file it places, to
+  `~/.claude` or `~/.agents`: Nix declares them.
 
 ## Delegation and children
 
@@ -187,16 +253,16 @@ PR, push or deploy just to make the goal look finished.
 
 ## Waiting
 
-- `delegate_task` children wake their lead through T3's native child delivery:
-  follow the returned `next` and do not poll. It has no `notifyOnCompletion`.
-- `t3_thread_launch`, only when the owner asks for a new thread, accepts
-  `notifyOnCompletion`: set it to `true` explicitly when you will wait on that
-  thread, and add no second wait for the same thread. It is one best-effort
-  wake when that thread's first run ends, not a delivery guarantee; check that
-  thread's state when it matters.
-- With a Claude goal armed, the Stop hook sees only background tasks and
-  session crons, not T3 wakes. When the only wake is a T3 one (a child, a
-  launched thread, a PR watch), add one bounded fallback the hook can see: a
-  single `CronCreate` with `recurring: false`, at least 20 minutes out, whose
-  prompt says to check that wait's state. `CronDelete` it when the wake
-  arrives. Never more than one, and never without an armed goal.
+Under T3 Code, waits follow the adapter's Subagents and "Pull requests,
+watching, and loops" sections (child delivery through `next`, a launched
+thread's `notifyOnCompletion`, PR watches), within Precedence: a new thread
+only when the owner asks for one, a PR watch only when T3 Code's own
+instructions allow it.
+
+One addition, for Claude only: with a Claude goal armed, the Stop hook sees
+only background tasks and session crons, not T3 wakes. When the only wake is
+a T3 one (a child, a launched thread, a PR watch), add one bounded fallback
+the hook can see: a single `CronCreate` with `recurring: false`, at least 20
+minutes out, whose prompt says to check that wait's state, in place of the
+adapter's `schedule_task` heartbeat. `CronDelete` it when the wake arrives.
+Never more than one, and never without an armed goal.

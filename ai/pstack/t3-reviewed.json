@@ -1,0 +1,12 @@
+{
+  "drift": {
+    "README.md": "35e8a60d98716b08586be74f204c38caf16bf322ba824eb9dd26c6a551cb2b44",
+    "docs/guide/01-setup.md": "ea525e535b0b972f06d924ae1e7b309b7b2e06ca98224ccedd8f1ac6f728fe3c",
+    "skills/*/agents/openai.yaml": "a1499d95abd8447558c535fe5554adcc3c9b988a0a39264a6283d430effe1e94",
+    "skills/poteto-help/SKILL.md": "2b001e5751fbafa1241c075d15c6c1312569af90cc7500bd80cf7631e6b9f6b9",
+    "skills/poteto-mode/SKILL.md": "6c1a13fd0b6d61897a0c68b361bab8086e7e95c8026e355bd858bc121512ab8c",
+    "skills/poteto-mode/references/t3-adapter.md": "587793ec17bb1bba7ebe7b4405c9f4cdee593b818166b68fbc264caf13867c99",
+    "skills/poteto-mode/scripts/worktree-audit.sh": "15620e562ca9b342e94852cc04501abd587c41398180a9b665f65f828c58dd34",
+    "skills/setup-pstack/SKILL.md": "ca4b9986461aa575d55e1be690a03457ddde5650b8a2a21b8fda367469d72790"
+  }
+}

@@ -1,7 +1,7 @@
 ## Engineering playbooks (pstack)
 
 Lauren Tan's pstack playbooks are installed read-only, pinned and reviewed, at
-`~/.config/nix-config/ai/pstack/`. They sharpen how engineering work is done.
+`~/.config/nix-config/ai/pstack/` (under T3 Code, pmwoz's port at `~/.config/nix-config/ai/t3-pstack/`).
 They never widen what you may do. Decide in this order:
 
 1. **Delegated children** follow the playbook their brief names, inside the
@@ -20,10 +20,10 @@ They never widen what you may do. Decide in this order:
    bug routes however small.
 
 - **Playbooks rank last.** This document, the caller's brief and the
-  repository's own rules outrank every playbook step. A step that posts
-  outside the task, reads or copies any transcript, runs upstream scripts or
-  setup, writes unrequested logs or audit trails, merges, deploys, picks
-  models, or touches processes, permissions or hooks applies only if allowed.
+  repository's own rules outrank every playbook and T3 adapter step. A step
+  that posts outside the task, reads or copies any transcript, runs upstream
+  scripts or setup, writes unrequested logs or audit trails, merges, deploys,
+  picks models, or touches processes, permissions or hooks applies only if allowed.
 - **Goals only on an explicit durable request.** Arm one, as the `pstack`
   skill's Goals section says, only when the owner's latest message asks for
   work to continue until a condition holds; never on resume, for an ordinary

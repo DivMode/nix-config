@@ -5,6 +5,7 @@ use std::error::Error;
 use std::path::Path;
 use std::{env, fs, process};
 
+mod t3;
 #[cfg(test)]
 mod tests;
 
@@ -248,13 +249,46 @@ fn run(tree: &Path, route: &Path, reviewed: &Path, rev: &str, version: Option<&s
     Ok(())
 }
 
+fn t3_main(args: &[String]) -> process::ExitCode {
+    let refresh = args[1] == "t3-refresh";
+    let [tree, cursor, pins, drift, reviewed, rev] = &args[2..] else {
+        unreachable!()
+    };
+    let path = Path::new;
+    if let Err(e) = t3::run(
+        path(tree),
+        path(cursor),
+        path(pins),
+        path(drift),
+        path(reviewed),
+        rev,
+        refresh,
+    ) {
+        eprintln!("{e}");
+        if !refresh {
+            let source = Path::new(pins).parent().unwrap_or(Path::new(""));
+            eprintln!(
+                "After reviewing the drift diff, run from the repository root:\n\
+                 {} t3-refresh {}/plugins/pstack {cursor} {pins} {drift} ai/pstack/t3-reviewed.json {rev}",
+                args[0],
+                source.display()
+            );
+        }
+        return process::ExitCode::FAILURE;
+    }
+    process::ExitCode::SUCCESS
+}
+
 fn main() -> process::ExitCode {
     let args: Vec<_> = env::args().collect();
+    if matches!(&args[1..], [cmd, _, _, _, _, _, _] if cmd == "t3-check" || cmd == "t3-refresh") {
+        return t3_main(&args);
+    }
     let version = match &args[1..] {
         [cmd, _, _, _, _] if cmd == "check" => None,
         [cmd, _, _, _, _, version] if cmd == "refresh" => Some(version.as_str()),
         _ => {
-            eprintln!("usage: pstack-contract check <tree> <route.md> <reviewed.json> <rev>\n       pstack-contract refresh <tree> <route.md> <reviewed.json> <rev> <version>");
+            eprintln!("usage: pstack-contract check <tree> <route.md> <reviewed.json> <rev>\n       pstack-contract refresh <tree> <route.md> <reviewed.json> <rev> <version>\n       pstack-contract t3-check|t3-refresh <tree> <cursor> <pins.json> <drift.json> <t3-reviewed.json> <rev>");
             return process::ExitCode::FAILURE;
         }
     };

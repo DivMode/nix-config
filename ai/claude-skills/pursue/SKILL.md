@@ -102,7 +102,8 @@ Never clear and re-arm to reset a deadline or the continuation budget.
   loop. Arm what will wake you:
   - a background command that exits when the thing happens, or `Monitor`, for
     the event;
-  - `CronCreate` as a fallback heartbeat.
+  - `CronCreate` as a fallback heartbeat, not T3 Code's `schedule_task`,
+    which the hook cannot see.
 
   The hook lets the turn end while either is pending. It cannot see T3 Code
   wakes (a `delegate_task` child's delivery, a launched thread's

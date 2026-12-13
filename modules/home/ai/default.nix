@@ -816,6 +816,7 @@ in
         ".config/nix-config/ai/agent-instructions.md".source = instructions.document;
         # Only our route is a skill. Keep the upstream tree outside plugin and skill discovery.
         ".config/nix-config/ai/pstack".source = pstack.tree;
+        ".config/nix-config/ai/t3-pstack".source = pstack.t3Tree;
         # MCP endpoints remain a review artifact. Codex's live config paths and
         # plugin state are application-owned and may include private metadata.
         ".config/nix-config/ai/codex-config.toml".source = codexToml;

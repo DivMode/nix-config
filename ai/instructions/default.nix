@@ -39,7 +39,8 @@ let
   orchestration = builtins.readFile ./orchestration.md;
 
   # When and how agents use the pinned pstack playbooks (ai/skills/pstack is
-  # the route; ai/pstack pins and checks the upstream tree). Its own source and
+  # the route; ai/pstack pins and checks the upstream tree and, for T3 Code,
+  # pmwoz's port with its adapter). Its own source and
   # line budget: it is always loaded, so it stays a trigger and a precedence
   # rule, and the route itself loads only on demand.
   playbooks = builtins.readFile ./playbooks.md;
@@ -235,11 +236,14 @@ let
     "**No hidden fleets.**"
     "**A more specific instruction file wins on its own ground.**"
 
-    # The pstack playbooks: automatic routing, their rank below every rule
-    # here, the limits on children, and goals only on an explicit request.
+    # The pstack playbooks: automatic routing, their rank (and the T3
+    # adapter's) below every rule here, the T3 root, the limits on children,
+    # and goals only on an explicit request.
     "**Engineering work starts with pstack.** Before the first change on real"
     "**Route real engineering work without being asked.**"
     "**Playbooks rank last.** This document, the caller's brief and the"
+    "repository's own rules outrank every playbook and T3 adapter step. A step"
+    "(under T3 Code, pmwoz's port at `~/.config/nix-config/ai/t3-pstack/`)."
     "**Delegated children** follow the playbook their brief names, inside the"
     "**Goals only on an explicit durable request.**"
   ];

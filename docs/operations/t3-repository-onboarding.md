@@ -61,14 +61,22 @@ call when the target is a linked machine.
    - "already registered": another caller got there first; go to step 2.
 6. **Launch once.** Name the request `<orchestrator>-<task id>`.
    - First, `t3_thread_list` with `projectId` and
-     `titleContains: "[<request>]"`. A match is this request's launch: use
-     it and stop.
+     `titleContains: "[<request>]"` (case-insensitive, so request names
+     should differ by more than case). One match is this request's launch:
+     use it and stop. Several: stop as `launch_unresolved`, launch nothing.
    - Otherwise `t3_thread_launch` with `projectId`, `message`, a `title`
      ending in ` [<request>]` (one line), and `clientRequestId: <request>`.
-   - After an error or a lost reply, repeat from the list. T3 derives the
-     thread id from the `clientRequestId` together with the caller's MCP
-     session, so the same id from a new session (a reconnect, a restarted
-     agent) would launch again; the title check is what catches that.
+   - After an error or a lost reply, retry from the same MCP session where
+     possible: T3 derives the thread id from the `clientRequestId` together
+     with that session, so the same id from the same session cannot launch
+     twice.
+
+   **The limits.** From a new session (a reconnect, a restarted agent) only
+   the title check stands between a retry and a second thread, and it sees
+   only what T3 lists: not a launch still being created, not two callers
+   checking at the same moment, and not an archived thread (`t3_thread_list`
+   shows active threads only). So give each request one owner, and never
+   retry a request whose thread may have been archived.
 
    The worktree base (`baseRef` is required with `type: "worktree"`):
    - Default branch known, from GitHub metadata the caller can read (a
@@ -114,8 +122,8 @@ t3-ensure-project ensure --repo <owner/name|URL> \
 - `--request-id` (the caller's own task id) names the launch and is required
   with an objective. The same id with any different repository, objective,
   title, base, provider or model is refused as `request_conflict`.
-- `--title` must be one line: T3 keeps only a title's first line, which
-  would drop the marker.
+- `--title` must be one line: T3 0.1.16's launch handler stores
+  `firstLineTitle(title)`, which would drop the marker at the end.
 - `--objective-file -` reads stdin; the objective reaches T3 on stdin, never
   in a command line.
 

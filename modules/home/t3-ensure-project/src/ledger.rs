@@ -178,8 +178,11 @@ impl Ledger {
         let dir = self.launches();
         fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let tmp = self.entry_path(&entry.request_id).with_extension(format!(
-            "json.{}-{}.tmp",
+            "json.{}-{:x}-{}.tmp",
             std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos()),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         let result = OpenOptions::new()

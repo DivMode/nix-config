@@ -377,8 +377,9 @@ pub fn ensure(host: &dyn Host, ledger: &Ledger, cfg: &Config, req: &Request) -> 
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty());
-    // T3 keeps only a title's first line, which would drop the marker that
-    // finds a launch again.
+    // T3 0.1.16's launch handler stores `title: firstLineTitle(e.title) ??
+    // e.title` (server bundle in app.asar), so a later line would drop the
+    // marker that finds a launch again.
     if req
         .title
         .as_deref()

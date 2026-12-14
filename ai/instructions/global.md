@@ -102,9 +102,11 @@ never left for the owner to add by hand (nix-config
 `docs/operations/t3-repository-onboarding.md`). With T3's `t3_*` tools,
 follow that file's MCP recipe and launch with a `clientRequestId`. With only
 a shell, run `t3-ensure-project ensure --repo <owner/name>
-[--request-id <task id> --objective <text>]`. Both reuse the existing
-checkout, clone only a missing one, and launch at most once per request.
-Only a `needsUser` result goes to the owner, as a stated fact.
+[--request-id <task id> --objective <text>]`. Both reuse the project or
+checkout they can see, clone only a missing one, and launch at most once per
+request; never retry a launch they report unresolved under a new id without
+checking T3 for its thread. Only a `needsUser` result goes to the owner, as a
+stated fact.
 
 Before any Codex agent reads, edits, or runs repository code, establish the
 intended Git root from the checkout itself. Run `pwd` and

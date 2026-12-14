@@ -22,6 +22,8 @@ let
     version = "0.1.0";
     src = ./t3-ensure-project;
     cargoLock.lockFile = ./t3-ensure-project/Cargo.lock;
+    # The clone tests run real git against local repositories.
+    nativeCheckInputs = [ pkgs.git ];
     meta.mainProgram = "t3-ensure-project";
   };
   # The folder that holds every checkout, the same value modules/darwin/t3code.nix

@@ -24,7 +24,7 @@ use std::time::Duration;
 use system::System;
 
 const USAGE: &str = "usage: t3-ensure-project ensure --repo <owner/name|URL> \
-[--objective <text> | --objective-file <path|->] [--request-id <id>] \
+[--request-id <id> (--objective <text> | --objective-file <path|->)] \
 [--environment-id <id>] [--title <text>] [--base-ref <ref>] \
 [--provider <instance> --model <slug>] [--protocol ssh|https] \
 --developer-root <dir> --state-dir <dir> [--t3 <path>] [--t3-home <dir>] \

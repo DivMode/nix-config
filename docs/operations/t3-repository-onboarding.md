@@ -43,7 +43,8 @@ only when step 2 finds no project.
    (whoever owns the target repository). It is the same folder T3's Add
    Project dialog opens in; T3 does not report that setting over MCP. If no
    such project exists in that environment, stop with `no_developer_folder`:
-   that machine is not set up by this repository. The destination is
+   that machine is not set up by this repository. If several do, stop with
+   `no_developer_folder` too, and list them. The destination is
    `<developer folder>/<name>`.
 4. **Clone only into a new or empty folder.** Call `t3_project_clone` with
    `repository: "<owner>/<name>"`, `provider: "github"`,

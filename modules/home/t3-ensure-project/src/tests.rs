@@ -750,3 +750,17 @@ fn recovery_never_adopts_another_requests_thread() {
     );
     assert_eq!(fake.calls("start"), 3);
 }
+
+#[test]
+fn a_repository_hidden_by_its_own_name_is_reused() {
+    let e = env();
+    let fake = Fake::default();
+    let mut r = req(None);
+    r.repository = "acme/.github".into();
+    let first = ensure(&fake, &e.ledger, &e.cfg, &r);
+    assert_eq!(first.status, Status::Ready, "{}", first.detail);
+    let again = ensure(&fake, &e.ledger, &e.cfg, &r);
+    assert_eq!(again.status, Status::Ready, "{}", again.detail);
+    assert_eq!(again.checkout.unwrap()["action"], "reused");
+    assert_eq!(fake.calls("clone"), 1);
+}

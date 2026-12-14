@@ -693,12 +693,16 @@ fn resolve_checkout(
     })?;
     let conventional = cfg.developer_root.join(&ctx.repo.name);
     // Hidden folders are skipped: an interrupted clone's staging folder, or a
-    // scratch copy, has the right origin but is not the checkout.
+    // scratch copy, has the right origin but is not the checkout. The
+    // destination itself always counts, since a repository such as `.github`
+    // is hidden by its own name.
     let matches: Vec<PathBuf> = dirs
         .into_iter()
         .filter(|d| {
-            !d.file_name()
-                .is_some_and(|n| n.to_string_lossy().starts_with('.'))
+            *d == conventional
+                || !d
+                    .file_name()
+                    .is_some_and(|n| n.to_string_lossy().starts_with('.'))
         })
         .filter(|d| {
             host.git_checkout(d).is_some_and(|c| {

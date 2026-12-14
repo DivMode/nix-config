@@ -35,6 +35,7 @@ struct State {
     t3_down: bool,
     threads: Vec<(PathBuf, String, String, String)>, // root, title, createdAt, id
     start_fails_after_creating: bool,
+    start_refused: bool,
     calls: Vec<String>,
 }
 
@@ -158,18 +159,23 @@ impl Host for Fake {
         }
         Ok(s.registered.contains(root).then_some(None))
     }
-    fn find_thread(&self, root: &Path, title: &str, since: &str) -> Result<Option<String>, String> {
+    fn find_threads(&self, root: &Path, title: &str, since: &str) -> Result<Vec<String>, String> {
         self.log("find".into());
         let s = self.s.lock().unwrap();
         Ok(s.threads
             .iter()
-            .find(|(r, t, c, _)| r == root && t == title && c.as_str() >= since)
-            .map(|(_, _, _, id)| id.clone()))
+            .filter(|(r, t, c, _)| r == root && t == title && c.as_str() >= since)
+            .map(|(_, _, _, id)| id.clone())
+            .collect())
     }
     fn start_thread(&self, root: &Path, spec: &LaunchSpec) -> Result<String, String> {
         self.log(format!("start {} {}", spec.base_ref, spec.title));
         let now = self.now_rfc3339();
         let mut s = self.s.lock().unwrap();
+        if s.start_refused {
+            s.start_refused = false;
+            return Err("refused before creating a thread".into());
+        }
         let id = format!("thread-{}", s.threads.len() + 1);
         s.threads
             .push((root.to_path_buf(), spec.title.clone(), now, id.clone()));
@@ -224,6 +230,7 @@ fn req(objective: Option<&str>) -> Request {
     Request {
         repository: "https://github.com/acme/widget".into(),
         objective: objective.map(str::to_string),
+        request_id: objective.map(|_| "task-1".to_string()),
         ..Request::default()
     }
 }
@@ -610,10 +617,9 @@ fn a_claim_that_never_launched_is_launched_once_on_retry() {
         );
     });
     // A run that claimed the launch and stopped before starting a thread.
-    let id = request_id_for(KEY, "", "objective", None).unwrap();
     e.ledger
         .write(&LedgerEntry {
-            request_id: id,
+            request_id: "task-1".into(),
             canonical_key: KEY.into(),
             objective_digest: fnv1a(b"objective"),
             workspace_root: p("widget").display().to_string(),
@@ -676,4 +682,71 @@ fn t3_down_keeps_the_clone_and_reports() {
     assert_eq!(o.status, Status::T3Unavailable);
     assert_eq!(o.checkout.unwrap()["action"], "cloned");
     assert!(!o.status.needs_user());
+}
+
+// --- Review round: a hidden staging clone is never the checkout, a launch
+// needs the caller's request id, and recovery never takes another request's
+// thread.
+
+#[test]
+fn a_leftover_staging_clone_is_not_adopted() {
+    let e = env();
+    let fake = Fake::with(|s| {
+        s.nodes.insert(
+            p(".t3-ensure-project-widget-4242"),
+            Node::Git {
+                origin: Some(SSH.into()),
+                linked: false,
+            },
+        );
+    });
+    let o = ensure(&fake, &e.ledger, &e.cfg, &req(None));
+    assert_eq!(o.status, Status::Ready, "{}", o.detail);
+    let checkout = o.checkout.unwrap();
+    assert_eq!(checkout["path"], p("widget").display().to_string());
+    assert_eq!(checkout["action"], "cloned");
+}
+
+#[test]
+fn an_objective_without_a_request_id_does_nothing() {
+    let e = env();
+    let fake = Fake::default();
+    let mut r = req(Some("update dependencies"));
+    r.request_id = None;
+    let o = ensure(&fake, &e.ledger, &e.cfg, &r);
+    assert_eq!(o.status, Status::InvalidRequest);
+    assert!(fake.s.lock().unwrap().calls.is_empty());
+}
+
+#[test]
+fn recovery_never_adopts_another_requests_thread() {
+    let e = env();
+    let fake = Fake::with(|s| {
+        s.nodes.insert(
+            p("widget"),
+            Node::Git {
+                origin: Some(SSH.into()),
+                linked: false,
+            },
+        );
+        s.start_refused = true;
+    });
+    let mut one = req(Some("same objective"));
+    one.request_id = Some("job-1".into());
+    assert_eq!(
+        ensure(&fake, &e.ledger, &e.cfg, &one).status,
+        Status::LaunchFailed
+    );
+    let mut two = req(Some("same objective"));
+    two.request_id = Some("job-2".into());
+    let launched = ensure(&fake, &e.ledger, &e.cfg, &two);
+    assert_eq!(launched.status, Status::Launched);
+    // job-1's retry sees job-2's thread (same title, later) but must not take it.
+    let retry = ensure(&fake, &e.ledger, &e.cfg, &one);
+    assert_eq!(retry.status, Status::Launched, "{}", retry.detail);
+    assert_ne!(
+        retry.launch.unwrap()["threadId"],
+        launched.launch.unwrap()["threadId"]
+    );
+    assert_eq!(fake.calls("start"), 3);
 }

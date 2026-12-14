@@ -6,6 +6,7 @@
 
 use crate::flow::fnv1a;
 use serde_json::{json, Value};
+use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{ErrorKind, Write};
 use std::os::unix::fs::OpenOptionsExt;
@@ -99,6 +100,29 @@ impl Ledger {
             Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
             Err(e) => Err(format!("{}: {e}", path.display())),
         }
+    }
+
+    /// Every thread id some request has recorded, so recovering one request
+    /// never adopts another request's thread.
+    pub fn recorded_threads(&self) -> Result<HashSet<String>, String> {
+        let dir = self.launches();
+        let entries = match fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(HashSet::new()),
+            Err(e) => return Err(format!("{}: {e}", dir.display())),
+        };
+        let mut threads = HashSet::new();
+        for entry in entries {
+            let path = entry.map_err(|e| e.to_string())?.path();
+            if path.extension().and_then(|x| x.to_str()) != Some("json") {
+                continue;
+            }
+            let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            if let Some(thread) = decode(&text).and_then(|e| e.thread_id) {
+                threads.insert(thread);
+            }
+        }
+        Ok(threads)
     }
 
     /// Creates the record only if none exists (O_EXCL), so two callers can

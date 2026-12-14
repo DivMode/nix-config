@@ -81,9 +81,9 @@ pub trait Host {
     /// carries the project id when T3 reports one (it does once the project
     /// has a thread).
     fn project_visible(&self, root: &Path) -> Result<Option<Option<String>>, String>;
-    /// A thread in the project with exactly this title, created at or after
+    /// Threads in the project with exactly this title, created at or after
     /// `since` (RFC 3339).
-    fn find_thread(&self, root: &Path, title: &str, since: &str) -> Result<Option<String>, String>;
+    fn find_threads(&self, root: &Path, title: &str, since: &str) -> Result<Vec<String>, String>;
     fn start_thread(&self, root: &Path, spec: &LaunchSpec) -> Result<String, String>;
     fn now_rfc3339(&self) -> String;
     fn sleep(&self, duration: Duration);
@@ -252,15 +252,10 @@ impl Ctx {
     }
 }
 
-/// A request id names one launch. Without one, it is derived from the
-/// repository, base and objective, so an identical repeated call is the same
-/// launch. Pass a new id to launch the same objective again on purpose.
-pub fn request_id_for(
-    key: &str,
-    base_ref: &str,
-    objective: &str,
-    given: Option<&str>,
-) -> Result<String, String> {
+/// A request id names one launch: the caller's own task id. It is required
+/// with an objective. A derived id would never expire, so a routine objective
+/// ("update dependencies") could never run again.
+pub fn request_id_for(given: Option<&str>) -> Result<String, String> {
     match given {
         Some(id) => {
             let id = id.trim();
@@ -274,10 +269,10 @@ pub fn request_id_for(
                 Err("--request-id must be 1 to 128 characters of A-Z, a-z, 0-9, '.', '_', '-' or ':'".into())
             }
         }
-        None => Ok(format!(
-            "auto-{:016x}",
-            fnv1a(format!("{key}\n{base_ref}\n{objective}").as_bytes())
-        )),
+        None => Err(
+            "--request-id is required with --objective: name the launch with the caller's task id"
+                .into(),
+        ),
     }
 }
 
@@ -348,13 +343,10 @@ pub fn ensure(host: &dyn Host, ledger: &Ledger, cfg: &Config, req: &Request) -> 
         .filter(|s| !s.is_empty());
     let launch_key = match objective {
         None => None,
-        Some(obj) => {
-            let base_hint = req.base_ref.clone().unwrap_or_default();
-            match request_id_for(&ctx.key, &base_hint, obj, req.request_id.as_deref()) {
-                Ok(id) => Some((id, fnv1a(obj.as_bytes()))),
-                Err(e) => return ctx.out(Status::InvalidRequest, e),
-            }
-        }
+        Some(obj) => match request_id_for(req.request_id.as_deref()) {
+            Ok(id) => Some((id, fnv1a(obj.as_bytes()))),
+            Err(e) => return ctx.out(Status::InvalidRequest, e),
+        },
     };
     if let Some((id, digest)) = &launch_key {
         match ledger.read(id) {
@@ -548,15 +540,42 @@ pub fn ensure(host: &dyn Host, ledger: &Ledger, cfg: &Config, req: &Request) -> 
             // An earlier run claimed this launch and stopped before recording
             // a thread. It held this repository's lock, so it is not running
             // now: adopt the thread it made, or launch if it made none.
-            match host.find_thread(Path::new(&entry.workspace_root), &entry.title, &entry.claimed_at) {
-                Ok(Some(thread)) => {
+            // Only a thread no other request has recorded, and only one.
+            let candidates = host
+                .find_threads(
+                    Path::new(&entry.workspace_root),
+                    &entry.title,
+                    &entry.claimed_at,
+                )
+                .and_then(|found| {
+                    let recorded = ledger.recorded_threads()?;
+                    Ok(found
+                        .into_iter()
+                        .filter(|t| !recorded.contains(t))
+                        .collect::<Vec<_>>())
+                });
+            match candidates.as_deref() {
+                Ok([thread]) => {
+                    let thread = thread.clone();
                     let done = LedgerEntry { thread_id: Some(thread.clone()), ..entry };
                     if let Err(e) = ledger.write(&done) {
                         ctx.warnings.push(format!("could not record the adopted thread: {e}"));
                     }
                     return already_launched(&ctx, &done, &thread);
                 }
-                Ok(None) => {}
+                Ok([]) => {}
+                Ok(several) => {
+                    return ctx
+                        .out(
+                            Status::LaunchFailed,
+                            format!(
+                                "{} unrecorded threads titled '{}' could be this request's earlier launch",
+                                several.len(),
+                                entry.title
+                            ),
+                        )
+                        .fix("Nothing was launched. Check those threads in T3, then retry with a new request id if none of them is this launch.")
+                }
                 Err(e) => {
                     return ctx
                         .out(Status::LaunchFailed, format!("cannot tell whether an earlier launch started: {e}"))
@@ -673,8 +692,14 @@ fn resolve_checkout(
         )
     })?;
     let conventional = cfg.developer_root.join(&ctx.repo.name);
+    // Hidden folders are skipped: an interrupted clone's staging folder, or a
+    // scratch copy, has the right origin but is not the checkout.
     let matches: Vec<PathBuf> = dirs
         .into_iter()
+        .filter(|d| {
+            !d.file_name()
+                .is_some_and(|n| n.to_string_lossy().starts_with('.'))
+        })
         .filter(|d| {
             host.git_checkout(d).is_some_and(|c| {
                 !c.linked_worktree

@@ -10,7 +10,8 @@ There are two surfaces. Which one a caller has decides which one it uses:
 | Caller | What it can call | Use |
 | --- | --- | --- |
 | ChatGPT, Dot, any orchestrator on T3's MCP connector | T3's own MCP tools only | [The MCP recipe](#the-mcp-recipe) |
-| A T3 thread, Claude Code, Codex, a script on this Mac | A shell | [`t3-ensure-project`](#t3-ensure-project) |
+| A T3 thread (it has the `t3_*` tools) | T3's MCP tools and a shell | The MCP recipe: `t3_thread_launch`'s own `clientRequestId` makes the launch idempotent |
+| Claude Code or Codex outside T3, a script or scheduled job on this Mac | A shell, no `t3_*` tools | [`t3-ensure-project`](#t3-ensure-project) |
 
 **ChatGPT cannot call `t3-ensure-project`.** The connector's tool catalog is
 T3's code. This repository cannot add a tool to it, and MCP servers
@@ -38,8 +39,11 @@ only when step 2 finds no project.
      none does, stop with `ambiguous_checkout` and list the matches.
    - None: continue.
 3. **Pick the folder.** The developer folder is the parent of the
-   `workspaceRoot` of the project whose key is `github.com/<owner>/nix-config`.
-   It is the same folder T3's Add Project dialog opens in. The destination is
+   `workspaceRoot` of the project whose canonical key ends in `/nix-config`
+   (whoever owns the target repository). It is the same folder T3's Add
+   Project dialog opens in; T3 does not report that setting over MCP. If no
+   such project exists in that environment, stop with `no_developer_folder`:
+   that machine is not set up by this repository. The destination is
    `<developer folder>/<name>`.
 4. **Clone only into a new or empty folder.** Call `t3_project_clone` with
    `repository: "<owner>/<name>"`, `provider: "github"`,
@@ -61,8 +65,12 @@ only when step 2 finds no project.
      checkout. Call `t3_project_delete` on the project created a moment ago:
      it has no threads, and deleting it removes nothing on disk. Then stop
      with `checkout_conflict`.
-   - If it is still null after the retries, stop with
-     `registration_unconfirmed` and do not launch.
+   - If it is still null after the retries:
+     - When step 4 found the folder already there, it is not a GitHub
+       checkout. Delete the project created a moment ago, as above, and stop
+       with `checkout_conflict`.
+     - When step 4 cloned it, stop with `registration_unconfirmed` and do
+       not launch. Retrying later reads the identity again.
 6. **Launch once.** Call `t3_thread_launch` with:
    - `projectId`, `title` and `message` (the objective).
    - `workspaceStrategy: { type: "worktree", baseRef: "origin/<default branch>", startFromOrigin: true }`.
@@ -85,8 +93,8 @@ environment of the machine it runs on.
 
 ```sh
 t3-ensure-project ensure --repo <owner/name|URL> \
-  [--objective <text> | --objective-file <path|->] \
-  [--request-id <id>] [--title <text>] [--base-ref <ref>] \
+  [--request-id <id> (--objective <text> | --objective-file <path|->)] \
+  [--title <text>] [--base-ref <ref>] \
   [--provider <instance> --model <slug>] \
   [--environment-id <id>] [--protocol ssh|https]
 ```
@@ -95,9 +103,10 @@ t3-ensure-project ensure --repo <owner/name|URL> \
   registered, and reports `ready`.
 - With one, it also starts one thread, in a new worktree from
   `origin/<default branch>` (fetched first). `--base-ref` overrides the base.
-- `--request-id` names the launch. Without it, the id is derived from the
-  repository, base and objective, so repeating the same call never launches
-  twice. Pass a new id to run the same objective again on purpose.
+- `--request-id` names the launch and is required with an objective. Use the
+  caller's own task id: repeating it never launches twice, and a new id runs
+  the same objective again. There is no derived default, because one would
+  never expire.
 - `--environment-id` makes it refuse to act if this machine is a different
   T3 environment.
 - `--objective-file -` reads the objective from stdin. The objective goes to
@@ -110,8 +119,9 @@ What it does, in order:
 2. It takes a lock on the repository, waiting up to 15 minutes, so
    concurrent calls for the same repository run one after another.
 3. It finds the checkout among the developer folder's direct children by the
-   origin's key, not by the folder's name. It skips linked worktrees. If
-   there is none, it uses `<developer folder>/<name>`:
+   origin's key, not by the folder's name. It skips linked worktrees and
+   hidden folders, such as an interrupted clone's staging folder. If there is
+   none, it uses `<developer folder>/<name>`:
    - A symlink, a file, a non-empty folder that is not a git checkout, or a
      checkout with another origin: it reports `checkout_conflict` and changes
      nothing.
@@ -123,9 +133,12 @@ What it does, in order:
    retrying up to 5 times.
 5. It launches with `t3 thread start` and records the thread id against the
    request id.
-   - If it died before recording the id, the next call finds the thread by
-     title and claim time and adopts it.
-   - If no thread exists, it launches.
+   - If it died before recording the id, the next call looks for a thread
+     with the same title created after the claim that no other request has
+     recorded. If exactly one exists, it adopts that thread.
+   - If none exists, it launches. If several exist, it launches nothing and
+     reports `launch_failed` so someone can look. A thread made by hand with
+     the same title in that window can still be mistaken for it.
 
 It prints one JSON object:
 
@@ -152,6 +165,7 @@ It prints one JSON object:
 | `checkout_conflict`, `ambiguous_checkout` | 3 | Something else is at the destination, or several checkouts match. Nothing was changed. |
 | `wrong_environment`, `request_conflict` | 3 | The request names another machine, or reuses a request id for another launch. |
 | `network_unavailable`, `clone_failed`, `t3_unavailable`, `registration_unconfirmed`, `launch_failed`, `busy` | 1 | Retry. Every step is idempotent, and a clone that succeeded is reused. |
+| `invalid_request` | 1 | Not a GitHub repository, or an objective without `--request-id`. Nothing ran. |
 | (bad arguments) | 2 | Usage error. |
 
 State lives in `~/.local/state/t3-ensure-project`:
@@ -200,3 +214,14 @@ Run against the live T3 0.1.16 server:
 
 The test project, its thread, its worktree and the clone were removed
 afterwards.
+
+These runs used the first build, which derived a request id when none was
+given. The review round then made three changes, each covered by a unit
+test:
+- a launch requires `--request-id`;
+- hidden folders are skipped;
+- adoption ignores threads that other requests recorded.
+
+The changed build was rerun live for reuse, a missing request id and a
+hidden staging clone. Lost-reply adoption was not rerun live, because that
+would need another launch.

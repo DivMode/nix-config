@@ -60,18 +60,22 @@ Checked in the 0.1.16 server and CLI bundles
 Two surfaces, one procedure. Neither adds a service, a database write, or a
 second source of configuration.
 
-1. **External orchestrators follow the MCP recipe** in
+1. **Callers that have T3's MCP tools follow the MCP recipe** in
    `docs/operations/t3-repository-onboarding.md`, using only T3's existing
-   tools. This repository **cannot add a tool to that connector**: the
+   tools. That covers external orchestrators and T3's own threads, whose
+   `t3_thread_launch` `clientRequestId` is T3's native launch idempotency.
+   This repository **cannot add a tool to that connector**: the
    catalog is T3's code, and MCP servers configured for T3's agents
    (`t3_mcp_server_update`) are not exposed through `/mcp`. A locally
    installed command is therefore not something ChatGPT can call, and the
    documentation says so.
-2. **Local callers run `t3-ensure-project`**, a small Rust command declared
-   in `modules/home/t3-ensure-project.nix`. It runs the same procedure in one
-   step, with checks the MCP tools cannot make:
+2. **Callers with only a shell run `t3-ensure-project`**: Claude Code or
+   Codex outside T3, scripts and scheduled jobs. It is a small Rust command
+   declared in `modules/home/t3-ensure-project.nix`. It runs the same
+   procedure in one step, with checks the MCP tools cannot make:
    - It finds the checkout by its origin among the developer folder's direct
-     children, so it never clones a second copy under another name.
+     children, skipping hidden folders and linked worktrees, so it never
+     clones a second copy under another name.
    - It refuses a symlink, a non-empty non-git folder, a linked worktree or a
      wrong origin, and changes nothing when it does.
    - It proves access with `git ls-remote` before writing anything. It clones
@@ -85,10 +89,12 @@ second source of configuration.
      fetching that branch.
    - It holds a lock per repository, and keeps a ledger with one record per
      request id. That ledger provides the idempotency `t3 thread start`
-     lacks:
+     lacks. A launch requires the caller's request id; a derived one would
+     never expire, so a routine objective could never run twice.
      - A repeated request returns the recorded thread without any git or T3
        call.
-     - A lost reply is adopted by title and time, not launched again.
+     - A lost reply is adopted, not launched again: the one thread with the
+       same title, created after the claim, that no other request recorded.
      - The same id used for a different repository or objective is refused.
    - It prints one JSON object with a status, details and a remediation. The
      statuses that need a person are access, a conflicting folder, another

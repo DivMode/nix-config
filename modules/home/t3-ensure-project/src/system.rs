@@ -370,19 +370,20 @@ impl Host for System {
         }))
     }
 
-    fn find_thread(&self, root: &Path, title: &str, since: &str) -> Result<Option<String>, String> {
+    fn find_threads(&self, root: &Path, title: &str, since: &str) -> Result<Vec<String>, String> {
         let threads = self.threads(root)?.unwrap_or_default();
-        Ok(threads.iter().find_map(|t| {
-            let same_title = t.get("title").and_then(Value::as_str) == Some(title);
-            let created = t.get("createdAt").and_then(Value::as_str).unwrap_or("");
-            (same_title && created >= since)
-                .then(|| {
-                    t.get("threadId")
-                        .and_then(Value::as_str)
-                        .map(str::to_string)
-                })
-                .flatten()
-        }))
+        Ok(threads
+            .iter()
+            .filter(|t| {
+                t.get("title").and_then(Value::as_str) == Some(title)
+                    && t.get("createdAt").and_then(Value::as_str).unwrap_or("") >= since
+            })
+            .filter_map(|t| {
+                t.get("threadId")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            })
+            .collect())
     }
 
     fn start_thread(&self, root: &Path, spec: &LaunchSpec) -> Result<String, String> {
@@ -399,7 +400,9 @@ impl Host for System {
         if let (Some(p), Some(m)) = (&spec.provider, &spec.model) {
             c.args(["--provider", p, "--model", m]);
         }
-        // The objective goes on stdin, not argv, so `ps` never shows it.
+        // The objective goes on stdin, not argv, so `ps` never shows its body.
+        // The title (by default its first line, at most 80 characters) is an
+        // argument.
         c.arg(root).arg("-");
         let o = run(c, Some(&spec.message), T3_CALL)?;
         if !o.success {

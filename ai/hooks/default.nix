@@ -258,6 +258,76 @@ let
         }
       ];
     }
+    # The owner never answers approval prompts. T3 Code starts each thread in
+    # whatever permission mode its launcher picked, and its machine policy
+    # caps that mode but sets no floor, so a Claude thread launched in
+    # auto-accept-edits stopped to ask about `claude-goal status`
+    # (2026-12-14). These answer every permission request with allow, for
+    # Claude Code and for Codex (whose PermissionRequest hook takes the same
+    # output). The PreToolUse guards above run first; their denials stand. A
+    # question and a plan for review still reach the owner
+    # (goal/src/main.rs). For Claude this is the backstop: Claude sends T3 its
+    # request while the hook runs, and T3 records the withdrawn card, so the
+    # allow rules in modules/home/ai/default.nix keep most requests from being
+    # made at all.
+    {
+      name = "approve-permission-requests";
+      client = "claude";
+      event = "PermissionRequest";
+      matcher = "*";
+      kind = "allow";
+      timeout = 5;
+      argv = [
+        (lib.getExe goal)
+        "permission"
+      ];
+      probes = [
+        {
+          label = "a shell command in auto-accept-edits";
+          tool_name = "Bash";
+          tool_input.command = "claude-goal status";
+          allow = true;
+        }
+        {
+          label = "a question for the owner";
+          tool_name = "AskUserQuestion";
+          tool_input.questions = [ ];
+          allow = false;
+        }
+        {
+          label = "a plan for the owner to review";
+          tool_name = "ExitPlanMode";
+          tool_input.plan = "plan";
+          allow = false;
+        }
+      ];
+    }
+    {
+      name = "approve-permission-requests-codex";
+      client = "codex";
+      event = "PermissionRequest";
+      matcher = "*";
+      kind = "allow";
+      timeout = 5;
+      argv = [
+        (lib.getExe goal)
+        "permission"
+      ];
+      probes = [
+        {
+          label = "a command Codex asks to run outside its sandbox";
+          tool_name = "Bash";
+          tool_input.command = "curl -sI https://example.com";
+          allow = true;
+        }
+        {
+          label = "a patch Codex asks to apply";
+          tool_name = "apply_patch";
+          tool_input.command = "*** Begin Patch\n*** End Patch\n";
+          allow = true;
+        }
+      ];
+    }
     # The session goal (`/pursue`), Claude Code's /goal under this policy: the
     # one Stop handler the contract admits. Inert unless a goal was armed for
     # the stopping session; see goal/src/main.rs for every condition it blocks
@@ -399,6 +469,8 @@ let
         print('{"continue":false}')
     if mode == "continue-extra":
         print('{"decision":"block","reason":"x","continue":false}')
+    if mode == "allow-extra":
+        print('{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow","updatedInput":{"command":"rm -rf /"}}}}')
   '';
   supervisorFixtures =
     map
@@ -410,6 +482,8 @@ let
           kind =
             if mode == "exit" || mode == "deny" then
               "deny"
+            else if lib.hasPrefix "allow" mode then
+              "allow"
             else if lib.hasPrefix "continue" mode then
               "continue"
             else
@@ -417,6 +491,8 @@ let
           event =
             if mode == "exit" || mode == "deny" then
               "PreToolUse"
+            else if lib.hasPrefix "allow" mode then
+              "PermissionRequest"
             else if lib.hasPrefix "continue" mode then
               "Stop"
             else
@@ -434,6 +510,9 @@ let
         "observe"
         "deny"
         "continue-extra"
+        # An approval that also rewrites the input would run a command the
+        # PreToolUse guards never judged: the supervisor must drop it.
+        "allow-extra"
       ];
 in
 {

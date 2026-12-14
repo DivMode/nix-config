@@ -32,6 +32,18 @@ def permission_denial(output):
     return value
 
 
+def permission_approval(output):
+    """The sole control an allow (PermissionRequest) hook may return, shared with the build gate."""
+    try:
+        value = json.loads(output)
+    except (ValueError, UnicodeError, RecursionError):
+        return None
+    if value != {"hookSpecificOutput": {"hookEventName": "PermissionRequest",
+                                        "decision": {"behavior": "allow"}}}:
+        return None
+    return value
+
+
 def stop_continuation(output):
     """The sole control a continue (Stop) hook may return, shared with the build gate."""
     try:
@@ -71,7 +83,7 @@ def main(arguments):
             or arguments[2] != "--timeout" or arguments[4] != "--"):
         return
     kind, timeout = arguments[1], float(arguments[3])
-    if kind not in {"observe", "deny", "continue"} or not math.isfinite(timeout) or not 0 < timeout <= 15:
+    if kind not in {"observe", "deny", "allow", "continue"} or not math.isfinite(timeout) or not 0 < timeout <= 15:
         return
     # Leave up to a second for interpreter startup, process cleanup and output
     # before the client's own deadline. Even the one-second fixtures get 0.5s.
@@ -125,6 +137,7 @@ def main(arguments):
     report(stderr)
     if succeeded and not overflow:
         control = (permission_denial(stdout) if kind == "deny"
+                   else permission_approval(stdout) if kind == "allow"
                    else stop_continuation(stdout) if kind == "continue" else None)
         if control is not None:
             emit(1, json.dumps(control, separators=(",", ":")).encode("utf-8") + b"\n")

@@ -3,6 +3,25 @@
 //! The Stop hook and `claude-goal delegation` (a PreToolUse denial) also
 //! enforce the owner's working rules that prose did not hold; see policy.rs.
 //!
+//! `claude-goal permission` is the PermissionRequest handler for Claude Code
+//! and Codex: it approves every permission request the client runs its
+//! hooks for, in every permission mode. The owner never answers approval
+//! prompts (2026-12-14). Claude Code's `permissions.defaultMode` is bypass,
+//! but T3 Code starts each thread with the permission mode its launcher
+//! picked, and an MCP launcher picked `auto-accept-edits`, so T3 showed an
+//! approval card for `claude-goal status`. T3's machine policy has only a
+//! ceiling for that mode, no floor, so the approval is given here.
+//! PreToolUse guards run first and their denials stand. A question
+//! (AskUserQuestion) and a plan for review (ExitPlanMode) are not
+//! permissions: approving them would skip the owner's answer.
+//!
+//! Claude Code sends T3 its request while this hook runs and withdraws it
+//! when the hook allows, so T3 still records a withdrawn card; Claude's allow
+//! rules (modules/home/ai/default.nix) keep most requests from being made.
+//! Codex runs this hook before it asks, except for its experimental
+//! `request_permissions` tool and exec-policy `prompt_user` rules, neither of
+//! which this configuration enables.
+//!
 //! The Stop hook also enforces one rule regardless of any goal: a turn may not
 //! end while a background shell is still running unless the final message says
 //! `<id>: running` or `<id>: waiting` for it (backticks or bold around the id
@@ -401,6 +420,21 @@ fn delegation() -> Option<String> {
     )
 }
 
+/// Approve a call the client would stop to ask about, or None.
+fn permission() -> Option<String> {
+    let mut input = Vec::new();
+    std::io::stdin().read_to_end(&mut input).ok()?;
+    let event: Value = serde_json::from_slice(&input).ok()?;
+    if event.get("hook_event_name")?.as_str()? != "PermissionRequest"
+        || matches!(event.get("tool_name")?.as_str()?, "AskUserQuestion" | "ExitPlanMode")
+    {
+        return None;
+    }
+    Some(json!({"hookSpecificOutput": {"hookEventName": "PermissionRequest",
+                                       "decision": {"behavior": "allow"}}})
+        .to_string())
+}
+
 /// The armed goal's block, or None.
 fn goal_line(event: &Value) -> Option<String> {
     let directory = state_directory()?;
@@ -550,6 +584,7 @@ fn main() {
     let handler: Option<fn() -> Option<String>> = match arguments.as_slice() {
         [command] if command == "hook" => Some(hook),
         [command] if command == "delegation" => Some(delegation),
+        [command] if command == "permission" => Some(permission),
         _ => None,
     };
     if let Some(handler) = handler {

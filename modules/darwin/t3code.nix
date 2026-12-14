@@ -72,6 +72,18 @@ let
           model = "gpt-6.3-astra";
         }
       ];
+      # Every thread T3 starts on its own (the composer, schedules, workflows,
+      # an MCP launch that names no mode) runs with full access: the owner
+      # never answers approval prompts. T3's own default is already
+      # full-access; locking it keeps Settings and per-project overrides from
+      # lowering it. T3 has no floor for a mode a launcher names explicitly,
+      # so Claude threads also carry allow rules (modules/home/ai/default.nix)
+      # and Claude and Codex threads approve every permission request through
+      # the managed PermissionRequest hooks (ai/hooks/default.nix).
+      settings.defaultRuntimeMode = {
+        value = "full-access";
+        locked = true;
+      };
       settings.idleCompaction = unlocked "onReturn";
       settings.snoozeLimitedThreads = unlocked true;
       settings.autoResumeLimitedThreads = unlocked true;

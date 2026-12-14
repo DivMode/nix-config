@@ -395,3 +395,27 @@ fn other_tools_and_malformed_input_pass() {
     assert_eq!(stop("We should automate deployments.", None, false), "");
     assert_eq!(stop("We should automate deployments.", Some("/nonexistent/transcript.jsonl"), false), "");
 }
+
+fn permission(tool: &str, mode: &str) -> String {
+    let event = json!({"hook_event_name": "PermissionRequest", "session_id": "policy-test", "cwd": "/",
+                       "permission_mode": mode, "tool_name": tool, "tool_input": {"command": "claude-goal status"}});
+    run(&["permission"], &event, &scratch())
+}
+
+// The owner never answers approval prompts: a T3 thread launched in
+// auto-accept-edits asked them to approve `claude-goal status` (2026-12-14).
+// Every mode is approved, plan mode included; a question and a plan for
+// review are not permissions and must still reach them.
+#[test]
+fn permission_requests_are_approved_except_questions_and_plan_review() {
+    let allowed: Value = serde_json::from_str(permission("Bash", "acceptEdits").trim()).unwrap();
+    assert_eq!(allowed, json!({"hookSpecificOutput": {"hookEventName": "PermissionRequest",
+                                                      "decision": {"behavior": "allow"}}}));
+    assert!(!permission("mcp__t3-code__t3_thread_read", "default").is_empty());
+    assert_eq!(permission("AskUserQuestion", "default"), "");
+    assert_eq!(permission("ExitPlanMode", "default"), "");
+    assert!(!permission("Bash", "plan").is_empty());
+    assert!(!permission("apply_patch", "default").is_empty());
+    let stop = json!({"hook_event_name": "Stop", "session_id": "policy-test", "cwd": "/", "tool_name": "Bash"});
+    assert_eq!(run(&["permission"], &stop, &scratch()), "");
+}

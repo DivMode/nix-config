@@ -97,6 +97,14 @@ All ongoing source checkouts on this Mac live under
 `~/Developer` or another path on the internal system volume. If the external
 volume is unavailable, stop; do not substitute an internal checkout.
 
+A GitHub repository that is not yet a T3 project on this Mac is onboarded,
+never left for the owner to add by hand: run
+`t3-ensure-project ensure --repo <owner/name> [--objective <text>]`. It reuses
+the existing checkout, clones only a missing one, registers it, and launches
+at most once per request (nix-config
+`docs/operations/t3-repository-onboarding.md`). Only a result with
+`needsUser: true` goes to the owner, as a stated fact.
+
 Before any Codex agent reads, edits, or runs repository code, establish the
 intended Git root from the checkout itself. Run `pwd` and
 `git rev-parse --show-toplevel`, and require both to resolve to the same

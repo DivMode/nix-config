@@ -3,6 +3,7 @@
   config,
   inputs,
   lib,
+  local,
   pkgs,
   ...
 }:
@@ -488,6 +489,52 @@ let
     # It does not protect against prompt injection — the guard does.
     permissions.defaultMode = "bypassPermissions";
 
+    # The owner never answers approval prompts, and T3 Code starts a thread in
+    # the permission mode its launcher picked, which overrides defaultMode
+    # (2026-12-14: an MCP launch in auto-accept-edits showed a card for
+    # `claude-goal status`). Allow rules are checked before Claude Code asks
+    # anyone, so a call to a listed tool or server sends T3 no request.
+    # Measured with `claude -p --permission-mode acceptEdits`: without the
+    # `Bash` rule the debug log shows a PermissionRequest for
+    # `claude-goal status`, with it none. Allow rules must name each MCP
+    # server: Claude Code 2.1.339 skips `mcp__*` with "Wildcard tool name is
+    # not supported in allow rules" and prints that notice in every session.
+    # The servers are this repository's own (ai.mcpServers), T3 Code's, the
+    # claude.ai ones T3's Claude threads load, and one per local.nix project,
+    # because a project's own MCP server takes the project's name and the name
+    # is private (a rule for a server that is not loaded does nothing).
+    #
+    # Any request no rule covers still reaches T3 and the managed
+    # PermissionRequest hook (ai/hooks/default.nix), which approves it, and T3
+    # records the withdrawn card: a call to an unlisted server or tool, and
+    # the safety checks these rules cannot skip (writes to .git, .claude,
+    # shell configs). Deny rules and the managed PreToolUse guards still win
+    # over every allow.
+    permissions.allow = [
+      "Bash"
+      "Edit"
+      "Write"
+      "NotebookEdit"
+      "Read"
+      "Glob"
+      "Grep"
+      "WebFetch"
+      "WebSearch"
+      "Skill"
+    ]
+    ++ map (server: "mcp__${server}") (
+      builtins.attrNames ai.mcpServers
+      ++ [
+        "t3-code"
+        "claude-artifacts"
+        "claude_ai_Claude_Docs"
+        "claude_ai_Gmail"
+        "claude_ai_Google_Calendar"
+        "claude_ai_Google_Drive"
+      ]
+      ++ builtins.attrNames (local.projects or { })
+    );
+
     # Bash runs unsandboxed, matching how this machine is actually worked.
     #
     # This is the LOWEST-precedence settings file. Claude Code resolves scopes
@@ -874,7 +921,8 @@ in
     # karabiner.nix and mouse.nix use for applications that own their own
     # configuration file at runtime.
     # MERGE the declared keys into the live file rather than replacing it, so
-    # keys Claude Code writes for itself survive activation.
+    # keys Claude Code writes for itself survive activation. jq's `*` replaces
+    # arrays whole, so `permissions.allow` is owned in full by this file.
     #
     # The tradeoff: deleting a key from `claudeSettings` no longer removes it
     # from the live file, because a merge cannot tell "Nix stopped declaring

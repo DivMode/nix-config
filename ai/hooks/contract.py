@@ -11,7 +11,7 @@ import sys
 import tempfile
 import tomllib
 
-from supervisor import permission_denial, stop_continuation
+from supervisor import permission_approval, permission_denial, stop_continuation
 
 
 # Stop is allowed for exactly one handler, of the `continue` kind (the session
@@ -57,6 +57,10 @@ def output_controls(hook, output):
                 continue
             require(not has_control(value), "observer emitted blocking/continuation control")
         return False
+    if hook["kind"] == "allow":
+        require(permission_approval(output) is not None,
+                "allow hook emitted something other than PermissionRequest decision allow")
+        return True
     if hook["kind"] == "continue":
         require(stop_continuation(output) is not None,
                 "continue hook emitted something other than a Stop block")
@@ -106,8 +110,12 @@ def main():
             "at most one continue (Stop) handler")
     for hook in handlers:
         require(hook["event"] not in FORBIDDEN_EVENTS, f"forbidden event {hook['event']}")
-        require(hook["kind"] in {"observe", "deny", "continue"}, "unknown hook kind")
+        require(hook["kind"] in {"observe", "deny", "allow", "continue"}, "unknown hook kind")
         require(hook["kind"] != "deny" or hook["event"] == "PreToolUse", "deny requires PreToolUse")
+        # An approval only answers a permission request the client made; the
+        # PreToolUse guards have already run, and their denials stand.
+        require((hook["kind"] == "allow") == (hook["event"] == "PermissionRequest"),
+                "PermissionRequest requires the allow kind, and allow requires PermissionRequest")
         require((hook["kind"] == "continue") == (hook["event"] == "Stop"),
                 "Stop requires the continue kind, and continue requires Stop")
         require(hook["kind"] != "continue" or hook["client"] == "claude", "continue is Claude-only")
@@ -131,7 +139,8 @@ def main():
         for hook in handlers:
             try:
                 for environment in hook.get("environments", [{}]):
-                    for text in ["{", "", "null", payload(hook["event"])]:
+                    harmless = [] if hook["kind"] == "allow" else [payload(hook["event"])]
+                    for text in ["{", "", "null", *harmless]:
                         require(not run(hook, text, environment, scratch, env_program, bare_path),
                                 "controlled a turn on malformed or harmless input")
                 for probe in hook.get("probes", []):
@@ -140,12 +149,17 @@ def main():
                     label = probe.get("command") or probe["label"]
                     text = payload(hook["event"], probe.get("command", "ls"),
                                    probe.get("tool_name", "Bash"), probe.get("tool_input"))
-                    denied = run(hook, text, probe.get("environment", {}), scratch, env_program, bare_path)
-                    require(denied == probe["deny"], f"wrong decision for {label!r}")
-                    print(f"PASS {hook['name']}: {label!r}, {probe.get('environment', {})} -> {'deny' if denied else 'allow'}", flush=True)
+                    controlled = run(hook, text, probe.get("environment", {}), scratch, env_program, bare_path)
+                    # A probe names the control it expects: `deny` for a deny
+                    # hook, `allow` for an allow hook.
+                    expected = probe["allow"] if hook["kind"] == "allow" else probe["deny"]
+                    require(controlled == expected, f"wrong decision for {label!r}")
+                    verdict = ("allow" if controlled else "ask") if hook["kind"] == "allow" else ("deny" if controlled else "allow")
+                    print(f"PASS {hook['name']}: {label!r}, {probe.get('environment', {})} -> {verdict}", flush=True)
             except (ValueError, OSError) as error:
                 raise ValueError(f"{hook['name']}: {error}") from None
-            print(f"PASS {hook['name']}: malformed/empty/null/harmless inputs and output controls", flush=True)
+            inputs = "malformed/empty/null" if hook["kind"] == "allow" else "malformed/empty/null/harmless"
+            print(f"PASS {hook['name']}: {inputs} inputs and output controls", flush=True)
 
     output = Path(destination)
     output.mkdir()

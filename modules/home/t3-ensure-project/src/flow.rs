@@ -3,7 +3,7 @@
 //! Every side effect goes through `Host`, so the decisions are tested
 //! without git, the network or a T3 server.
 
-use crate::ledger::{Claim, Ledger, LedgerEntry};
+use crate::ledger::{Claim, LaunchState, Ledger, LedgerEntry};
 use crate::repo::{canonical_key_of_remote, Protocol, RepoRef};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -56,11 +56,23 @@ pub struct LaunchSpec {
     pub model: Option<String>,
 }
 
+/// Why `t3 thread start` gave no thread id.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StartFailure {
+    /// Refused before any thread could exist: retrying is safe.
+    NotSubmitted(String),
+    /// The request may have reached T3 (a timeout, a lost reply, an error
+    /// after the server began creating the thread). Never submitted again.
+    Ambiguous(String),
+}
+
 pub trait Host {
     fn environment_id(&self) -> Result<String, String>;
     /// Direct child directories of `root` (symlinks excluded).
     fn child_dirs(&self, root: &Path) -> Result<Vec<PathBuf>, String>;
-    fn path_state(&self, path: &Path) -> PathState;
+    /// Err when the path exists but cannot be inspected (permissions, I/O):
+    /// only a path that is provably absent is `Missing`.
+    fn path_state(&self, path: &Path) -> Result<PathState, String>;
     /// None when `dir` is not the top of a git checkout.
     fn git_checkout(&self, dir: &Path) -> Option<GitCheckout>;
     /// Uncommitted changes in the checkout (reported, never touched).
@@ -81,10 +93,9 @@ pub trait Host {
     /// carries the project id when T3 reports one (it does once the project
     /// has a thread).
     fn project_visible(&self, root: &Path) -> Result<Option<Option<String>>, String>;
-    /// Threads in the project with exactly this title, created at or after
-    /// `since` (RFC 3339).
-    fn find_threads(&self, root: &Path, title: &str, since: &str) -> Result<Vec<String>, String>;
-    fn start_thread(&self, root: &Path, spec: &LaunchSpec) -> Result<String, String>;
+    /// Threads in the project whose title is exactly `title`.
+    fn find_threads(&self, root: &Path, title: &str) -> Result<Vec<String>, String>;
+    fn start_thread(&self, root: &Path, spec: &LaunchSpec) -> Result<String, StartFailure>;
     fn now_rfc3339(&self) -> String;
     fn sleep(&self, duration: Duration);
 }
@@ -128,6 +139,7 @@ pub enum Status {
     T3Unavailable,
     RegistrationUnconfirmed,
     LaunchFailed,
+    LaunchUnresolved,
     Busy,
 }
 
@@ -149,6 +161,7 @@ impl Status {
             Status::T3Unavailable => "t3_unavailable",
             Status::RegistrationUnconfirmed => "registration_unconfirmed",
             Status::LaunchFailed => "launch_failed",
+            Status::LaunchUnresolved => "launch_unresolved",
             Status::Busy => "busy",
         }
     }
@@ -167,6 +180,7 @@ impl Status {
                 | Status::RepositoryNotFound
                 | Status::CheckoutConflict
                 | Status::AmbiguousCheckout
+                | Status::LaunchUnresolved
         )
     }
     /// 0 success, 3 needs a person, 1 anything else (2 is usage, from main).
@@ -285,6 +299,28 @@ pub fn fnv1a(bytes: &[u8]) -> u64 {
     h
 }
 
+/// The marker every launch title ends in. It is derived from the request id
+/// alone, so it is the same on every attempt, and no other request's thread
+/// (or a thread started by hand) carries it. It is how a launch whose reply
+/// was lost is found again: `t3 thread list` shows titles.
+pub fn launch_marker(request_id: &str) -> String {
+    format!("t3e-{:016x}", fnv1a(request_id.as_bytes()))
+}
+
+/// Digest of every parameter the caller chose, so a reused request id that
+/// changes any of them is refused instead of silently launching the old one.
+pub fn request_digest(key: &str, objective: &str, req: &Request) -> u64 {
+    let v = json!([
+        key,
+        objective,
+        req.title.as_deref().map(str::trim),
+        req.base_ref.as_deref().map(str::trim),
+        req.provider,
+        req.model,
+    ]);
+    fnv1a(v.to_string().as_bytes())
+}
+
 fn default_title(objective: &str) -> String {
     let line = objective
         .lines()
@@ -341,21 +377,35 @@ pub fn ensure(host: &dyn Host, ledger: &Ledger, cfg: &Config, req: &Request) -> 
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty());
+    // T3 0.1.16's launch handler stores `title: firstLineTitle(e.title) ??
+    // e.title` (server bundle in app.asar), so a later line would drop the
+    // marker that finds a launch again.
+    if req
+        .title
+        .as_deref()
+        .is_some_and(|t| t.contains(['\r', '\n', '\u{2028}', '\u{2029}']))
+    {
+        return ctx.out(Status::InvalidRequest, "--title must be a single line");
+    }
     let launch_key = match objective {
         None => None,
         Some(obj) => match request_id_for(req.request_id.as_deref()) {
-            Ok(id) => Some((id, fnv1a(obj.as_bytes()))),
+            Ok(id) => Some((id, request_digest(&ctx.key, obj, req))),
             Err(e) => return ctx.out(Status::InvalidRequest, e),
         },
     };
+    // Only a finished launch is answered without the lock: a record in any
+    // other state may belong to a caller that is submitting right now.
     if let Some((id, digest)) = &launch_key {
         match ledger.read(id) {
             Ok(Some(entry)) => {
-                if entry.canonical_key != ctx.key || entry.objective_digest != *digest {
+                if entry.canonical_key != ctx.key || entry.request_digest != *digest {
                     return request_conflict(&ctx, id);
                 }
-                if let Some(thread) = entry.thread_id.as_deref() {
-                    return already_launched(&ctx, &entry, thread);
+                if let (LaunchState::Launched, Some(thread)) =
+                    (entry.state, entry.thread_id.as_deref())
+                {
+                    return already_launched(&ctx, &entry, thread, "reused");
                 }
             }
             Ok(None) => {}
@@ -472,7 +522,53 @@ pub fn ensure(host: &dyn Host, ledger: &Ledger, cfg: &Config, req: &Request) -> 
     };
     let objective = objective.unwrap_or_default();
 
-    // 3. Launch once.
+    // 3. Launch once. The lock is held, so no other caller is submitting:
+    // a record found here is from a run that has ended.
+    let title = format!(
+        "{} [{}]",
+        req.title
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| default_title(objective)),
+        launch_marker(&request_id)
+    );
+    let fresh = LedgerEntry {
+        request_id: request_id.clone(),
+        canonical_key: ctx.key.clone(),
+        request_digest: digest,
+        workspace_root: root.display().to_string(),
+        title,
+        base_ref: None,
+        state: LaunchState::Claimed,
+        submitted_at: None,
+        thread_id: None,
+    };
+    let claimed = match ledger.claim(&fresh) {
+        Ok(c) => c,
+        Err(e) => return ctx.out(Status::LaunchFailed, format!("launch ledger: {e}")),
+    };
+    if let Claim::Existing(entry) = claimed {
+        if entry.canonical_key != ctx.key || entry.request_digest != digest {
+            return request_conflict(&ctx, &request_id);
+        }
+        match (entry.state, entry.thread_id.clone()) {
+            (LaunchState::Launched, Some(thread)) => {
+                return already_launched(&ctx, &entry, &thread, "reused")
+            }
+            // A run submitted this launch and never learned the outcome.
+            (LaunchState::Submitting, _) | (LaunchState::Launched, None) => {
+                let mut o = reconcile(host, ledger, cfg, &mut ctx, entry, false);
+                o.checkout = Some(checkout_json);
+                o.project = Some(project_json);
+                return o;
+            }
+            // Claimed but never submitted: nothing can exist in T3 yet.
+            (LaunchState::Claimed, _) => {}
+        }
+    }
+
     let base_ref = match req
         .base_ref
         .as_deref()
@@ -501,123 +597,172 @@ pub fn ensure(host: &dyn Host, ledger: &Ledger, cfg: &Config, req: &Request) -> 
             ));
         }
     }
+    // Recorded durably before the call: from here on, a crash or a lost
+    // reply leaves `Submitting`, which is reconciled and never resubmitted.
+    let submitting = LedgerEntry {
+        base_ref: Some(base_ref.clone()),
+        state: LaunchState::Submitting,
+        submitted_at: Some(host.now_rfc3339()),
+        ..fresh
+    };
+    if let Err(e) = ledger.write(&submitting) {
+        return ctx
+            .out(Status::LaunchFailed, format!("launch ledger: {e}"))
+            .fix("Nothing was launched. Retry with the same request id once the state folder is writable.");
+    }
     let spec = LaunchSpec {
-        title: req
-            .title
-            .as_deref()
-            .map(str::trim)
-            .filter(|t| !t.is_empty())
-            .map(str::to_string)
-            .unwrap_or_else(|| default_title(objective)),
+        title: submitting.title.clone(),
         message: objective.to_string(),
-        base_ref: base_ref.clone(),
+        base_ref,
         provider: req.provider.clone(),
         model: req.model.clone(),
     };
-    let fresh = LedgerEntry {
-        request_id: request_id.clone(),
-        canonical_key: ctx.key.clone(),
-        objective_digest: digest,
-        workspace_root: root.display().to_string(),
-        title: spec.title.clone(),
-        base_ref: base_ref.clone(),
-        claimed_at: host.now_rfc3339(),
-        thread_id: None,
-    };
-    let claimed = match ledger.claim(&fresh) {
-        Ok(c) => c,
-        Err(e) => return ctx.out(Status::LaunchFailed, format!("launch ledger: {e}")),
-    };
-    let entry = match claimed {
-        Claim::New => fresh,
-        Claim::Existing(entry) => {
-            if entry.canonical_key != ctx.key || entry.objective_digest != digest {
-                return request_conflict(&ctx, &request_id);
-            }
-            if let Some(thread) = entry.thread_id.as_deref() {
-                return already_launched(&ctx, &entry, thread);
-            }
-            // An earlier run claimed this launch and stopped before recording
-            // a thread. It held this repository's lock, so it is not running
-            // now: adopt the thread it made, or launch if it made none.
-            // Only a thread no other request has recorded, and only one.
-            let candidates = host
-                .find_threads(
-                    Path::new(&entry.workspace_root),
-                    &entry.title,
-                    &entry.claimed_at,
-                )
-                .and_then(|found| {
-                    let recorded = ledger.recorded_threads()?;
-                    Ok(found
-                        .into_iter()
-                        .filter(|t| !recorded.contains(t))
-                        .collect::<Vec<_>>())
-                });
-            match candidates.as_deref() {
-                Ok([thread]) => {
-                    let thread = thread.clone();
-                    let done = LedgerEntry { thread_id: Some(thread.clone()), ..entry };
-                    if let Err(e) = ledger.write(&done) {
-                        ctx.warnings.push(format!("could not record the adopted thread: {e}"));
-                    }
-                    return already_launched(&ctx, &done, &thread);
-                }
-                Ok([]) => {}
-                Ok(several) => {
-                    return ctx
-                        .out(
-                            Status::LaunchFailed,
-                            format!(
-                                "{} unrecorded threads titled '{}' could be this request's earlier launch",
-                                several.len(),
-                                entry.title
-                            ),
-                        )
-                        .fix("Nothing was launched. Check those threads in T3, then retry with a new request id if none of them is this launch.")
-                }
-                Err(e) => {
-                    return ctx
-                        .out(Status::LaunchFailed, format!("cannot tell whether an earlier launch started: {e}"))
-                        .fix("Retry once T3 answers `t3 thread list`; the launch is not repeated blindly.")
-                }
-            }
-            let refreshed = LedgerEntry {
-                claimed_at: host.now_rfc3339(),
-                ..fresh
+    let mut o = match host.start_thread(&root, &spec) {
+        Ok(thread) => record_launch(
+            ledger,
+            &mut ctx,
+            submitting,
+            thread,
+            Status::Launched,
+            "launched",
+        ),
+        Err(StartFailure::NotSubmitted(e)) => {
+            // T3 refused before creating anything: the request may be
+            // submitted again.
+            let reopened = LedgerEntry {
+                state: LaunchState::Claimed,
+                submitted_at: None,
+                ..submitting
             };
-            if let Err(e) = ledger.write(&refreshed) {
-                return ctx.out(Status::LaunchFailed, format!("launch ledger: {e}"));
+            let mut o = ctx.out(
+                Status::LaunchFailed,
+                format!("T3 refused the launch before creating a thread: {e}"),
+            );
+            if let Err(w) = ledger.write(&reopened) {
+                o.warnings.push(format!("could not reopen the request ({w}); a retry reports it unresolved instead of launching"));
             }
-            refreshed
+            o.fix("Nothing was launched. Fix the cause above, then retry with the same request id.")
+        }
+        Err(StartFailure::Ambiguous(e)) => {
+            ctx.warnings
+                .push(format!("t3 thread start gave no thread id: {e}"));
+            reconcile(host, ledger, cfg, &mut ctx, submitting, true)
         }
     };
-    let thread = match host.start_thread(&root, &spec) {
-        Ok(t) => t,
-        Err(e) => {
-            let mut o = ctx.out(Status::LaunchFailed, format!("t3 thread start failed: {e}"));
-            o.checkout = Some(checkout_json);
-            o.project = Some(project_json);
-            return o.fix("Retry with the same request id: a thread it did start is found by title and reused, not launched twice.");
+    o.checkout = Some(checkout_json);
+    o.project = Some(project_json);
+    o
+}
+
+/// Finds the thread a submitted launch created, by the marker in its title,
+/// with a bounded number of read-only lookups. Exactly one match is adopted.
+/// None is not proof that nothing was created (T3 may still be creating it,
+/// or a reply was lost on its way out), so it is reported, never relaunched.
+fn reconcile(
+    host: &dyn Host,
+    ledger: &Ledger,
+    cfg: &Config,
+    ctx: &mut Ctx,
+    entry: LedgerEntry,
+    submitted_now: bool,
+) -> Outcome {
+    let root = PathBuf::from(&entry.workspace_root);
+    let mut last_error = None;
+    for attempt in 0..cfg.confirm_attempts.max(1) {
+        if attempt > 0 {
+            host.sleep(cfg.confirm_delay);
         }
+        match host.find_threads(&root, &entry.title) {
+            Ok(found) if found.len() == 1 => {
+                let thread = found[0].clone();
+                return if submitted_now {
+                    record_launch(ledger, ctx, entry, thread, Status::Launched, "launched")
+                } else {
+                    record_launch(
+                        ledger,
+                        ctx,
+                        entry,
+                        thread,
+                        Status::AlreadyLaunched,
+                        "adopted",
+                    )
+                };
+            }
+            Ok(found) if found.len() > 1 => {
+                let mut o = ctx.out(
+                    Status::LaunchUnresolved,
+                    format!(
+                        "{} threads carry this request's title: {}",
+                        found.len(),
+                        found.join(", ")
+                    ),
+                );
+                o.launch = Some(launch_json(&entry, None, "unresolved"));
+                return o.fix("Nothing was launched again. Keep the thread you want in T3 and archive the others; this request id stays unresolved.");
+            }
+            Ok(_) => last_error = None,
+            Err(e) => last_error = Some(e),
+        }
+    }
+    let seen = match last_error {
+        Some(e) => format!("T3 could not be read: {e}"),
+        None => format!(
+            "no thread titled '{}' after {} reads",
+            entry.title,
+            cfg.confirm_attempts.max(1)
+        ),
     };
+    let mut o = ctx.out(
+        Status::LaunchUnresolved,
+        format!(
+            "a launch was submitted{} and its outcome is unknown: {seen}",
+            entry
+                .submitted_at
+                .as_deref()
+                .map(|t| format!(" at {t}"))
+                .unwrap_or_default()
+        ),
+    );
+    o.launch = Some(launch_json(&entry, None, "unresolved"));
+    o.fix(format!(
+        "Nothing was launched again. Rerun the same command later: it adopts the thread once T3 lists one titled '{}'. Only if T3 has no such thread, launch with a new request id.",
+        entry.title
+    ))
+}
+
+fn record_launch(
+    ledger: &Ledger,
+    ctx: &mut Ctx,
+    entry: LedgerEntry,
+    thread: String,
+    status: Status,
+    action: &str,
+) -> Outcome {
     let done = LedgerEntry {
+        state: LaunchState::Launched,
         thread_id: Some(thread.clone()),
         ..entry
     };
     if let Err(e) = ledger.write(&done) {
+        // The record stays `Submitting`; the next call finds the thread by
+        // its marker instead of launching again.
         ctx.warnings.push(format!(
             "launched, but could not record it in the ledger: {e}"
         ));
     }
-    let mut o = ctx.out(Status::Launched, "launched a thread in the project");
-    o.checkout = Some(checkout_json);
-    o.project = Some(project_json);
-    o.launch = Some(launch_json(&done, &thread, "launched"));
+    let mut o = ctx.out(
+        status,
+        if status == Status::Launched {
+            "launched a thread in the project"
+        } else {
+            "this request already launched a thread; nothing was repeated"
+        },
+    );
+    o.launch = Some(launch_json(&done, Some(&thread), action));
     o
 }
 
-fn launch_json(entry: &LedgerEntry, thread: &str, action: &str) -> Value {
+fn launch_json(entry: &LedgerEntry, thread: Option<&str>, action: &str) -> Value {
     json!({
         "requestId": entry.request_id,
         "threadId": thread,
@@ -628,12 +773,12 @@ fn launch_json(entry: &LedgerEntry, thread: &str, action: &str) -> Value {
     })
 }
 
-fn already_launched(ctx: &Ctx, entry: &LedgerEntry, thread: &str) -> Outcome {
+fn already_launched(ctx: &Ctx, entry: &LedgerEntry, thread: &str, action: &str) -> Outcome {
     let mut o = ctx.out(
         Status::AlreadyLaunched,
         "this request already launched a thread; nothing was repeated",
     );
-    o.launch = Some(launch_json(entry, thread, "reused"));
+    o.launch = Some(launch_json(entry, Some(thread), action));
     o
 }
 
@@ -734,7 +879,18 @@ fn resolve_checkout(
         }
         _ => {}
     }
-    match host.path_state(&conventional) {
+    let state = host.path_state(&conventional).map_err(|e| {
+        Box::new(
+            ctx.out(
+                Status::CheckoutConflict,
+                format!("cannot inspect {}: {e}", conventional.display()),
+            )
+            .fix(
+                "Nothing was changed. Make that folder readable (or check the volume), then retry.",
+            ),
+        )
+    })?;
+    match state {
         PathState::Missing | PathState::EmptyDir => {}
         PathState::Symlink => {
             return Err(Box::new(

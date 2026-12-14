@@ -5,10 +5,11 @@
 
 use crate::flow::{
     AddOutcome, GitCheckout, Host, LaunchSpec, PathState, RemoteFailure, RemoteFailureKind,
+    StartFailure,
 };
 use serde_json::Value;
 use std::fs;
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread::{sleep, spawn};
@@ -25,6 +26,7 @@ struct Output {
     stderr: String,
 }
 
+const SPAWN_FAILED: &str = "could not start";
 const GIT_QUERY: Duration = Duration::from_secs(120);
 const GIT_CLONE: Duration = Duration::from_secs(1800);
 const T3_CALL: Duration = Duration::from_secs(120);
@@ -40,7 +42,9 @@ fn run(mut cmd: Command, stdin: Option<&str>, timeout: Duration) -> Result<Outpu
     .stdout(Stdio::piped())
     .stderr(Stdio::piped());
     let program = cmd.get_program().to_string_lossy().into_owned();
-    let mut child = cmd.spawn().map_err(|e| format!("{program}: {e}"))?;
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("{SPAWN_FAILED} {program}: {e}"))?;
     if let (Some(text), Some(mut pipe)) = (stdin, child.stdin.take()) {
         let text = text.to_string();
         spawn(move || {
@@ -140,6 +144,70 @@ pub fn classify(stderr: &str) -> RemoteFailureKind {
     }
 }
 
+/// Which `t3 thread start` failures provably happened before T3 created a
+/// thread. Everything else is ambiguous. Evidence, T3 Code 0.1.16:
+/// - "No T3 Code project matches": the CLI resolves the project
+///   (`cli.thread.resolveProject`) before it calls `t3_thread_launch`.
+/// - "No thread was created": the server's own wording for refusals in the
+///   launch handler that come before its create command (invalid worktree
+///   base, unreadable current branch, title generation without a message).
+/// - "The project was not found.": that handler's project lookup, also
+///   before the create command.
+/// - "No running T3 Code server uses": the CLI found no server state file,
+///   before connecting to anything (`ThreadServerNotRunningError`).
+/// - "This T3 Code server has no ": a tool the CLI needs does not exist, so
+///   `t3_thread_launch` never ran (`ThreadToolMissingError`).
+pub fn classify_start_failure(output: &str) -> StartFailure {
+    let detail = redact(output);
+    if [
+        "No T3 Code project matches",
+        "No thread was created",
+        "The project was not found.",
+        "No running T3 Code server uses",
+        "This T3 Code server has no ",
+    ]
+    .iter()
+    .any(|s| output.contains(s))
+    {
+        StartFailure::NotSubmitted(detail)
+    } else {
+        StartFailure::Ambiguous(detail)
+    }
+}
+
+/// Makes a new, empty staging folder beside the destination. `create_dir`
+/// fails on any existing path, so the folder returned is always one this
+/// call created, and the only one a failed clone may remove.
+pub fn create_staging(parent: &Path, name: &str) -> Result<PathBuf, RemoteFailure> {
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    for attempt in 0..100u32 {
+        let staging = parent.join(format!(
+            ".t3-ensure-project-{name}-{}-{stamp:x}-{attempt}",
+            std::process::id()
+        ));
+        match fs::create_dir(&staging) {
+            Ok(()) => return Ok(staging),
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+            Err(e) => {
+                return Err(RemoteFailure {
+                    kind: RemoteFailureKind::Other,
+                    detail: format!(
+                        "cannot create a staging folder in {}: {e}",
+                        parent.display()
+                    ),
+                })
+            }
+        }
+    }
+    Err(RemoteFailure {
+        kind: RemoteFailureKind::Other,
+        detail: format!("no free staging folder name in {}", parent.display()),
+    })
+}
+
 fn git() -> Command {
     let mut c = Command::new("git");
     // Never wait on a credential prompt nobody can answer.
@@ -222,14 +290,17 @@ impl Host for System {
         Ok(dirs)
     }
 
-    fn path_state(&self, path: &Path) -> PathState {
+    fn path_state(&self, path: &Path) -> Result<PathState, String> {
+        let fail = |e: std::io::Error| format!("{}: {e}", path.display());
         match fs::symlink_metadata(path) {
-            Err(_) => PathState::Missing,
-            Ok(m) if m.file_type().is_symlink() => PathState::Symlink,
-            Ok(m) if !m.is_dir() => PathState::File,
-            Ok(_) => match fs::read_dir(path).map(|mut it| it.next().is_none()) {
-                Ok(true) => PathState::EmptyDir,
-                _ => PathState::NonEmptyDir,
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(PathState::Missing),
+            Err(e) => Err(fail(e)),
+            Ok(m) if m.file_type().is_symlink() => Ok(PathState::Symlink),
+            Ok(m) if !m.is_dir() => Ok(PathState::File),
+            Ok(_) => match fs::read_dir(path).map_err(fail)?.next() {
+                None => Ok(PathState::EmptyDir),
+                Some(Ok(_)) => Ok(PathState::NonEmptyDir),
+                Some(Err(e)) => Err(fail(e)),
             },
         }
     }
@@ -307,7 +378,7 @@ impl Host for System {
         // Clone beside the destination, then rename: the destination is
         // never a half-written checkout, and a folder that appeared there
         // meanwhile (non-empty) makes the rename fail instead of being merged.
-        let staging = parent.join(format!(".t3-ensure-project-{name}-{}", std::process::id()));
+        let staging = create_staging(parent, &name)?;
         let mut c = git();
         c.args(["clone", "--quiet", url]).arg(&staging);
         let cloned = remote(c, GIT_CLONE);
@@ -317,8 +388,9 @@ impl Host for System {
                 detail: format!("{} appeared while cloning: {e}", dest.display()),
             })
         });
-        if result.is_err() && fs::symlink_metadata(&staging).is_ok() {
-            // Only the staging folder this call created.
+        if result.is_err() {
+            // `create_staging` made this folder itself (create_dir fails on
+            // anything that already exists), so it is the only thing removed.
             let _ = fs::remove_dir_all(&staging);
         }
         result
@@ -370,14 +442,11 @@ impl Host for System {
         }))
     }
 
-    fn find_threads(&self, root: &Path, title: &str, since: &str) -> Result<Vec<String>, String> {
+    fn find_threads(&self, root: &Path, title: &str) -> Result<Vec<String>, String> {
         let threads = self.threads(root)?.unwrap_or_default();
         Ok(threads
             .iter()
-            .filter(|t| {
-                t.get("title").and_then(Value::as_str) == Some(title)
-                    && t.get("createdAt").and_then(Value::as_str).unwrap_or("") >= since
-            })
+            .filter(|t| t.get("title").and_then(Value::as_str) == Some(title))
             .filter_map(|t| {
                 t.get("threadId")
                     .and_then(Value::as_str)
@@ -386,7 +455,7 @@ impl Host for System {
             .collect())
     }
 
-    fn start_thread(&self, root: &Path, spec: &LaunchSpec) -> Result<String, String> {
+    fn start_thread(&self, root: &Path, spec: &LaunchSpec) -> Result<String, StartFailure> {
         let mut c = self.t3();
         c.args([
             "thread",
@@ -404,9 +473,17 @@ impl Host for System {
         // The title (by default its first line, at most 80 characters) is an
         // argument.
         c.arg(root).arg("-");
-        let o = run(c, Some(&spec.message), T3_CALL)?;
+        let o = match run(c, Some(&spec.message), T3_CALL) {
+            Ok(o) => o,
+            // The command never started, so it sent nothing.
+            Err(e) if e.starts_with(SPAWN_FAILED) => return Err(StartFailure::NotSubmitted(e)),
+            Err(e) => return Err(StartFailure::Ambiguous(e)),
+        };
         if !o.success {
-            return Err(redact(&format!("{}\n{}", o.stdout, o.stderr)));
+            return Err(classify_start_failure(&format!(
+                "{}\n{}",
+                o.stdout, o.stderr
+            )));
         }
         serde_json::from_str::<Value>(&o.stdout)
             .ok()
@@ -415,7 +492,9 @@ impl Host for System {
                     .and_then(Value::as_str)
                     .map(str::to_string)
             })
-            .ok_or_else(|| "t3 thread start printed no threadId".to_string())
+            .ok_or_else(|| {
+                StartFailure::Ambiguous("t3 thread start succeeded but printed no threadId".into())
+            })
     }
 
     /// One second early, in T3's millisecond format, so it is a safe lower

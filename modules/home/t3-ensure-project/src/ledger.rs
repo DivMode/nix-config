@@ -1,28 +1,61 @@
 //! Durable state outside T3: one JSON record per launch request, and one lock
-//! file per repository. `t3 thread start` has no idempotency key, so this
-//! ledger is what makes a launch happen at most once per request id.
+//! file per repository. `t3 thread start` (T3 0.1.16) has no idempotency key,
+//! so this ledger is what makes a launch happen at most once per request id.
 //! Records hold the request id, repository key, title, base and a digest of
-//! the objective, never the objective itself or any credential.
+//! the request, never the objective itself or any credential.
 
 use crate::flow::fnv1a;
 use serde_json::{json, Value};
-use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{ErrorKind, Write};
 use std::os::unix::fs::OpenOptionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
+
+/// Where a launch request stands. Only `Claimed` may be submitted: a record
+/// left in `Submitting` means a `t3 thread start` ran and its outcome is
+/// unknown, so it is reconciled, never submitted again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LaunchState {
+    Claimed,
+    Submitting,
+    Launched,
+}
+
+impl LaunchState {
+    fn as_str(self) -> &'static str {
+        match self {
+            LaunchState::Claimed => "claimed",
+            LaunchState::Submitting => "submitting",
+            LaunchState::Launched => "launched",
+        }
+    }
+    fn parse(s: &str) -> Option<LaunchState> {
+        match s {
+            "claimed" => Some(LaunchState::Claimed),
+            "submitting" => Some(LaunchState::Submitting),
+            "launched" => Some(LaunchState::Launched),
+            _ => None,
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LedgerEntry {
     pub request_id: String,
     pub canonical_key: String,
-    pub objective_digest: u64,
+    /// Digest of everything the caller asked for; a reused request id with
+    /// any different parameter is a conflict.
+    pub request_digest: u64,
     pub workspace_root: String,
+    /// The launch title, ending in the request's marker.
     pub title: String,
-    pub base_ref: String,
-    pub claimed_at: String,
+    /// Resolved at submission.
+    pub base_ref: Option<String>,
+    pub state: LaunchState,
+    pub submitted_at: Option<String>,
     pub thread_id: Option<String>,
 }
 
@@ -102,45 +135,18 @@ impl Ledger {
         }
     }
 
-    /// Every thread id some request has recorded, so recovering one request
-    /// never adopts another request's thread.
-    pub fn recorded_threads(&self) -> Result<HashSet<String>, String> {
-        let dir = self.launches();
-        let entries = match fs::read_dir(&dir) {
-            Ok(entries) => entries,
-            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(HashSet::new()),
-            Err(e) => return Err(format!("{}: {e}", dir.display())),
-        };
-        let mut threads = HashSet::new();
-        for entry in entries {
-            let path = entry.map_err(|e| e.to_string())?.path();
-            if path.extension().and_then(|x| x.to_str()) != Some("json") {
-                continue;
-            }
-            let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-            if let Some(thread) = decode(&text).and_then(|e| e.thread_id) {
-                threads.insert(thread);
-            }
-        }
-        Ok(threads)
-    }
-
-    /// Creates the record only if none exists (O_EXCL), so two callers can
-    /// never both believe they own the same launch.
+    /// Creates the record only if none exists, so two callers can never both
+    /// believe they own the same launch. The complete record is written
+    /// first and then hard-linked into place (an exclusive, atomic create),
+    /// so a crash can never leave an empty or partial record.
     pub fn claim(&self, entry: &LedgerEntry) -> Result<Claim, String> {
-        fs::create_dir_all(self.launches())
-            .map_err(|e| format!("{}: {e}", self.launches().display()))?;
         let path = self.entry_path(&entry.request_id);
-        match OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&path)
-        {
-            Ok(mut f) => {
-                f.write_all(encode(entry).as_bytes())
-                    .and_then(|()| f.sync_all())
-                    .map_err(|e| format!("{}: {e}", path.display()))?;
+        let tmp = self.write_sibling(entry)?;
+        let linked = fs::hard_link(&tmp, &path);
+        let _ = fs::remove_file(&tmp);
+        match linked {
+            Ok(()) => {
+                sync_dir(&self.launches()).map_err(|e| format!("{}: {e}", path.display()))?;
                 Ok(Claim::New)
             }
             Err(e) if e.kind() == ErrorKind::AlreadyExists => match self.read(&entry.request_id)? {
@@ -151,39 +157,67 @@ impl Ledger {
         }
     }
 
-    /// Replaces a record atomically (write a sibling, then rename).
+    /// Replaces a record atomically and durably: write a sibling, flush it,
+    /// rename it over the record, then flush the folder, so a crash leaves
+    /// either the old state or the new one.
     pub fn write(&self, entry: &LedgerEntry) -> Result<(), String> {
-        fs::create_dir_all(self.launches())
-            .map_err(|e| format!("{}: {e}", self.launches().display()))?;
         let path = self.entry_path(&entry.request_id);
-        let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
-        let result = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&tmp)
-            .and_then(|mut f| {
-                f.write_all(encode(entry).as_bytes())
-                    .and_then(|()| f.sync_all())
-            })
-            .and_then(|()| fs::rename(&tmp, &path));
+        let tmp = self.write_sibling(entry)?;
+        let result = fs::rename(&tmp, &path).and_then(|()| sync_dir(&self.launches()));
         if result.is_err() {
             let _ = fs::remove_file(&tmp);
         }
         result.map_err(|e| format!("{}: {e}", path.display()))
     }
+
+    /// Writes and flushes the record to a temporary file of its own beside
+    /// the record (unique per process and call, so concurrent callers never
+    /// share one).
+    fn write_sibling(&self, entry: &LedgerEntry) -> Result<PathBuf, String> {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let dir = self.launches();
+        fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let tmp = self.entry_path(&entry.request_id).with_extension(format!(
+            "json.{}-{:x}-{}.tmp",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos()),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let result = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&tmp)
+            .and_then(|mut f| {
+                f.write_all(encode(entry).as_bytes())
+                    .and_then(|()| f.sync_all())
+            });
+        match result {
+            Ok(()) => Ok(tmp),
+            Err(e) => {
+                let _ = fs::remove_file(&tmp);
+                Err(format!("{}: {e}", tmp.display()))
+            }
+        }
+    }
+}
+
+fn sync_dir(dir: &Path) -> std::io::Result<()> {
+    File::open(dir).and_then(|d| d.sync_all())
 }
 
 fn encode(e: &LedgerEntry) -> String {
     let v = json!({
         "requestId": e.request_id,
         "canonicalKey": e.canonical_key,
-        "objectiveDigest": format!("{:016x}", e.objective_digest),
+        "requestDigest": format!("{:016x}", e.request_digest),
         "workspaceRoot": e.workspace_root,
         "title": e.title,
         "baseRef": e.base_ref,
-        "claimedAt": e.claimed_at,
+        "state": e.state.as_str(),
+        "submittedAt": e.submitted_at,
         "threadId": e.thread_id,
     });
     format!("{v:#}\n")
@@ -195,11 +229,12 @@ fn decode(text: &str) -> Option<LedgerEntry> {
     Some(LedgerEntry {
         request_id: s("requestId")?,
         canonical_key: s("canonicalKey")?,
-        objective_digest: u64::from_str_radix(&s("objectiveDigest")?, 16).ok()?,
+        request_digest: u64::from_str_radix(&s("requestDigest")?, 16).ok()?,
         workspace_root: s("workspaceRoot")?,
         title: s("title")?,
-        base_ref: s("baseRef")?,
-        claimed_at: s("claimedAt")?,
+        base_ref: s("baseRef"),
+        state: LaunchState::parse(&s("state")?)?,
+        submitted_at: s("submittedAt"),
         thread_id: s("threadId"),
     })
 }

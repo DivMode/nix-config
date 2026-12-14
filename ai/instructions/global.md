@@ -100,10 +100,14 @@ volume is unavailable, stop; do not substitute an internal checkout.
 A GitHub repository that is not yet a T3 project on this Mac is onboarded,
 never left for the owner to add by hand (nix-config
 `docs/operations/t3-repository-onboarding.md`). With T3's `t3_*` tools,
-follow that file's MCP recipe and launch with a `clientRequestId`. With only
-a shell, run `t3-ensure-project ensure --repo <owner/name>
-[--request-id <task id> --objective <text>]`. Both reuse the existing
-checkout, clone only a missing one, and launch at most once per request.
+follow that file's MCP recipe: check for the request's title marker, then
+launch with a `clientRequestId`, retrying from the same session (T3 scopes
+that id to one MCP session, and the marker cannot see archived or
+not-yet-listed threads). With only a shell, run `t3-ensure-project ensure
+--repo <owner/name> [--request-id <task id> --objective <text>]`, which
+launches at most once per request on this Mac. Both reuse the project or
+checkout they can see and clone only a missing one; never retry a launch
+they report unresolved under a new id without checking T3 for its thread.
 Only a `needsUser` result goes to the owner, as a stated fact.
 
 Before any Codex agent reads, edits, or runs repository code, establish the

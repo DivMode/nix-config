@@ -32,9 +32,10 @@ Checked in the 0.1.16 server and CLI bundles
   and matches `repositoryIdentity.canonicalKey`. When nothing matches, it
   fails and suggests `t3_project_clone` then `t3_project_create`. It does not
   onboard.
-- **The MCP launch is already idempotent.** `t3_thread_launch` with a
-  `clientRequestId` gives a deterministic thread id (`mcp:launch:<hash>`), so
-  repeating the call returns the same thread.
+- **The MCP launch is idempotent within one MCP session.**
+  `t3_thread_launch` with a `clientRequestId` gives a deterministic thread id
+  (`mcp:launch:<hash>`), so repeating the call from the same session returns
+  the same thread.
 - **The CLI covers part of it.**
   - `t3 project add <path>` matches the exact workspace root. It creates the
     project, unarchives an archived one, or fails with
@@ -62,8 +63,13 @@ second source of configuration.
 
 1. **Callers that have T3's MCP tools follow the MCP recipe** in
    `docs/operations/t3-repository-onboarding.md`, using only T3's existing
-   tools. That covers external orchestrators and T3's own threads, whose
-   `t3_thread_launch` `clientRequestId` is T3's native launch idempotency.
+   tools. That covers external orchestrators and T3's own threads. Their
+   launch is idempotent through T3's `clientRequestId` within one MCP
+   session only. Across sessions a title marker checked with
+   `t3_thread_list` `titleContains` catches a retry once the earlier thread
+   is listed, but not a concurrent attempt, a thread T3 has not listed yet,
+   or an archived one; the recipe says so and asks for one owner per
+   request.
    This repository **cannot add a tool to that connector**: the
    catalog is T3's code, and MCP servers configured for T3's agents
    (`t3_mcp_server_update`) are not exposed through `/mcp`. A locally
@@ -89,13 +95,25 @@ second source of configuration.
      fetching that branch.
    - It holds a lock per repository, and keeps a ledger with one record per
      request id. That ledger provides the idempotency `t3 thread start`
-     lacks. A launch requires the caller's request id; a derived one would
-     never expire, so a routine objective could never run twice.
+     lacks: the CLI calls `t3_thread_launch` without a `clientRequestId`
+     and has no flag for one. A launch requires the caller's request id; a
+     derived one would never expire, so a routine objective could never run
+     twice.
+     - The record moves `claimed` → `submitting` → `launched`, written
+       durably before each step, and the thread title ends in a marker
+       derived from the request id.
+     - Only a failure T3's code reports before creating a thread reopens a
+       request. Any other failure (timeout, lost reply, unreachable server)
+       is ambiguous: the tool looks for the marker a bounded number of
+       times, adopts exactly one match, and otherwise reports
+       `launch_unresolved`. It never submits that request again, because a
+       thread nobody can see yet is not proof that none was made.
      - A repeated request returns the recorded thread without any git or T3
-       call.
-     - A lost reply is adopted, not launched again: the one thread with the
-       same title, created after the claim, that no other request recorded.
-     - The same id used for a different repository or objective is refused.
+       call. The same id with any other parameter is refused.
+   - (Superseded 2026-12-14: the first version adopted any same-titled
+     thread created after the claim, and relaunched when none was visible.
+     That could adopt an unrelated thread and duplicate a launch whose reply
+     was lost.)
    - It prints one JSON object with a status, details and a remediation. The
      statuses that need a person are access, a conflicting folder, another
      environment, and a reused request id. Everything else is routine or
@@ -124,8 +142,13 @@ the same way `modules/darwin/t3code.nix` derives `addProjectBaseDirectory`.
 - `t3-ensure-project` sees projects only by path. A project registered for
   the same repository at a path outside the developer folder is invisible to
   it, and it would onboard the conventional checkout beside it. The
-  machine's rule is that checkouts live in the developer folder, and the MCP
-  recipe (which lists by canonical key) has no such gap.
+  machine's rule is that checkouts live in the developer folder. The MCP
+  recipe has the opposite gap: it lists projects by canonical key but cannot
+  list folders, so an unregistered checkout under another folder name is
+  invisible to it, and it clones a second copy at the conventional path.
+- The MCP recipe never deletes a project it registered for the wrong folder:
+  between its create and a delete, another caller may have adopted it. It
+  reports `checkout_conflict` with the project id instead.
 - It acts on the environment it runs in. `--environment-id` guards against
   a mismatch. A linked machine runs its own copy, or the caller uses the MCP
   recipe with that `environmentId`.
@@ -135,6 +158,24 @@ the same way `modules/darwin/t3code.nix` derives `addProjectBaseDirectory`.
   never worked around. The tool never changes credentials or remotes, never
   resets, overwrites or deletes a checkout, and never creates a GitHub
   repository.
-- If T3 adds an idempotency key to `t3 thread start`, a project listing to
-  the CLI, or an "ensure project" tool to the connector, the matching part of
-  this command should be replaced by it.
+
+## Upstream requests
+
+Each would let a part of this be deleted. None is filed from here; they are
+recorded so the next T3 release can be checked against them.
+
+1. `t3 thread start --client-request-id <id>`, passed to `t3_thread_launch`.
+   The ledger's states and the title marker would then be unnecessary: T3
+   already derives the thread id from that key.
+2. `t3 project list --json` with `repositoryIdentity`, so a shell caller can
+   find a project by canonical key, as the MCP recipe does.
+3. A launch key scoped to the caller rather than the MCP session.
+   `t3_thread_launch` hashes `clientRequestId` with `client:<sessionId>`
+   (connector) or the agent's provider session, so a retry from a new
+   session launches again. The recipe's title check covers that only once
+   the earlier thread is listed and not archived.
+4. An "ensure project" MCP tool (find by key, else clone into the configured
+   `addProjectBaseDirectory` and register), or at least that directory and a
+   repository's default branch in `t3_environment_read` /
+   `t3_project_read`, and a specific error from `t3_project_create` for a
+   missing folder.

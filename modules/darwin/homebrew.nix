@@ -194,6 +194,17 @@
       "iina"
       "calibre"
 
+      # Blender, for authoring game assets; `blender --background --python`
+      # runs asset generators with Blender's own embedded Python and glTF
+      # exporter. The cask installs the Blender Foundation's own arm64 dmg,
+      # sha256-pinned by the homebrew-cask lock, and its command_wrapper puts
+      # `blender` in Homebrew's bin. Not nixpkgs: its aarch64-darwin blender
+      # 5.1.1 is not in cache.nixos.org (checked 2026-12-13), so every
+      # activation after a nixpkgs bump would compile Blender from source.
+      # The cask has no `auto_updates`, so `upgrade` below moves it only with
+      # a reviewed homebrew-cask lock bump.
+      "blender"
+
       # Archive utility. macOS unpacks zip natively but nothing else, and the
       # formats that actually arrive here — rar, 7z, multi-part archives — need
       # a real extractor. A cask rather than a nixpkgs package because this is a

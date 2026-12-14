@@ -82,6 +82,7 @@ in
     ./secrets.nix
     ./shottr.nix
     ./sparkle.nix
+    ./t3-ensure-project.nix
     ./t3-service-handoff.nix
     ./terminal.nix
   ];

@@ -153,12 +153,18 @@ pub fn classify(stderr: &str) -> RemoteFailureKind {
 ///   base, unreadable current branch, title generation without a message).
 /// - "The project was not found.": that handler's project lookup, also
 ///   before the create command.
+/// - "No running T3 Code server uses": the CLI found no server state file,
+///   before connecting to anything (`ThreadServerNotRunningError`).
+/// - "This T3 Code server has no ": a tool the CLI needs does not exist, so
+///   `t3_thread_launch` never ran (`ThreadToolMissingError`).
 pub fn classify_start_failure(output: &str) -> StartFailure {
     let detail = redact(output);
     if [
         "No T3 Code project matches",
         "No thread was created",
         "The project was not found.",
+        "No running T3 Code server uses",
+        "This T3 Code server has no ",
     ]
     .iter()
     .any(|s| output.contains(s))

@@ -9,7 +9,8 @@ use serde_json::{json, Value};
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{ErrorKind, Write};
 use std::os::unix::fs::OpenOptionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -134,22 +135,18 @@ impl Ledger {
         }
     }
 
-    /// Creates the record only if none exists (O_EXCL), so two callers can
-    /// never both believe they own the same launch.
+    /// Creates the record only if none exists, so two callers can never both
+    /// believe they own the same launch. The complete record is written
+    /// first and then hard-linked into place (an exclusive, atomic create),
+    /// so a crash can never leave an empty or partial record.
     pub fn claim(&self, entry: &LedgerEntry) -> Result<Claim, String> {
-        fs::create_dir_all(self.launches())
-            .map_err(|e| format!("{}: {e}", self.launches().display()))?;
         let path = self.entry_path(&entry.request_id);
-        match OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&path)
-        {
-            Ok(mut f) => {
-                f.write_all(encode(entry).as_bytes())
-                    .and_then(|()| f.sync_all())
-                    .map_err(|e| format!("{}: {e}", path.display()))?;
+        let tmp = self.write_sibling(entry)?;
+        let linked = fs::hard_link(&tmp, &path);
+        let _ = fs::remove_file(&tmp);
+        match linked {
+            Ok(()) => {
+                sync_dir(&self.launches()).map_err(|e| format!("{}: {e}", path.display()))?;
                 Ok(Claim::New)
             }
             Err(e) if e.kind() == ErrorKind::AlreadyExists => match self.read(&entry.request_id)? {
@@ -164,27 +161,48 @@ impl Ledger {
     /// rename it over the record, then flush the folder, so a crash leaves
     /// either the old state or the new one.
     pub fn write(&self, entry: &LedgerEntry) -> Result<(), String> {
-        let dir = self.launches();
-        fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let path = self.entry_path(&entry.request_id);
-        let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
-        let result = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&tmp)
-            .and_then(|mut f| {
-                f.write_all(encode(entry).as_bytes())
-                    .and_then(|()| f.sync_all())
-            })
-            .and_then(|()| fs::rename(&tmp, &path))
-            .and_then(|()| File::open(&dir).and_then(|d| d.sync_all()));
+        let tmp = self.write_sibling(entry)?;
+        let result = fs::rename(&tmp, &path).and_then(|()| sync_dir(&self.launches()));
         if result.is_err() {
             let _ = fs::remove_file(&tmp);
         }
         result.map_err(|e| format!("{}: {e}", path.display()))
     }
+
+    /// Writes and flushes the record to a temporary file of its own beside
+    /// the record (unique per process and call, so concurrent callers never
+    /// share one).
+    fn write_sibling(&self, entry: &LedgerEntry) -> Result<PathBuf, String> {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let dir = self.launches();
+        fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let tmp = self.entry_path(&entry.request_id).with_extension(format!(
+            "json.{}-{}.tmp",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let result = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&tmp)
+            .and_then(|mut f| {
+                f.write_all(encode(entry).as_bytes())
+                    .and_then(|()| f.sync_all())
+            });
+        match result {
+            Ok(()) => Ok(tmp),
+            Err(e) => {
+                let _ = fs::remove_file(&tmp);
+                Err(format!("{}: {e}", tmp.display()))
+            }
+        }
+    }
+}
+
+fn sync_dir(dir: &Path) -> std::io::Result<()> {
+    File::open(dir).and_then(|d| d.sync_all())
 }
 
 fn encode(e: &LedgerEntry) -> String {

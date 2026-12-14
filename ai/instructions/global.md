@@ -100,7 +100,8 @@ volume is unavailable, stop; do not substitute an internal checkout.
 A GitHub repository that is not yet a T3 project on this Mac is onboarded,
 never left for the owner to add by hand (nix-config
 `docs/operations/t3-repository-onboarding.md`). With T3's `t3_*` tools,
-follow that file's MCP recipe and launch with a `clientRequestId`. With only
+follow that file's MCP recipe: check for the request's title marker, then
+launch with a `clientRequestId` (T3 scopes it to one MCP session). With only
 a shell, run `t3-ensure-project ensure --repo <owner/name>
 [--request-id <task id> --objective <text>]`. Both reuse the project or
 checkout they can see, clone only a missing one, and launch at most once per

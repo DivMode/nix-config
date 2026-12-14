@@ -377,6 +377,15 @@ pub fn ensure(host: &dyn Host, ledger: &Ledger, cfg: &Config, req: &Request) -> 
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty());
+    // T3 keeps only a title's first line, which would drop the marker that
+    // finds a launch again.
+    if req
+        .title
+        .as_deref()
+        .is_some_and(|t| t.contains(['\r', '\n', '\u{2028}', '\u{2029}']))
+    {
+        return ctx.out(Status::InvalidRequest, "--title must be a single line");
+    }
     let launch_key = match objective {
         None => None,
         Some(obj) => match request_id_for(req.request_id.as_deref()) {

@@ -62,8 +62,10 @@ second source of configuration.
 
 1. **Callers that have T3's MCP tools follow the MCP recipe** in
    `docs/operations/t3-repository-onboarding.md`, using only T3's existing
-   tools. That covers external orchestrators and T3's own threads, whose
-   `t3_thread_launch` `clientRequestId` is T3's native launch idempotency.
+   tools. That covers external orchestrators and T3's own threads. Their
+   launch is made idempotent by T3's `clientRequestId` within one MCP
+   session, and across sessions by a title marker checked with
+   `t3_thread_list` `titleContains` before launching.
    This repository **cannot add a tool to that connector**: the
    catalog is T3's code, and MCP servers configured for T3's agents
    (`t3_mcp_server_update`) are not exposed through `/mcp`. A locally
@@ -163,7 +165,11 @@ recorded so the next T3 release can be checked against them.
    already derives the thread id from that key.
 2. `t3 project list --json` with `repositoryIdentity`, so a shell caller can
    find a project by canonical key, as the MCP recipe does.
-3. An "ensure project" MCP tool (find by key, else clone into the configured
+3. A launch key scoped to the caller rather than the MCP session.
+   `t3_thread_launch` hashes `clientRequestId` with `client:<sessionId>`
+   (connector) or the agent's provider session, so a retry from a new
+   session launches again; the MCP recipe's title check covers that today.
+4. An "ensure project" MCP tool (find by key, else clone into the configured
    `addProjectBaseDirectory` and register), or at least that directory and a
    repository's default branch in `t3_environment_read` /
    `t3_project_read`, and a specific error from `t3_project_create` for a

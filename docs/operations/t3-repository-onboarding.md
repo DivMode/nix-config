@@ -59,11 +59,18 @@ call when the target is a linked machine.
    - Still null after a clone: stop with `registration_unconfirmed`;
      retrying reads again.
    - "already registered": another caller got there first; go to step 2.
-6. **Launch.** `t3_thread_launch` with `projectId`, `title`, `message`, and
-   a `clientRequestId` naming this one request (`<orchestrator>-<task id>`).
-   Reusing it after an error or a lost reply returns the same thread; a new
-   one is a new launch. The worktree base (`baseRef` is required with
-   `type: "worktree"`):
+6. **Launch once.** Name the request `<orchestrator>-<task id>`.
+   - First, `t3_thread_list` with `projectId` and
+     `titleContains: "[<request>]"`. A match is this request's launch: use
+     it and stop.
+   - Otherwise `t3_thread_launch` with `projectId`, `message`, a `title`
+     ending in ` [<request>]` (one line), and `clientRequestId: <request>`.
+   - After an error or a lost reply, repeat from the list. T3 derives the
+     thread id from the `clientRequestId` together with the caller's MCP
+     session, so the same id from a new session (a reconnect, a restarted
+     agent) would launch again; the title check is what catches that.
+
+   The worktree base (`baseRef` is required with `type: "worktree"`):
    - Default branch known, from GitHub metadata the caller can read (a
      GitHub connector's `default_branch`) or, in a T3 thread, from
      `git ls-remote --symref <url> HEAD`:
@@ -107,6 +114,8 @@ t3-ensure-project ensure --repo <owner/name|URL> \
 - `--request-id` (the caller's own task id) names the launch and is required
   with an objective. The same id with any different repository, objective,
   title, base, provider or model is refused as `request_conflict`.
+- `--title` must be one line: T3 keeps only a title's first line, which
+  would drop the marker.
 - `--objective-file -` reads stdin; the objective reaches T3 on stdin, never
   in a command line.
 

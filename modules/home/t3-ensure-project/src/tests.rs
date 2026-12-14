@@ -847,15 +847,60 @@ fn a_leftover_staging_clone_is_not_adopted() {
     assert_eq!(checkout["action"], "cloned");
 }
 
+/// Launches that could not be found again are refused before any work: no
+/// request id, or a title T3 would cut to its first line (dropping the
+/// marker).
 #[test]
-fn an_objective_without_a_request_id_does_nothing() {
+fn unfindable_launch_requests_do_nothing() {
     let e = env();
     let fake = Fake::default();
     let mut r = req(Some("update dependencies"));
     r.request_id = None;
-    let o = ensure(&fake, &e.ledger, &e.cfg, &r);
-    assert_eq!(o.status, Status::InvalidRequest);
+    assert_eq!(
+        ensure(&fake, &e.ledger, &e.cfg, &r).status,
+        Status::InvalidRequest
+    );
+    let mut r = req(Some("update dependencies"));
+    r.title = Some("Update\ndependencies".into());
+    assert_eq!(
+        ensure(&fake, &e.ledger, &e.cfg, &r).status,
+        Status::InvalidRequest
+    );
     assert!(fake.s.lock().unwrap().calls.is_empty());
+}
+
+/// One request id sent for two repositories at once: their locks differ,
+/// so only the exclusive claim stands between them. One launches, the
+/// other is a conflict.
+#[test]
+fn one_request_id_for_two_repositories_at_once_launches_once() {
+    for _ in 0..20 {
+        let e = Arc::new(env());
+        let fake = Fake::checked_out(|s| {
+            s.nodes.insert(
+                p("other"),
+                Node::Git {
+                    origin: Some("git@github.com:acme/other.git".into()),
+                    linked: false,
+                },
+            );
+        });
+        let handles: Vec<_> = ["acme/widget", "acme/other"]
+            .into_iter()
+            .map(|repo| {
+                let (e, fake) = (Arc::clone(&e), fake.clone());
+                std::thread::spawn(move || {
+                    let mut r = req(Some("objective"));
+                    r.repository = repo.into();
+                    ensure(&fake, &e.ledger, &e.cfg, &r).status
+                })
+            })
+            .collect();
+        let mut statuses: Vec<Status> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+        statuses.sort_by_key(|s| s.as_str());
+        assert_eq!(statuses, vec![Status::Launched, Status::RequestConflict]);
+        assert_eq!(fake.calls("start"), 1);
+    }
 }
 
 #[test]
@@ -886,6 +931,8 @@ fn only_pre_creation_launch_failures_are_retryable() {
         "No T3 Code project matches '/dev-root/widget'. Pass a project id or a path inside a project.",
         "Pass a branch, tag, or commit that exists there. No thread was created.",
         "The project was not found.",
+        "No running T3 Code server uses /Users/someone/.t3. Start T3 Code, then retry.",
+        "This T3 Code server has no t3_thread_launch tool. Update T3 Code, then retry.",
     ] {
         assert!(matches!(classify_start_failure(text), StartFailure::NotSubmitted(_)), "{text}");
     }
@@ -925,10 +972,11 @@ fn system() -> System {
     }
 }
 
-/// A failed clone removes only the staging folder it created: a folder that
-/// already had a staging-like name (the old predictable one) survives.
+/// A failed clone leaves the parent folder exactly as it found it: its own
+/// staging folder is gone, and a folder already there under the name the
+/// first version reused (and deleted) is untouched.
 #[test]
-fn a_failed_clone_never_removes_a_folder_it_did_not_create() {
+fn a_failed_clone_leaves_the_folder_as_it_found_it() {
     let parent = temp_dir("clone-fail");
     let old = parent
         .0

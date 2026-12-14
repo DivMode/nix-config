@@ -103,13 +103,12 @@ never left for the owner to add by hand (nix-config
 follow that file's MCP recipe: check for the request's title marker, then
 launch with a `clientRequestId`, retrying from the same session (T3 scopes
 that id to one MCP session, and the marker cannot see archived or
-not-yet-listed threads). With only
-a shell, run `t3-ensure-project ensure --repo <owner/name>
-[--request-id <task id> --objective <text>]`. Both reuse the project or
-checkout they can see, clone only a missing one, and launch at most once per
-request; never retry a launch they report unresolved under a new id without
-checking T3 for its thread. Only a `needsUser` result goes to the owner, as a
-stated fact.
+not-yet-listed threads). With only a shell, run `t3-ensure-project ensure
+--repo <owner/name> [--request-id <task id> --objective <text>]`, which
+launches at most once per request on this Mac. Both reuse the project or
+checkout they can see and clone only a missing one; never retry a launch
+they report unresolved under a new id without checking T3 for its thread.
+Only a `needsUser` result goes to the owner, as a stated fact.
 
 Before any Codex agent reads, edits, or runs repository code, establish the
 intended Git root from the checkout itself. Run `pwd` and

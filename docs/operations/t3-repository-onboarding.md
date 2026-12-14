@@ -182,7 +182,7 @@ One JSON object is printed:
 | `access_denied`, `repository_not_found` | 3 | These credentials cannot read the repository. The tool never changes credentials. |
 | `checkout_conflict`, `ambiguous_checkout` | 3 | Something else is at the destination, or several checkouts match. Nothing was changed. |
 | `wrong_environment`, `request_conflict` | 3 | Another machine, or a request id reused with other parameters. |
-| `launch_unresolved` | 3 | A launch was submitted and no thread with its marker can be seen. Rerunning adopts it once T3 lists it; only if T3 has none should a person launch with a new request id. |
+| `launch_unresolved` | 3 | A launch was submitted and no thread, or more than one, with its marker can be seen. Rerunning adopts it once T3 lists it; only if T3 has none should a person launch with a new request id. |
 | `network_unavailable`, `clone_failed`, `t3_unavailable`, `registration_unconfirmed`, `launch_failed`, `busy` | 1 | Retry with the same arguments. |
 | `invalid_request` | 1 | Not a GitHub repository, or an objective without `--request-id`. Nothing ran. |
 | (bad arguments) | 2 | Usage error. |

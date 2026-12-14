@@ -32,9 +32,10 @@ Checked in the 0.1.16 server and CLI bundles
   and matches `repositoryIdentity.canonicalKey`. When nothing matches, it
   fails and suggests `t3_project_clone` then `t3_project_create`. It does not
   onboard.
-- **The MCP launch is already idempotent.** `t3_thread_launch` with a
-  `clientRequestId` gives a deterministic thread id (`mcp:launch:<hash>`), so
-  repeating the call returns the same thread.
+- **The MCP launch is idempotent within one MCP session.**
+  `t3_thread_launch` with a `clientRequestId` gives a deterministic thread id
+  (`mcp:launch:<hash>`), so repeating the call from the same session returns
+  the same thread.
 - **The CLI covers part of it.**
   - `t3 project add <path>` matches the exact workspace root. It creates the
     project, unarchives an archived one, or fails with

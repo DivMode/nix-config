@@ -121,7 +121,8 @@ What it does, in order:
    concurrent calls for the same repository run one after another.
 3. It finds the checkout among the developer folder's direct children by the
    origin's key, not by the folder's name. It skips linked worktrees and
-   hidden folders, such as an interrupted clone's staging folder. If there is
+   hidden folders, such as an interrupted clone's staging folder, except a
+   folder named after the repository itself (`.github`). If there is
    none, it uses `<developer folder>/<name>`:
    - A symlink, a file, a non-empty folder that is not a git checkout, or a
      checkout with another origin: it reports `checkout_conflict` and changes

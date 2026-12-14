@@ -695,14 +695,15 @@ fn resolve_checkout(
     // Hidden folders are skipped: an interrupted clone's staging folder, or a
     // scratch copy, has the right origin but is not the checkout. The
     // destination itself always counts, since a repository such as `.github`
-    // is hidden by its own name.
+    // is hidden by its own name. Its name is compared ignoring case: GitHub
+    // and the developer volume both do.
     let matches: Vec<PathBuf> = dirs
         .into_iter()
         .filter(|d| {
-            *d == conventional
-                || !d
-                    .file_name()
-                    .is_some_and(|n| n.to_string_lossy().starts_with('.'))
+            d.file_name().is_some_and(|n| {
+                let n = n.to_string_lossy();
+                !n.starts_with('.') || n.eq_ignore_ascii_case(&ctx.repo.name)
+            })
         })
         .filter(|d| {
             host.git_checkout(d).is_some_and(|c| {

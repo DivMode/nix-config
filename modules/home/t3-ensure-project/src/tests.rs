@@ -759,6 +759,8 @@ fn a_repository_hidden_by_its_own_name_is_reused() {
     r.repository = "acme/.github".into();
     let first = ensure(&fake, &e.ledger, &e.cfg, &r);
     assert_eq!(first.status, Status::Ready, "{}", first.detail);
+    // A later caller spells it the way GitHub displays it.
+    r.repository = "https://github.com/Acme/.GitHub".into();
     let again = ensure(&fake, &e.ledger, &e.cfg, &r);
     assert_eq!(again.status, Status::Ready, "{}", again.detail);
     assert_eq!(again.checkout.unwrap()["action"], "reused");

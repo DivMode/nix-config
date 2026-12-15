@@ -469,10 +469,15 @@ fn selected_provider(text: &str) -> Option<&'static str> {
 }
 
 const EFFORTS: [&str; 7] = ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"];
+const MODELS: [&str; 4] = ["astra", "astro", "codex", "opus"];
+// Chosen, not recalled: "use … at xhigh", "go back to high effort", never
+// "the work we did on Fable Max Effort".
+const CHOOSE: [&str; 8] = ["use", "using", "at", "with", "set", "switch", "run", "to"];
 
 /// The effort the owner asks for in one message, if any: a level next to
 /// "effort"/"reasoning", or after "at"/a model name ("Astra high", "at
 /// xhigh"); "xhigh" alone is unambiguous. "A Mac Ultra" asks for nothing.
+/// Failing those, dictated "extra high" in a model's slot (`spoken_xhigh`).
 fn selected_effort(text: &str) -> Option<String> {
     let words = instruction_words(text);
     let mut selected = None;
@@ -485,12 +490,9 @@ fn selected_effort(text: &str) -> Option<String> {
         let marked = word == "xhigh"
             || matches!(next, Some("effort" | "reasoning"))
             || matches!(previous, Some("at" | "effort" | "reasoning" | "astra" | "astro" | "codex" | "opus"));
-        // Chosen, not recalled: "use … at xhigh", "go back to high effort",
-        // never "the work we did on Fable Max Effort".
         // The choosing word governs the level: right before it ("at xhigh",
         // "to high effort"), or right before the model it follows ("use 6.3
         // Astra high"). "At 107d5a4b: independent xhigh review" chooses nothing.
-        const CHOOSE: [&str; 8] = ["use", "using", "at", "with", "set", "switch", "run", "to"];
         let chosen = previous.is_some_and(|p| CHOOSE.contains(&p))
             || (matches!(previous, Some("astra" | "astro" | "codex" | "opus"))
                 && words[at.saturating_sub(4)..at - 1].iter().any(|w| CHOOSE.contains(&w.as_str())));
@@ -498,7 +500,66 @@ fn selected_effort(text: &str) -> Option<String> {
             selected = Some(word.clone());
         }
     }
-    selected
+    selected.or_else(|| spoken_xhigh(text).then(|| "xhigh".to_string()))
+}
+
+/// Dictated "extra high" as a worker's effort: "use Codex Astra 6.3 on extra
+/// high". Read on the text itself, punctuation kept, so "Use Astra. Extra
+/// high resolution textures…" is not it. The words before must be exactly a
+/// model name, an optional version and one optional "on", "at", "to" or
+/// "with", with a choosing word in the three before the model name and no negation
+/// earlier in its clause; the phrase must end the clause or lead into a word
+/// such as "and", "for", "effort" or "please", so "Astra on extra high
+/// resolution images" is not it either. Known gap: "on extra high and low
+/// resolution images" passes, as "on extra high and recreate the models" must.
+fn spoken_xhigh(text: &str) -> bool {
+    const FOLLOW: [&str; 13] = [
+        "and", "for", "to", "then", "effort", "reasoning", "this", "please", "now", "on", "instead", "with", "without",
+    ];
+    let text = normalize(text).replace('-', " ").replace('\n', " . ");
+    text.match_indices("extra high").any(|(start, phrase)| {
+        let after = &text[start + phrase.len()..];
+        let rest = after.trim_start_matches(' ');
+        let ends = !after.starts_with(|c: char| c.is_ascii_alphanumeric())
+            && (rest.is_empty()
+                || rest.starts_with(['.', ',', ';', '!', '?', '\n'])
+                || FOLLOW.contains(&rest.split(|c: char| !c.is_ascii_alphanumeric()).next().unwrap_or("")));
+        let before: Vec<&str> = text[..start].split_whitespace().collect();
+        let mut model = before.len();
+        if model > 0 && matches!(before[model - 1], "on" | "at" | "to" | "with") {
+            model -= 1;
+        }
+        // "6.3" is a version; "6.3." ends a sentence.
+        while model > 0
+            && !before[model - 1].ends_with('.')
+            && before[model - 1].chars().all(|c| c.is_ascii_digit() || c == '.')
+        {
+            model -= 1;
+        }
+        let Some(model) = model.checked_sub(1).filter(|&m| MODELS.contains(&before[m])) else {
+            return false;
+        };
+        // The model's clause starts after the last token that ends one, so
+        // "Use the default. Astra on extra high…", "No, use Astra…" and "No
+        // fast mode and use Astra…" read only their own clause. Bare words,
+        // so "don't" reads as "don" "t". "Off" is left out: "kick off the
+        // review with Astra on extra high".
+        let clause = before[..model]
+            .iter()
+            .rposition(|t| t.ends_with(['.', ',', ';', ':', '!', '?']) || matches!(*t, "and" | "but"))
+            .map_or(0, |p| p + 1);
+        // The full model name: "Codex GPT 6.3 Astra".
+        let name = (clause..=model)
+            .rev()
+            .take_while(|&i| MODELS.contains(&before[i]) || before[i] == "gpt" || before[i].chars().all(|c| c.is_ascii_digit() || c == '.'))
+            .last()
+            .unwrap_or(model);
+        let lead = words(&before[name.saturating_sub(3).max(clause)..name].join(" "));
+        let refused = words(&before[clause..model].join(" "))
+            .iter()
+            .any(|w| (w != "off" && NEGATIONS.contains(&w.as_str())) || matches!(w.as_str(), "shouldn" | "avoid"));
+        ends && lead.iter().any(|w| CHOOSE.contains(&w.as_str())) && !refused
+    })
 }
 
 /// The owner's latest word on fast mode: Some(true) asks for it, Some(false)

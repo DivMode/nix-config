@@ -293,6 +293,49 @@ fn the_owners_latest_named_worker_effort_and_fast_mode_are_honoured() {
                      owner("This session is being continued from a previous conversation. Summary: used Opus workers.")];
     assert!(denied(&delegate(opus, &compacted)));
     assert_eq!(delegate(astra("xhigh", "default"), &[owner("Use Astra at xhigh for this one.")]), "");
+    // Dictated "extra high" in a model's slot is xhigh.
+    let spoken = [owner("We go ahead and use Codex Astra 6.3 on extra high and recreate the 3D models.")];
+    assert_eq!(delegate(astra("xhigh", "default"), &spoken), "");
+    assert!(denied(&delegate(astra("max", "default"), &spoken)));
+    for asked in [
+        "Use Astra 6.3 extra high for the review.",
+        "Use GPT 6.3 Astra on extra high reasoning.",
+        "No, use Codex Astra 6.3 on extra high for the review.",
+        "Use Codex Astra 6.3 on extra high to recreate the 3D models.",
+        "No fast mode, use Astra on extra high.",
+        "Set Astra to extra high.",
+        "Use Codex Astra 6.3 with extra high effort.",
+        "Use Codex Astra 6.3 on extra high this time.",
+        "Use Codex GPT-6.3 Astra on extra high please.",
+        "Kick off the review with Astra on extra high.",
+        "Use Astra on extra high instead.",
+        "Use Astra on extra high without fast mode.",
+        "No fast mode and use Astra on extra high.",
+    ] {
+        assert_eq!(delegate(astra("xhigh", "default"), &[owner(asked)]), "", "{asked}");
+    }
+    // Elsewhere it describes something, and it leaves other levels alone.
+    for prose in [
+        "The roof is extra high, fix the model.",
+        "Use extra high resolution textures for the 3D models.",
+        "Use Astra to render at extra high resolution.",
+        "Use Codex with extra high resolution textures.",
+        "Use Codex on extra-high-resolution images and compare the outputs.",
+        "Use Astra. Extra high resolution textures are essential.",
+        "Use Astra 6.3. Extra high for the textures, medium for the shadows.",
+        "Don't use Codex Astra 6.3 on extra high.",
+        "Don't use GPT-6.3 Astra on extra high reasoning.",
+        "Use the default. Astra on extra high for this would be overkill.",
+        "Stop using Astra on extra high.",
+        "Instead of using Astra on extra high, use the default.",
+        "We shouldn't use Astra on extra high.",
+        "Use the default rather than Codex with extra high effort.",
+        "I want to know the cost of Astra on extra high.",
+        "What happened to the work we did on Astra extra high?",
+    ] {
+        assert!(denied(&delegate(astra("xhigh", "default"), &[owner(prose)])), "{prose}");
+    }
+    assert!(denied(&delegate(astra("low", "default"), &[owner("Use Astra extra high. Codex low missed the bug.")])));
     assert_eq!(delegate(astra("high", "priority"), &[owner("We have budget, use fast mode.")]), "");
     let turned_off = [owner("Use fast mode."), owner("Limits reset, turn off fast mode.")];
     assert!(denied(&delegate(astra("high", "priority"), &turned_off)));

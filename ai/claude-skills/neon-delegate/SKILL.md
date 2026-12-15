@@ -31,8 +31,9 @@ Observed on 2026-12-07 through both T3 Code's Antigravity threads and the CLI:
   home, so a global `hooks.json` would not reach its threads either. Those rules hold only because
   the brief and the policy say so, and the Accept checks below are what detect a breach.
 
-Write each brief from [assignment.md](assignment.md), the template `opus-delegate` and
-`codex-delegate` use. Add to VERIFICATION, every time:
+For T3 reviews use `~/.config/nix-config/ai/t3-references/review.md`.
+It forbids heavy commands. For other briefs use [assignment.md](assignment.md),
+the template `opus-delegate` and `codex-delegate` use. Include in VERIFICATION:
 
 - heavy commands (builds, test suites) run as `membrake exec --label "<repo>: <what>" -- <command>`;
 - never run `op`, never read `~/.config/op/`, never set or unset an `OP_*` variable;

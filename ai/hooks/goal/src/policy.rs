@@ -12,15 +12,13 @@
 //!   the work you investigate" had been added the day before (nix-config #413).
 //! * `delegation_denial`: on 2026-12-11 sessions twice sent work to Opus when
 //!   the owner's standing choice was Codex on GPT-6.3 Astra, and on 2026-12-12
-//!   one did so right after the owner wrote "Use Astra delegations". The same
-//!   day a Codex worker failed on its usage limit and the session stopped the
-//!   piece instead of handing it to Opus: once a Codex task in the session has
-//!   failed on its usage limit, Opus is the worker without being named.
+//!   one did so right after the owner wrote "Use Astra delegations". In T3
+//!   reviews have their own default and a limit never selects a substitute.
 //!
 //! Every doubt lets the session continue: a missing message, an unreadable
 //! transcript or an unexpected shape never blocks.
 
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::fs;
 
@@ -431,45 +429,54 @@ fn affirmed(words: &[String], at: usize) -> bool {
     !words[at.saturating_sub(3)..at].iter().any(|w| NEGATIONS.contains(&w.as_str()))
 }
 
-/// The owner's words, without paths, URLs and the "No," interjection that
-/// opens a correction ("No, use Astra" does not negate Astra).
+/// Ignore paths and URLs when looking for model names.
 fn instruction_words(text: &str) -> Vec<String> {
     let kept: Vec<&str> = text.split_whitespace().filter(|token| !token.contains('/')).collect();
-    words(&normalize(&kept.join(" ")).replace("no, ", " ").replace("no. ", " "))
+    // Count the product name as one word in both the selection and
+    // negation windows ("use GPT-6.3 Astra", "not gpt-6.3-astra").
+    words(&kept.join(" ")
+        .replace("gpt-6.3-astra", "astra").replace("gpt-6.3 astra", "astra")
+        .replace("gemini-4-neon", "neon").replace("gemini 4 neon", "neon"))
 }
 
-const SELECT_BEFORE: [&str; 9] = ["use", "using", "with", "through", "via", "to", "have", "ask", "on"];
+const SELECT_BEFORE: [&str; 8] = ["use", "using", "with", "through", "via", "to", "have", "ask"];
 const SELECT_AFTER: [&str; 9] =
     ["delegation", "legation", "delegate", "worker", "workers", "subagent", "subagents", "sub", "agents"];
 
-/// The worker the owner selects in one message, if any: a name used as a
-/// choice ("use Opus", "Opus delegation", "Neon workers"), not mentioned in
-/// passing. When one message names several, the last choice stands ("Neon ran
-/// out, use Opus").
-fn selected_provider(text: &str) -> Option<&'static str> {
-    let words = instruction_words(text);
+/// The last model chosen in this clause ("use Opus", "Opus delegation",
+/// "Neon workers"). A mention in passing does not choose a model.
+fn selected_model(words: &[String]) -> Option<&'static str> {
     let mut selected = None;
     for (at, word) in words.iter().enumerate() {
         let next = |n: usize| words.get(at + n).map(String::as_str);
         // Dictation of "Opus": "open delegation", "open's delegation", "open the legation".
-        let provider = match word.as_str() {
-            "opus" | "opes" | "claude" | "sonnet" | "fable" | "haiku" => "claudeAgent",
-            "open" | "opens" if [next(1), next(2)].iter().any(|w| matches!(w, Some("delegation" | "legation"))) => "claudeAgent",
-            "neon" | "gemini" | "antigravity" | "agy" => "antigravity",
-            "codex" | "astra" | "astro" | "astral" => "codex",
+        let model = match word.as_str() {
+            "opus" | "opes" | "claude" => "opus",
+            "sonnet" => "sonnet",
+            "fable" => "fable",
+            "haiku" => "haiku",
+            "open" | "opens" if [next(1), next(2)].iter().any(|w| matches!(w, Some("delegation" | "legation"))) => "opus",
+            "neon" | "gemini" | "antigravity" | "agy" => "neon",
+            "codex" | "astra" | "astro" | "astral" => "astra",
             _ => continue,
         };
-        let before = words[at.saturating_sub(3)..at].iter().any(|w| SELECT_BEFORE.contains(&w.as_str()));
-        let after = (1..=3).filter_map(next).any(|w| SELECT_AFTER.contains(&w));
-        if (before || after) && affirmed(&words, at) {
-            selected = Some(provider);
+        let lead = &words[at.saturating_sub(3)..at];
+        let before = lead.iter().any(|w| SELECT_BEFORE.contains(&w.as_str()))
+            || (lead.last().is_some_and(|w| w == "on") && lead.iter().any(|w| w == "run"));
+        // Require a worker noun directly after the name. A reference to
+        // the Claude T3 delegation policy is not a request for Claude.
+        let after = next(1).is_some_and(|w| SELECT_AFTER.contains(&w))
+            && !matches!(next(2), Some("policy" | "guard"))
+            || matches!(word.as_str(), "open" | "opens") && matches!(next(2), Some("delegation" | "legation"));
+        if (before || after) && affirmed(words, at) {
+            selected = Some(model);
         }
     }
     selected
 }
 
 const EFFORTS: [&str; 7] = ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"];
-const MODELS: [&str; 4] = ["astra", "astro", "codex", "opus"];
+const MODELS: [&str; 8] = ["astra", "astro", "codex", "opus", "neon", "sonnet", "fable", "haiku"];
 // Chosen, not recalled: "use … at xhigh", "go back to high effort", never
 // "the work we did on Fable Max Effort".
 const CHOOSE: [&str; 8] = ["use", "using", "at", "with", "set", "switch", "run", "to"];
@@ -478,8 +485,7 @@ const CHOOSE: [&str; 8] = ["use", "using", "at", "with", "set", "switch", "run",
 /// "effort"/"reasoning", or after "at"/a model name ("Astra high", "at
 /// xhigh"); "xhigh" alone is unambiguous. "A Mac Ultra" asks for nothing.
 /// Failing those, dictated "extra high" in a model's slot (`spoken_xhigh`).
-fn selected_effort(text: &str) -> Option<String> {
-    let words = instruction_words(text);
+fn selected_effort(text: &str, words: &[String]) -> Option<String> {
     let mut selected = None;
     for (at, word) in words.iter().enumerate() {
         if !EFFORTS.contains(&word.as_str()) {
@@ -487,16 +493,17 @@ fn selected_effort(text: &str) -> Option<String> {
         }
         let previous = at.checked_sub(1).map(|p| words[p].as_str());
         let next = words.get(at + 1).map(String::as_str);
-        let marked = word == "xhigh"
+        let after_model = previous.is_some_and(|p| MODELS.contains(&p));
+        let marked = word == "xhigh" || after_model
             || matches!(next, Some("effort" | "reasoning"))
-            || matches!(previous, Some("at" | "effort" | "reasoning" | "astra" | "astro" | "codex" | "opus"));
+            || matches!(previous, Some("at" | "effort" | "reasoning"));
         // The choosing word governs the level: right before it ("at xhigh",
         // "to high effort"), or right before the model it follows ("use 6.3
         // Astra high"). "At 107d5a4b: independent xhigh review" chooses nothing.
         let chosen = previous.is_some_and(|p| CHOOSE.contains(&p))
-            || (matches!(previous, Some("astra" | "astro" | "codex" | "opus"))
+            || (after_model
                 && words[at.saturating_sub(4)..at - 1].iter().any(|w| CHOOSE.contains(&w.as_str())));
-        if marked && chosen && affirmed(&words, at) {
+        if marked && chosen && affirmed(words, at) {
             selected = Some(word.clone());
         }
     }
@@ -562,95 +569,235 @@ fn spoken_xhigh(text: &str) -> bool {
     })
 }
 
-/// The owner's latest word on fast mode: Some(true) asks for it, Some(false)
-/// turns it off, None when they never mentioned it.
-fn fast_mode(owner: &[String]) -> Option<bool> {
-    owner.iter().rev().find_map(|text| {
-        // "fast mode" itself: "a fast website" says nothing about the tier.
-        // "normal speed(s)", "lower speed" and the like turn it off; so does
-        // a negation anywhere earlier in the clause ("don't need to use codex
-        // fast speed"). Within one message the last word on it stands.
-        text.split(['.', ',', ';', '!', '?', '\n'])
-            .flat_map(|clause| {
-                let words = instruction_words(clause);
-                (0..words.len().saturating_sub(1))
-                    .filter_map(|at| match (words[at].as_str(), words[at + 1].as_str()) {
-                        ("fast", "mode" | "modes" | "speed" | "speeds") => {
-                            let negated = words[..at].iter().any(|w| NEGATIONS.contains(&w.as_str()));
-                            let after_off = words.get(at + 2).is_some_and(|w| w == "off");
-                            Some(!negated && !after_off)
-                        }
-                        (
-                            "normal" | "lower" | "standard" | "regular" | "default" | "slower" | "slow",
-                            "speed" | "speeds" | "mode" | "modes",
-                        ) => Some(false),
-                        _ => None,
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .last()
+/// "Fast mode" and "normal speed" concern the tier. "A fast website" does not.
+fn fast_mode(words: &[String]) -> Option<bool> {
+    words.windows(2).enumerate().rev().find_map(|(at, pair)| {
+        if !matches!(pair[1].as_str(), "mode" | "modes" | "speed" | "speeds") {
+            return None;
+        }
+        match pair[0].as_str() {
+            "fast" => {
+                let before = &words[..at];
+                let after = &words[at + 2..];
+                if before.iter().any(|w| NEGATIONS.contains(&w.as_str())) || after.first().is_some_and(|w| w == "off") {
+                    return Some(false);
+                }
+                (before.iter().any(|w| matches!(w.as_str(), "use" | "enable" | "run" | "turn" | "switch" | "with"))
+                    || after.first().is_some_and(|w| w == "on") || words.len() == 2).then_some(true)
+            }
+            "normal" | "lower" | "standard" | "regular" | "default" | "slower" | "slow" => Some(false),
+            _ => None,
+        }
     })
 }
 
-pub const PROVIDER_REASON: &str = "Owner policy: delegate to Codex unless the owner's latest instruction \
-choosing a worker asks for another one, or a Codex task in this session failed on its usage limit (then use \
-Opus: providerInstanceId \"claudeAgent\", model \"claude-opus-5-5\"). Use target {providerInstanceId: \"codex\", \
-model: \"gpt-6.3-astra\", options: {reasoningEffort: \"high\", serviceTier: \"default\"}}.";
-
-/// The denial for a delegation that ignores the owner's choice, or None.
-/// `owner` holds what the owner typed, oldest first; `codex_out` says a Codex
-/// task in this session failed on its usage limit, which makes Opus the worker.
-pub fn delegation_denial(input: &Value, owner: &[String], codex_out: bool) -> Option<&'static str> {
-    let target = input.get("target");
-    let field = |key: &str| target.and_then(|t| t.get(key)).and_then(Value::as_str);
-    let option = |key: &str| target.and_then(|t| t.get("options")).and_then(|o| o.get(key));
-    // A missing provider inherits the parent's, and this hook runs in Claude.
-    let provider = field("providerInstanceId").unwrap_or("claudeAgent");
-
-    let chosen = owner.iter().rev().find_map(|text| selected_provider(text));
-    let fallback = codex_out && provider == "claudeAgent" && chosen.is_none_or(|c| c == "codex");
-    if provider != "codex" && chosen != Some(provider) && !fallback {
-        return Some(PROVIDER_REASON);
-    }
-    if provider == "codex" {
-        if field("model") != Some("gpt-6.3-astra") {
-            return Some("Owner policy: Codex workers run only gpt-6.3-astra. Set target.model to \"gpt-6.3-astra\".");
+/// Bind a choice to its job ("for this review", "to implement", "review
+/// with Astra"). A generic worker choice never selects the reviewer.
+fn named_role(words: &[String]) -> Option<&'static str> {
+    for (at, word) in words.iter().enumerate() {
+        let role = match word.as_str() {
+            "review" | "reviews" | "reviewer" | "reviewers" => "review",
+            "implementation" | "implement" | "implementer" => "implementation",
+            "research" | "researcher" => "research",
+            "design" | "designer" => "design",
+            "test" | "testing" | "tester" => "test",
+            _ => continue,
+        };
+        // "For the PR review" and "for a security review" both qualify
+        // the choice. Do not require a list of possible review subjects.
+        let scoped = words[..at].iter().any(|w| matches!(w.as_str(), "for" | "as"));
+        let before = words[..at].iter().rev().map(String::as_str)
+            .find(|w| !matches!(*w, "the" | "a" | "an" | "this" | "final" | "fresh" | "independent" | "code" | "read" | "only"));
+        let after = words.get(at + 1).map(String::as_str);
+        if at == 0 || scoped || before == Some("to")
+            || before.is_some_and(|w| MODELS.contains(&w) || EFFORTS.contains(&w))
+            || matches!(after, Some("with" | "using" | "by"))
+        {
+            // In a design review or implementation review the first
+            // noun describes the subject, not a separate assignment.
+            return Some(match after {
+                Some("review" | "reviews" | "reviewer" | "reviewers") => "review",
+                _ => role,
+            });
         }
-        let effort = option("reasoningEffort").and_then(Value::as_str).unwrap_or("");
-        // The owner's latest effort request stands on its own.
-        let asked = owner.iter().rev().find_map(|text| selected_effort(text));
-        if !(effort == "medium" || effort == "high" || asked.as_deref() == Some(effort)) {
-            return Some(
-                "Owner policy: set target.options.reasoningEffort to \"high\" (or \"medium\" for simple, \
-                 well-specified, low-risk work); other efforts only when the owner asks for them.",
-            );
-        }
-    }
-    let fast = option("serviceTier").and_then(Value::as_str) == Some("priority")
-        || option("fastMode").and_then(Value::as_bool) == Some(true);
-    if fast && fast_mode(owner) != Some(true) {
-        return Some(
-            "Owner policy: fast mode is off unless the owner's latest word on fast mode asks for it. Set \
-             serviceTier \"default\" (Codex) or fastMode false (Claude).",
-        );
     }
     None
 }
 
-/// T3 Code reports a delegated task that ended on its provider's limit as
-/// "Delegated task … [failed]:\nYou've hit your usage limit. …" (2026-12-12).
-fn codex_out(entries: &[Value]) -> bool {
-    // A notice that lands mid-turn is a queued command, not a user entry (2026-12-12).
-    entries.iter().filter_map(|entry| prompt_text(entry).or_else(|| queued_text(entry))).any(|text| {
-        text.starts_with("Delegated task") && text.contains("[failed]") && text.contains("usage limit")
-    })
+/// "Review the fix" is a review, "review and fix" assigns work. A prohibition
+/// covers its list ("do not edit, commit or push"), not a later instruction.
+fn assigns_writes(sentence: &str) -> bool {
+    let mut prohibited = false;
+    for clause in sentence.split(',') {
+        let tokens = words(clause);
+        let mut command = true;
+        for (at, token) in tokens.iter().map(String::as_str).enumerate() {
+            if matches!(token, "but" | "then" | "now") {
+                prohibited = false;
+                command = true;
+                continue;
+            }
+            prohibited |= NEGATIONS.contains(&token);
+            if command && !prohibited {
+                let changes = matches!(token, "implement" | "edit" | "write" | "modify" | "fix" | "patch" | "change"
+                    | "update" | "add" | "delete" | "remove" | "apply" | "commit" | "push" | "merge" | "deploy");
+                let make_edits = token == "make"
+                    && matches!(tokens.get(at + 1).map(String::as_str), Some("changes" | "edits" | "fixes"));
+                if changes || make_edits {
+                    return true;
+                }
+            }
+            command = matches!(token, "and" | "also" | "please" | "must" | "to" | "you" | "may" | "can" | "should");
+        }
+    }
+    false
 }
 
-/// The owner's messages and whether Codex ran out of usage, from one read of
-/// the transcript; None when one was named but cannot be read.
-pub fn delegation_inputs(transcript: Option<&str>) -> Option<(Vec<String>, bool)> {
+/// Require the assignment itself to open as a read-only review. A title
+/// or a mention in the requirements cannot opt another task into this route.
+fn review_assignment(task: &str) -> bool {
+    let task = normalize(task.trim());
+    let heading = task.lines().next().unwrap_or("").trim_start_matches("# assignment:").trim();
+    let start = words(heading.trim_start_matches("independent "));
+    if !start.iter().take(3).map(String::as_str).eq(["read", "only", "review"])
+        && !(heading.starts_with("review ") && read_only(heading))
+    {
+        return false;
+    }
+    // A labelled requirement is context for one sentence. Longer excerpts
+    // can be blockquoted. Never exempt the rest of the brief.
+    let mut section = "";
+    for line in task.lines().map(str::trim) {
+        if line.starts_with('>') {
+            section = "";
+            continue;
+        }
+        for sentence in line.split(['.', ';', '!', '?']) {
+            let text = sentence.trim_start_matches(['#', ' ', '-', '*']).trim();
+            if text.is_empty() {
+                continue;
+            }
+            if matches!(text.trim_end_matches(':'), "original requirement" | "original requirements" | "allowed write scope") {
+                section = text.trim_end_matches(':');
+                continue;
+            }
+            // A nested label ("Files: ...") is itself part of the scope.
+            let (label, body) = if section == "allowed write scope" {
+                (section, text)
+            } else {
+                text.split_once(':').unwrap_or((section, text))
+            };
+            section = "";
+            if matches!(label, "original requirement" | "original requirements") {
+                continue;
+            }
+            let body = body.trim();
+            if label == "allowed write scope" && !matches!(body, "none" | "read-only" | "no writes" | "no edits")
+            {
+                return false;
+            }
+            if assigns_writes(label) || assigns_writes(body) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// The most recent choice for each setting wins. Fast is session-wide
+/// unless explicitly scoped. A generic model or effort is for workers.
+fn route(role: &str, owner: &[String]) -> (&'static str, Option<String>, bool) {
+    let mut model = if role == "review" { "neon" } else { "astra" };
+    let mut effort = None;
+    let mut fast = false;
+    for message in owner {
+        // Split independent choices without breaking version numbers (6.3).
+        let text = normalize(message).replace(". ", "\n").replace(" and ", "\n").replace(" but ", "\n");
+        let mut leading_role = None;
+        let mut previous_choice = false;
+        for clause in text.split_inclusive([',', ';', '!', '?', '\n']) {
+            let mut words = instruction_words(clause);
+            // A question about a choice is not a new instruction. Keep
+            // requests such as "Can you use Opus for the review?".
+            if matches!(words.first().map(String::as_str),
+                Some("what" | "why" | "when" | "where" | "which" | "how" | "did" | "was" | "is" | "are"))
+            {
+                leading_role = None;
+                previous_choice = false;
+                continue;
+            }
+            let scope = named_role(&words).or(leading_role.take());
+            // In "use Opus for implementation and Astra high for review"
+            // the second model has its own explicit role but shares "use".
+            if previous_choice && scope.is_some() && words.first().is_some_and(|w| MODELS.contains(&w.as_str()))
+                && words[1..].iter().find(|w| !EFFORTS.contains(&w.as_str())).is_some_and(|w| w == "for")
+            {
+                words.insert(0, "use".to_string());
+            }
+            let choice = selected_model(&words);
+            previous_choice = choice.is_some();
+            // "For the review, use Opus" binds the next clause only.
+            if clause.trim_start().starts_with("for ") && clause.ends_with(',') && choice.is_none() {
+                leading_role = scope;
+            }
+            if scope.is_some_and(|named| named != role) {
+                continue;
+            }
+            fast = fast_mode(&words).unwrap_or(fast);
+            if scope.is_none() && role == "review" {
+                continue;
+            }
+            model = choice.unwrap_or(model);
+            effort = selected_effort(clause, &words).or(effort);
+        }
+    }
+    (model, effort, fast)
+}
+
+const TARGET_REASON: &str = "Use the owner's explicit choice for this role. T3 defaults to \
+codex gpt-6.3-astra (reasoningEffort xhigh, serviceTier default) for workers and antigravity gemini-4-neon \
+(thought_level high) for read-only reviews. Fast requires an explicit request. No fallback on limits.";
+
+pub fn delegation_denial(input: &Value, owner: &[String]) -> Option<&'static str> {
+    let role = input["role"].as_str().unwrap_or("");
+    match role {
+        "review" if !input["task"].as_str().is_some_and(review_assignment) => {
+            return Some("Start the review assignment with 'Independent read-only review' and assign no edits.");
+        }
+        "review" | "implementation" | "research" | "test" | "design" | "general" => {}
+        _ => return Some("Set the delegation role explicitly."),
+    }
+    let (model, effort, fast) = route(role, owner);
+    let target = &input["target"];
+    let options = &target["options"];
+    let valid = match model {
+        "astra" => {
+            let level = effort.as_deref().unwrap_or(if role == "review" { "high" } else { "xhigh" });
+            let tier = if fast { "priority" } else { "default" };
+            target["providerInstanceId"] == "codex" && target["model"] == "gpt-6.3-astra"
+                && options == &json!({"reasoningEffort": level, "serviceTier": tier})
+        }
+        "neon" => {
+            let level = effort.as_deref().unwrap_or("high");
+            target["providerInstanceId"] == "antigravity" && target["model"] == "gemini-4-neon"
+                && options == &json!({"thought_level": level})
+        }
+        family => {
+            let name = target["model"].as_str().unwrap_or("");
+            let matches_model = if family == "opus" { name == "claude-opus-5-5" }
+                else { name.starts_with(&format!("claude-{family}-")) };
+            target["providerInstanceId"] == "claudeAgent" && matches_model
+                && (target.get("options").is_none() && effort.is_none() && !fast
+                    || options == &json!({"effort": effort.as_deref().unwrap_or("high"), "fastMode": fast}))
+        }
+    };
+    (!valid).then_some(TARGET_REASON)
+}
+
+/// Only the owner can change a route. Quota notifications are harness messages.
+pub fn delegation_inputs(transcript: Option<&str>) -> Option<Vec<String>> {
     match transcript {
-        None => Some((Vec::new(), false)),
-        Some(path) => entries(path).map(|entries| (owner_messages(&entries), codex_out(&entries))),
+        None => Some(Vec::new()),
+        Some(path) => entries(path).map(|entries| owner_messages(&entries)),
     }
 }

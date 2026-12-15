@@ -26,6 +26,9 @@ let
 in
 {
   inherit contract;
+  # A real directory at this path survives a generation change in T3's
+  # module resolver. nix-darwin installs it before Home Manager links it.
+  workflowDirectory = "/Library/Application Support/T3Code/nix-config-workflows/definitions";
   # One immutable directory. Never combine a newly enabled engine with other definitions.
   workflows = pkgs.runCommand "t3-workflows" { } ''
     mkdir "$out"
@@ -55,10 +58,11 @@ in
   '';
   references = pkgs.runCommand "t3-references" { } ''
     mkdir -p "$out/tstack" "$out/t3-workflows"
+    cp ${../delegation/review.md} "$out/review.md"
     cp ${workflowSkill} "$out/t3-workflows/SKILL.md"
     cp ${workflowLicense} "$out/t3-workflows/LICENSE"
     cp ${inputs.tstack-src}/LICENSE "$out/tstack/LICENSE"
-    for skill in takeover catch-up modernize babysit-pr file-pr full-stop full-send council; do
+    for skill in takeover catch-up modernize babysit-pr file-pr full-stop full-send council sol-loop; do
       file=${inputs.tstack-src}/skills/$skill/SKILL.md
       test -s "$file" && test ! -L "$file" || exit 1
       install -Dm444 "$file" "$out/tstack/$skill/SKILL.md"

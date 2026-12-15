@@ -15,7 +15,10 @@ events requiring another observation of the original outcome.
 The read-only references are Theo's [tstack](https://github.com/t3dotgg/tstack/tree/b4260d887cf22bd26617cdf86847138577d46414)
 and T3's [workflow skill](https://github.com/pingdotgg/t3code/blob/v0.1.16/skills/t3-workflows/SKILL.md).
 Review the selected files and validate the running server version again before
-moving either pin. Only pstack is discoverable as a skill.
+moving either pin. Only pstack is discoverable as a skill. From a fresh T3
+lead follow its lifecycle section to `~/.config/nix-config/ai/t3-references/`.
+Read `tstack/takeover/SKILL.md` for a takeover and `tstack/sol-loop/SKILL.md`
+for the review procedure. Local rules choose models and limit retries.
 
 ## Host activation
 
@@ -26,23 +29,54 @@ printing secrets. Stop on an override, unrelated definitions or unfinished
 work. Only then opt in with `t3Code.gateEvidence = true;` in the ignored
 `local.nix` and use the normal rebuild after review.
 
-Home Manager links one immutable directory. After verifying the link it
-seeds `workflowsEnabled` only on first opt-in and only if absent. A receipt
+On opt-in, nix-darwin installs the complete reviewed set as root-owned
+read-only files under `/Library/Application Support/T3Code/nix-config-workflows`.
+It checks the previous definitions against their receipt and publishes
+both in one directory rename or exchange. Home Manager links only the
+stable `definitions` subdirectory.
+After verifying the link it seeds `workflowsEnabled` only on first
+opt-in and only if absent. A receipt
 in T3 userdata preserves later Labs choices even when T3 drops the field on
 opt-out. Both settings migrations exchange files atomically and compare
 the displaced bytes to detect a concurrent save. A conflict stops activation
 and retains the competing data. First enablement also requires a successful
-read from the running workflow service. Removing the opt-in removes the definitions, so first
-finish any live runs and check the saved Labs choice before adding files.
+read from the running workflow service. Removing the opt-in removes the
+watched link. The read-only copy stays outside T3's home. Finish any live
+runs and check the saved Labs choice before removing the link.
 No server restart. Verify `~/.t3/bin/t3 workflow list --json` and the server's
 registration log. Keep synthetic runs in a disposable home.
 
-On 0.1.16 a disposable server saw a replaced directory but resolved a
-new file against the previous store path (`ENOENT`). Toggling Labs there
-did not clear the cached path. A clean start loaded both definitions.
-Check for each registration after a switch. If the process retains the old
-path, report the new definition as pending the next normal server start.
-Never interrupt active work for a reload.
+### Registration after the next normal start
+
+On 0.1.16 the watcher saw a replaced link but imported a new file under
+the old store path (`ENOENT`). Even a new filename in a real directory
+still hit the cached parent. The first process that starts with the stable
+path loads both definitions. A subsequent directory exchange in isolation
+registered the added workflow without restarting that process.
+
+Never interrupt live work or toggle Labs to force a reload. Until the
+server starts normally with the new path, leave registration pending.
+Check `~/.t3/bin/t3 policy show` for the loaded policy and
+`~/.t3/bin/t3 workflow list --json` for existing runs. An empty list says
+nothing about definitions. Use the latest registration or load error from
+this server's trace. Missing or rotated evidence also fails this check.
+
+```sh
+root="$HOME/.t3/userdata"
+rg --no-filename '"name":"WorkflowRuntime\.(boot|reload)"' "$root"/logs/server.trace.ndjson* |
+  jq -es --slurpfile rt "$root/server-runtime.json" '
+    ($rt[0].startedAt | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) as $start |
+    [ .[] | select((.startTimeUnixNano | tonumber) / 1e9 >= $start)
+      | .endTimeUnixNano as $at | .events[]?.name | fromjson?
+      | select(.[0] == "Workflows registered" or .[0] == "A workflow definitions file was not loaded")
+      | {at:$at, event:.[0], workflows:.[1].workflows} ]
+    | sort_by(.at) | last
+    | (.event == "Workflows registered" and (.workflows | sort) == ["gate-evidence@1","gate-history@1"])'
+```
+
+Require `true` before reporting both workflows live. On failure inspect
+the Workflows page's Definitions view and the current trace without
+starting a run. A new server version requires another compatibility check.
 
 ## Manual read of completed history
 
@@ -156,6 +190,12 @@ with a failed job. All times below are milliseconds.
 Signal with `t3 workflow signal null --run "$id" --wait "$stage" --id "$id-$stage"`.
 Inspect `t3 workflow show "$id" --json`. Restart only the disposable server
 between stages. Repeat the start before and after restart and after completion.
+Check that the same id, original input and next wait survive even if a
+duplicate start supplies different input. Send each signal twice with
+the same id. A waiting run continues at its recorded wait. For a paused
+run inspect the failed step first and resume that id once only after
+correcting the cause. Neither definition schedules retries. A stopped
+run stays stopped, including when a duplicate omits an original hold.
 
 | Fixture | Observed on 0.1.16 |
 | --- | --- |

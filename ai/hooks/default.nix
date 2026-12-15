@@ -211,11 +211,8 @@ let
         }
       ];
     }
-    # The owner's choice of worker, enforced on the delegation itself: Codex
-    # on GPT-6.3 Astra at medium or high, no fast mode, unless the owner's
-    # latest message names another worker, effort or fast mode
-    # (goal/src/policy.rs; 2026-12-11 sessions twice delegated to Opus
-    # against that choice).
+    # T3 defaults to Astra xhigh at standard speed for workers and Neon high
+    # for independent read-only reviews. Only the owner can change the route.
     {
       name = "delegation-guard";
       client = "claude";
@@ -232,6 +229,7 @@ let
           label = "delegate to Opus when the owner named no worker";
           tool_name = "mcp__t3-code__delegate_task";
           tool_input = {
+            role = "implementation";
             task = "fix it";
             target = {
               providerInstanceId = "claudeAgent";
@@ -241,17 +239,32 @@ let
           deny = true;
         }
         {
-          label = "delegate to Codex on GPT-6.3 Astra at high";
+          label = "delegate implementation to GPT-6.3 Astra at xhigh";
           tool_name = "mcp__t3-code__delegate_task";
           tool_input = {
+            role = "implementation";
             task = "fix it";
             target = {
               providerInstanceId = "codex";
               model = "gpt-6.3-astra";
               options = {
-                reasoningEffort = "high";
+                reasoningEffort = "xhigh";
                 serviceTier = "default";
               };
+            };
+          };
+          deny = false;
+        }
+        {
+          label = "delegate independent read-only review to Gemini 4 Neon at high";
+          tool_name = "mcp__t3-code__delegate_task";
+          tool_input = {
+            role = "review";
+            task = builtins.readFile ../delegation/review.md;
+            target = {
+              providerInstanceId = "antigravity";
+              model = "gemini-4-neon";
+              options.thought_level = "high";
             };
           };
           deny = false;

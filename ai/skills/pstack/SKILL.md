@@ -106,7 +106,9 @@ change without specific authority. A hold wins over any finish mode.
   For `babysit-pr`, handle current evidence first. Only the root may own
   one native `watch_pull_request` per PR. Reuse it across pushes. Re-read on
   wakes, unwatch on handback or block. Never poll or schedule another PR check.
-- Require one independent final review of the actual diff and original
+- For the independent review procedure read `tstack/sol-loop/SKILL.md` as
+  reference only. Global rule 1 selects the reviewer. Never use Sol.
+  Require one independent final review of the actual diff and original
   criteria. Investigate real findings, allow one fix round and require a
   fresh review after edits. Unresolved findings block. Only use `council`
   on explicit request for a material unresolved risk, one read-only round

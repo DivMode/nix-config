@@ -10,19 +10,7 @@
 let
   shell = import ../../../lib/shell.nix { inherit pkgs; };
   gateEvidence = (local.t3Code or { }).gateEvidence or false;
-  gateHistory = local.t3Code.gateHistory or null;
-  pstack = import ai.pstack {
-    inherit inputs pkgs;
-    history =
-      if gateEvidence && gateHistory != null then
-        {
-          inherit (gateHistory) repositoryId workflowId gateBlob;
-          inherit (local.githubRunners) repository;
-          gh = "${config.home.profileDirectory}/bin/gh";
-        }
-      else
-        null;
-  };
+  pstack = import ai.pstack { inherit inputs pkgs; };
   inherit (lib)
     concatMapStringsSep
     elem
@@ -878,7 +866,9 @@ in
         ".config/nix-config/ai/pstack".source = pstack.tree;
         ".config/nix-config/ai/t3-pstack".source = pstack.t3Tree;
         ".config/nix-config/ai/t3-references".source = pstack.references;
-        ".t3/workflows" = mkIf gateEvidence { source = pstack.workflows; };
+        ".t3/workflows" = mkIf gateEvidence {
+          source = config.lib.file.mkOutOfStoreSymlink pstack.workflowDirectory;
+        };
         # MCP endpoints remain a review artifact. Codex's live config paths and
         # plugin state are application-owned and may include private metadata.
         ".config/nix-config/ai/codex-config.toml".source = codexToml;
@@ -896,7 +886,7 @@ in
           file="$root/userdata/settings.json"
           receipt="$root/userdata/.nix-config-workflows-v1"
           jq=${pkgs.jq}/bin/jq
-          if [[ ! -L "$root/workflows" || ! "$root/workflows" -ef ${pstack.workflows} ||
+          if [[ ! -L "$root/workflows" || ! "$root/workflows" -ef ${lib.escapeShellArg pstack.workflowDirectory} ||
                 ! -f "$file" || -L "$file" ]]; then
             echo "Expected managed T3 workflows and regular settings file" >&2
             exit 1

@@ -28,10 +28,9 @@ which playbook steps never apply here.
   Waiting section covers launched threads' best-effort `notifyOnCompletion`
   and the one bounded fallback an armed goal needs.
 - Call `orchestrator_capabilities` before the first dispatch in the thread.
-  Use the targets in global rule 1. Claude's delegation guard may deny Astra
-  `xhigh` or a Neon review without an explicit owner choice. Report the denial
-  and stop that piece, as for unavailable settings, usage limits or a model
-  mismatch. Never bypass the guard, lower the effort or switch workers.
+  Set the role explicitly and use the targets in global rule 1. Report a
+  denial and stop that piece, as for unavailable settings, usage limits or a
+  model mismatch. Never bypass the guard, lower the effort or switch workers.
 - Include the extra safeguards from `neon-delegate` in every Neon brief, including
   reviews. Neon lacks the commit, heavy-command and `op` hooks. Follow
   `opus-delegate` for named Claude work. Global T3 rules govern both skills.
@@ -42,7 +41,7 @@ which playbook steps never apply here.
 
 ## Brief every child completely
 
-A child sees nothing of this thread. Write each brief from the shared
+A child sees nothing of this thread. For non-review work use the shared
 assignment template (`assignment.md` beside `codex-delegate`,
 `opus-delegate` and `neon-delegate`), with its PLAYBOOK section filled from
 the route. Serialize work on the same file.
@@ -52,7 +51,8 @@ the route. Serialize work on the same file.
 - Read each child's report as claims. Inspect the actual diff in its
   worktree and run the acceptance checks yourself.
 - Before merging or reporting completion, independently review the final diff.
-  Start a fresh `delegate_task` with `role: "review"` and a read-only brief.
+  Start a fresh `delegate_task` with `role: "review"` and the read-only
+  template at `~/.config/nix-config/ai/t3-references/review.md`.
   Use the global Gemini 4 Neon review target unless the owner overrides that role.
   Give it the final diff including untracked files, the original requirement
   and the worktree's absolute path. A new worktree omits uncommitted edits.

@@ -9,6 +9,10 @@ The worker knows only what the assignment says. Copy every repository rule it de
 mechanism, test runner, forbidden commands) into IMPLEMENTATION DECISIONS, NON-GOALS, or
 VERIFICATION.
 
+In T3, set the role explicitly. For `review` use the separate template at
+`~/.config/nix-config/ai/t3-references/review.md`. Blockquote every line
+of the original requirements. The template below assigns implementation.
+
 ```markdown
 # Assignment: <one-line objective>
 

@@ -54,29 +54,31 @@ still hit the cached parent. The first process that starts with the stable
 path loads both definitions. A subsequent directory exchange in isolation
 registered the added workflow without restarting that process.
 
-Never interrupt live work or toggle Labs to force a reload. Until the
-server starts normally with the new path, leave registration pending.
-Check `~/.t3/bin/t3 policy show` for the loaded policy and
-`~/.t3/bin/t3 workflow list --json` for existing runs. An empty list says
-nothing about definitions. Use the latest registration or load error from
-this server's trace. Missing or rotated evidence also fails this check.
+The paired opt-in installs `t3-workflows-check`. It has two read-only
+operations and no restart or scheduling capability. Use the
+[external restart procedure](t3-host.md#checking-a-quiet-service-restart).
+Never interrupt live work or toggle Labs to force a reload.
+
+After a normal start, from the host account in an independent terminal, run
 
 ```sh
-root="$HOME/.t3/userdata"
-rg --no-filename '"name":"WorkflowRuntime\.(boot|reload)"' "$root"/logs/server.trace.ndjson* |
-  jq -es --slurpfile rt "$root/server-runtime.json" '
-    ($rt[0].startedAt | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) as $start |
-    [ .[] | select((.startTimeUnixNano | tonumber) / 1e9 >= $start)
-      | .endTimeUnixNano as $at | .events[]?.name | fromjson?
-      | select(.[0] == "Workflows registered" or .[0] == "A workflow definitions file was not loaded")
-      | {at:$at, event:.[0], workflows:.[1].workflows} ]
-    | sort_by(.at) | last
-    | (.event == "Workflows registered" and (.workflows | sort) == ["gate-evidence@1","gate-history@1"])'
+/run/current-system/sw/bin/t3-workflows-check registered
 ```
 
-Require `true` before reporting both workflows live. On failure inspect
-the Workflows page's Definitions view and the current trace without
-starting a run. A new server version requires another compatibility check.
+Require exit zero and `registered on the managed service: gate-evidence@1 gate-history@1`.
+This compares the installed files with the Nix generation and its receipt,
+checks the managed 0.1.16 process, its exclusive loopback listener and the
+workflow service, then requires a successful registration for the exact
+home and pair. Listing runs alone cannot prove registration.
+
+The process must have started after installation. T3 can register workflows
+just before it publishes its runtime record. Use the OS process start and
+exclude its ambiguous first second. Only the current and previous trace
+files are considered (12 MiB each, 2 MiB per line). Missing, rotated-away
+or incomplete evidence, a later load error or a different version leaves
+verification pending. Check the Workflows Definitions view and the service
+version without starting a run or forcing another restart. A new version
+needs a separate compatibility check. This proves registration only.
 
 ## Manual read of completed history
 

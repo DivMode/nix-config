@@ -197,6 +197,28 @@ let
     '';
   };
 
+  # Expose only the read-only mode, independently of the one-shot handoff.
+  handoff = import ../home/t3-service-handoff/package.nix { inherit pkgs; };
+  workflowCheck = shell.writeShellScriptBin "t3-workflows-check" ''
+    set -eu
+    export TZ=UTC LC_ALL=C
+    root=${lib.escapeShellArg "${local.homeDirectory}/.t3"}
+    definitions=${lib.escapeShellArg pstack.workflowDirectory}
+    hash=${config.nix.package}/bin/nix-hash
+    if [[ ! -L "$root/workflows" || ! "$root/workflows" -ef "$definitions" ||
+          -L "$definitions" || ! -d "$definitions" ]]; then
+      echo "blocked: expected the managed workflow directory" >&2
+      exit 1
+    fi
+    actual=$("$hash" --type sha256 "$definitions")
+    expected=$("$hash" --type sha256 ${pstack.workflows})
+    if [[ "$actual" != "$expected" || "$actual" != "$(<"$definitions/../sha256")" ]]; then
+      echo "blocked: installed workflows do not match the managed set" >&2
+      exit 1
+    fi
+    exec ${lib.getExe handoff} workflows "$root" "$definitions" "$@"
+  '';
+
   # T3 v0.1.15's serverSettings.ts watches settings.json and gives saved
   # choices precedence over unlocked defaults. Carry a saved copy of the old
   # default forward only when the policy changes. Leave custom choices alone.
@@ -255,6 +277,9 @@ let
   };
 in
 {
+  environment.systemPackages = lib.optional (
+    (local.t3Code.gateEvidence or false) && gateHistory != null
+  ) workflowCheck;
   system.activationScripts.extraActivation.text = lib.mkAfter ''
     echo "installing the T3 Code machine policy..."
     ${lib.getExe installPolicy}

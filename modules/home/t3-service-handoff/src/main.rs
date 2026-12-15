@@ -18,6 +18,9 @@ use std::process::{Command, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+mod registration;
+mod workflows;
+
 // Thread statuses that are not live (T3 0.1.15: OrchestratorMcpThreadStatus is
 // "idle" or an OrchestrationV2RunStatus; the live ones are queued, preparing,
 // starting, running and waiting). Anything else, or no status, counts as busy.
@@ -39,6 +42,7 @@ const TERMINAL: [&str; 5] = [
 const SERVICE_LABEL: &str = "com.t3tools.t3code.service";
 const QUIET_POLLS: u32 = 3;
 
+#[derive(Default)]
 struct Cfg {
     t3: String,
     home: PathBuf,
@@ -217,15 +221,24 @@ fn local_env_setting(cfg: &Cfg) -> Option<bool> {
     read_json(&cfg.settings_path()).and_then(|v| v["localEnvironmentEnabled"].as_bool())
 }
 
-fn project_roots(cfg: &Cfg) -> Result<Vec<String>, String> {
-    let db = format!("file:{}?mode=ro", cfg.userdata("statev2.sqlite").display());
-    let out = run_ok(
+fn projection(cfg: &Cfg, query: &str) -> Result<String, String> {
+    run_ok(
         "/usr/bin/sqlite3",
         &[
-            &db,
-            "select workspace_root from projection_projects where deleted_at is null",
+            "-readonly",
+            "-init",
+            "/dev/null",
+            &cfg.userdata("statev2.sqlite").to_string_lossy(),
+            query,
         ],
         Duration::from_secs(30),
+    )
+}
+
+fn project_roots(cfg: &Cfg) -> Result<Vec<String>, String> {
+    let out = projection(
+        cfg,
+        "select workspace_root from projection_projects where deleted_at is null",
     )?;
     Ok(out
         .lines()
@@ -238,12 +251,28 @@ fn project_roots(cfg: &Cfg) -> Result<Vec<String>, String> {
 /// A project that cannot be listed counts as busy.
 fn busy_threads(cfg: &Cfg) -> Result<Vec<String>, String> {
     let mut busy = Vec::new();
-    for root in project_roots(cfg)? {
+    let roots = project_roots(cfg)?;
+    if roots.is_empty() {
+        return Err("no projects could be verified".into());
+    }
+    for root in roots {
         let name = Path::new(&root)
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let threads = match t3_json(cfg, &["thread", "list", "--project", &root, "--json"], 60) {
+        let threads = match t3_json(
+            cfg,
+            &[
+                "thread",
+                "list",
+                "--base-dir",
+                &cfg.home.to_string_lossy(),
+                "--project",
+                &root,
+                "--json",
+            ],
+            60,
+        ) {
             Ok(v) => v,
             Err(e) => {
                 busy.push(format!("{name}:unlisted ({e})"));
@@ -258,10 +287,7 @@ fn busy_threads(cfg: &Cfg) -> Result<Vec<String>, String> {
             let status = t["status"].as_str().unwrap_or("missing");
             let bg = t["pendingBackgroundTasks"].as_array().map_or(0, Vec::len);
             // Fail closed: only a known settled status counts as quiet.
-            if !SETTLED_STATUSES.contains(&status)
-                || bg > 0
-                || t["blockedOnThreadWait"] == json!(true)
-            {
+            if !quiet(t) {
                 busy.push(format!(
                     "{name}:{status}{}",
                     if bg > 0 {
@@ -274,6 +300,17 @@ fn busy_threads(cfg: &Cfg) -> Result<Vec<String>, String> {
         }
     }
     Ok(busy)
+}
+
+fn quiet(thread: &Value) -> bool {
+    thread["status"]
+        .as_str()
+        .is_some_and(|s| SETTLED_STATUSES.contains(&s))
+        && thread["pendingBackgroundTasks"]
+            .as_array()
+            .is_some_and(Vec::is_empty)
+        && thread["blockedOnThreadWait"] == false
+        && thread["waitingForInput"] == false
 }
 
 fn request_desktop_quit(cfg: &Cfg) -> Result<String, String> {
@@ -383,10 +420,9 @@ fn is_loopback(addr: &str) -> bool {
     addr.starts_with("127.") || addr.starts_with("[::1]:") || addr.starts_with("localhost:")
 }
 
-/// The service checks. Ok carries the evidence lines; Err the first failure.
-fn verify_service(cfg: &Cfg, env_id: &str) -> Result<Vec<String>, String> {
+/// Local ownership checks shared with the read-only workflow check.
+fn local_service(cfg: &Cfg, rt: &Value) -> Result<Vec<String>, String> {
     let mut ev = Vec::new();
-    let rt = live_owner(cfg).ok_or("no live server owns the T3 home")?;
     if rt["serviceManaged"] != json!(true) {
         return Err(format!(
             "the live server (pid {}) is not service-managed",
@@ -398,11 +434,6 @@ fn verify_service(cfg: &Cfg, env_id: &str) -> Result<Vec<String>, String> {
         "server pid {pid} serviceManaged=true port={} version={}",
         rt["port"], rt["serverVersion"]
     ));
-    let id = environment_id(cfg)?;
-    if id != env_id {
-        return Err("environment id changed".into());
-    }
-    ev.push("environment id unchanged".into());
     let print = run_ok(
         "/bin/launchctl",
         &["print", &format!("gui/{}/{SERVICE_LABEL}", uid())],
@@ -474,6 +505,17 @@ fn verify_service(cfg: &Cfg, env_id: &str) -> Result<Vec<String>, String> {
         ));
     }
     ev.push(format!("only pid {pid} listens on port {port_s}"));
+    Ok(ev)
+}
+
+/// The service checks. Ok carries the evidence lines; Err the first failure.
+fn verify_service(cfg: &Cfg, env_id: &str) -> Result<Vec<String>, String> {
+    let rt = live_owner(cfg).ok_or("no live server owns the T3 home")?;
+    let mut ev = local_service(cfg, &rt)?;
+    if environment_id(cfg)? != env_id {
+        return Err("environment id changed".into());
+    }
+    ev.push("environment id unchanged".into());
     let connect = t3_json(cfg, &["connect", "status", "--json"], 60)?;
     let reach = connect["reachability"]["status"]
         .as_str()
@@ -878,6 +920,16 @@ fn preflight(cfg: &Cfg) -> Result<Vec<String>, String> {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args.get(1).is_some_and(|mode| mode == "workflows") {
+        match workflows::check(&args[2..]) {
+            Ok(message) => println!("{message}"),
+            Err(reason) => {
+                eprintln!("blocked: {reason}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     let get = |flag: &str| {
         args.iter()
             .position(|a| a == flag)

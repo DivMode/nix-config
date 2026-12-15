@@ -297,7 +297,20 @@ fn the_owners_latest_named_worker_effort_and_fast_mode_are_honoured() {
     let spoken = [owner("We go ahead and use Codex Astra 6.3 on extra high and recreate the 3D models.")];
     assert_eq!(delegate(astra("xhigh", "default"), &spoken), "");
     assert!(denied(&delegate(astra("max", "default"), &spoken)));
-    assert!(denied(&delegate(astra("xhigh", "default"), &[owner("The roof is extra high, fix the model.")])));
+    // "Extra high" and "on" only choose an effort in a worker's effort slot.
+    for prose in [
+        "The roof is extra high, fix the model.",
+        "Use extra high resolution textures for the 3D models.",
+        "Do not use Codex Astra 6.3 on extra high.",
+        "What happened to the work we did on Astra extra high?",
+    ] {
+        assert!(denied(&delegate(astra("xhigh", "default"), &[owner(prose)])), "{prose}");
+    }
+    let recalled_opus = [owner("What happened to all the work we just did on Opus Max Effort?")];
+    assert!(denied(&delegate(astra("max", "default"), &recalled_opus)));
+    assert!(denied(&delegate(astra("low", "default"), &[owner("Why are we wasting time on low-effort tasks?")])));
+    let lowered = [spoken[0].clone(), owner("Switch to Astra 6.3 on high.")];
+    assert!(denied(&delegate(astra("xhigh", "default"), &lowered)));
     assert_eq!(delegate(astra("high", "priority"), &[owner("We have budget, use fast mode.")]), "");
     let turned_off = [owner("Use fast mode."), owner("Limits reset, turn off fast mode.")];
     assert!(denied(&delegate(astra("high", "priority"), &turned_off)));

@@ -49,7 +49,10 @@ fn started(pid: libc::pid_t) -> Option<(u64, u64)> {
             size,
         )
     };
-    (n == size).then_some((info.pbi_start_tvsec, info.pbi_start_tvusec))
+    // An exited process stays listed as a zombie until its parent (launchd,
+    // for an orphan) reaps it; it is no longer running.
+    (n == size && info.pbi_status != libc::SZOMB)
+        .then_some((info.pbi_start_tvsec, info.pbi_start_tvusec))
 }
 
 /// The lock file records the running activation as "pid sec usec". The lock
@@ -109,6 +112,9 @@ fn run_recorded(lock: &File, real: &[u8], args: &[std::ffi::OsString]) -> io::Re
                 // The guard died before recording this activation.
                 libc::_exit(RETRY);
             }
+            // Rust ignores SIGPIPE before main, and an ignored signal survives
+            // exec; std's Command resets it, this fork must too.
+            libc::signal(libc::SIGPIPE, libc::SIG_DFL);
             libc::execv(program.as_ptr(), argv.as_ptr());
             libc::_exit(127);
         }

@@ -272,6 +272,15 @@ fn running(pid: libc::pid_t) -> bool {
     n == size && info.pbi_status != libc::SZOMB
 }
 
+/// darwin-rebuild must start with default signal dispositions. Rust ignores
+/// SIGPIPE in the guard itself, and an ignored signal survives exec.
+#[test]
+fn activation_gets_the_default_sigpipe_disposition() {
+    // The fake sends SIGPIPE to itself: by default that ends it (128 + 13).
+    let fixture = Fixture::new("kill -PIPE $$\nexit 0");
+    assert_eq!(fixture.start(SWITCH).exit_code(), 128 + libc::SIGPIPE);
+}
+
 #[test]
 fn refuses_an_unreadable_activation_record() {
     let fixture = Fixture::new("exit 0");

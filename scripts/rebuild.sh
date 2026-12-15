@@ -62,6 +62,7 @@ checkout_id="$(git rev-parse --show-toplevel)#$(stat -f %i "$(git rev-parse --ab
 # --replace-live relaxes only the live ancestry check.
 revision=$("$repository/scripts/require-pushed.sh" "$repository")
 "$repository/scripts/require-current-main.sh" "$repository"
+live_system="$(readlink /run/current-system)"
 NIX_CONFIG_CHECKOUT_ID="$checkout_id" "$repository/scripts/require-live-ancestor.sh" "$repository" ${replace_live:+"$replace_live"}
 
 if [[ "$(git rev-parse HEAD)" != "$revision" || "${NIX_CONFIG_EXPECTED_REVISION:-$revision}" != "$revision" ]]; then
@@ -81,10 +82,8 @@ echo "==> Building $host"
 nix build --no-link --impure "path:$switchSource#darwinConfigurations.${host}.system"
 
 echo "==> Activating $host (password dialog will appear)"
-# --preserve-env, NOT an `env` wrapper: that measurement (2026-08-14) was made
-# when the NOPASSWD rule named darwin-rebuild, and an `env` wrapper made sudo
-# prompt. The rule is ALL now (modules/darwin/sudo.nix), which is what lets
-# the activation-lock shell below run without a prompt.
+# sudo runs the system's darwin-rebuild directly. The NOPASSWD:SETENV rule
+# in modules/darwin/sudo.nix allows --preserve-env on a configured host.
 #
 # SUDO_ASKPASS is preserved alongside NIX_CONFIG_LOCAL and the revision metadata.
 # That preserves the helper for the first sudo call only.
@@ -118,26 +117,20 @@ if [[ -n "$changes" || "$(git rev-parse HEAD)" != "$revision" ]]; then
   echo "Checkout changed during build. Commit, push with git push -u origin <branch>, then rerun ./scripts/rebuild.sh." >&2
   exit 1
 fi
-# Activation holds a root-side lock of its own, and sudo is not handed the
-# rebuild lock (9>&-). sudo already closes descriptor 9 in darwin-rebuild, so
-# passing it made the sudo front-end the only holder, and a front-end that
-# outlived its command kept every later rebuild waiting (#423). The root shell
-# below holds the activation lock until darwin-rebuild exits: it defers HUP,
-# INT and TERM (which sudo relays to it) rather than dying, and darwin-rebuild
-# does not inherit the descriptor. So a rebuild.sh killed mid-activation
-# releases the rebuild lock, and the next rebuild waits for the surviving
-# activation in rebuild-lock.sh, before its checks. Finding the lock held here
-# means an activation began after those checks; activating would act on a
-# stale baseline, so this refuses instead of waiting.
-activate_locked='exec 9>>/var/run/nix-config-activation.lock || exit
-/usr/bin/lockf -s -t 0 9 || { printf "error: another nix-config activation started after this rebuild checked the system; rebuild again\n" >&2; exit 75; }
-trap : HUP INT TERM
-"$@" 9>&-'
-/usr/bin/sudo -A \
-  --preserve-env=NIX_CONFIG_LOCAL,NIX_CONFIG_REVISION,SUDO_ASKPASS \
-  /bin/sh -c "$activate_locked" sh \
-  /run/current-system/sw/bin/darwin-rebuild switch --impure \
-  --flake "path:${switchSource}#${host}" 9>&-
+if [[ -e /run/current-system/etc/nix-config/activation-guard ]]; then
+  # The guard checks the pre-build generation under its own lock. Close fd 9
+  # so a sudo front-end that outlives its command cannot stall rebuilds (#423).
+  /usr/bin/sudo -A \
+    --preserve-env=NIX_CONFIG_LOCAL,NIX_CONFIG_REVISION,SUDO_ASKPASS \
+    /run/current-system/sw/bin/darwin-rebuild --expect-live "$live_system" switch --impure \
+    --flake "path:${switchSource}#${host}" 9>&-
+else
+  # Until the guard is installed, keep fd 9 in sudo to exclude old rebuilds.
+  /usr/bin/sudo -A \
+    --preserve-env=NIX_CONFIG_LOCAL,NIX_CONFIG_REVISION,SUDO_ASKPASS \
+    /run/current-system/sw/bin/darwin-rebuild switch --impure \
+    --flake "path:${switchSource}#${host}"
+fi
 
 # ── Keep the 1Password copy of local.nix current, through Connect ───────────
 # The host's local.nix (Connect host, item IDs, AWS profiles: everything a new

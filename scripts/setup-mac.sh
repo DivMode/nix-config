@@ -209,8 +209,12 @@ run_switch() {
   local flake="path:$1#example-mac"
   export NIX_CONFIG_LOCAL="$LOCAL_FILE"
   if [[ -x /run/current-system/sw/bin/darwin-rebuild ]]; then
+    local -a switch_args=(switch --impure --flake "$flake")
+    if [[ -e /run/current-system/etc/nix-config/activation-guard ]]; then
+      switch_args=(--expect-live "$(readlink /run/current-system)" "${switch_args[@]}")
+    fi
     sudo -A --preserve-env=NIX_CONFIG_LOCAL,NIX_CONFIG_REVISION,NIX_CONFIG_SETUP_BOOTSTRAP \
-      /run/current-system/sw/bin/darwin-rebuild switch --impure --flake "$flake"
+      /run/current-system/sw/bin/darwin-rebuild "${switch_args[@]}"
   else
     sudo env \
       NIX_CONFIG_LOCAL="$NIX_CONFIG_LOCAL" \

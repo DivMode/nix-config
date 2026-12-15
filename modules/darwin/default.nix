@@ -5,6 +5,7 @@ let
 in
 {
   imports = [
+    ./activation-guard.nix
     ./adobe-updates.nix
     ./agent-hooks.nix
     ./askpass.nix

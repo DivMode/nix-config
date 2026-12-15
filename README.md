@@ -112,14 +112,11 @@ nix build --no-link --impure .#darwinConfigurations.example-mac.system
 ./scripts/rebuild.sh
 ```
 
-`scripts/rebuild.sh` is the activation path. It builds first, then activates
-without a password: declared sudoers rules (`modules/darwin/sudo.nix`) allow
-exactly the `darwin-rebuild` activation command for this account, plus
-`/usr/sbin/installer` and `/usr/sbin/pkgutil` for the privileged installers
-Homebrew nests inside `brew bundle`, so rebuilds run unattended from any shell.
-Anything else under sudo still prompts — the askpass dialog remains as the
-fallback (and covers the one first switch on a wiped machine, before the rules
-exist). Do not hand-assemble the `darwin-rebuild switch` command.
+`scripts/rebuild.sh` builds first, then calls the system's guarded
+`darwin-rebuild`. The sudoers rule in `modules/darwin/sudo.nix` allows this
+account to run any command as root without a password. The first switch on
+a wiped machine still uses the askpass dialog. Do not hand-assemble the
+`darwin-rebuild switch` command.
 
 To move the pinned inputs forward and apply the result in one step, type
 `nixup` (a shell alias for `scripts/update.sh`; arguments pass through):

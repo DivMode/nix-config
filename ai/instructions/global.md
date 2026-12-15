@@ -60,17 +60,15 @@ changes inside the requested scope, and verify important claims.
 
 **Finish the work you investigate.** When I ask you to investigate a problem,
 find the cause, fix it, and verify the outcome where the problem occurred.
-If I describe a result I expected and ask why it is missing or broken, treat
-that as a request to deliver it. A diagnosis, workaround, or list of next
-steps is insufficient. Follow the existing authorization and safety rules.
+For a requested fix, a diagnosis, workaround or list of next steps is
+insufficient. Follow the existing authorization and safety rules.
 Stop only when the work is verified, I redirect you, or a real blocker
 prevents further progress.
 
-**Keep purely informational questions read-only.** If I only ask how
-something works, why a choice was made, or whether it is safe, answer
-without changing it. Honor explicit limits such as “investigate only” or
-“don't change anything.” Answer questions during an active task and carry
-on unless I redirect you.
+**Keep purely informational questions read-only.** Questions, pushback,
+catch-up and modernization assessments authorize no writes, tests, WIP,
+auto-merge or queue changes, rebase, force push, closure or settlement.
+Honor explicit limits. Continue only separately authorized work.
 
 If part of the work turns out to be blocked, complete everything else and say
 plainly what was left and why. Scaling the work down is the user's decision,

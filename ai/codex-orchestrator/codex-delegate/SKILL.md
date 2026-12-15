@@ -1,21 +1,15 @@
 ---
 name: codex-delegate
-description: Default delegation through T3 Code or the guarded Codex CLI. Use only GPT-6.3 Astra for Codex, with high effort by default and medium for simple, well-specified, low-risk tasks. Fast requires an explicit request.
+description: Delegate to Codex through T3 Code or the guarded CLI. Follow global role defaults and explicit choices. Fast requires an explicit request.
 ---
 
 # Delegate work to Codex
 
-Use Codex for delegated work, including "sub-agents" and the independent review in global rule 9.
+Use Codex for delegated implementation, including generic requests for "sub-agents".
 Follow the user's latest choice for the work they name. For Claude workers use `opus-delegate`,
 for Gemini 4 Neon use `neon-delegate`. A named implementation worker does not select the reviewer.
 Use the active client's own tools. If the selected provider, model, effort or tier is unavailable,
-report the failure and stop that piece. Never switch routes. The one exception: when Codex is out
-of usage (a task or review fails on its usage limit), hand the same brief to Opus through
-`opus-delegate` at once, for implementation and review alike. Never stop or wait for the reset.
-
-For Codex use only GPT-6.3 Astra (`gpt-6.3-astra`). The coordinator chooses effort per task.
-Use `medium` only for simple, well-specified, low-risk work. Default to `high` for everything
-else, including uncertain cases. Always use `high` for reviews.
+report the failure and stop that piece. Never switch routes.
 Start at standard speed. Only an explicit Fast request enables Fast for the rest of this
 session until the user turns it off. Apply the current choice to every launch, resume and review.
 Leave interactive preferences alone.
@@ -23,24 +17,26 @@ Leave interactive preferences alone.
 ## In T3 Code
 
 Call `orchestrator_capabilities` before the first `delegate_task` in the thread. Confirm the
-provider, model and selected options. Start with this default target:
-
-```
-target: { providerInstanceId: "codex", model: "gpt-6.3-astra",
-          options: { reasoningEffort: "high", serviceTier: "default" } }
-```
-
-Set `reasoningEffort` to `"medium"` when selected. In Fast mode change only `serviceTier`
-to `"priority"`. Use [assignment.md](assignment.md) for
-the brief, including the repository rules, scope, checks and prohibition on commits or deploys.
+provider, model and selected options. Use global rule 1's worker target (GPT-6.3 Astra
+`xhigh`, standard speed) unless the owner overrides it. Report any guard denial, usage
+limit or mismatch and stop that piece. Never fall back or bypass a guard.
+Use [assignment.md](assignment.md) for the brief, including the repository rules,
+scope, checks and prohibition on commits or deploys.
 T3 creates a writing child's worktree with `isolation: "worktree"` from the parent commit.
-Uncommitted edits stay out. For each independent review start a new `delegate_task` with
+Uncommitted edits stay out. Use the Gemini 4 Neon review target in global rule 1 unless
+the owner names another reviewer. For each independent review start a new `delegate_task` with
 `role: "review"`, a read-only brief and the original requirement and actual final diff, including
 untracked files. Use shared isolation to inspect the original working tree when needed.
 Follow T3's returned `next` and verify the worktree, scope, HEAD, diff and checks yourself.
 The CLI guard and journal below apply only to the CLI route. Do not launch a CLI worker in T3.
 
 ## In Claude Code outside T3
+
+The remainder of this skill applies only outside T3. Use only GPT-6.3 Astra
+(`gpt-6.3-astra`) for Codex. Choose `medium` only for simple, well-specified, low-risk
+work. Default to `high` for everything else and always use `high` for reviews.
+If a Codex task or review hits its usage limit, hand the same brief to Opus through
+`opus-delegate` at once. Never stop or wait for the reset.
 
 This policy takes precedence over the plugin's `workflow` and `orchestrate` defaults. Before
 the first CLI dispatch read `${CLAUDE_PLUGIN_ROOT}/skills/orchestrate/SKILL.md`,

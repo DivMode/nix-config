@@ -57,12 +57,16 @@ let
       settings."providerInstances.codex" = managedInstance "codex";
       settings."providerInstances.antigravity" = managedInstance "antigravity";
       settings.defaultModelSelection = unlocked {
-        instanceId = "claudeAgent";
-        model = "claude-opus-5-5";
+        instanceId = "codex";
+        model = "gpt-6.3-astra";
         options = [
           {
-            id = "effort";
-            value = "high";
+            id = "reasoningEffort";
+            value = "xhigh";
+          }
+          {
+            id = "serviceTier";
+            value = "default";
           }
         ];
       };
@@ -126,25 +130,20 @@ let
   # default forward only when the policy changes. Leave custom choices alone.
   migrateDefault = shell.writeShellApplication {
     name = "migrate-t3code-default";
-    runtimeInputs = [ pkgs.jq ];
     text = ''
       file="$HOME/.t3/userdata/settings.json"
       if [[ ! -f "$file" || -L "$file" ]]; then exit 0; fi
-      before=$(/usr/bin/shasum -a 256 "$file")
-      next=$(/usr/bin/mktemp "$file.XXXXXX")
-      trap '/bin/rm -f "$next"' EXIT
-      jq --slurpfile old ${lib.escapeShellArg target} --slurpfile new ${policy} '
-        $old[0].settings.defaultModelSelection.value as $previous |
-        $new[0].settings.defaultModelSelection.value as $desired |
-        select($previous != null and .defaultModelSelection == $previous and $previous != $desired) |
-        .defaultModelSelection = $desired
-      ' "$file" > "$next"
-      if [[ ! -s "$next" ]]; then exit 0; fi
-      if [[ "$before" != "$(/usr/bin/shasum -a 256 "$file")" ]]; then
-        echo "T3 settings changed during activation" >&2
-        exit 1
-      fi
-      /bin/mv -f "$next" "$file"
+      ${import ../../lib/t3-settings.nix {
+        inherit pkgs;
+        transform = ''
+          --slurpfile old ${lib.escapeShellArg target} --slurpfile new ${policy} '
+            $old[0].settings.defaultModelSelection.value as $previous |
+            $new[0].settings.defaultModelSelection.value as $desired |
+            select($previous != null and .defaultModelSelection == $previous and $previous != $desired) |
+            .defaultModelSelection = $desired
+          '
+        '';
+      }}
     '';
   };
 

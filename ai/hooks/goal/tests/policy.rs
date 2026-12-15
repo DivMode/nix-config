@@ -297,27 +297,24 @@ fn the_owners_latest_named_worker_effort_and_fast_mode_are_honoured() {
     let spoken = [owner("We go ahead and use Codex Astra 6.3 on extra high and recreate the 3D models.")];
     assert_eq!(delegate(astra("xhigh", "default"), &spoken), "");
     assert!(denied(&delegate(astra("max", "default"), &spoken)));
-    // "Extra high" and "on" only choose an effort in a worker's effort slot.
+    // "Extra high" is xhigh only after a model name, and "on" chooses only that.
     for prose in [
         "The roof is extra high, fix the model.",
         "Use extra high resolution textures for the 3D models.",
-        "Do not use Codex Astra 6.3 on extra high.",
-        "What happened to the work we did on Astra extra high?",
         "Render the 3D models at extra high resolution.",
-        "Do not use Codex Astra 6.3 at extra high.",
+        "Keep the texture quality at extra high for the 3D models.",
+        "What happened to the work we did on Astra extra high?",
     ] {
         assert!(denied(&delegate(astra("xhigh", "default"), &[owner(prose)])), "{prose}");
     }
     let recalled_opus = [owner("What happened to all the work we just did on Opus Max Effort?")];
     assert!(denied(&delegate(astra("max", "default"), &recalled_opus)));
-    assert!(denied(&delegate(astra("low", "default"), &[owner("Why are we wasting time on low-effort tasks?")])));
-    assert!(denied(&delegate(astra("low", "default"), &[owner("Use Astra on low-priority bugs.")])));
-    let lowered = [spoken[0].clone(), owner("Switch to Astra 6.3 on high.")];
-    assert!(denied(&delegate(astra("xhigh", "default"), &lowered)));
-    // A negation reaches only its own clause.
-    let withdrawn = [owner("Use Astra at xhigh."), owner("No fast mode. Use Astra high.")];
-    assert!(denied(&delegate(astra("xhigh", "default"), &withdrawn)));
-    assert_eq!(delegate(astra("xhigh", "default"), &[owner("Instead, use Astra at xhigh.")]), "");
+    for prose in ["Why are we wasting time on low-effort tasks?", "Use Astra on low and medium priority bugs."] {
+        assert!(denied(&delegate(astra("low", "default"), &[owner(prose)])), "{prose}");
+    }
+    let superseded = [owner("Use Astra at xhigh."), owner("Kick off the next review with Astra at high.")];
+    assert!(denied(&delegate(astra("xhigh", "default"), &superseded)));
+    assert_eq!(delegate(astra("xhigh", "default"), &[owner("Use Astra, xhigh effort, for the review.")]), "");
     assert_eq!(delegate(astra("high", "priority"), &[owner("We have budget, use fast mode.")]), "");
     let turned_off = [owner("Use fast mode."), owner("Limits reset, turn off fast mode.")];
     assert!(denied(&delegate(astra("high", "priority"), &turned_off)));

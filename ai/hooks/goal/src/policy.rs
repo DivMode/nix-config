@@ -470,43 +470,22 @@ fn selected_provider(text: &str) -> Option<&'static str> {
 
 const EFFORTS: [&str; 7] = ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"];
 
-/// The effort the owner asks for in one message, if any; the last request
-/// stands. Read clause by clause, so a "no" or "instead" in one clause never
-/// reaches the next ("No fast mode. Use Astra high.").
+/// The effort the owner asks for in one message, if any: a level next to
+/// "effort"/"reasoning", or after "at"/a model name ("Astra high", "at
+/// xhigh"); "xhigh" alone is unambiguous. "A Mac Ultra" asks for nothing.
+/// Dictated "extra high" within four words after a model name is xhigh ("use
+/// Astra 6.3 on extra high"); "extra high resolution" is not.
 fn selected_effort(text: &str) -> Option<String> {
-    // ". " ends a sentence; "6.3" does not.
-    text.replace(". ", "\n")
-        .split([',', ';', '!', '?', '\n'])
-        .flat_map(|clause| {
-            let words = instruction_words(clause);
-            let parts: Vec<Vec<String>> =
-                words.split(|w| matches!(w.as_str(), "and" | "but" | "then")).map(<[String]>::to_vec).collect();
-            parts
-        })
-        .filter_map(clause_effort)
-        .next_back()
-}
-
-/// The effort one clause chooses: a level next to "effort"/"reasoning", or
-/// after "at"/a model name ("Astra high", "at xhigh", "Astra 6.3 on high");
-/// "xhigh" alone is unambiguous. Spoken "extra high" is xhigh. A level after
-/// "on", or spoken, must end the clause or lead into "effort", "reasoning" or
-/// "for": "extra high resolution" and "Astra on low-priority bugs" choose
-/// nothing, and neither does "a Mac Ultra".
-fn clause_effort(mut words: Vec<String>) -> Option<String> {
     const MODELS: [&str; 4] = ["astra", "astro", "codex", "opus"];
-    // Chosen, not recalled: "use … at xhigh", "go back to high effort",
-    // never "the work we did on Fable Max Effort". The choosing word comes
-    // right before the level ("at xhigh", "to high effort"), or before the
-    // model it follows ("use 6.3 Astra high", "use Astra 6.3 on extra high").
-    // "At 107d5a4b: independent xhigh review" chooses nothing.
-    const CHOOSE: [&str; 8] = ["use", "using", "at", "with", "set", "switch", "run", "to"];
-    let mut spoken = Vec::new();
-    while let Some(at) = words.windows(2).position(|pair| pair[0] == "extra" && pair[1] == "high") {
+    // The nearest model name in the four words before `end`.
+    let model_before =
+        |words: &[String], end: usize| (end.saturating_sub(4)..end).rev().find(|&i| MODELS.contains(&words[i].as_str()));
+    let mut words = instruction_words(text);
+    while let Some(at) = (1..words.len().saturating_sub(1))
+        .find(|&i| words[i] == "extra" && words[i + 1] == "high" && model_before(&words, i).is_some())
+    {
         words.splice(at..at + 2, ["xhigh".to_string()]);
-        spoken.push(at);
     }
-    let within = |end: usize, set: &[&str]| (end.saturating_sub(4)..end).rev().find(|&i| set.contains(&words[i].as_str()));
     let mut selected = None;
     for (at, word) in words.iter().enumerate() {
         if !EFFORTS.contains(&word.as_str()) {
@@ -514,19 +493,24 @@ fn clause_effort(mut words: Vec<String>) -> Option<String> {
         }
         let previous = at.checked_sub(1).map(|p| words[p].as_str());
         let next = words.get(at + 1).map(String::as_str);
+        let marked = word == "xhigh"
+            || matches!(next, Some("effort" | "reasoning"))
+            || matches!(previous, Some("at" | "effort" | "reasoning" | "astra" | "astro" | "codex" | "opus"));
+        // Chosen, not recalled: "use … at xhigh", "go back to high effort",
+        // never "the work we did on Fable Max Effort".
+        // The choosing word governs the level: right before it ("at xhigh",
+        // "to high effort"), or right before the model it follows ("use 6.3
+        // Astra high"). "At 107d5a4b: independent xhigh review" chooses nothing.
+        const CHOOSE: [&str; 8] = ["use", "using", "at", "with", "set", "switch", "run", "to"];
+        // "On" chooses only xhigh, and only after a model ("Astra 6.3 on xhigh").
         let model = match previous {
             Some(p) if MODELS.contains(&p) => Some(at - 1),
-            Some("on") => within(at - 1, &MODELS),
+            Some("on") if word == "xhigh" => model_before(&words, at - 1),
             _ => None,
         };
-        let slot_ends = matches!(next, None | Some("effort" | "reasoning" | "for"));
-        let strict = spoken.contains(&at) || previous == Some("on");
-        let marked = (word == "xhigh" && !spoken.contains(&at))
-            || matches!(next, Some("effort" | "reasoning"))
-            || ((matches!(previous, Some("at" | "effort" | "reasoning")) || model.is_some()) && (!strict || slot_ends));
-        let chosen = previous.is_some_and(|p| CHOOSE.contains(&p)) || model.and_then(|m| within(m, &CHOOSE)).is_some();
-        let refused = words[..at].iter().any(|w| NEGATIONS.contains(&w.as_str()));
-        if marked && chosen && !refused {
+        let chosen = previous.is_some_and(|p| CHOOSE.contains(&p))
+            || model.is_some_and(|m| words[m.saturating_sub(3)..m].iter().any(|w| CHOOSE.contains(&w.as_str())));
+        if marked && chosen && affirmed(&words, at) {
             selected = Some(word.clone());
         }
     }

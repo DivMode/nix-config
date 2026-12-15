@@ -473,17 +473,21 @@ const EFFORTS: [&str; 7] = ["low", "medium", "high", "xhigh", "max", "ultra", "p
 /// The effort the owner asks for in one message, if any: a level next to
 /// "effort"/"reasoning", or after "at"/a model name ("Astra high", "at
 /// xhigh"); "xhigh" alone is unambiguous. "A Mac Ultra" asks for nothing.
-/// Dictated "extra high" within four words after a model name is xhigh ("use
-/// Astra 6.3 on extra high"); "extra high resolution" is not.
+/// Dictated "extra high" right after a model name, its version and one "on" or
+/// "at" is xhigh ("use Astra 6.3 on extra high"); "Astra to render at extra
+/// high resolution" is not.
 fn selected_effort(text: &str) -> Option<String> {
     const MODELS: [&str; 4] = ["astra", "astro", "codex", "opus"];
-    // The nearest model name in the four words before `end`.
-    let model_before =
-        |words: &[String], end: usize| (end.saturating_sub(4)..end).rev().find(|&i| MODELS.contains(&words[i].as_str()));
+    // The model name that `end` follows, past a version ("Astra 6.3").
+    let model_of = |words: &[String], end: usize| {
+        let start = (0..end).rev().find(|&i| !words[i].bytes().all(|b| b.is_ascii_digit()))?;
+        MODELS.contains(&words[start].as_str()).then_some(start)
+    };
     let mut words = instruction_words(text);
-    while let Some(at) = (1..words.len().saturating_sub(1))
-        .find(|&i| words[i] == "extra" && words[i + 1] == "high" && model_before(&words, i).is_some())
-    {
+    while let Some(at) = (1..words.len().saturating_sub(1)).find(|&i| {
+        let slot = if matches!(words[i - 1].as_str(), "on" | "at") { i - 1 } else { i };
+        words[i] == "extra" && words[i + 1] == "high" && model_of(&words, slot).is_some()
+    }) {
         words.splice(at..at + 2, ["xhigh".to_string()]);
     }
     let mut selected = None;
@@ -505,7 +509,7 @@ fn selected_effort(text: &str) -> Option<String> {
         // "On" chooses only xhigh, and only after a model ("Astra 6.3 on xhigh").
         let model = match previous {
             Some(p) if MODELS.contains(&p) => Some(at - 1),
-            Some("on") if word == "xhigh" => model_before(&words, at - 1),
+            Some("on") if word == "xhigh" => model_of(&words, at - 1),
             _ => None,
         };
         let chosen = previous.is_some_and(|p| CHOOSE.contains(&p))

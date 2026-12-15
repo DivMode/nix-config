@@ -293,6 +293,11 @@ fn the_owners_latest_named_worker_effort_and_fast_mode_are_honoured() {
                      owner("This session is being continued from a previous conversation. Summary: used Opus workers.")];
     assert!(denied(&delegate(opus, &compacted)));
     assert_eq!(delegate(astra("xhigh", "default"), &[owner("Use Astra at xhigh for this one.")]), "");
+    // Dictated "extra high" is xhigh.
+    let spoken = [owner("We go ahead and use Codex Astra 6.3 on extra high and recreate the 3D models.")];
+    assert_eq!(delegate(astra("xhigh", "default"), &spoken), "");
+    assert!(denied(&delegate(astra("max", "default"), &spoken)));
+    assert!(denied(&delegate(astra("xhigh", "default"), &[owner("The roof is extra high, fix the model.")])));
     assert_eq!(delegate(astra("high", "priority"), &[owner("We have budget, use fast mode.")]), "");
     let turned_off = [owner("Use fast mode."), owner("Limits reset, turn off fast mode.")];
     assert!(denied(&delegate(astra("high", "priority"), &turned_off)));

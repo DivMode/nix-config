@@ -473,8 +473,12 @@ const EFFORTS: [&str; 7] = ["low", "medium", "high", "xhigh", "max", "ultra", "p
 /// The effort the owner asks for in one message, if any: a level next to
 /// "effort"/"reasoning", or after "at"/a model name ("Astra high", "at
 /// xhigh"); "xhigh" alone is unambiguous. "A Mac Ultra" asks for nothing.
+/// Spoken "extra high" (or "extra-high") is xhigh.
 fn selected_effort(text: &str) -> Option<String> {
-    let words = instruction_words(text);
+    let mut words = instruction_words(text);
+    while let Some(at) = words.windows(2).position(|pair| pair[0] == "extra" && pair[1] == "high") {
+        words.splice(at..at + 2, ["xhigh".to_string()]);
+    }
     let mut selected = None;
     for (at, word) in words.iter().enumerate() {
         if !EFFORTS.contains(&word.as_str()) {
@@ -490,7 +494,7 @@ fn selected_effort(text: &str) -> Option<String> {
         // The choosing word governs the level: right before it ("at xhigh",
         // "to high effort"), or right before the model it follows ("use 6.3
         // Astra high"). "At 107d5a4b: independent xhigh review" chooses nothing.
-        const CHOOSE: [&str; 8] = ["use", "using", "at", "with", "set", "switch", "run", "to"];
+        const CHOOSE: [&str; 9] = ["use", "using", "at", "on", "with", "set", "switch", "run", "to"];
         let chosen = previous.is_some_and(|p| CHOOSE.contains(&p))
             || (matches!(previous, Some("astra" | "astro" | "codex" | "opus"))
                 && words[at.saturating_sub(4)..at - 1].iter().any(|w| CHOOSE.contains(&w.as_str())));

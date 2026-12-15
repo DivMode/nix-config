@@ -308,6 +308,9 @@ fn the_owners_latest_named_worker_effort_and_fast_mode_are_honoured() {
         "Use Codex Astra 6.3 on extra high this time.",
         "Use Codex GPT-6.3 Astra on extra high please.",
         "Kick off the review with Astra on extra high.",
+        "Use Astra on extra high instead.",
+        "Use Astra on extra high without fast mode.",
+        "No fast mode and use Astra on extra high.",
     ] {
         assert_eq!(delegate(astra("xhigh", "default"), &[owner(asked)]), "", "{asked}");
     }
@@ -325,6 +328,9 @@ fn the_owners_latest_named_worker_effort_and_fast_mode_are_honoured() {
         "Use the default. Astra on extra high for this would be overkill.",
         "Stop using Astra on extra high.",
         "Instead of using Astra on extra high, use the default.",
+        "We shouldn't use Astra on extra high.",
+        "Use the default rather than Codex with extra high effort.",
+        "I want to know the cost of Astra on extra high.",
         "What happened to the work we did on Astra extra high?",
     ] {
         assert!(denied(&delegate(astra("xhigh", "default"), &[owner(prose)])), "{prose}");

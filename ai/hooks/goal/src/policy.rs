@@ -507,13 +507,15 @@ fn selected_effort(text: &str) -> Option<String> {
 /// high". Read on the text itself, punctuation kept, so "Use Astra. Extra
 /// high resolution textures…" is not it. The words before must be exactly a
 /// model name, an optional version and one optional "on", "at", "to" or
-/// "with", with a choosing word in the five before the model and no negation
+/// "with", with a choosing word in the three before the model name and no negation
 /// earlier in its clause; the phrase must end the clause or lead into a word
 /// such as "and", "for", "effort" or "please", so "Astra on extra high
 /// resolution images" is not it either. Known gap: "on extra high and low
 /// resolution images" passes, as "on extra high and recreate the models" must.
 fn spoken_xhigh(text: &str) -> bool {
-    const FOLLOW: [&str; 10] = ["and", "for", "to", "then", "effort", "reasoning", "this", "please", "now", "on"];
+    const FOLLOW: [&str; 13] = [
+        "and", "for", "to", "then", "effort", "reasoning", "this", "please", "now", "on", "instead", "with", "without",
+    ];
     let text = normalize(text).replace('-', " ").replace('\n', " . ");
     text.match_indices("extra high").any(|(start, phrase)| {
         let after = &text[start + phrase.len()..];
@@ -538,14 +540,24 @@ fn spoken_xhigh(text: &str) -> bool {
             return false;
         };
         // The model's clause starts after the last token that ends one, so
-        // "Use the default. Astra on extra high…" and "No, use Astra…" read
-        // only their own clause. Bare words, so "don't" reads as "don" "t".
-        // "Off" is left out: "kick off the review with Astra on extra high".
-        let clause = before[..model].iter().rposition(|t| t.ends_with(['.', ',', ';', ':', '!', '?'])).map_or(0, |p| p + 1);
-        let lead = words(&before[model.saturating_sub(5).max(clause)..model].join(" "));
+        // "Use the default. Astra on extra high…", "No, use Astra…" and "No
+        // fast mode and use Astra…" read only their own clause. Bare words,
+        // so "don't" reads as "don" "t". "Off" is left out: "kick off the
+        // review with Astra on extra high".
+        let clause = before[..model]
+            .iter()
+            .rposition(|t| t.ends_with(['.', ',', ';', ':', '!', '?']) || matches!(*t, "and" | "but"))
+            .map_or(0, |p| p + 1);
+        // The full model name: "Codex GPT 6.3 Astra".
+        let name = (clause..=model)
+            .rev()
+            .take_while(|&i| MODELS.contains(&before[i]) || before[i] == "gpt" || before[i].chars().all(|c| c.is_ascii_digit() || c == '.'))
+            .last()
+            .unwrap_or(model);
+        let lead = words(&before[name.saturating_sub(3).max(clause)..name].join(" "));
         let refused = words(&before[clause..model].join(" "))
             .iter()
-            .any(|w| w != "off" && NEGATIONS.contains(&w.as_str()));
+            .any(|w| (w != "off" && NEGATIONS.contains(&w.as_str())) || matches!(w.as_str(), "shouldn" | "avoid"));
         ends && lead.iter().any(|w| CHOOSE.contains(&w.as_str())) && !refused
     })
 }

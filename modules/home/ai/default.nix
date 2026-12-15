@@ -9,8 +9,20 @@
 }:
 let
   shell = import ../../../lib/shell.nix { inherit pkgs; };
-  pstack = import ai.pstack { inherit inputs pkgs; };
   gateEvidence = (local.t3Code or { }).gateEvidence or false;
+  gateHistory = local.t3Code.gateHistory or null;
+  pstack = import ai.pstack {
+    inherit inputs pkgs;
+    history =
+      if gateEvidence && gateHistory != null then
+        {
+          inherit (gateHistory) repositoryId workflowId gateBlob;
+          inherit (local.githubRunners) repository;
+          gh = "${config.home.profileDirectory}/bin/gh";
+        }
+      else
+        null;
+  };
   inherit (lib)
     concatMapStringsSep
     elem

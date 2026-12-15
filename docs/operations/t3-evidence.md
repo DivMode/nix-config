@@ -35,9 +35,65 @@ and retains the competing data. First enablement also requires a successful
 read from the running workflow service. Removing the opt-in removes the definitions, so first
 finish any live runs and check the saved Labs choice before adding files.
 No server restart. Verify `~/.t3/bin/t3 workflow list --json` and the server's
-registration log. Never test on the host by launching a run.
+registration log. Keep synthetic runs in a disposable home.
 
-## Evidence contract
+On 0.1.16 a disposable server saw a replaced directory but resolved a
+new file against the previous store path (`ENOENT`). Toggling Labs there
+did not clear the cached path. A clean start loaded both definitions.
+Check for each registration after a switch. If the process retains the old
+path, report the new definition as pending the next normal server start.
+Never interrupt active work for a reload.
+
+## Manual read of completed history
+
+For an authorized observation use `gate-history@1` directly. It has no
+triggers and ignores the shared proof store. Alongside the host opt-in
+above, set `t3Code.gateHistory` in the ignored file as in `local.example.nix`.
+Verify the repository and workflow IDs using the existing owner account
+and review the Git blob of `.github/workflows/gate.yml`, including its
+matrix and step names, before pinning it. A change to that definition
+requires review. The target name comes only from `githubRunners.repository`.
+
+Use UTC seconds (`YYYY-MM-DDTHH:MM:SSZ`) for a fixed past interval of at most
+24 hours. The start is inclusive. The end is exclusive for creation times
+and is the cutoff for results. Start only on explicit request.
+
+```sh
+t3 workflow start gate-history --key "$start/$end" \
+  --input "$(jq -cn --arg start "$start" --arg end "$end" '{start,end}')" --json
+t3 workflow show "$id" --json
+```
+
+Use the returned run ID for `id`. Reusing a key returns the same observation.
+One journalled step uses the managed GitHub CLI for fixed GETs. It checks
+the active account, repository identity and Gate file at each head. It
+reconciles unique IDs and counts across all pages before filtering. Split
+windows exceeding 200 listed runs. Missing pages, over 200 jobs per attempt,
+unknown layouts or an expired four-minute read budget leave evidence
+incomplete. Raw responses go only to the local verifier over stdin.
+
+T3 completion here means the observation ended. These REST records establish
+the PR head, actual jobs and first result. GitHub can load a PR workflow from
+a [merge revision](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request).
+The attempt response lacks the executed workflow SHA. The head pin alone
+cannot establish that revision, so overall `observation.status` stays
+`incomplete`. Never infer it from a current PR ref, a matching job name,
+or a caller assertion.
+
+Read `timingStatus` for the measured cohort. The report separates attrition,
+first failures and optional job combinations. `rerunsNow` and `latest` describe
+current records. A later rerun can hide the state at cutoff, in which case
+`finalAtCutoff` is `unknown`. Keep `firstConclusion` and `durationMs` even
+when the first result arrived after cutoff. Those rows remain unfinished
+at cutoff and excluded. For full runs `jobWallMs` is a lower bound on
+the first result. Percentiles below 40 full runs are descriptive only. The
+aggregate and each observed scope need 40 runs. Insufficient evidence is
+`incomplete`, a missed budget with sufficient data is `unmet`, and even
+passing numbers require independent review of the workload mix
+(`needs-review`). No result proves delivery, lifts a hold, changes a PR
+or closes an issue. Never use a store snapshot in place of this read.
+
+## Disposable evidence contract
 
 `gate-evidence@1` has no triggers. The lead alone starts a run, keyed
 `<objective>/<revision>`. Use a stable lower-case slug and a full head SHA.

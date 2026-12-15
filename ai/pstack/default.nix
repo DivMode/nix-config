@@ -1,4 +1,8 @@
-{ inputs, pkgs }:
+{
+  inputs,
+  pkgs,
+  history ? null,
+}:
 let
   src = inputs.pstack-src;
   t3Src = inputs.t3-pstack-src;
@@ -27,6 +31,27 @@ in
     mkdir "$out"
     substitute ${./gate-evidence.ts} "$out/gate-evidence.ts" \
       --replace-fail '@verifier@' '${contract}/bin/gate-evidence'
+    ${pkgs.lib.optionalString (history != null) (
+      let
+        target = pkgs.lib.toLower history.repository;
+        owner = builtins.head (pkgs.lib.splitString "/" target);
+      in
+      assert pkgs.lib.all (n: builtins.isInt n && n > 0) [
+        history.repositoryId
+        history.workflowId
+      ];
+      assert builtins.match "[0-9a-f]{40}" history.gateBlob != null;
+      ''
+        substitute ${./gate-history.ts} "$out/gate-history.ts" \
+          --replace-fail '@verifier@' '${contract}/bin/gate-evidence' \
+          --replace-fail '@gh@' ${pkgs.lib.escapeShellArg history.gh} \
+          --replace-fail '@repositoryId@' '${toString history.repositoryId}' \
+          --replace-fail '@workflowId@' '${toString history.workflowId}' \
+          --replace-fail '@gateBlob@' '${history.gateBlob}' \
+          --replace-fail '@owner@' '${builtins.hashString "sha256" owner}' \
+          --replace-fail '@target@' '${builtins.hashString "sha256" target}'
+      ''
+    )}
   '';
   references = pkgs.runCommand "t3-references" { } ''
     mkdir -p "$out/tstack" "$out/t3-workflows"

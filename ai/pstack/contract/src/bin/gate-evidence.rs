@@ -1,9 +1,13 @@
-//! Pure verifier for one independent, normalized Actions snapshot. T3 owns all state.
+//! Pure verifier for disposable snapshots or read-only Actions history. T3 owns all state.
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::io;
 
+#[path = "gate-evidence/history.rs"]
+mod history;
+
 type Check<T> = Result<T, &'static str>;
+const MIN_SAMPLE: usize = 40;
 const REQUIRED: [&str; 8] = [
     "plan",
     "static",
@@ -22,17 +26,53 @@ fn number(value: &Value) -> Check<u64> {
         .ok_or("invalid id or timestamp")
 }
 
+struct FirstAttempt<'a> {
+    id: u64,
+    head: &'a Value,
+    created: u64,
+}
+
+impl<'a> FirstAttempt<'a> {
+    fn parse(run: &Value, head: &'a Value, created: &Value, window: &Value) -> Check<Self> {
+        let id = number(&run["id"])?;
+        if run["event"] != "pull_request"
+            || run["path"] != ".github/workflows/gate.yml"
+            || !head
+                .as_str()
+                .is_some_and(|s| s.len() == 40 && s.bytes().all(|c| c.is_ascii_hexdigit()))
+        {
+            return Err("not a comparable completed first attempt");
+        }
+        let created = number(created)?;
+        if !(number(&window[0])?..number(&window[1])?).contains(&created) {
+            return Err("run outside observation window");
+        }
+        Ok(Self { id, head, created })
+    }
+
+    fn check_job(&self, run_id: &Value, head: &Value, attempt: &Value) -> Check<()> {
+        if number(run_id)? != self.id || attempt != 1 || head != self.head {
+            return Err("job belongs to a different run, head or attempt");
+        }
+        Ok(())
+    }
+
+    // The listing moves on rerun. The last job can finish before the first result.
+    fn duration(&self, updated: &Value, last: u64) -> Check<u64> {
+        let result = number(updated)?;
+        if result < last {
+            return Err("first result predates job completion");
+        }
+        Ok(result - self.created)
+    }
+}
+
 fn sample(row: &Value, goal: &Value, scope: &BTreeSet<&str>) -> Check<u64> {
-    let id = number(&row["id"])?;
+    let run = FirstAttempt::parse(row, &row["head"], &row["createdMs"], &goal["window"])?;
     if row["regime"] != goal["regime"]
-        || row["event"] != "pull_request"
-        || row["path"] != ".github/workflows/gate.yml"
         || row["attempt"] != 1
         || row["status"] != "completed"
         || !matches!(row["conclusion"].as_str(), Some("success" | "failure"))
-        || !row["head"]
-            .as_str()
-            .is_some_and(|s| s.len() == 40 && s.bytes().all(|c| c.is_ascii_hexdigit()))
     {
         return Err("not a comparable completed first attempt");
     }
@@ -40,17 +80,11 @@ fn sample(row: &Value, goal: &Value, scope: &BTreeSet<&str>) -> Check<u64> {
     if row["jobCount"].as_u64() != Some(jobs.len() as u64) {
         return Err("incomplete job list");
     }
-    let start = number(&row["createdMs"])?;
-    let window = &goal["window"];
-    if !(number(&window[0])?..number(&window[1])?).contains(&start) {
-        return Err("run outside observation window");
-    }
+    let start = run.created;
     let mut last = start;
     let mut names = BTreeSet::new();
     for job in jobs {
-        if number(&job["runId"])? != id || job["attempt"] != 1 || job["head"] != row["head"] {
-            return Err("job belongs to a different run, head or attempt");
-        }
+        run.check_job(&job["runId"], &job["head"], &job["attempt"])?;
         let name = job["name"].as_str().ok_or("missing job name")?;
         if job["conclusion"] == "skipped" {
             continue;
@@ -70,13 +104,21 @@ fn sample(row: &Value, goal: &Value, scope: &BTreeSet<&str>) -> Check<u64> {
     if &names != scope || last == start {
         return Err("partial or different execution scope");
     }
-    // Use the attempt-one record. The listing moves on rerun, and the last
-    // executed job can finish before the run publishes its first result.
-    let result = number(&row["updatedMs"])?;
-    if result < last {
-        return Err("first result predates job completion");
+    run.duration(&row["updatedMs"], last)
+}
+
+fn nearest_ranks(times: &mut [u64]) -> Option<(u64, u64)> {
+    if times.is_empty() {
+        return None;
     }
-    Ok(result - start)
+    times.sort_unstable();
+    let p50 = times[times.len().div_ceil(2) - 1];
+    let p95 = times[(95 * times.len()).div_ceil(100) - 1];
+    Some((p50, p95))
+}
+
+fn missed(p50: u64, p95: u64) -> bool {
+    p50 >= 120_000 || p95 >= 180_000
 }
 
 fn verify(input: &Value) -> Check<Value> {
@@ -104,7 +146,7 @@ fn verify(input: &Value) -> Check<Value> {
     {
         return Err("unverified, truncated or unrepresentative cohort");
     }
-    if rows.len() < 40 {
+    if rows.len() < MIN_SAMPLE {
         return Err("fewer than 40 comparable runs");
     }
     let requested = goal["scope"].as_array().ok_or("missing scope")?;
@@ -120,21 +162,24 @@ fn verify(input: &Value) -> Check<Value> {
         }
         times.push(sample(row, goal, &scope)?);
     }
-    times.sort_unstable();
-    let p50 = times[times.len().div_ceil(2) - 1];
-    let p95 = times[(95 * times.len()).div_ceil(100) - 1];
+    let (p50, p95) = nearest_ranks(&mut times).ok_or("empty cohort")?;
     Ok(json!({"n": times.len(), "p50Ms": p50, "p95Ms": p95,
-        "blocker": if p50 < 120_000 && p95 < 180_000 { None } else { Some("gate budget missed") }}))
+        "blocker": if missed(p50, p95) { Some("gate budget missed") } else { None }}))
 }
 
 fn main() {
-    let result = serde_json::from_reader(io::stdin().lock())
-        .map_err(|_| "invalid snapshot")
-        .and_then(|input| verify(&input));
-    println!(
-        "{}",
-        result.unwrap_or_else(|reason| json!({"blocker":reason}))
-    );
+    let mut args = std::env::args_os().skip(1);
+    let read = || serde_json::from_reader(io::stdin().lock()).map_err(|_| "invalid snapshot");
+    let output = match args.next() {
+        None => read()
+            .and_then(|input| verify(&input))
+            .unwrap_or_else(|reason| json!({"blocker":reason})),
+        Some(arg) if arg == "--history" && args.next().is_none() => read()
+            .and_then(|input| history::report(&input))
+            .unwrap_or_else(history::incomplete),
+        _ => history::incomplete("unknown mode"),
+    };
+    println!("{output}");
 }
 
 #[cfg(test)]

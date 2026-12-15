@@ -211,53 +211,6 @@ let
         }
       ];
     }
-    # The owner's choice of worker, enforced on the delegation itself: Codex
-    # on GPT-6.3 Astra at medium or high, no fast mode, unless the owner's
-    # latest message names another worker, effort or fast mode
-    # (goal/src/policy.rs; 2026-12-11 sessions twice delegated to Opus
-    # against that choice).
-    {
-      name = "delegation-guard";
-      client = "claude";
-      event = "PreToolUse";
-      matcher = "mcp__t3-code__delegate_task";
-      kind = "deny";
-      timeout = 5;
-      argv = [
-        (lib.getExe goal)
-        "delegation"
-      ];
-      probes = [
-        {
-          label = "delegate to Opus when the owner named no worker";
-          tool_name = "mcp__t3-code__delegate_task";
-          tool_input = {
-            task = "fix it";
-            target = {
-              providerInstanceId = "claudeAgent";
-              model = "claude-opus-5-5";
-            };
-          };
-          deny = true;
-        }
-        {
-          label = "delegate to Codex on GPT-6.3 Astra at high";
-          tool_name = "mcp__t3-code__delegate_task";
-          tool_input = {
-            task = "fix it";
-            target = {
-              providerInstanceId = "codex";
-              model = "gpt-6.3-astra";
-              options = {
-                reasoningEffort = "high";
-                serviceTier = "default";
-              };
-            };
-          };
-          deny = false;
-        }
-      ];
-    }
     # The owner never answers approval prompts. T3 Code starts each thread in
     # whatever permission mode its launcher picked, and its machine policy
     # caps that mode but sets no floor, so a Claude thread launched in

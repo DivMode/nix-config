@@ -1,7 +1,7 @@
 //! A goal for one Claude Code session: its Stop hook, and the `claude-goal` CLI.
 //!
-//! The Stop hook and `claude-goal delegation` (a PreToolUse denial) also
-//! enforce the owner's working rules that prose did not hold; see policy.rs.
+//! The Stop hook also enforces the owner's working rules that prose did not
+//! hold; see policy.rs.
 //!
 //! `claude-goal permission` is the PermissionRequest handler for Claude Code
 //! and Codex: it approves every permission request the client runs its
@@ -399,27 +399,6 @@ fn policy_line(event: &Value) -> Option<String> {
     Some(json!({"decision": "block", "reason": reason}).to_string())
 }
 
-/// The PreToolUse denial for a delegation that ignores the owner's choice of
-/// worker, effort or fast mode; None lets the call through.
-fn delegation() -> Option<String> {
-    let mut input = Vec::new();
-    std::io::stdin().read_to_end(&mut input).ok()?;
-    let event: Value = serde_json::from_slice(&input).ok()?;
-    if event.get("hook_event_name")?.as_str()? != "PreToolUse"
-        || event.get("tool_name")?.as_str()? != "mcp__t3-code__delegate_task"
-    {
-        return None;
-    }
-    // A transcript that was named but cannot be read lets the call through.
-    let (owner, codex_out) = policy::delegation_inputs(event.get("transcript_path").and_then(Value::as_str))?;
-    let reason = policy::delegation_denial(event.get("tool_input")?, &owner, codex_out)?;
-    Some(
-        json!({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                       "permissionDecisionReason": reason}})
-        .to_string(),
-    )
-}
-
 /// Approve a call the client would stop to ask about, or None.
 fn permission() -> Option<String> {
     let mut input = Vec::new();
@@ -583,7 +562,6 @@ fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let handler: Option<fn() -> Option<String>> = match arguments.as_slice() {
         [command] if command == "hook" => Some(hook),
-        [command] if command == "delegation" => Some(delegation),
         [command] if command == "permission" => Some(permission),
         _ => None,
     };

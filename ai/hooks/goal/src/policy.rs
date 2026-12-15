@@ -10,12 +10,6 @@
 //!   explained why merges did not deploy, wrote "My recommendation is to
 //!   automate deployments" and ended having changed nothing. The rule "finish
 //!   the work you investigate" had been added the day before (nix-config #413).
-//! * `delegation_denial`: on 2026-12-11 sessions twice sent work to Opus when
-//!   the owner's standing choice was Codex on GPT-6.3 Astra, and on 2026-12-12
-//!   one did so right after the owner wrote "Use Astra delegations". The same
-//!   day a Codex worker failed on its usage limit and the session stopped the
-//!   piece instead of handing it to Opus: once a Codex task in the session has
-//!   failed on its usage limit, Opus is the worker without being named.
 //!
 //! Every doubt lets the session continue: a missing message, an unreadable
 //! transcript or an unexpected shape never blocks.
@@ -23,20 +17,6 @@
 use serde_json::Value;
 use std::collections::HashSet;
 use std::fs;
-
-/// User-role text the harness injects. It may start a turn, but it is not the
-/// owner speaking, so it never chooses a worker, an effort or a limit.
-const INJECTED: [&str; 9] = [
-    "This session is being continued",
-    "[T3 Code:",
-    "Update on pull request",
-    "Pull request #",
-    "Delegated task",
-    "Note: the T3",
-    "Stop hook feedback",
-    "Context handoff",
-    "<",
-];
 
 /// Tools that change something or hand work to another agent.
 const CHANGE_TOOLS: [&str; 16] = [
@@ -81,14 +61,8 @@ const CHANGE_COMMANDS: [&str; 13] = [
 /// tags (`git tag --sort=…`) far more than they make them.
 const GIT_CHANGES: [&str; 7] = ["commit", "push", "merge", "rebase", "cherry-pick", "revert", "am"];
 
-const NEGATIONS: [&str; 9] = ["not", "no", "don", "dont", "never", "stop", "instead", "without", "off"];
-
 fn normalize(text: &str) -> String {
     text.to_lowercase().replace(['\u{2019}', '\u{2018}'], "'")
-}
-
-fn words(text: &str) -> Vec<String> {
-    normalize(text).split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_string).collect()
 }
 
 /// A line that starts with `marker`, ignoring list bullets and emphasis.
@@ -202,11 +176,6 @@ fn prompt_text(entry: &Value) -> Option<String> {
     }
 }
 
-fn injected(text: &str) -> bool {
-    let text = text.trim_start();
-    INJECTED.iter().any(|prefix| text.starts_with(prefix))
-}
-
 /// The transcript's user and assistant entries, oldest first; None when it
 /// cannot be read.
 fn entries(transcript: &str) -> Option<Vec<Value>> {
@@ -232,65 +201,6 @@ fn queued_text(entry: &Value) -> Option<String> {
         return None;
     }
     Some(attachment.get("prompt")?.as_str()?.to_string())
-}
-
-/// The text of a user-role entry, whatever its flags.
-fn raw_text(entry: &Value) -> Option<String> {
-    match entry.get("message")?.get("content")? {
-        Value::String(text) => Some(text.clone()),
-        Value::Array(blocks) => Some(
-            blocks.iter().filter_map(|block| block.get("text")?.as_str()).collect::<Vec<_>>().join("\n"),
-        ),
-        _ => None,
-    }
-}
-
-/// The owner's own words carried inside a summary that replaced the earlier
-/// conversation. A T3 handoff quotes each as "User message:\n<text>"; Claude
-/// Code's compaction lists them, quoted, under "All user messages:". The
-/// summary's own prose (which names every worker in passing) never counts.
-fn carried_owner_messages(text: &str) -> Vec<String> {
-    if text.starts_with("Context handoff") {
-        return text
-            .split("User message:\n")
-            .skip(1)
-            .map(|rest| rest.split("\n\n").next().unwrap_or("").trim().to_string())
-            .filter(|message| !message.is_empty())
-            .collect();
-    }
-    let Some((_, section)) = text.split_once("All user messages:") else {
-        return Vec::new();
-    };
-    section
-        .lines()
-        .skip(1)
-        .take_while(|line| !line.trim_start().starts_with(|c: char| c.is_ascii_digit()))
-        .filter(|line| line.len() - line.trim_start().len() <= 3)
-        .filter_map(|line| line.trim_start().strip_prefix("- \""))
-        .map(|quoted| quoted.split("\" (").next().unwrap_or(quoted).trim_end_matches('"').to_string())
-        .collect()
-}
-
-/// What the owner typed, oldest first, including what summaries carried over.
-fn owner_messages(entries: &[Value]) -> Vec<String> {
-    let mut owner = Vec::new();
-    for entry in entries {
-        if let Some(text) = queued_text(entry).filter(|text| !injected(text)) {
-            owner.push(text);
-            continue;
-        }
-        if entry.get("type").and_then(Value::as_str) != Some("user") {
-            continue;
-        }
-        let summary = flag(entry, "isCompactSummary")
-            || raw_text(entry).is_some_and(|t| t.starts_with("Context handoff") || t.starts_with("This session is being continued"));
-        if summary && !flag(entry, "isSidechain") {
-            owner.extend(raw_text(entry).map(|t| carried_owner_messages(&t)).unwrap_or_default());
-        } else if let Some(text) = prompt_text(entry).filter(|text| !injected(text)) {
-            owner.push(text);
-        }
-    }
-    owner
 }
 
 /// Ids of tool calls whose result was an error: a refused call changed nothing.
@@ -425,232 +335,3 @@ changed nothing. If the owner reported a problem or asked why something is missi
 fix now. If the request was purely informational or limited to investigation, or the action needs an \
 explicit purchase yes, add a line starting `No action:` with the reason.";
 
-/// A mention is affirmative unless one of the three words before it negates
-/// it ("not Opus", "instead of Opus", "no Opus").
-fn affirmed(words: &[String], at: usize) -> bool {
-    !words[at.saturating_sub(3)..at].iter().any(|w| NEGATIONS.contains(&w.as_str()))
-}
-
-/// The owner's words, without paths, URLs and the "No," interjection that
-/// opens a correction ("No, use Astra" does not negate Astra).
-fn instruction_words(text: &str) -> Vec<String> {
-    let kept: Vec<&str> = text.split_whitespace().filter(|token| !token.contains('/')).collect();
-    words(&normalize(&kept.join(" ")).replace("no, ", " ").replace("no. ", " "))
-}
-
-const SELECT_BEFORE: [&str; 9] = ["use", "using", "with", "through", "via", "to", "have", "ask", "on"];
-const SELECT_AFTER: [&str; 9] =
-    ["delegation", "legation", "delegate", "worker", "workers", "subagent", "subagents", "sub", "agents"];
-
-/// The worker the owner selects in one message, if any: a name used as a
-/// choice ("use Opus", "Opus delegation", "Neon workers"), not mentioned in
-/// passing. When one message names several, the last choice stands ("Neon ran
-/// out, use Opus").
-fn selected_provider(text: &str) -> Option<&'static str> {
-    let words = instruction_words(text);
-    let mut selected = None;
-    for (at, word) in words.iter().enumerate() {
-        let next = |n: usize| words.get(at + n).map(String::as_str);
-        // Dictation of "Opus": "open delegation", "open's delegation", "open the legation".
-        let provider = match word.as_str() {
-            "opus" | "opes" | "claude" | "sonnet" | "fable" | "haiku" => "claudeAgent",
-            "open" | "opens" if [next(1), next(2)].iter().any(|w| matches!(w, Some("delegation" | "legation"))) => "claudeAgent",
-            "neon" | "gemini" | "antigravity" | "agy" => "antigravity",
-            "codex" | "astra" | "astro" | "astral" => "codex",
-            _ => continue,
-        };
-        let before = words[at.saturating_sub(3)..at].iter().any(|w| SELECT_BEFORE.contains(&w.as_str()));
-        let after = (1..=3).filter_map(next).any(|w| SELECT_AFTER.contains(&w));
-        if (before || after) && affirmed(&words, at) {
-            selected = Some(provider);
-        }
-    }
-    selected
-}
-
-const EFFORTS: [&str; 7] = ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"];
-const MODELS: [&str; 4] = ["astra", "astro", "codex", "opus"];
-// Chosen, not recalled: "use … at xhigh", "go back to high effort", never
-// "the work we did on Fable Max Effort".
-const CHOOSE: [&str; 8] = ["use", "using", "at", "with", "set", "switch", "run", "to"];
-
-/// The effort the owner asks for in one message, if any: a level next to
-/// "effort"/"reasoning", or after "at"/a model name ("Astra high", "at
-/// xhigh"); "xhigh" alone is unambiguous. "A Mac Ultra" asks for nothing.
-/// Failing those, dictated "extra high" in a model's slot (`spoken_xhigh`).
-fn selected_effort(text: &str) -> Option<String> {
-    let words = instruction_words(text);
-    let mut selected = None;
-    for (at, word) in words.iter().enumerate() {
-        if !EFFORTS.contains(&word.as_str()) {
-            continue;
-        }
-        let previous = at.checked_sub(1).map(|p| words[p].as_str());
-        let next = words.get(at + 1).map(String::as_str);
-        let marked = word == "xhigh"
-            || matches!(next, Some("effort" | "reasoning"))
-            || matches!(previous, Some("at" | "effort" | "reasoning" | "astra" | "astro" | "codex" | "opus"));
-        // The choosing word governs the level: right before it ("at xhigh",
-        // "to high effort"), or right before the model it follows ("use 6.3
-        // Astra high"). "At 107d5a4b: independent xhigh review" chooses nothing.
-        let chosen = previous.is_some_and(|p| CHOOSE.contains(&p))
-            || (matches!(previous, Some("astra" | "astro" | "codex" | "opus"))
-                && words[at.saturating_sub(4)..at - 1].iter().any(|w| CHOOSE.contains(&w.as_str())));
-        if marked && chosen && affirmed(&words, at) {
-            selected = Some(word.clone());
-        }
-    }
-    selected.or_else(|| spoken_xhigh(text).then(|| "xhigh".to_string()))
-}
-
-/// Dictated "extra high" as a worker's effort: "use Codex Astra 6.3 on extra
-/// high". Read on the text itself, punctuation kept, so "Use Astra. Extra
-/// high resolution textures…" is not it. The words before must be exactly a
-/// model name, an optional version and one optional "on", "at", "to" or
-/// "with", with a choosing word in the three before the model name and no negation
-/// earlier in its clause; the phrase must end the clause or lead into a word
-/// such as "and", "for", "effort" or "please", so "Astra on extra high
-/// resolution images" is not it either. Known gap: "on extra high and low
-/// resolution images" passes, as "on extra high and recreate the models" must.
-fn spoken_xhigh(text: &str) -> bool {
-    const FOLLOW: [&str; 13] = [
-        "and", "for", "to", "then", "effort", "reasoning", "this", "please", "now", "on", "instead", "with", "without",
-    ];
-    let text = normalize(text).replace('-', " ").replace('\n', " . ");
-    text.match_indices("extra high").any(|(start, phrase)| {
-        let after = &text[start + phrase.len()..];
-        let rest = after.trim_start_matches(' ');
-        let ends = !after.starts_with(|c: char| c.is_ascii_alphanumeric())
-            && (rest.is_empty()
-                || rest.starts_with(['.', ',', ';', '!', '?', '\n'])
-                || FOLLOW.contains(&rest.split(|c: char| !c.is_ascii_alphanumeric()).next().unwrap_or("")));
-        let before: Vec<&str> = text[..start].split_whitespace().collect();
-        let mut model = before.len();
-        if model > 0 && matches!(before[model - 1], "on" | "at" | "to" | "with") {
-            model -= 1;
-        }
-        // "6.3" is a version; "6.3." ends a sentence.
-        while model > 0
-            && !before[model - 1].ends_with('.')
-            && before[model - 1].chars().all(|c| c.is_ascii_digit() || c == '.')
-        {
-            model -= 1;
-        }
-        let Some(model) = model.checked_sub(1).filter(|&m| MODELS.contains(&before[m])) else {
-            return false;
-        };
-        // The model's clause starts after the last token that ends one, so
-        // "Use the default. Astra on extra high…", "No, use Astra…" and "No
-        // fast mode and use Astra…" read only their own clause. Bare words,
-        // so "don't" reads as "don" "t". "Off" is left out: "kick off the
-        // review with Astra on extra high".
-        let clause = before[..model]
-            .iter()
-            .rposition(|t| t.ends_with(['.', ',', ';', ':', '!', '?']) || matches!(*t, "and" | "but"))
-            .map_or(0, |p| p + 1);
-        // The full model name: "Codex GPT 6.3 Astra".
-        let name = (clause..=model)
-            .rev()
-            .take_while(|&i| MODELS.contains(&before[i]) || before[i] == "gpt" || before[i].chars().all(|c| c.is_ascii_digit() || c == '.'))
-            .last()
-            .unwrap_or(model);
-        let lead = words(&before[name.saturating_sub(3).max(clause)..name].join(" "));
-        let refused = words(&before[clause..model].join(" "))
-            .iter()
-            .any(|w| (w != "off" && NEGATIONS.contains(&w.as_str())) || matches!(w.as_str(), "shouldn" | "avoid"));
-        ends && lead.iter().any(|w| CHOOSE.contains(&w.as_str())) && !refused
-    })
-}
-
-/// The owner's latest word on fast mode: Some(true) asks for it, Some(false)
-/// turns it off, None when they never mentioned it.
-fn fast_mode(owner: &[String]) -> Option<bool> {
-    owner.iter().rev().find_map(|text| {
-        // "fast mode" itself: "a fast website" says nothing about the tier.
-        // "normal speed(s)", "lower speed" and the like turn it off; so does
-        // a negation anywhere earlier in the clause ("don't need to use codex
-        // fast speed"). Within one message the last word on it stands.
-        text.split(['.', ',', ';', '!', '?', '\n'])
-            .flat_map(|clause| {
-                let words = instruction_words(clause);
-                (0..words.len().saturating_sub(1))
-                    .filter_map(|at| match (words[at].as_str(), words[at + 1].as_str()) {
-                        ("fast", "mode" | "modes" | "speed" | "speeds") => {
-                            let negated = words[..at].iter().any(|w| NEGATIONS.contains(&w.as_str()));
-                            let after_off = words.get(at + 2).is_some_and(|w| w == "off");
-                            Some(!negated && !after_off)
-                        }
-                        (
-                            "normal" | "lower" | "standard" | "regular" | "default" | "slower" | "slow",
-                            "speed" | "speeds" | "mode" | "modes",
-                        ) => Some(false),
-                        _ => None,
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .last()
-    })
-}
-
-pub const PROVIDER_REASON: &str = "Owner policy: delegate to Codex unless the owner's latest instruction \
-choosing a worker asks for another one, or a Codex task in this session failed on its usage limit (then use \
-Opus: providerInstanceId \"claudeAgent\", model \"claude-opus-5-5\"). Use target {providerInstanceId: \"codex\", \
-model: \"gpt-6.3-astra\", options: {reasoningEffort: \"high\", serviceTier: \"default\"}}.";
-
-/// The denial for a delegation that ignores the owner's choice, or None.
-/// `owner` holds what the owner typed, oldest first; `codex_out` says a Codex
-/// task in this session failed on its usage limit, which makes Opus the worker.
-pub fn delegation_denial(input: &Value, owner: &[String], codex_out: bool) -> Option<&'static str> {
-    let target = input.get("target");
-    let field = |key: &str| target.and_then(|t| t.get(key)).and_then(Value::as_str);
-    let option = |key: &str| target.and_then(|t| t.get("options")).and_then(|o| o.get(key));
-    // A missing provider inherits the parent's, and this hook runs in Claude.
-    let provider = field("providerInstanceId").unwrap_or("claudeAgent");
-
-    let chosen = owner.iter().rev().find_map(|text| selected_provider(text));
-    let fallback = codex_out && provider == "claudeAgent" && chosen.is_none_or(|c| c == "codex");
-    if provider != "codex" && chosen != Some(provider) && !fallback {
-        return Some(PROVIDER_REASON);
-    }
-    if provider == "codex" {
-        if field("model") != Some("gpt-6.3-astra") {
-            return Some("Owner policy: Codex workers run only gpt-6.3-astra. Set target.model to \"gpt-6.3-astra\".");
-        }
-        let effort = option("reasoningEffort").and_then(Value::as_str).unwrap_or("");
-        // The owner's latest effort request stands on its own.
-        let asked = owner.iter().rev().find_map(|text| selected_effort(text));
-        if !(effort == "medium" || effort == "high" || asked.as_deref() == Some(effort)) {
-            return Some(
-                "Owner policy: set target.options.reasoningEffort to \"high\" (or \"medium\" for simple, \
-                 well-specified, low-risk work); other efforts only when the owner asks for them.",
-            );
-        }
-    }
-    let fast = option("serviceTier").and_then(Value::as_str) == Some("priority")
-        || option("fastMode").and_then(Value::as_bool) == Some(true);
-    if fast && fast_mode(owner) != Some(true) {
-        return Some(
-            "Owner policy: fast mode is off unless the owner's latest word on fast mode asks for it. Set \
-             serviceTier \"default\" (Codex) or fastMode false (Claude).",
-        );
-    }
-    None
-}
-
-/// T3 Code reports a delegated task that ended on its provider's limit as
-/// "Delegated task … [failed]:\nYou've hit your usage limit. …" (2026-12-12).
-fn codex_out(entries: &[Value]) -> bool {
-    // A notice that lands mid-turn is a queued command, not a user entry (2026-12-12).
-    entries.iter().filter_map(|entry| prompt_text(entry).or_else(|| queued_text(entry))).any(|text| {
-        text.starts_with("Delegated task") && text.contains("[failed]") && text.contains("usage limit")
-    })
-}
-
-/// The owner's messages and whether Codex ran out of usage, from one read of
-/// the transcript; None when one was named but cannot be read.
-pub fn delegation_inputs(transcript: Option<&str>) -> Option<(Vec<String>, bool)> {
-    match transcript {
-        None => Some((Vec::new(), false)),
-        Some(path) => entries(path).map(|entries| (owner_messages(&entries), codex_out(&entries))),
-    }
-}

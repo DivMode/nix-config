@@ -518,20 +518,26 @@ fn spoken_xhigh(text: &str) -> bool {
         let ends = !after.starts_with(|c: char| c.is_ascii_alphanumeric())
             && (rest.is_empty()
                 || rest.starts_with(['.', ',', ';', '!', '?', '\n'])
-                || ["and", "for", "then", "effort", "reasoning"].contains(&rest.split_whitespace().next().unwrap_or("")));
+                || ["and", "for", "then", "effort", "reasoning"]
+                    .contains(&rest.split(|c: char| !c.is_ascii_alphanumeric()).next().unwrap_or("")));
         let before: Vec<&str> = text[..start].split_whitespace().collect();
         let mut model = before.len();
         if model > 0 && matches!(before[model - 1], "on" | "at") {
             model -= 1;
         }
-        while model > 0 && before[model - 1].chars().all(|c| c.is_ascii_digit() || c == '.') {
+        // "6.3" is a version; "6.3." ends a sentence.
+        while model > 0
+            && !before[model - 1].ends_with('.')
+            && before[model - 1].chars().all(|c| c.is_ascii_digit() || c == '.')
+        {
             model -= 1;
         }
         let Some(model) = model.checked_sub(1).filter(|&m| MODELS.contains(&before[m])) else {
             return false;
         };
-        let lead = &before[model.saturating_sub(3)..model];
-        ends && lead.iter().any(|w| CHOOSE.contains(w)) && !lead.iter().any(|w| NEGATIONS.contains(w))
+        // Bare words, so "don't" reads as "don" "t".
+        let lead = words(&before[model.saturating_sub(3)..model].join(" "));
+        ends && lead.iter().any(|w| CHOOSE.contains(&w.as_str())) && !lead.iter().any(|w| NEGATIONS.contains(&w.as_str()))
     })
 }
 

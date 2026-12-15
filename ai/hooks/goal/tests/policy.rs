@@ -297,7 +297,9 @@ fn the_owners_latest_named_worker_effort_and_fast_mode_are_honoured() {
     let spoken = [owner("We go ahead and use Codex Astra 6.3 on extra high and recreate the 3D models.")];
     assert_eq!(delegate(astra("xhigh", "default"), &spoken), "");
     assert!(denied(&delegate(astra("max", "default"), &spoken)));
-    assert_eq!(delegate(astra("xhigh", "default"), &[owner("Use Astra 6.3 extra high for the review.")]), "");
+    for asked in ["Use Astra 6.3 extra high for the review.", "Use GPT 6.3 Astra on extra high reasoning."] {
+        assert_eq!(delegate(astra("xhigh", "default"), &[owner(asked)]), "", "{asked}");
+    }
     // Elsewhere it describes something, and it leaves other levels alone.
     for prose in [
         "The roof is extra high, fix the model.",
@@ -306,6 +308,8 @@ fn the_owners_latest_named_worker_effort_and_fast_mode_are_honoured() {
         "Use Codex with extra high resolution textures.",
         "Use Codex on extra-high-resolution images and compare the outputs.",
         "Use Astra. Extra high resolution textures are essential.",
+        "Use Astra 6.3. Extra high for the textures, medium for the shadows.",
+        "Don't use Codex Astra 6.3 on extra high.",
         "What happened to the work we did on Astra extra high?",
     ] {
         assert!(denied(&delegate(astra("xhigh", "default"), &[owner(prose)])), "{prose}");

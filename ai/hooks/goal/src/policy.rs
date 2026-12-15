@@ -506,13 +506,14 @@ fn selected_effort(text: &str) -> Option<String> {
 /// Dictated "extra high" as a worker's effort: "use Codex Astra 6.3 on extra
 /// high". Read on the text itself, punctuation kept, so "Use Astra. Extra
 /// high resolution textures…" is not it. The words before must be exactly a
-/// model name, an optional version and one optional "on"/"at", with a
-/// choosing word in the three before the model and no negation earlier in
-/// its clause; the phrase must end the clause or lead into "and", "for",
-/// "to", "then", "effort" or "reasoning", so "Astra on extra high resolution
-/// images" is not it either. Known gap: "on extra high and low resolution
-/// images" passes, as "on extra high and recreate the models" must.
+/// model name, an optional version and one optional "on", "at", "to" or
+/// "with", with a choosing word in the five before the model and no negation
+/// earlier in its clause; the phrase must end the clause or lead into a word
+/// such as "and", "for", "effort" or "please", so "Astra on extra high
+/// resolution images" is not it either. Known gap: "on extra high and low
+/// resolution images" passes, as "on extra high and recreate the models" must.
 fn spoken_xhigh(text: &str) -> bool {
+    const FOLLOW: [&str; 10] = ["and", "for", "to", "then", "effort", "reasoning", "this", "please", "now", "on"];
     let text = normalize(text).replace('-', " ").replace('\n', " . ");
     text.match_indices("extra high").any(|(start, phrase)| {
         let after = &text[start + phrase.len()..];
@@ -520,11 +521,10 @@ fn spoken_xhigh(text: &str) -> bool {
         let ends = !after.starts_with(|c: char| c.is_ascii_alphanumeric())
             && (rest.is_empty()
                 || rest.starts_with(['.', ',', ';', '!', '?', '\n'])
-                || ["and", "for", "to", "then", "effort", "reasoning"]
-                    .contains(&rest.split(|c: char| !c.is_ascii_alphanumeric()).next().unwrap_or("")));
+                || FOLLOW.contains(&rest.split(|c: char| !c.is_ascii_alphanumeric()).next().unwrap_or("")));
         let before: Vec<&str> = text[..start].split_whitespace().collect();
         let mut model = before.len();
-        if model > 0 && matches!(before[model - 1], "on" | "at") {
+        if model > 0 && matches!(before[model - 1], "on" | "at" | "to" | "with") {
             model -= 1;
         }
         // "6.3" is a version; "6.3." ends a sentence.
@@ -540,11 +540,12 @@ fn spoken_xhigh(text: &str) -> bool {
         // The model's clause starts after the last token that ends one, so
         // "Use the default. Astra on extra high…" and "No, use Astra…" read
         // only their own clause. Bare words, so "don't" reads as "don" "t".
+        // "Off" is left out: "kick off the review with Astra on extra high".
         let clause = before[..model].iter().rposition(|t| t.ends_with(['.', ',', ';', ':', '!', '?'])).map_or(0, |p| p + 1);
-        let lead = words(&before[model.saturating_sub(3).max(clause)..model].join(" "));
+        let lead = words(&before[model.saturating_sub(5).max(clause)..model].join(" "));
         let refused = words(&before[clause..model].join(" "))
             .iter()
-            .any(|w| matches!(w.as_str(), "not" | "no" | "don" | "dont" | "never"));
+            .any(|w| w != "off" && NEGATIONS.contains(&w.as_str()));
         ends && lead.iter().any(|w| CHOOSE.contains(&w.as_str())) && !refused
     })
 }

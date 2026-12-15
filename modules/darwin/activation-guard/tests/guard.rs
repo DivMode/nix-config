@@ -173,6 +173,11 @@ fn forwards_arguments_status_and_releases_lock() {
     assert_eq!(fixture.start(&args).exit_code(), 42);
     fixture.assert_unlocked();
     assert_eq!(
+        fs::read_to_string(fixture.0.join("lock")).unwrap(),
+        "",
+        "a finished activation leaves no record"
+    );
+    assert_eq!(
         fs::read_to_string(fixture.0.join("calls")).unwrap(),
         "switch\n--flake\npath:some dir#host\n"
     );
@@ -191,6 +196,87 @@ fn background_descendant_does_not_inherit_lock() {
     let fixture = Fixture::new("sleep 4 </dev/null >/dev/null 2>&1 &");
     assert_eq!(fixture.start(SWITCH).exit_code(), 0);
     fixture.assert_unlocked();
+}
+
+/// A guard that dies abruptly (SIGKILL, a crash) loses its lock while the
+/// activation it started keeps running. Another activation must still be
+/// refused until that orphaned activation has exited.
+#[test]
+fn refuses_while_an_orphaned_activation_outlives_its_guard() {
+    // The first call waits for `release`; any later call returns at once.
+    let fixture = Fixture::new(
+        r#"
+        [ ! -e ready ] || exit 0
+        : > ready
+        n=0
+        while [ ! -e release ]; do
+            n=$((n + 1))
+            [ "$n" -lt 200 ] || exit 1
+            sleep 0.1
+        done
+    "#,
+    );
+    let first = fixture.start(SWITCH);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !fixture.0.join("ready").exists() {
+        assert!(Instant::now() < deadline, "fake did not start");
+        thread::sleep(Duration::from_millis(10));
+    }
+    let pid = libc::pid_t::try_from(first.0.id()).unwrap();
+    // Our own unreaped child: SIGKILL cannot be deferred, like a crash.
+    assert_eq!(unsafe { libc::kill(pid, libc::SIGKILL) }, 0);
+    let mut first = first;
+    first.0.wait().unwrap();
+
+    let refused = fixture.start(SWITCH).exit_code();
+    let record = fs::read_to_string(fixture.0.join("lock")).unwrap();
+    // Let the orphaned fake end by itself before asserting.
+    File::create(fixture.0.join("release")).unwrap();
+    assert_eq!(
+        refused, 75,
+        "a second activation overlapped the orphaned one"
+    );
+    assert_eq!(
+        fs::read_to_string(fixture.0.join("calls")).unwrap(),
+        "switch\n"
+    );
+
+    // Once the orphan has really exited, its stale record blocks nothing.
+    let orphan: libc::pid_t = record.split_whitespace().next().unwrap().parse().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(25);
+    while running(orphan) {
+        assert!(Instant::now() < deadline, "orphaned fake did not exit");
+        thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(fixture.start(SWITCH).exit_code(), 0);
+    assert_eq!(
+        fs::read_to_string(fixture.0.join("calls")).unwrap(),
+        "switch\nswitch\n"
+    );
+}
+
+/// Whether a process exists, read from the kernel; sends nothing.
+fn running(pid: libc::pid_t) -> bool {
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
+    let n = unsafe {
+        libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            (&mut info as *mut libc::proc_bsdinfo).cast(),
+            size,
+        )
+    };
+    // A zombie is still listed until its new parent reaps it.
+    n == size && info.pbi_status != libc::SZOMB
+}
+
+#[test]
+fn refuses_an_unreadable_activation_record() {
+    let fixture = Fixture::new("exit 0");
+    fs::write(fixture.0.join("lock"), "not a record\n").unwrap();
+    fixture.refused(SWITCH, 75);
 }
 
 #[test]

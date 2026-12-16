@@ -144,7 +144,9 @@ let
   # their sections so a change in one cannot silently undo another.
   sectionPhrases = {
     "## Roles" = [
-      "delegates, verifies, and **merges verified work** for changes the user asked"
+      "Keep informational questions read-only."
+      "Merge requested changes without asking again. Honor explicit holds and PR-only requests."
+      "Merge only the reviewed head after verification, required checks, repository approvals and branch protections pass."
       "**The user's most recent instruction picks the worker:**"
       "\"Codex\", \"sub-agents\" or no instruction means `codex-delegate` (GPT-6.3 Astra only, `high` by default)."
       "The coordinator chooses `medium` only for simple, well-specified, low-risk tasks. Codex reviews always use `high`."

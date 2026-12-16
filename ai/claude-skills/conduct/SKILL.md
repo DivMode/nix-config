@@ -59,9 +59,8 @@ the route. Serialize work on the same file.
   Repeat the review after a correction, a fix after review, or a combination
   of pieces.
 - For authorized changes, commit through the repository's signed path, push,
-  open the PR and watch its checks until green. Stop at a ready PR unless
-  the owner explicitly authorizes merging. Nothing reaches `main` without a PR.
-  Apply every repository protection.
+  open the PR and watch its checks until green. Follow global Roles for merging.
+  Nothing reaches `main` without a PR.
 - Give the same implementation worker at most one targeted correction.
   Report an unresolved failure. Never relaunch a task because it is slow.
 

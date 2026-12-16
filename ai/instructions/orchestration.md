@@ -12,8 +12,8 @@ acceptance criteria in every remote brief, including reviews. A link alone is in
 
 - **The active client** plans, delegates, reviews, verifies and requests required repository reviews.
   It handles small fixes, research and audits. Keep informational questions read-only.
-  For changes, stop at a ready PR. Merge or enable auto-merge only with explicit user authorization.
-  Merge only the reviewed head after verification, required checks, approvals and branch protections pass.
+  Merge requested changes without asking again. Honor explicit holds and PR-only requests.
+  Merge only the reviewed head after verification, required checks, repository approvals and branch protections pass.
 - **The user's latest explicit choice overrides defaults only for the role and work named.**
   Honor the model, effort and tier requested. Naming an implementer never selects the reviewer.
   "Opus" means `opus-delegate` and "Neon" means `neon-delegate`.

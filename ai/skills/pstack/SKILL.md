@@ -116,7 +116,7 @@ change without specific authority. A hold wins over any finish mode.
 - Explicit PR-ready work (`full-stop` as a requested mode) ends open and
   unmerged. Check live head, base, mergeability, non-draft status, required
   checks, approvals, unresolved reviews and holds. Report any queue or
-  auto-merge as a blocker. `full-send` needs explicit merge authority too.
+  auto-merge as a blocker. For `full-send`, follow global Roles for merging.
   Recheck those gates on the reviewed SHA immediately before merging under
   repository rules. A new head invalidates proof and review. Verify the
   actual merge commit on the intended base, then recheck the original

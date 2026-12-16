@@ -128,7 +128,7 @@ As in `opus-delegate`, the child's report is claims, not evidence.
 4. Global rules 1 and 9 select the fresh reviewer. Give it the final diff including
    untracked files, original requirement and worktree's absolute path after the last edit.
 5. Integrate only within the authorized scope. Follow repository signing and PR rules.
-   Merge and cleanup require separate authority.
+   Follow global Roles for merging. Cleanup requires separate authority.
 
 After a cancel or a failure, keep the worktree exactly as it is: run the scope and history checks,
 report what exists, and decide afresh.

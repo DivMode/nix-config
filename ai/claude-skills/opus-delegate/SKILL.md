@@ -137,7 +137,7 @@ piece still fails, stop and bring the unresolved issue back for a fresh decision
    new untracked files, original requirement and worktree's absolute path. Repeat after a correction,
    a fix after review or a combination of pieces.
 5. Integrate only within the authorized scope. Follow repository signing and PR rules.
-   Merge and cleanup require separate authority.
+   Follow global Roles for merging. Cleanup requires separate authority.
 
 After a cancel or a failure, keep the worktree exactly as it is: run the scope check and report
 what exists, for a fresh decision.

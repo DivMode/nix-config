@@ -11,7 +11,7 @@ They never widen what you may do. Decide in this order:
    words**, first ends any goal and deletes its fallback cron (the `pstack`
    skill's End a goal). A plain stop then stops: no commit, push or resume note.
 3. **Casual turns, status questions, read-only explanations and edits the
-   owner dictates verbatim** get no playbook. Skip it without comment.
+   owner dictates verbatim** get no playbook. For T3 catch-up or modernize use pstack's read-only assessment.
 4. **Route real engineering work without being asked.** Before a task that
    fixes a failure, investigates one, changes code or configuration, measures
    performance, opens a pull request, or runs long or unattended, read the

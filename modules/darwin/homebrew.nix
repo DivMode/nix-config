@@ -205,6 +205,14 @@
       # a reviewed homebrew-cask lock bump.
       "blender"
 
+      # Obsidian, for Markdown notes and Canvas boards (`.canvas` files are
+      # open JSON Canvas). The cask installs Obsidian's own dmg from its
+      # GitHub releases, sha256-pinned by the homebrew-cask lock, and links the
+      # app's `obsidian` CLI. A plain auto_updates cask like chatgpt: the app
+      # updates itself, so no `greedy`. Free for personal use; no Sync, Publish
+      # or community plugins are declared here.
+      "obsidian"
+
       # Archive utility. macOS unpacks zip natively but nothing else, and the
       # formats that actually arrive here — rar, 7z, multi-part archives — need
       # a real extractor. A cask rather than a nixpkgs package because this is a

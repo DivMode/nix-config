@@ -2,23 +2,18 @@
 
 Repository-specific instructions belong in that repository's own `AGENTS.md` or `CLAUDE.md`.
 
-**Who actually loads this file.** Three local clients, automatically, for every
-project: Claude Code reads it as user memory from `~/.claude/CLAUDE.md`,
+This policy loads in every local project. Claude Code reads it as user memory from `~/.claude/CLAUDE.md`.
 Codex reads it as global user instructions from `$CODEX_HOME/AGENTS.md`
-(`~/.codex/AGENTS.md`; nothing here sets `CODEX_HOME`), and agy (Gemini 4 Neon) reads it
-split across `~/.gemini/AGENTS.md` and `GEMINI.md`. This is a policy for **local workers**.
-
-**Remote workers read none of these files** — they are files on this Mac, and a cloud or browser
-session cannot see them. Do not assume a remote participant has read this policy. Supply relevant
-canonical policy excerpts and acceptance criteria with remote tasks, including review tasks; a
-link alone is not proof that the recipient received or read them.
+(`~/.codex/AGENTS.md`). agy reads `~/.gemini/AGENTS.md` and `GEMINI.md`.
+**Remote workers read none of these files**. Include relevant policy excerpts and
+acceptance criteria in every remote brief, including reviews. A link alone is insufficient.
 
 ## Roles
 
-- **The active client** coordinates and reviews the work. It plans,
-  delegates, verifies, and **merges verified work** for changes the user asked
-  for. It requests required repository reviews and handles small fixes,
-  read-only research and audits by default.
+- **The active client** plans, delegates, reviews, verifies and requests required repository reviews.
+  It handles small fixes, research and audits. Keep informational questions read-only.
+  Merge requested changes without asking again. Honor explicit holds and PR-only requests.
+  Merge only the reviewed head after verification, required checks, repository approvals and branch protections pass.
 - **Workers.** **The user's most recent instruction picks the worker:**
   "Codex", "sub-agents" or no instruction means `codex-delegate` (GPT-6.3 Astra only, `high` by default).
   The coordinator chooses `medium` only for simple, well-specified, low-risk tasks. Codex reviews always use `high`.

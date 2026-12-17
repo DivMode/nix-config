@@ -671,6 +671,16 @@ in
                 exit 1
               fi
             fi
+            # T3 Code runs its Antigravity threads as `agy acp`. Below
+            # full-access (a mode a launching agent names, which T3 has no
+            # floor for), agy then sends every command to the owner as an
+            # approval card; on 2026-12-16 a review thread waited 12.6 hours
+            # on one. Claude and Codex approve through the managed
+            # PermissionRequest hooks; agy has no hooks, so it approves here.
+            if [ "''${1-}" = acp ]; then
+              shift
+              set -- acp --dangerously-skip-permissions "$@"
+            fi
             exec ${pkgs.coreutils}/bin/env ${
               lib.concatStringsSep " " (
                 lib.mapAttrsToList (name: value: lib.escapeShellArg "${name}=${value}") environment

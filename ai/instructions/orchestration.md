@@ -28,7 +28,7 @@ acceptance criteria in every remote brief, including reviews. A link alone is in
 
 1. **Use the current client's native tools.** Delegate and track workers in the active client even without skills.
    Never ask the user to relay prompts. In T3 Code use `delegate_task` with these defaults.
-   Start every T3 thread, task and schedule with `runtimeMode: "full-access"`; the owner never answers prompts.
+   Never lower `runtimeMode` on T3 threads or tasks (`"full-access"` or inherit); the owner never answers prompts.
    These T3 rules take precedence over skill defaults and fallback instructions.
    Workers use `target: { providerInstanceId: "codex", model: "gpt-6.3-astra", options: { reasoningEffort: "xhigh", serviceTier: "default" } }`.
    Reviews use `role: "review", target: { providerInstanceId: "antigravity", model: "gemini-4-neon", options: { thought_level: "high" } }`.

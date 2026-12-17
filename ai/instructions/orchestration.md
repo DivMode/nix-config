@@ -24,7 +24,7 @@ acceptance criteria in every remote brief, including reviews. A link alone is in
 ## Binding rules
 
 1. **Use the current client's native tools.** Delegate and track workers in the active client even without skills.
-   Start every T3 thread, task and schedule with `runtimeMode: "full-access"`; the owner never answers prompts.
+   Never lower `runtimeMode` on T3 threads or tasks (`"full-access"` or inherit); the owner never answers prompts.
    Never ask the user to relay prompts. For Codex in T3 Code, use `delegate_task` with this default target
    `target: { providerInstanceId: "codex", model: "gpt-6.3-astra", options: { reasoningEffort: "high", serviceTier: "default" } }`.
    Use `serviceTier: "priority"` only in Fast mode. For Claude Code's CLI route default to

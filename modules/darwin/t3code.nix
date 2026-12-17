@@ -79,7 +79,9 @@ let
       # lowering it. T3 has no floor for a mode a launcher names explicitly,
       # so Claude threads also carry allow rules (modules/home/ai/default.nix)
       # and Claude and Codex threads approve every permission request through
-      # the managed PermissionRequest hooks (ai/hooks/default.nix).
+      # the managed PermissionRequest hooks (ai/hooks/default.nix); Antigravity
+      # threads run `agy acp --dangerously-skip-permissions` (the agy launcher
+      # in modules/home/ai/default.nix), since agy has no hooks.
       settings.defaultRuntimeMode = {
         value = "full-access";
         locked = true;

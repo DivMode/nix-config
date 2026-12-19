@@ -17,24 +17,27 @@ let
 
   # nix-darwin installs every enabled plist in these, both the ones it
   # generates from `launchd.*` (named `org.nixos.<name>.plist`) and any
-  # written there directly, so their text is what launchd will load.
-  plists =
-    config.environment.launchDaemons
-    // config.environment.launchAgents
-    // config.environment.userLaunchAgents;
+  # written there directly, so their text is what launchd will load. Each
+  # set is its own directory, so a daemon and an agent may share a name.
+  plistSets = with config.environment; [
+    launchDaemons
+    launchAgents
+    userLaunchAgents
+  ];
   scheduledText =
     text:
     text != null
     && (
       lib.hasInfix "<key>StartInterval</key>" text || lib.hasInfix "<key>StartCalendarInterval</key>" text
     );
-  darwinJobs =
-    map (file: lib.removePrefix "${config.launchd.labelPrefix}." (lib.removeSuffix ".plist" file))
-      (
-        lib.attrNames (
-          lib.filterAttrs (_: plist: plist.enable && scheduledText (plist.text or null)) plists
-        )
-      );
+  darwinJobs = lib.concatMap (
+    plists:
+    map (file: lib.removePrefix "${config.launchd.labelPrefix}." (lib.removeSuffix ".plist" file)) (
+      lib.attrNames (
+        lib.filterAttrs (_: plist: plist.enable && scheduledText (plist.text or null)) plists
+      )
+    )
+  ) plistSets;
   # Home Manager writes its agents itself, from `launchd.agents`.
   scheduled =
     service: (service.StartInterval or null) != null || (service.StartCalendarInterval or null) != null;

@@ -195,6 +195,8 @@ CASES = [
     ("a rerun in a loop", "for id in 1 2; do gh run rerun \"$id\" --failed; done", "DENY"),
     ("reruns fed through xargs", "gh run list --status failure --json databaseId -q '.[].databaseId' | xargs -n1 gh run rerun", "DENY"),
     ("a rerun after then", "if true; then gh run rerun 123 --failed; fi", "DENY"),
+    ("a rerun endpoint built from a substitution",
+     "gh api -X POST \"repos/o/r/actions/runs/$(gh run list --limit 1 --json databaseId -q '.[0].databaseId')/rerun\"", "DENY"),
     ("reading a failed run's log", "gh run view 123 --log-failed", "ALLOW"),
     ("listing a run's jobs", "gh api repos/o/r/actions/runs/1/jobs", "ALLOW"),
     ("listing runs of a workflow named rerun", "gh run list --workflow rerun", "ALLOW"),

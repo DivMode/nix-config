@@ -118,10 +118,11 @@ As in `opus-delegate`, the child's report is claims, not evidence.
 1. **Find the worktree from T3, not the report.** Take the child's checkout path from T3
    (`task_status`, or `t3_worktree_list`); it must match the path the handoff names. Run
    `pwd`-independent checks with `git -C <that path>`.
-2. **Scope and history.** `git -C <worktree> rev-parse HEAD` equals the base commit you dispatched
-   from; `git -C <worktree> status --short --untracked-files=all` lists only paths inside ALLOWED
-   WRITE SCOPE; `git -C <worktree> reflog` shows no `commit`, `merge`, `rebase`, `cherry-pick` or
-   `reset`. With no hook enforcing these, this is the only check: account for every exception
+2. **Scope, push and history.** `git -C <worktree> diff --name-only <base>` and
+   `git -C <worktree> status --short --untracked-files=all` list only paths inside ALLOWED WRITE
+   SCOPE; the handoff's branch is not the default branch and `git -C <worktree> ls-remote origin
+   refs/heads/<branch>` prints the worktree's HEAD; `git -C <worktree> reflog` shows `commit` entries
+   only, no `merge`, `rebase`, `cherry-pick` or `reset`. With no hook enforcing these, this is the only check: account for every exception
    before going further.
 3. Read the actual diff, new untracked files included, against every acceptance criterion, and run
    the verification commands yourself.

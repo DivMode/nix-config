@@ -145,7 +145,7 @@ fn unpushed_commits_block_every_stop_when_the_session_made_them() {
     transcript(&state, &[owner("Review the diff and report findings.")]);
     assert_eq!(stop_here(false, "Done."), "", "another session's commit in a shared checkout");
     transcript(&state, &[owner("Independent read-only review."), tool("Bash", json!({"command": "git commit -m x"})), result()]);
-    assert_eq!(stop_here(false, "Done."), "", "a read-only turn");
+    assert!(blocked_with(&stop_here(false, "Done."), "1 unpushed commit"), "a read-only label does not excuse a commit");
     transcript(&state, &[owner("Fix it."), tool("Bash", json!({"command": "git -C . commit -m local"})), result()]);
     git(&["switch", "--detach"]);
     assert!(blocked_with(&stop_here(false, "Done."), "detached HEAD"));
@@ -223,36 +223,69 @@ fn a_sub_agent_worktree_the_session_created_must_be_pushed() {
     assert!(!output.contains("agent-b2"), "{output}");
 }
 
-/// Shell edits (`sed -i`, heredocs, formatters) leave no edit-tool record;
-/// commits made after `cd` or `git -C`, and worktrees added from the shell,
-/// would otherwise escape.
+/// `2026-12-19T09:37:00.123Z`, as Claude Code stamps transcript entries.
+fn iso(time: std::time::SystemTime) -> String {
+    let millis = time.duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
+    let (days, rest) = (millis.div_euclid(86_400_000), millis.rem_euclid(86_400_000));
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    let (hour, minute, second, ms) = (rest / 3_600_000, rest / 60_000 % 60, rest / 1000 % 60, rest % 1000);
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.{ms:03}Z")
+}
+
+/// A shell command that ran from `start` to `end`, and whether it failed.
+fn timed_shell(id: &str, command: &str, start: std::time::SystemTime, end: std::time::SystemTime, failed: bool) -> [Value; 2] {
+    let mut call = tool_id("Bash", id, json!({"command": command}));
+    call["timestamp"] = json!(iso(start));
+    let done = json!({"type": "user", "timestamp": iso(end), "message": {"role": "user",
+                      "content": [{"type": "tool_result", "tool_use_id": id, "content": "", "is_error": failed}]}});
+    [call, done]
+}
+
+/// Shell edits (`sed -i`, heredocs, formatters) leave no edit-tool record, so
+/// the change must fall inside one of the session's own commands; another
+/// session's edit in a shared checkout must not. Commits made after `cd` or
+/// `env -C`, in a compound command whose push failed, and worktrees added
+/// from the shell would otherwise escape.
 #[test]
 fn shell_edits_commits_and_worktrees_count_as_the_sessions_own() {
+    use std::time::{Duration, SystemTime};
     let state = scratch();
     let repo = state.join("widget");
     let git = fixture(&repo, "main");
     git(&["remote", "add", "origin", "missing"]);
     git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
-    aged(&repo.join("theirs.txt"));
-    let shell = |command: &str| tool("Bash", json!({"command": command}));
-    transcript(&state, &[owner("Fix it."), shell("sed -i '' s/base/fixed/ README"), result()]);
-    assert_eq!(stop_in(&state, &repo, "claude", false, "Done."), "", "nothing changed since the session began");
+    let hour_ago = SystemTime::now() - Duration::from_secs(3600);
+    let earlier = timed_shell("toolu_1", "sed -i '' s/base/fixed/ README", hour_ago, hour_ago + Duration::from_secs(1), false);
+    transcript(&state, &[vec![owner("Fix it.")], earlier.to_vec()].concat());
+    fs::write(repo.join("README"), "fixed by another session\n").unwrap();
+    assert_eq!(stop_in(&state, &repo, "claude", false, "Done."), "", "changed outside this session's commands");
+    let start = SystemTime::now() - Duration::from_secs(1);
     fs::write(repo.join("README"), "fixed\n").unwrap();
+    let own = timed_shell("toolu_2", "sed -i '' s/base/fixed/ README", start, SystemTime::now() + Duration::from_secs(1), false);
+    transcript(&state, &[vec![owner("Fix it.")], own.to_vec()].concat());
     let output = stop_in(&state, &repo, "claude", false, "Done.");
     assert!(blocked_with(&output, "widget (main): 1 uncommitted file."), "{output}");
-    git(&["stash", "push", "README"]);
+    git(&["checkout", "--", "README"]);
     let worktree = state.join("widget-fix");
     git(&["worktree", "add", "-b", "fix", worktree.to_str().unwrap()]);
     fs::write(worktree.join("README"), "fixed\n").unwrap();
-    let wt = fixture_in(&worktree);
-    wt(&["commit", "-am", "fix"]);
-    transcript(&state, &[owner("Fix it."), shell("git worktree add -b fix ../widget-fix"), result()]);
+    fixture_in(&worktree)(&["commit", "-am", "fix"]);
+    transcript(&state, &[owner("Fix it."), tool("Bash", json!({"command": "git worktree add -b fix ../widget-fix"})), result()]);
     let output = stop_in(&state, &repo, "claude", false, "Done.");
     assert!(blocked_with(&output, "worktree you created widget-fix (fix): 1 unpushed commit"), "{output}");
     git(&["worktree", "remove", "--force", worktree.to_str().unwrap()]);
-    git(&["stash", "pop"]);
+    fs::write(repo.join("README"), "fixed\n").unwrap();
     git(&["commit", "-am", "fixed"]);
-    transcript(&state, &[owner("Fix it."), shell("cd widget && git commit -am fixed"), result()]);
+    let failed_push = timed_shell("toolu_3", "cd widget && env -C . git commit -am fixed && git push", hour_ago, hour_ago, true);
+    transcript(&state, &[vec![owner("Fix it.")], failed_push.to_vec()].concat());
     let output = stop_in(&state, &state, "claude", false, "Done.");
     assert!(blocked_with(&output, "widget (main): 1 unpushed commit"), "{output}");
 }
@@ -284,8 +317,17 @@ fn codex_stops_are_held_to_the_same_rule() {
                                       "command": ["/bin/zsh", "-lc", "git commit -m local"]}));
     transcript(&state, &[prompt("Implement it."), committed]);
     assert!(blocked_with(&stop_in(&state, &repo, "codex", false, "Done."), "1 unpushed commit"));
-    transcript(&state, &[prompt("Read-only review: do not edit files."), changed]);
-    assert_eq!(stop_in(&state, &repo, "codex", false, "Done."), "", "a read-only turn");
+    git(&["update-ref", "refs/remotes/origin/topic", "HEAD"]);
+    fs::write(repo.join("theirs.txt"), "another session's\n").unwrap();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+    let looked = json!({"type": "event_msg", "payload": {"type": "item_completed", "turn_id": "t",
+                        "started_at_ms": now - 1000, "completed_at_ms": now + 1000,
+                        "item": {"type": "CommandExecution", "status": "completed", "exit_code": 0,
+                                 "cwd": format!("file://{}", repo.display()), "command": ["/bin/zsh", "-lc", "git diff"]}}});
+    transcript(&state, &[prompt("Read-only review: do not edit files."), looked.clone()]);
+    assert_eq!(stop_in(&state, &repo, "codex", false, "Done."), "", "a read-only turn that changed nothing");
+    transcript(&state, &[prompt("Implement it."), looked]);
+    assert!(blocked_with(&stop_in(&state, &repo, "codex", false, "Done."), "1 uncommitted file"), "changed during its command");
 }
 
 #[test]

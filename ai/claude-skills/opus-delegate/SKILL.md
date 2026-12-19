@@ -127,10 +127,12 @@ piece still fails, stop and bring the unresolved issue back for a fresh decision
 ## Accept
 
 1. Read the handoff as claims, not evidence.
-2. Check scope. `git -C <worktree> status --short --untracked-files=all` lists only paths inside
-   ALLOWED WRITE SCOPE, and `git -C <worktree> reflog` shows only the worktree's creation (a fresh
-   one reads `reset: moving to HEAD`), with no `commit`, `merge`, `rebase`, or `cherry-pick` entry.
-   The reflog records every HEAD move, including one made before the worker reported its HEAD.
+2. Check scope and that the work is on GitHub. `git -C <worktree> diff --name-only <base>` and
+   `git -C <worktree> status --short --untracked-files=all` list only paths inside ALLOWED WRITE
+   SCOPE. The handoff's branch is not the default branch, and `git -C <worktree> ls-remote origin
+   refs/heads/<branch>` prints the worktree's HEAD. `git -C <worktree> reflog` shows the worktree's
+   creation and `commit` entries only, with no `merge`, `rebase`, `cherry-pick` or `reset`; the
+   reflog records every HEAD move, including one made before the worker reported its HEAD.
    Account for every exception before going further.
 3. Read the actual diff, new untracked files included. Evaluate every acceptance criterion by
    observation and run the verification commands yourself.
@@ -149,7 +151,8 @@ what exists, for a fresh decision.
   either way), its `model`, and its `effort`.
 - Location, not a boundary: the worktree is where the worker starts. It can still write elsewhere
   by absolute path.
-- Prompt instructions only: everything under the assignment's RULES, including no commits and no
-  pushes. The reflog and status checks in Accept detect a breach afterwards.
+- Prompt instructions only: everything under the assignment's RULES, including commits only on its own
+  named branch, a push of that branch alone, and no pull request. The scope, push and reflog checks
+  in Accept detect a breach afterwards.
 - Not covered: files outside the worktree, ignored files, and temp directories. The status check
   sees only the worktree.

@@ -13,30 +13,35 @@
 //! So, for Claude Code and Codex alike, every stop is blocked while the
 //! session's own work is not on GitHub. Its own work is:
 //!
-//! * uncommitted files it wrote with an edit tool, or that changed in its
-//!   checkout (or a repository it wrote to or committed in) after the session
-//!   began: shell edits (`sed -i`, heredocs, formatters) leave no edit-tool
-//!   record, so their modification time is the evidence;
+//! * uncommitted files it wrote with an edit tool, or that changed while one
+//!   of its own shell commands or sub-agents ran: shell edits (`sed -i`,
+//!   heredocs, formatters, `rm`, `mv`) leave no edit-tool record, so a change
+//!   time inside that command's window (from the transcript's timestamps) is
+//!   the evidence;
 //! * commits no origin branch contains, and whose content has not landed on
-//!   origin's default branch, in a repository it wrote to, committed in, or
-//!   left changed files in;
-//! * everything in a worktree it created: a sub-agent's (the `Agent` result's
-//!   `worktreePath`) or one it added with `git worktree add`.
+//!   origin's default branch, in a repository it wrote to, committed in
+//!   (`cd`, `git -C` and `env -C` followed, failed compound commands included),
+//!   or left changed files in;
+//! * everything in a worktree it created: a sub-agent's (`worktreePath` in the
+//!   `Agent` result or the background agent's notification) or one it added
+//!   with `git worktree add`.
 //!
-//! Nothing else blocks: files dirty before the session began (the owner's own
-//! edits in a main checkout) or another session's commits in a shared
-//! checkout. There is no escape line: the block holds until the work is
-//! pushed. Claude Code still ends a turn after eight blocks in a row with no
-//! tool call. Every doubt lets the session stop: no transcript, an unreadable
-//! one, a read-only instruction, no `origin`, a git failure.
+//! Nothing else blocks: files that changed outside the session's own commands
+//! (the owner's edits, another session sharing the checkout, a session resumed
+//! days later) or another session's commits. There is no escape line: the
+//! block holds until the work is pushed. Claude Code still ends a turn after
+//! eight blocks in a row with no tool call. Every doubt lets the session stop:
+//! no transcript, an unreadable one, a read-only instruction from a session
+//! that changed nothing, no `origin`, a git failure.
 
 use crate::policy;
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Client {
@@ -48,16 +53,33 @@ pub enum Client {
 /// four seconds in all.
 const MAX_TARGETS: usize = 12;
 
+/// Slack around a command's recorded start and end: the transcript's clock
+/// and the file system's are the same, but entries are written around, not
+/// at, the moment the command runs.
+const SLACK: Duration = Duration::from_secs(2);
+
+/// Git subcommands that make local commits. Not `push`: pushing makes nothing
+/// local, and a push elsewhere must not claim a shared checkout's commits.
+const COMMITS: [&str; 6] = ["commit", "merge", "rebase", "cherry-pick", "revert", "am"];
+
 /// What the transcript says this session did.
 #[derive(Default)]
 struct Session {
     /// Files written by an edit tool call that succeeded.
     written: Vec<PathBuf>,
-    /// Directories a history-writing git command ran in.
+    /// Directories a committing git command ran in.
     history: Vec<PathBuf>,
     /// Worktrees the session created, itself or through sub-agents.
     worktrees: Vec<PathBuf>,
+    /// When its shell commands and foreground sub-agents ran.
+    windows: Vec<(SystemTime, SystemTime)>,
     read_only: bool,
+}
+
+impl Session {
+    fn changed_nothing(&self) -> bool {
+        self.written.is_empty() && self.history.is_empty() && self.worktrees.is_empty()
+    }
 }
 
 /// One worktree to check and how much of it is this session's.
@@ -83,51 +105,94 @@ fn text_of(value: Option<&Value>) -> Option<&str> {
     value.and_then(Value::as_str).filter(|s| !s.is_empty())
 }
 
+/// `2026-12-19T09:37:00.123Z` as a time, without a date library
+/// (days-from-civil, Howard Hinnant).
+fn parse_utc(text: &str) -> Option<SystemTime> {
+    let number = |range: std::ops::Range<usize>| text.get(range)?.parse::<i64>().ok();
+    let (year, month, day) = (number(0..4)?, number(5..7)?, number(8..10)?);
+    let (hour, minute, second) = (number(11..13)?, number(14..16)?, number(17..19)?);
+    let millis = text.get(19..).and_then(|rest| rest.strip_prefix('.')).map_or(0, |fraction| {
+        let digits: String = fraction.chars().take_while(char::is_ascii_digit).take(3).collect();
+        format!("{digits:0<3}").parse::<u64>().unwrap_or(0)
+    });
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year.div_euclid(400);
+    let yoe = year - era * 400;
+    let doy = (153 * (month + if month > 2 { -3 } else { 9 }) + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    let seconds = u64::try_from(days * 86_400 + hour * 3600 + minute * 60 + second).ok()?;
+    Some(UNIX_EPOCH + Duration::from_secs(seconds) + Duration::from_millis(millis))
+}
+
 /// Strip one layer of shell quotes from a word.
 fn unquote(word: &str) -> &str {
     word.trim_matches(|c| c == '"' || c == '\'')
 }
 
-/// What one shell command did to history: the directories its history-writing
-/// git commands ran in, following `cd` and `git -C`, and the worktrees its
-/// `git worktree add` created.
+/// What one shell command did to history: the directories its committing git
+/// commands ran in, following `cd`, `env -C` and `git -C`, and the worktrees
+/// its `git worktree add` created. It is read whether or not the command
+/// succeeded: `git commit … && git push` fails when only the push does.
 fn shell_effects(command: &str, cwd: &Path, session: &mut Session) {
     let mut directory = cwd.to_path_buf();
     for run in policy::invocations(command) {
-        let words: Vec<&str> = run.split_whitespace().collect();
-        match words.as_slice() {
-            ["cd", target, ..] => directory = directory.join(unquote(target)),
-            [git, rest @ ..] if *git == "git" || git.ends_with("/git") => {
-                let mut here = directory.clone();
-                let mut index = 0;
-                while index < rest.len() {
-                    match rest[index] {
-                        "-C" => {
-                            here = here.join(unquote(rest.get(index + 1).copied().unwrap_or(".")));
-                            index += 2;
-                        }
-                        "-c" | "--git-dir" | "--work-tree" => index += 2,
-                        option if option.starts_with('-') => index += 1,
-                        _ => break,
+        let mut words: &[&str] = &run.split_whitespace().collect::<Vec<_>>();
+        let mut here = directory.clone();
+        if words.first() == Some(&"cd") {
+            if let Some(target) = words.get(1) {
+                directory = directory.join(unquote(target));
+            }
+            continue;
+        }
+        // `env [-i] [-u NAME] [-C DIR] [NAME=value]… command`
+        if words.first() == Some(&"env") {
+            words = &words[1..];
+            while let Some(&word) = words.first() {
+                match word {
+                    "-C" | "--chdir" => {
+                        here = here.join(unquote(words.get(1).copied().unwrap_or(".")));
+                        words = words.get(2..).unwrap_or(&[]);
                     }
+                    "-u" | "--unset" => words = words.get(2..).unwrap_or(&[]),
+                    option if option.starts_with('-') || option.contains('=') => words = &words[1..],
+                    _ => break,
                 }
-                if policy::git_changes(&run) {
-                    session.history.push(here.clone());
+            }
+        }
+        let [git, rest @ ..] = words else {
+            continue;
+        };
+        if *git != "git" && !git.ends_with("/git") {
+            continue;
+        }
+        let mut index = 0;
+        while index < rest.len() {
+            match rest[index] {
+                "-C" => {
+                    here = here.join(unquote(rest.get(index + 1).copied().unwrap_or(".")));
+                    index += 2;
                 }
-                if rest.get(index..index + 2) == Some(&["worktree", "add"][..]) {
-                    // The first operand after `add`, past options and the
-                    // values of `-b`, `-B` and `--reason`.
-                    let mut operands = rest[index + 2..].iter();
-                    while let Some(word) = operands.next() {
-                        match *word {
-                            "-b" | "-B" | "--reason" => {
-                                operands.next();
-                            }
-                            option if option.starts_with('-') => {}
-                            path => {
-                                session.worktrees.push(here.join(unquote(path)));
-                                break;
-                            }
+                "-c" | "--git-dir" | "--work-tree" => index += 2,
+                option if option.starts_with('-') => index += 1,
+                _ => break,
+            }
+        }
+        match rest.get(index..) {
+            Some([subcommand, ..]) if COMMITS.contains(subcommand) => session.history.push(here),
+            Some(["worktree", "add", operands @ ..]) => {
+                // The first operand, past options and the values of `-b`,
+                // `-B` and `--reason`.
+                let mut operands = operands.iter();
+                while let Some(word) = operands.next() {
+                    match *word {
+                        "-b" | "-B" | "--reason" => {
+                            operands.next();
+                        }
+                        option if option.starts_with('-') => {}
+                        path => {
+                            session.worktrees.push(here.join(unquote(path)));
+                            break;
                         }
                     }
                 }
@@ -137,30 +202,60 @@ fn shell_effects(command: &str, cwd: &Path, session: &mut Session) {
     }
 }
 
+/// Every `<worktreePath>…</worktreePath>` in the text: how a background
+/// sub-agent's completion notification names its worktree.
+fn notified_worktrees(text: &str) -> Vec<PathBuf> {
+    const OPEN: &str = "<worktreePath>";
+    text.match_indices(OPEN)
+        .filter_map(|(at, _)| {
+            let rest = &text[at + OPEN.len()..];
+            let path = &rest[..rest.find("</worktreePath>")?];
+            path.starts_with('/').then(|| PathBuf::from(path))
+        })
+        .collect()
+}
+
 fn claude_session(transcript: &str, cwd: &Path) -> Option<Session> {
     let entries = policy::entries(transcript)?;
     let failed = policy::failed_calls(&entries);
     let mut session = Session { read_only: policy::read_only_turn(&entries), ..Session::default() };
+    session.worktrees.extend(notified_worktrees(&fs::read_to_string(transcript).ok()?));
+    // When each shell command or foreground sub-agent started, by call id.
+    let mut started: HashMap<&str, SystemTime> = HashMap::new();
     for entry in entries.iter().filter(|entry| !policy::flag(entry, "isSidechain")) {
         if let Some(path) = text_of(entry.get("toolUseResult").and_then(|r| r.get("worktreePath"))) {
             session.worktrees.push(PathBuf::from(path));
         }
-        if entry.get("type").and_then(Value::as_str) != Some("assistant") {
-            continue;
-        }
+        let at = text_of(entry.get("timestamp")).and_then(parse_utc);
         let Some(blocks) = entry.get("message").and_then(|m| m.get("content")).and_then(Value::as_array) else {
             continue;
         };
+        if entry.get("type").and_then(Value::as_str) == Some("user") {
+            for id in blocks.iter().filter_map(|b| b.get("tool_use_id").and_then(Value::as_str)) {
+                if let (Some(start), Some(end)) = (started.remove(id), at) {
+                    session.windows.push((start, end));
+                }
+            }
+            continue;
+        }
         let directory = text_of(entry.get("cwd")).map_or(cwd, Path::new);
         for block in blocks.iter().filter(|b| b.get("type").and_then(Value::as_str) == Some("tool_use")) {
-            if block.get("id").and_then(Value::as_str).is_some_and(|id| failed.contains(id)) {
-                continue;
-            }
+            let id = block.get("id").and_then(Value::as_str).unwrap_or("");
             let input = block.get("input");
             let field = |key: &str| text_of(input.and_then(|i| i.get(key)));
-            match block.get("name").and_then(Value::as_str).unwrap_or("") {
-                "Edit" | "Write" | "MultiEdit" => session.written.extend(field("file_path").map(|p| directory.join(p))),
-                "NotebookEdit" => session.written.extend(field("notebook_path").map(|p| directory.join(p))),
+            let name = block.get("name").and_then(Value::as_str).unwrap_or("");
+            if matches!(name, "Bash" | "Agent" | "Task") {
+                if let Some(at) = at {
+                    started.insert(id, at);
+                }
+            }
+            match name {
+                "Edit" | "Write" | "MultiEdit" if !failed.contains(id) => {
+                    session.written.extend(field("file_path").map(|p| directory.join(p)));
+                }
+                "NotebookEdit" if !failed.contains(id) => {
+                    session.written.extend(field("notebook_path").map(|p| directory.join(p)));
+                }
                 "Bash" => {
                     if let Some(command) = field("command") {
                         shell_effects(command, directory, &mut session);
@@ -212,7 +307,8 @@ fn codex_path(text: &str) -> PathBuf {
 }
 
 /// A Codex rollout: completed `FileChange`, `CommandExecution` and
-/// `UserMessage` items (measured from Codex 0.179 rollouts).
+/// `UserMessage` items, with the payload's `started_at_ms`/`completed_at_ms`
+/// (measured from Codex 0.179 rollouts).
 fn codex_session(transcript: &str, cwd: &Path) -> Option<Session> {
     let text = fs::read_to_string(transcript).ok()?;
     let mut session = Session::default();
@@ -221,24 +317,27 @@ fn codex_session(transcript: &str, cwd: &Path) -> Option<Session> {
         let Ok(entry) = serde_json::from_str::<Value>(line) else {
             continue;
         };
-        let Some(item) = entry
-            .get("payload")
-            .filter(|p| p.get("type").and_then(Value::as_str) == Some("item_completed"))
-            .and_then(|p| p.get("item"))
+        let Some(payload) = entry.get("payload").filter(|p| p.get("type").and_then(Value::as_str) == Some("item_completed"))
         else {
             continue;
         };
-        let completed = item.get("status").and_then(Value::as_str) == Some("completed");
+        let Some(item) = payload.get("item") else {
+            continue;
+        };
         let directory = text_of(item.get("cwd")).map_or_else(|| cwd.to_path_buf(), codex_path);
         match item.get("type").and_then(Value::as_str).unwrap_or("") {
-            "FileChange" if completed => {
+            "FileChange" if item.get("status").and_then(Value::as_str) == Some("completed") => {
                 if let Some(changes) = item.get("changes").and_then(Value::as_object) {
                     session.written.extend(changes.keys().map(|path| directory.join(codex_path(path))));
                 }
             }
-            "CommandExecution" if completed && item.get("exit_code").and_then(Value::as_i64) == Some(0) => {
+            "CommandExecution" => {
                 if let Some(command) = codex_command(item) {
                     shell_effects(&command, &directory, &mut session);
+                }
+                let millis = |key: &str| payload.get(key).and_then(Value::as_u64).map(|ms| UNIX_EPOCH + Duration::from_millis(ms));
+                if let (Some(start), Some(end)) = (millis("started_at_ms"), millis("completed_at_ms")) {
+                    session.windows.push((start, end));
                 }
             }
             "UserMessage" => {
@@ -381,12 +480,23 @@ fn landed(root: &Path) -> bool {
     git_command(root).args(&args).status().is_ok_and(|status| status.success())
 }
 
-fn check(target: &Target, since: Option<SystemTime>) -> Option<Finding> {
+/// When the file last changed, content (mtime) or name (ctime, which `mv`
+/// sets); for a deleted file, when its directory last changed.
+fn changed_at(path: &Path) -> Option<SystemTime> {
+    let metadata = fs::symlink_metadata(path).or_else(|_| fs::metadata(path.parent().unwrap_or(path))).ok()?;
+    let ctime = UNIX_EPOCH + Duration::new(metadata.ctime().try_into().ok()?, metadata.ctime_nsec().try_into().ok()?);
+    Some(metadata.modified().ok()?.max(ctime))
+}
+
+fn check(target: &Target, windows: &[(SystemTime, SystemTime)]) -> Option<Finding> {
     let root = &target.root;
     if !git(root, &["remote"])?.lines().any(|name| name == "origin") {
         return None;
     }
     let status = git(root, &["status", "--porcelain=v1", "-z", "-uall"])?;
+    let during_own_command = |path: &Path| {
+        changed_at(path).is_some_and(|at| windows.iter().any(|&(start, end)| at + SLACK >= start && at <= end + SLACK))
+    };
     let mut uncommitted = 0;
     let mut entries = status.split('\0').filter(|e| !e.is_empty());
     while let Some(entry) = entries.next() {
@@ -402,17 +512,17 @@ fn check(target: &Target, since: Option<SystemTime>) -> Option<Finding> {
             continue;
         }
         let path = root.join(&entry[3..]);
-        let changed_since = || {
-            let modified = fs::symlink_metadata(&path).and_then(|m| m.modified()).ok();
-            matches!((since, modified), (Some(since), Some(modified)) if modified >= since)
-        };
-        if target.created || target.written.contains(&path) || changed_since() {
+        if target.created || target.written.contains(&path) || during_own_command(&path) {
             uncommitted += 1;
         }
     }
     let mut unpushed = 0;
     if target.committed || target.created || uncommitted > 0 {
-        unpushed = git(root, &["rev-list", "--count", "HEAD", "--not", "--remotes=origin"])?.parse::<u64>().ok()?;
+        // An unborn HEAD has nothing to push: zero, not a doubt that drops
+        // the uncommitted files.
+        unpushed = git(root, &["rev-list", "--count", "HEAD", "--not", "--remotes=origin"])
+            .and_then(|count| count.parse::<u64>().ok())
+            .unwrap_or(0);
         if unpushed > 0 && landed(root) {
             unpushed = 0;
         }
@@ -474,14 +584,16 @@ pub fn line(event: &Value, client: Client) -> Option<String> {
         Client::Claude => claude_session(transcript, cwd)?,
         Client::Codex => codex_session(transcript, cwd)?,
     };
-    if session.read_only {
+    // A read-only instruction excuses only a session that changed nothing: an
+    // implementation prompt that says "do not edit the generated files" does
+    // not excuse the files it did edit.
+    if session.read_only && session.changed_nothing() {
         return None;
     }
-    // The transcript is created when the session begins.
-    let since = fs::metadata(transcript).and_then(|m| m.created()).ok();
     let targets = targets(&session, cwd);
+    let windows = &session.windows;
     let findings: Vec<Finding> = std::thread::scope(|scope| {
-        let checks: Vec<_> = targets.iter().map(|target| scope.spawn(move || check(target, since))).collect();
+        let checks: Vec<_> = targets.iter().map(|target| scope.spawn(move || check(target, windows))).collect();
         checks.into_iter().filter_map(|check| check.join().ok().flatten()).collect()
     });
     if findings.is_empty() {

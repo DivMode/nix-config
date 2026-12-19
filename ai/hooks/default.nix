@@ -354,6 +354,11 @@ let
           deny = true;
         }
         {
+          command = "git push origin +main";
+          environment.CODEX_ORCHESTRATOR_DELEGATED = "1";
+          deny = true;
+        }
+        {
           command = "gh pr create --fill";
           environment.CODEX_ORCHESTRATOR_DELEGATED = "1";
           deny = true;

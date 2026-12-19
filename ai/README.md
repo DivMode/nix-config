@@ -468,8 +468,8 @@ document, split in two to fit agy's 24 KB rule-file limit, as
 `~/.gemini/AGENTS.md` and `~/.gemini/GEMINI.md`, the two global rule files T3
 Code copies into its Antigravity threads' private agy home. The `agy` launcher
 sets the signal guard environment and `OP_BIOMETRIC_UNLOCK_ENABLED=false`. No
-hook stops a Neon job committing, so the coordinator's scope and reflog checks
-are that enforcement. The independent review follows global rule 9.
+hook stops a Neon job pushing the default branch or rewriting history, so the
+coordinator's scope, push and reflog checks are that enforcement. The independent review follows global rule 9.
 The brief is the same `delegation/assignment.md`, linked beside its `SKILL.md`.
 
 ### Leading a team from T3 Code (conduct)

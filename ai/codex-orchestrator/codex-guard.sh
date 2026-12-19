@@ -77,9 +77,11 @@ while IFS= read -r seg; do
           push)
             # Workers push their own branch (owner, 2026-12-19); the default
             # branch and every-ref pushes stay the coordinator's.
-            for ((k = n + 1; k < ${#w[@]}; k++)); do
+            k=$((n + 1))
+            while [[ ${w[k]} != push ]]; do k=$((k + 1)); done
+            for ((k = k + 1; k < ${#w[@]}; k++)); do
               case "${w[k]}" in
-                --all | --mirror | main | master | *:main | *:master | *refs/heads/main | *refs/heads/master)
+                --all | --mirror | --branches | main | master | +main | +master | *:main | *:master | *refs/heads/main | *refs/heads/master)
                   deny "no pushes to the default branch"
                   ;;
               esac

@@ -253,7 +253,10 @@ Use parallel workers only when a large job splits into independent pieces.
    "${CLAUDE_PLUGIN_ROOT}/local/codex-scope" check "$WORKTREE" "$BASE_TREE" -- <allowed pathspecs>
    ```
 
-3. Confirm `git -C "$WORKTREE" rev-parse HEAD` still equals the recorded `head`.
+3. Confirm the work is on GitHub and its history is plain: the handoff's branch is not the default
+   branch, `git -C "$WORKTREE" ls-remote origin refs/heads/<branch>` prints
+   `git -C "$WORKTREE" rev-parse HEAD`, and `git -C "$WORKTREE" reflog` holds no `merge`, `rebase`,
+   `cherry-pick` or `reset` entry since the recorded `head`.
 4. Read the actual diff. Evaluate every acceptance criterion by observation, and run the
    verification commands yourself. Record each with the helper (`--result` is `passed`, `failed`,
    `inconclusive`, or `skipped`; repeat optional `--evidence` for files):
@@ -296,8 +299,8 @@ Use parallel workers only when a large job splits into independent pieces.
   is a hypothesis, untested. A `codex-guard-canary` command is always refused, which proves the
   hook is loaded.
 - The launcher's `gtimeout` limit covers Codex itself. See the timeout rule above.
-- Detected after the run: `codex-scope` (content changes outside scope, including untracked,
-  staged, and unstaged), HEAD movement, and Claude's diff review.
+- Detected after the run: `codex-scope` (content changes outside scope, including commits, untracked,
+  staged, and unstaged), an unpushed branch or rewritten history, and Claude's diff review.
 - Prompt instructions only: everything under RULES, including no sub-agents.
 - Not covered: anything outside the worktree (other repositories, the main checkout, home
   directory files, network actions other than the blocked commands), ignored files, and temp

@@ -390,7 +390,7 @@ fn hook() -> Option<String> {
 
 /// The message rules fire at most once per stop, never while a Stop block is
 /// already being answered. Work left only on this Mac blocks on every stop
-/// until it is pushed or the message states a `Blocked:` reason.
+/// until it is pushed.
 fn policy_line(event: &Value) -> Option<String> {
     let first = !event.get("stop_hook_active")?.as_bool()?;
     let message = event.get("last_assistant_message").and_then(Value::as_str).unwrap_or_default();

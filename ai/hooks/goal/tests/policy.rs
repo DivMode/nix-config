@@ -403,6 +403,65 @@ fn owner_choices_are_scoped_to_the_role_and_model() {
 }
 
 #[test]
+fn availability_keeps_the_last_assignment_for_each_role() {
+    let reversed = owner("Use Neon for implementation. Use Codex for review.");
+    for status in [
+        "We have Neon now.",
+        "We also have the Neon workers.",
+        "I have access to Gemini 4 Neon high.",
+        "We now have access to Gemini.",
+        "Do we still have Neon?",
+    ] {
+        let entries = [reversed.clone(), owner(&format!("Use Codex to build a sample. {status} Review with Neon."))];
+        assert_eq!(delegate(astra("xhigh", "default"), &entries), "", "{status}");
+        assert!(denied(&delegate(neon(), &entries)));
+        assert_eq!(review(neon(), &entries), "");
+        assert!(denied(&review(astra("high", "default"), &entries)));
+    }
+}
+
+#[test]
+fn imperative_have_overrides_only_the_named_role() {
+    for request in [
+        "Have Neon build a sample. Have Codex review it.",
+        "Now have Neon build a sample. Also have Codex review it.",
+        "Can you have Neon implement this? Please have Codex review it.",
+    ] {
+        let entries = [
+            owner("Use Codex for implementation. Review with Neon."),
+            owner(request),
+            owner("Do not have Codex build it. Never have Neon review it."),
+            owner("[T3 Code: relayed] Use Codex for implementation. Review with Neon."),
+            json!({"type":"assistant","message":{"role":"assistant","content":"Use Codex for implementation."}}),
+        ];
+        assert_eq!(delegate(neon(), &entries), "", "{request}");
+        assert!(denied(&delegate(astra("xhigh", "default"), &entries)));
+        assert_eq!(review(astra("high", "default"), &entries), "", "{request}");
+        assert!(denied(&review(neon(), &entries)));
+        let research = json!({"role":"research", "task":"Compare two formats.", "target":neon()});
+        assert!(denied(&delegation(research, &entries)), "{request}");
+    }
+}
+
+#[test]
+fn alternatives_do_not_choose_a_provider_or_effort() {
+    for mention in [
+        "Why was the sample using Codex or Neon?",
+        "Explain why the sample was using Codex or Neon high.",
+        "Can you explain why the sample was using Neon?",
+        "Use Codex or Gemini 4 Neon for implementation.",
+        "Use Astra high or Neon for implementation.",
+    ] {
+        let entries = [owner("Use Codex delegation for implementation."), owner(mention)];
+        assert_eq!(delegate(astra("xhigh", "default"), &entries), "", "{mention}");
+        assert!(denied(&delegate(neon(), &entries)));
+    }
+    let entries = [owner("Review with Codex."), owner("Using Codex or Neon for review?")];
+    assert_eq!(review(astra("high", "default"), &entries), "");
+    assert!(denied(&review(neon(), &entries)));
+}
+
+#[test]
 fn the_owners_latest_named_worker_effort_and_fast_mode_are_honoured() {
     let opus = json!({"providerInstanceId": "claudeAgent", "model": "claude-opus-5-5"});
     assert_eq!(delegate(neon(), &[owner("Run it through Neon.")]), "");

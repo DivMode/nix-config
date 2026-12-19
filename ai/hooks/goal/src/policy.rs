@@ -443,23 +443,27 @@ const SELECT_BEFORE: [&str; 8] = ["use", "using", "with", "through", "via", "to"
 const SELECT_AFTER: [&str; 9] =
     ["delegation", "legation", "delegate", "worker", "workers", "subagent", "subagents", "sub", "agents"];
 
+fn model_at(words: &[String], at: usize) -> Option<&'static str> {
+    match words[at].as_str() {
+        "opus" | "opes" | "claude" => Some("opus"),
+        "sonnet" => Some("sonnet"),
+        "fable" => Some("fable"),
+        "haiku" => Some("haiku"),
+        // Dictation of "Opus": "open delegation", "open's delegation", "open the legation".
+        "open" | "opens" if words[at + 1..].iter().take(2).any(|w| matches!(w.as_str(), "delegation" | "legation")) => Some("opus"),
+        "neon" | "gemini" | "antigravity" | "agy" => Some("neon"),
+        "codex" | "astra" | "astro" | "astral" => Some("astra"),
+        _ => None,
+    }
+}
+
 /// The last model chosen in this clause ("use Opus", "Opus delegation",
 /// "Neon workers"). A mention in passing does not choose a model.
 fn selected_model(words: &[String]) -> Option<&'static str> {
     let mut selected = None;
     for (at, word) in words.iter().enumerate() {
         let next = |n: usize| words.get(at + n).map(String::as_str);
-        // Dictation of "Opus": "open delegation", "open's delegation", "open the legation".
-        let model = match word.as_str() {
-            "opus" | "opes" | "claude" => "opus",
-            "sonnet" => "sonnet",
-            "fable" => "fable",
-            "haiku" => "haiku",
-            "open" | "opens" if [next(1), next(2)].iter().any(|w| matches!(w, Some("delegation" | "legation"))) => "opus",
-            "neon" | "gemini" | "antigravity" | "agy" => "neon",
-            "codex" | "astra" | "astro" | "astral" => "astra",
-            _ => continue,
-        };
+        let Some(model) = model_at(words, at) else { continue };
         let lead = &words[at.saturating_sub(3)..at];
         let before = lead.iter().any(|w| SELECT_BEFORE.contains(&w.as_str()))
             || (lead.last().is_some_and(|w| w == "on") && lead.iter().any(|w| w == "run"));
@@ -597,7 +601,7 @@ fn named_role(words: &[String]) -> Option<&'static str> {
     for (at, word) in words.iter().enumerate() {
         let role = match word.as_str() {
             "review" | "reviews" | "reviewer" | "reviewers" => "review",
-            "implementation" | "implement" | "implementer" => "implementation",
+            "implementation" | "implement" | "implementer" | "build" => "implementation",
             "research" | "researcher" => "research",
             "design" | "designer" => "design",
             "test" | "testing" | "tester" => "test",
@@ -704,6 +708,30 @@ fn review_assignment(task: &str) -> bool {
     true
 }
 
+/// Availability and alternatives cannot set a model, effort or tier.
+fn mentions_only(words: &[String]) -> bool {
+    let mut models = (0..words.len()).rev().filter(|&at| model_at(words, at).is_some());
+    let Some(at) = models.next() else {
+        return false;
+    };
+    // A question can have a lead-in ("explain why it was using ...").
+    if words[..at].iter().any(|w| w == "why") && words[..at].iter().any(|w| w == "using") {
+        return true;
+    }
+    // Look for the subject of "have", not just an adverb. "Now have
+    // Neon build" assigns work, while "we now have Neon workers" does not.
+    let mut lead = words[..at].iter().rev().map(String::as_str).skip_while(|w| *w == "the");
+    match lead.next() {
+        Some("or") => models.next().is_some(),
+        Some("to") => lead.next() == Some("access"),
+        Some("have") => matches!(
+            lead.find(|w| !matches!(*w, "also" | "already" | "now" | "still")),
+            Some("we" | "i" | "they")
+        ),
+        _ => false,
+    }
+}
+
 /// The most recent choice for each setting wins. Fast is session-wide
 /// unless explicitly scoped. A generic model or effort is for workers.
 fn route(role: &str, owner: &[String]) -> (&'static str, Option<String>, bool) {
@@ -719,7 +747,7 @@ fn route(role: &str, owner: &[String]) -> (&'static str, Option<String>, bool) {
             let mut words = instruction_words(clause);
             // A question about a choice is not a new instruction. Keep
             // requests such as "Can you use Opus for the review?".
-            if matches!(words.first().map(String::as_str),
+            if mentions_only(&words) || matches!(words.first().map(String::as_str),
                 Some("what" | "why" | "when" | "where" | "which" | "how" | "did" | "was" | "is" | "are"))
             {
                 leading_role = None;

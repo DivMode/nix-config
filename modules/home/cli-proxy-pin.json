@@ -1,16 +1,16 @@
 {
   "gateway": {
-    "version": "8.1.10",
+    "version": "8.1.31",
     "repository": "router-for-me/CLIProxyAPI",
-    "sourceHash": "sha256-Z9ayKDfbB7sMCbQXD+Jxo9Dth01AXXE+hHHzc2CM3Ys=",
-    "vendorHash": "sha256-WUbMD30d1CU1KWFey8dIG0K/lO4TCObiuDJowITRwk8="
+    "sourceHash": "sha256-FB7ibdniicFqwBgXyTWXLiBKf2/e+UmHCTtZ2y1lwlI=",
+    "vendorHash": "sha256-0Z+YLc70yYGHhsEqqLoHCsZe5n9lIFLiRQ+yzejqDfg="
   },
   "manager": {
-    "version": "1.14.10",
-    "repository": "seakee/CPA-Manager-Plus",
-    "sourceHash": "sha256-ud5+utWLeTXuWBOiMwLywZXzsvibBeF6VWFjJf5WAOg=",
+    "version": "1.14.14",
+    "repository": "cpamp-hq/cpamp",
+    "sourceHash": "sha256-GEwU7LN1g/46VmAN7Ccle39ZHfAThso2D4f7a3EpcvU=",
     "vendorHash": "sha256-2Ibgts+qV23Bxd8bojIr7J9xNbx7Z7Xw4KM2DpTp5TY=",
-    "npmDepsHash": "sha256-XSd1VoS/zqsO9KAcdl4chuwjpj3b/Uzrzkq3mUy9+rg=",
-    "lockHash": "sha256-DITgaN/ar2MsC5c6DYYeisuHrSNoq2lGNqiz6YE3zls="
+    "npmDepsHash": "sha256-2KjgyjREi6oBPaKno17hRIM/E1lmggiixLLZlSDi3yQ=",
+    "lockHash": "sha256-S+xfHwB1qR8IymkHR7Nr2nPWtoC/zD+plCWR6MkUzSA="
   }
 }

@@ -34,8 +34,8 @@ keys = [
   # Row 3: usage limits, UniFi WAN rates and this Mac's system monitor.
   # Antigravity shows both five-hour and weekly limits from `agy usage` through T3 Code.
   { type = "weekly-limit", provider = "codex" },                 # Codex weekly use left
-  { type = "weekly-limit", provider = "claudeAgent" },           # Claude weekly use left
-  { type = "weekly-limit", provider = "antigravity" },           # Gemini five-hour and weekly use left
+  { type = "plugin", action = "com.divmode.t3code.weekly", settings = { five_hour_time = "at_zero", provider = "claudeAgent" } },           # Claude weekly use left
+  { type = "plugin", action = "com.divmode.t3code.weekly", settings = { five_hour_time = "at_zero", provider = "antigravity", weekly_date = "always", weekly_time = "at_zero" } },           # Gemini five-hour and weekly use left
   { type = "plugin", action = "com.divmode.unifi.throughput" },  # UniFi WAN download and upload
   { type = "plugin", action = "com.divmode.system-monitor.overview" },  # CPU and RAM together
 ]

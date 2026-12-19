@@ -91,7 +91,35 @@ let
   ];
   scratch = "/nonexistent/agent-hook-contract";
 
+  localWorkCommand =
+    client:
+    [
+      (lib.getExe' pkgs.coreutils "env")
+      "PATH=${lib.makeBinPath [ pkgs.git ]}"
+      (lib.getExe goal)
+      "hook"
+    ]
+    ++ lib.optional (client == "codex") "codex";
+
+  # First contact is before the command runs. The same handler reads the
+  # corresponding client's session snapshot at Stop.
+  snapshot = client: {
+    name = "local-work-snapshot-${client}";
+    inherit client;
+    event = "PreToolUse";
+    matcher =
+      if client == "codex" then
+        "Bash|apply_patch"
+      else
+        "Bash|Edit|Write|MultiEdit|NotebookEdit|Agent|Task";
+    kind = "observe";
+    timeout = 10;
+    argv = localWorkCommand client;
+  };
+
   declarations = [
+    (snapshot "claude")
+    (snapshot "codex")
     {
       name = "nix-only-guard";
       client = "claude";
@@ -287,7 +315,8 @@ let
     # every stop, work the session would leave only on this Mac: files it
     # wrote but did not commit, commits it made but did not push, and its
     # sub-agents' worktrees (goal/src/local_work.rs; the owner's rule of
-    # 2026-12-19). Git reads local refs only and never fetches.
+    # 2026-12-19). Only commits missing from remote-tracking refs need
+    # a remote PR head listing. Git never fetches objects.
     {
       name = "session-goal";
       client = "claude";
@@ -295,12 +324,7 @@ let
       matcher = "";
       kind = "continue";
       timeout = 5;
-      argv = [
-        (lib.getExe' pkgs.coreutils "env")
-        "PATH=${lib.makeBinPath [ pkgs.git ]}"
-        (lib.getExe goal)
-        "hook"
-      ];
+      argv = localWorkCommand "claude";
       environments = [
         { }
         { HOME = "/nonexistent/agent-hook-contract/home"; }
@@ -320,13 +344,7 @@ let
       matcher = "";
       kind = "continue";
       timeout = 5;
-      argv = [
-        (lib.getExe' pkgs.coreutils "env")
-        "PATH=${lib.makeBinPath [ pkgs.git ]}"
-        (lib.getExe goal)
-        "hook"
-        "codex"
-      ];
+      argv = localWorkCommand "codex";
     }
     {
       name = "codex-guard";
@@ -342,32 +360,40 @@ let
       ];
       # A delegated worker pushes its own branch (owner, 2026-12-19), never
       # the default branch; the owner's own sessions are not gated at all.
-      probes = [
-        {
-          command = "git push -u origin HEAD:agent/fix";
-          environment.CODEX_ORCHESTRATOR_DELEGATED = "1";
-          deny = false;
-        }
-        {
-          command = "git -C repo push origin HEAD:main";
-          environment.CODEX_ORCHESTRATOR_DELEGATED = "1";
-          deny = true;
-        }
-        {
-          command = "git push origin +main";
-          environment.CODEX_ORCHESTRATOR_DELEGATED = "1";
-          deny = true;
-        }
-        {
-          command = "gh pr create --fill";
-          environment.CODEX_ORCHESTRATOR_DELEGATED = "1";
-          deny = true;
-        }
-        {
-          command = "git push origin main";
-          deny = false;
-        }
-      ];
+      probes =
+        (map
+          (command: {
+            inherit command;
+            environment.CODEX_ORCHESTRATOR_DELEGATED = "1";
+            deny = true;
+          })
+          [
+            "git push"
+            "git push origin"
+            "git push origin HEAD"
+            "git commit --amend --no-edit"
+            "git push -f origin topic"
+            "git push -uf origin topic"
+            "git push --force origin topic"
+            "git push --force-with-lease origin topic"
+            "git push --force-with-lease=topic:abc origin topic"
+            "git push origin +topic:topic"
+            "git -C repo push origin HEAD:main"
+            "git push origin +main"
+            "gh pr create --fill"
+          ]
+        )
+        ++ [
+          {
+            command = "git push -u origin HEAD:agent/fix";
+            environment.CODEX_ORCHESTRATOR_DELEGATED = "1";
+            deny = false;
+          }
+          {
+            command = "git push origin main";
+            deny = false;
+          }
+        ];
     }
   ];
 

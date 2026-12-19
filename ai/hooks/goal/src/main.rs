@@ -360,37 +360,38 @@ fn unnamed_tasks_line(event: &Value) -> Option<String> {
     None
 }
 
-fn stop_event() -> Option<Value> {
-    let mut input = Vec::new();
-    std::io::stdin().read_to_end(&mut input).ok()?;
-    let event: Value = serde_json::from_slice(&input).ok()?;
-    (event.get("hook_event_name")?.as_str()? == "Stop").then_some(event)
-}
-
-/// Codex's Stop handler: only the rule against work left on this Mac. Codex
-/// has no goal here, and its rollout is not Claude's transcript.
-fn codex_hook() -> Option<String> {
-    local_work::line(&stop_event()?, local_work::Client::Codex)
-}
-
-/// The line to print, or None to let the session stop.
-fn hook() -> Option<String> {
-    let event = stop_event()?;
-    // A running shell the message hides comes first. The goal step still runs
+/// PreToolUse takes the first snapshot before a command can change files.
+/// Both clients enforce the same local-work check before any Stop exception.
+fn handle_hook(client: local_work::Client) -> Option<String> {
+    let event: Value = serde_json::from_reader(std::io::stdin().lock()).ok()?;
+    match event.get("hook_event_name")?.as_str()? {
+        "PreToolUse" => {
+            local_work::snapshot(&event, client);
+            return None;
+        }
+        "Stop" => {}
+        _ => return None,
+    }
+    if let Some(line) = local_work::line(&event, client) {
+        return Some(line);
+    }
+    if client == local_work::Client::Codex {
+        return None;
+    }
+    // A hidden running shell comes before the message rules. The goal step still runs
     // then, so an expired or capped goal is disarmed; it never blocks while a
     // background task is pending, so the two blocks cannot both apply.
     if let Some(line) = unnamed_tasks_line(&event) {
         let _ = goal_line(&event);
         return Some(line);
     }
-    // The owner's rules come before the goal, which would otherwise count a
+    // The message rules come before the goal, which would otherwise count a
     // continuation it never sent.
     policy_line(&event).or_else(|| goal_line(&event))
 }
 
 /// The message rules fire at most once per stop, never while a Stop block is
-/// already being answered. Work left only on this Mac blocks on every stop
-/// until it is pushed.
+/// already being answered.
 fn policy_line(event: &Value) -> Option<String> {
     let first = event.get("stop_hook_active").and_then(Value::as_bool) != Some(true);
     let message = event.get("last_assistant_message").and_then(Value::as_str).unwrap_or_default();
@@ -402,8 +403,6 @@ fn policy_line(event: &Value) -> Option<String> {
         policy::ASKS_REASON
     } else if waiting {
         return None;
-    } else if let Some(line) = local_work::line(event, local_work::Client::Claude) {
-        return Some(line);
     } else if first && policy::recommends_without_acting(message, transcript?) {
         policy::RECOMMENDS_REASON
     } else {
@@ -574,8 +573,8 @@ fn cli(arguments: &[String]) {
 fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let handler: Option<fn() -> Option<String>> = match arguments.as_slice() {
-        [command] if command == "hook" => Some(hook),
-        [command, client] if command == "hook" && client == "codex" => Some(codex_hook),
+        [command] if command == "hook" => Some(|| handle_hook(local_work::Client::Claude)),
+        [command, client] if command == "hook" && client == "codex" => Some(|| handle_hook(local_work::Client::Codex)),
         [command] if command == "permission" => Some(permission),
         _ => None,
     };

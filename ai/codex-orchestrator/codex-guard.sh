@@ -14,10 +14,8 @@
 # `git stash push`, `git push -u origin HEAD:agent/x`, and `gh pr view` stay allowed, while
 # `git -C dir push origin main` and `just --justfile f ship` are refused. A segment whose command is
 # `rg` or `grep` is a text search and is skipped. Known limits: a mention such as
-# `echo "git rebase"` is refused (harmless), a bare `git push` from a checked-out default branch
-# gets through (the hook sees no branch),
-# and an interpreter one-liner or a script that runs these internally gets through. This guards
-# against mistakes, not a determined bypass.
+# `echo "git rebase"` is refused (harmless), and an interpreter one-liner or a script that runs
+# these internally gets through. This guards against mistakes, not a determined bypass.
 
 [[ "${CODEX_ORCHESTRATOR_DELEGATED:-}" == "1" ]] || exit 0
 
@@ -74,18 +72,36 @@ while IFS= read -r seg; do
           merge | rebase | cherry-pick | revert | am | commit-tree | update-ref)
             deny "no history rewrites"
             ;;
+          commit)
+            # Local refs cannot prove that a commit has never been pushed.
+            for ((k = n + 1; k < ${#w[@]}; k++)); do
+              [[ ${w[k]} != --amend ]] || deny "no amends"
+            done
+            ;;
           push)
-            # Workers push their own branch (owner, 2026-12-19); the default
-            # branch and every-ref pushes stay the coordinator's.
+            # Require a named destination. With no refspec Git can choose
+            # one from configuration, and HEAD alone follows the checkout
+            # at execution time (possibly after a switch in this command).
             k=$((n + 1))
             while [[ ${w[k]} != push ]]; do k=$((k + 1)); done
+            remote=false
+            destination=false
             for ((k = k + 1; k < ${#w[@]}; k++)); do
               case "${w[k]}" in
-                --all | --mirror | --branches | main | master | +main | +master | *:main | *:master | *refs/heads/main | *refs/heads/master)
+                -f* | -[^-]*f* | --force* | +*) deny "no force pushes" ;;
+                --all | --mirror | --branches | main | master | *:main | *:master | *refs/heads/main | *refs/heads/master)
                   deny "no pushes to the default branch"
+                  ;;
+                --repo=*) remote=true ;;
+                -o | --push-option | --receive-pack | --exec) k=$((k + 1)) ;;
+                -*) ;;
+                HEAD | *:HEAD | *:) deny "name the destination branch explicitly" ;;
+                *)
+                  if [[ $remote == true ]]; then destination=true; else remote=true; fi
                   ;;
               esac
             done
+            [[ $destination == true ]] || deny "name the destination branch explicitly"
             ;;
         esac
         ;;

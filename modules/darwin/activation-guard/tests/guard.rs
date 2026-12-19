@@ -7,7 +7,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-const SWITCH: &[&str] = &["--expect-live", "generation", "switch"];
+/// A routine activation: the flake resolves to the live commit, so the guard
+/// needs no GitHub call, and darwin-rebuild receives the pinned commit.
+const SWITCH: &[&str] = &["switch", "--flake", "github:o/r#host"];
+const SWITCHED: &str = "switch\n--flake\ngithub:o/r/1111111111111111111111111111111111111111#host\n";
 
 struct Fixture(PathBuf);
 
@@ -46,6 +49,7 @@ impl Fixture {
             fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
         }
         fs::create_dir(fixture.0.join("api")).unwrap();
+        fixture.github(LIVE, LIVE);
         fixture
     }
 
@@ -146,7 +150,6 @@ fn refuses_unchecked_activation_without_a_flake_or_for_a_rollback() {
     ] {
         fixture.refused(&["--impure", action], 64);
     }
-    fixture.refused(&["switch", "--expect-live", "generation"], 64);
     fixture.refused(&["switch", "--flake"], 64);
     fixture.refused(&["switch", "--flake", "--impure"], 64);
 }
@@ -264,18 +267,16 @@ fn a_record_or_held_lock_stops_the_check_before_github() {
 }
 
 #[test]
-fn refuses_standalone_activate_even_with_an_expectation() {
+fn refuses_standalone_activate_before_the_lock() {
     let fixture = Fixture::new("exit 0");
-    fixture.refused(&["--expect-live", "generation", "activate"], 64);
+    fixture.refused(&["activate"], 64);
     assert!(!fixture.0.join("lock").exists(), "refused before the lock");
 }
 
 #[test]
-fn refuses_changed_missing_or_dangling_live_system() {
+fn refuses_missing_or_dangling_live_system() {
     let fixture = Fixture::new("exit 0");
-    fixture.refused(&["--expect-live", "old", "switch"], 75);
-    fixture.refused(&["--expect-live", "generation/", "switch"], 75);
-    fs::remove_dir(fixture.0.join("generation")).unwrap();
+    fs::remove_dir_all(fixture.0.join("generation")).unwrap();
     fixture.refused(SWITCH, 75);
     fs::remove_file(fixture.0.join("live")).unwrap();
     fixture.refused(SWITCH, 75);
@@ -301,33 +302,17 @@ fn refuses_symlink_and_nonregular_lock() {
 }
 
 #[test]
-fn build_bypasses_held_lock_and_strips_optional_expectation() {
+fn build_bypasses_held_lock() {
     let fixture = Fixture::new("exit 0");
     let _holder = fixture.hold_lock();
     assert_eq!(fixture.start(&["build"]).exit_code(), 0);
-    assert_eq!(
-        fixture
-            .start(&["--expect-live", "old", "build"])
-            .exit_code(),
-        0
-    );
-    assert_eq!(
-        fs::read_to_string(fixture.0.join("calls")).unwrap(),
-        "build\nbuild\n"
-    );
+    assert_eq!(fs::read_to_string(fixture.0.join("calls")).unwrap(), "build\n");
 }
 
 #[test]
 fn forwards_arguments_status_and_releases_lock() {
     let fixture = Fixture::new("exit 42");
-    let args = [
-        "--expect-live",
-        "generation",
-        "switch",
-        "--flake",
-        "path:some dir#host",
-    ];
-    assert_eq!(fixture.start(&args).exit_code(), 42);
+    assert_eq!(fixture.start(SWITCH).exit_code(), 42);
     fixture.assert_unlocked();
     assert_eq!(
         fs::read_to_string(fixture.0.join("lock")).unwrap(),
@@ -336,7 +321,7 @@ fn forwards_arguments_status_and_releases_lock() {
     );
     assert_eq!(
         fs::read_to_string(fixture.0.join("calls")).unwrap(),
-        "switch\n--flake\npath:some dir#host\n"
+        SWITCHED
     );
     assert_eq!(
         fs::metadata(fixture.0.join("lock"))
@@ -393,10 +378,7 @@ fn refuses_while_an_orphaned_activation_outlives_its_guard() {
         refused, 75,
         "a second activation overlapped the orphaned one"
     );
-    assert_eq!(
-        fs::read_to_string(fixture.0.join("calls")).unwrap(),
-        "switch\n"
-    );
+    assert_eq!(fs::read_to_string(fixture.0.join("calls")).unwrap(), SWITCHED);
 
     // Once the orphan has really exited, its stale record blocks nothing.
     let orphan: libc::pid_t = record.split_whitespace().next().unwrap().parse().unwrap();
@@ -408,7 +390,7 @@ fn refuses_while_an_orphaned_activation_outlives_its_guard() {
     assert_eq!(fixture.start(SWITCH).exit_code(), 0);
     assert_eq!(
         fs::read_to_string(fixture.0.join("calls")).unwrap(),
-        "switch\nswitch\n"
+        SWITCHED.repeat(2)
     );
 }
 
@@ -473,10 +455,7 @@ fn holds_lock_through_relayed_signals_until_child_exits() {
         assert_eq!(unsafe { libc::kill(pid, signal) }, 0);
         assert_eq!(fixture.start(SWITCH).exit_code(), 75);
         assert!(first.0.try_wait().unwrap().is_none());
-        assert_eq!(
-            fs::read_to_string(fixture.0.join("calls")).unwrap(),
-            "switch\n"
-        );
+        assert_eq!(fs::read_to_string(fixture.0.join("calls")).unwrap(), SWITCHED);
     }
     File::create(fixture.0.join("release")).unwrap();
     assert_eq!(first.exit_code(), 37);

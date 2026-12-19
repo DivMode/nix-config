@@ -15,7 +15,7 @@ const STALE: i32 = 65;
 const RETRY: i32 = 75;
 
 fn open_lock(path: &Path) -> io::Result<File> {
-    // Keep a newly created lock readable by rebuild-lock.sh even under a
+    // Keep a newly created lock readable by anyone waiting on it even under a
     // restrictive umask. This process is single-threaded and has no child yet.
     let mask = unsafe { libc::umask(0o022) };
     let file = OpenOptions::new()
@@ -307,14 +307,6 @@ fn run() -> io::Result<i32> {
             b"switch" | b"activate" | b"--rollback" | b"--switch-generation" | b"-G"
         )
     });
-    let (expected, args) = match args {
-        [flag, path, rest @ ..] if flag == "--expect-live" => (Some(path), rest),
-        [flag] if flag == "--expect-live" => {
-            eprintln!("error: --expect-live requires a path");
-            return Ok(USAGE);
-        }
-        _ => (None, args),
-    };
     // The guard's own flag, wherever it is typed; darwin-rebuild never sees it.
     let replace_live = args.iter().any(|arg| arg == "--replace-live");
     let mut args: Vec<OsString> = args
@@ -333,9 +325,7 @@ fn run() -> io::Result<i32> {
     if !activating {
         return Err(Command::new(real).args(&args).exec());
     }
-    // Without --expect-live (which scripts/rebuild.sh passes after its own
-    // checks), the guard resolves and checks the commit itself. A generation
-    // rollback names no commit to check, so it must be asked for explicitly.
+    // The guard resolves and checks the commit itself. A generation rollback names no commit to check, so it must be asked for explicitly.
     // darwin-rebuild takes the LAST action and the LAST --flake it is given,
     // so the guard checks the only one or refuses: a rollback anywhere in the
     // arguments, or a second --flake, would replace what was checked.
@@ -345,7 +335,7 @@ fn run() -> io::Result<i32> {
     let switching = !rolling_back && args.iter().any(|arg| arg == "switch");
     let flakes: Vec<usize> = (0..args.len()).filter(|&i| args[i] == "--flake").collect();
     let flake = flakes.first().map(|index| index + 1);
-    if expected.is_none() && !replace_live {
+    if !replace_live {
         if !switching {
             eprintln!("error: a generation rollback replaces the live system without checking it; pass --replace-live to do it deliberately");
             return Ok(USAGE);
@@ -365,7 +355,7 @@ fn run() -> io::Result<i32> {
     match lock.try_lock() {
         Ok(()) => {}
         Err(TryLockError::WouldBlock) => {
-            eprintln!("error: another nix-config activation is running; rebuild again");
+            eprintln!("error: another nix-config activation is running; activate again after it ends");
             return Ok(RETRY);
         }
         Err(TryLockError::Error(error)) => return Err(error),
@@ -383,7 +373,7 @@ fn run() -> io::Result<i32> {
                 return Ok(RETRY);
             }
             Some((pid, sec, usec)) if started(pid) == Some((sec, usec)) => {
-                eprintln!("error: an activation whose guard was interrupted (pid {pid}) is still running; rebuild again after it ends");
+                eprintln!("error: an activation whose guard was interrupted (pid {pid}) is still running; activate again after it ends");
                 return Ok(RETRY);
             }
             // That activation has ended.
@@ -394,16 +384,13 @@ fn run() -> io::Result<i32> {
     let link = Path::new(link);
     let actual = match fs::read_link(link) {
         Ok(target) if !link.exists() => Some(format!("{} (target unavailable)", target.display())),
-        Ok(_) if expected.is_none() => None,
-        Ok(target) if Some(target.as_os_str()) == expected.map(|path| path.as_os_str()) => None,
-        Ok(target) => Some(target.display().to_string()),
+        Ok(_) => None,
         Err(error) => Some(format!("<unreadable: {error}>")),
     };
     if let Some(actual) = actual {
         eprintln!(
-            "error: expected {} to point to {}, actual {actual}; rebuild again",
-            link.display(),
-            expected.map_or(Path::new("a live system"), Path::new).display()
+            "error: expected {} to point to a live system, actual {actual}",
+            link.display()
         );
         return Ok(RETRY);
     }
@@ -411,7 +398,7 @@ fn run() -> io::Result<i32> {
     // Resolve and check under the lock, so no other activation can change
     // the live system between this check and darwin-rebuild, and pin the
     // commit, so darwin-rebuild builds exactly the commit that was checked.
-    if let (None, true, Some(index)) = (expected, switching, flake) {
+    if let (true, Some(index)) = (switching, flake) {
         let Some(reference) = args.get(index).and_then(|arg| arg.to_str()) else {
             eprintln!("error: --flake requires a reference");
             return Ok(USAGE);

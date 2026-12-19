@@ -94,13 +94,7 @@ The manual short path is:
 
 4. Review the result. On a new Mac, use the first-generation command in the
    [setup guide](docs/setup/new-mac.md#first-generation). On an existing
-   nix-darwin host, switch deliberately:
-
-   ```sh
-   sudo env NIX_CONFIG_LOCAL="$NIX_CONFIG_LOCAL" \
-     /run/current-system/sw/bin/darwin-rebuild switch --impure \
-     --flake "path:$PWD#example-mac"
-   ```
+   nix-darwin host, follow [Apply changes](#apply-changes).
 
 Do not put passwords, tokens, SSH private keys, recovery material, or private
 repository information in `local.nix`. The ignored file contains host identity,
@@ -108,7 +102,9 @@ public Git metadata, and an SSH **public** signing key only.
 
 ## Apply changes
 
-The everyday operations are:
+Commit and push changes to a branch before rebuilding. From that clean
+checkout, run the checks and activate, then [verify the result](docs/operations/rebuild.md#after-activating)
+before opening the PR.
 
 ```sh
 nix flake check --impure

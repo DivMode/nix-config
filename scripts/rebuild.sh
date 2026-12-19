@@ -59,50 +59,26 @@ fi
 # changes when a worktree is removed and recreated at the same path.
 checkout_id="$(git rev-parse --show-toplevel)#$(stat -f %i "$(git rev-parse --absolute-git-dir)")"
 
-# Never activate a checkout older than GitHub's main; see the script.
+# --replace-live relaxes only the live ancestry check.
+revision=$("$repository/scripts/require-pushed.sh" "$repository")
 "$repository/scripts/require-current-main.sh" "$repository"
 NIX_CONFIG_CHECKOUT_ID="$checkout_id" "$repository/scripts/require-live-ancestor.sh" "$repository" ${replace_live:+"$replace_live"}
 
-revision="$(git rev-parse HEAD)"
-worktree_status="$(git status --porcelain --untracked-files=all)"
-if [[ -n "${BAREDECK_TESTED_REV:-}" ]]; then
-  # Record the actual export. The live deck is outside the activated tree.
-  revision="$BAREDECK_BASE-dirty"
-  export NIX_CONFIG_REVISION_TREE="$BAREDECK_TREE"
-  export NIX_CONFIG_REVISION_CHECKOUT="$checkout_id"
-elif [[ -n "$worktree_status" ]]; then
-  # Hash the worktree, including non-ignored untracked files, in a separate index.
-  revision_index_dir="$(mktemp -d -t nix-config-revision)"
-  revision_index="$revision_index_dir/index"
-  trap 'rm -f "$revision_index"; rmdir "$revision_index_dir"' EXIT
-  GIT_INDEX_FILE="$revision_index" git read-tree "$revision"
-  # Follow the real index's tracking decisions for ignored files.
-  git diff --cached --diff-filter=D --no-renames --name-only -z "$revision" |
-    GIT_INDEX_FILE="$revision_index" git update-index --force-remove -z --stdin
-  git ls-files --cached --ignored --exclude-standard --stage -z |
-    GIT_INDEX_FILE="$revision_index" git update-index -z --index-info
-  GIT_INDEX_FILE="$revision_index" git add -A
-  revision_tree="$(GIT_INDEX_FILE="$revision_index" git write-tree)"
-  rm "$revision_index"
-  rmdir "$revision_index_dir"
-  trap - EXIT
-
-  export NIX_CONFIG_REVISION_TREE="$revision_tree"
-  export NIX_CONFIG_REVISION_CHECKOUT="$checkout_id"
-  revision="$revision-dirty"
+if [[ "$(git rev-parse HEAD)" != "$revision" || "${NIX_CONFIG_EXPECTED_REVISION:-$revision}" != "$revision" ]]; then
+  echo "Checkout changed before build. Rerun ./scripts/rebuild.sh from the pushed commit." >&2
+  exit 1
 fi
 export NIX_CONFIG_REVISION="$revision"
 
-echo "==> Building $host"
-buildFlake=.
-switchSource="$repository"
-if [[ -n "${BAREDECK_TESTED_REV:-}" ]]; then
-  [[ "$BAREDECK_SOURCE" == /nix/store/*-source ]]
-  switchSource="$BAREDECK_SOURCE"
-  buildFlake="path:$switchSource"
+# Edits and branch switches do not take the rebuild lock. Both Nix calls
+# must read the checked commit, even if the checkout changes during the build.
+switchSource=$(nix flake prefetch --json "git+file://$repository?rev=$revision" | jq -er .storePath)
+if [[ -n "${BAREDECK_TESTED_REV:-}" && "$switchSource" != "$BAREDECK_SOURCE" ]]; then
+  echo "Pushed commit differs from the tested BareDeck source" >&2
+  exit 1
 fi
-nix build --no-link --impure "$buildFlake#darwinConfigurations.${host}.system"
-
+echo "==> Building $host"
+nix build --no-link --impure "path:$switchSource#darwinConfigurations.${host}.system"
 
 echo "==> Activating $host (password dialog will appear)"
 # --preserve-env, NOT an `env` wrapper: sudoers matches the literal command,
@@ -131,13 +107,18 @@ echo "==> Activating $host (password dialog will appear)"
 # installed by an unattended activation today. It needs either a terminal, or
 # an askpass path declared in sudo.conf(5), which no environment hop can strip.
 if [[ -n "${BAREDECK_TESTED_REV:-}" ]]; then
-  if ! deliveryReady || ! cmp -s "$switchSource/flake.lock" flake.lock || ! cmp -s "$NIX_CONFIG_LOCAL" "$local_file"; then
+  if ! deliveryReady || ! cmp -s "$NIX_CONFIG_LOCAL" "$local_file"; then
     echo "Checkout or host settings changed before activation" >&2
     exit 1
   fi
 fi
+changes=$(git status --porcelain --untracked-files=all)
+if [[ -n "$changes" || "$(git rev-parse HEAD)" != "$revision" ]]; then
+  echo "Checkout changed during build. Commit, push with git push -u origin <branch>, then rerun ./scripts/rebuild.sh." >&2
+  exit 1
+fi
 /usr/bin/sudo -A \
-  --preserve-env=NIX_CONFIG_LOCAL,NIX_CONFIG_REVISION,NIX_CONFIG_REVISION_TREE,NIX_CONFIG_REVISION_CHECKOUT,SUDO_ASKPASS \
+  --preserve-env=NIX_CONFIG_LOCAL,NIX_CONFIG_REVISION,SUDO_ASKPASS \
   /run/current-system/sw/bin/darwin-rebuild switch --impure \
   --flake "path:${switchSource}#${host}"
 

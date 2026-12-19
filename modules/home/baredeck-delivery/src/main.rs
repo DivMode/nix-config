@@ -366,7 +366,7 @@ fn deliver(nix: &Path, app: &Path, mode: &str) -> Result<()> {
             .ok_or_else(|| format!("installation failed ({status})"));
     }
     // Never execute edited scripts. A retry must be on the exact tap branch
-    // and differ from the current upstream base only in its lock and live deck.
+    // and differ from the current upstream base only in its lock.
     if (branch != "main" && branch != format!("chore/baredeck-{rev}"))
         || !git(nix, &["diff", "--cached", "--name-only"])?.is_empty()
         || !git(
@@ -377,7 +377,6 @@ fn deliver(nix: &Path, app: &Path, mode: &str) -> Result<()> {
                 "main",
                 "--",
                 ".",
-                ":(exclude)modules/home/baredeck.toml",
                 ":(exclude)flake.lock",
             ],
         )?

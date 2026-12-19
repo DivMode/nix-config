@@ -28,7 +28,7 @@ fi
 deliveryReady() {
   local changes remote
   remote=$(git ls-remote --exit-code origin refs/heads/main | cut -f1) || return 1
-  changes=$(git status --porcelain -- . ':(exclude)modules/home/baredeck.toml' ':(exclude)flake.lock') || return 1
+  changes=$(git status --porcelain --untracked-files=all -- . ':(exclude)flake.lock') || return 1
   [[ "$remote" == "$BAREDECK_BASE" && "$(git rev-parse main)" == "$remote" ]] &&
     git diff --quiet main HEAD -- . ':(exclude)flake.lock' &&
     git diff --quiet --cached &&

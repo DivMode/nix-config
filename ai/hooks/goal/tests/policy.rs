@@ -27,6 +27,7 @@ fn run(args: &[&str], input: &Value, state: &PathBuf) -> String {
     let mut child = Command::new(BIN)
         .args(args)
         .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap())
         .env("XDG_STATE_HOME", state)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -78,6 +79,44 @@ fn stop(message: &str, transcript: Option<&str>, active: bool) -> String {
 fn blocked_with(output: &str, words: &str) -> bool {
     let value: Value = serde_json::from_str(output.trim()).unwrap();
     value["decision"] == "block" && value["reason"].as_str().unwrap().contains(words)
+}
+
+#[test]
+fn unpushed_commits_block_once_on_a_branch_or_detached_head() {
+    let state = scratch();
+    let repo = state.join("widget");
+    let cwd = repo.join("src");
+    fs::create_dir_all(&cwd).unwrap();
+    let git = |args: &[&str]| {
+        let result = Command::new("git")
+            .current_dir(&repo)
+            .args(["-c", "user.name=Fixture", "-c", "user.email=test@example.invalid"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{args:?}: {}", String::from_utf8_lossy(&result.stderr));
+    };
+    let stop_here = |active| {
+        let event = json!({"hook_event_name": "Stop", "session_id": "policy-test", "cwd": cwd,
+                           "stop_hook_active": active, "last_assistant_message": "Done."});
+        run(&["hook"], &event, &state)
+    };
+    git(&["init", "-b", "topic"]);
+    git(&["commit", "--allow-empty", "-m", "base"]);
+    assert_eq!(stop_here(false), "", "no origin");
+    git(&["remote", "add", "origin", "missing"]);
+    git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    git(&["commit", "--allow-empty", "-m", "local"]);
+    let output = stop_here(false);
+    assert!(!output.is_empty(), "the local commit did not block Stop");
+    for detail in ["widget", "topic", "1 unpushed commit", "never directly to main"] {
+        assert!(blocked_with(&output, detail), "{output}");
+    }
+    assert_eq!(stop_here(true), "", "already answering a block");
+    git(&["switch", "--detach"]);
+    assert!(blocked_with(&stop_here(false), "detached HEAD"));
+    git(&["update-ref", "refs/remotes/origin/other", "HEAD"]);
+    assert_eq!(stop_here(false), "", "already on another origin branch");
 }
 
 #[test]

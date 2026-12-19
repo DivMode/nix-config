@@ -51,14 +51,6 @@ in
   # rebuild.sh supplies this because path: flakes have no Git revision metadata.
   system.configurationRevision = if revision == "" then null else revision;
 
-  environment.etc."nix-config/source.json" = lib.mkIf (lib.hasSuffix "-dirty" revision) {
-    text = builtins.toJSON {
-      inherit revision;
-      tree = builtins.getEnv "NIX_CONFIG_REVISION_TREE";
-      checkout = builtins.getEnv "NIX_CONFIG_REVISION_CHECKOUT";
-    };
-  };
-
   # Bump only after reviewing nix-darwin release notes. This is not macOS's version.
   system.stateVersion = 6;
 }

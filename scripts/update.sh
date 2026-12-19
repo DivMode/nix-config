@@ -6,9 +6,8 @@
 # revision. Other updates are explicit.
 #
 # You never edit a version by hand. `nix flake update` rewrites the lock; this
-# script prints exactly what moved, builds it, activates, and then lands the
-# lock bump on main (branch, PR, squash-merge) so the machine and the
-# repository do not drift apart.
+# script prints exactly what moved, builds it, pushes the bump to a branch,
+# activates that commit, then lands it on main by PR and squash-merge.
 #
 # Typed as `nixup` — modules/home/default.nix aliases it, and arguments pass
 # through — so nobody types this path:
@@ -425,7 +424,6 @@ if [[ -n "$delivery" ]]; then
   GIT_INDEX_FILE="$before/index" git read-tree "$BAREDECK_BASE"
   GIT_INDEX_FILE="$before/index" git update-index --cacheinfo "100644,$lockBlob,flake.lock"
   BAREDECK_TREE=$(GIT_INDEX_FILE="$before/index" git write-tree)
-  export BAREDECK_TREE
   mkdir "$before/source"
   git archive "$BAREDECK_TREE" | tar -xf - -C "$before/source"
   BAREDECK_SOURCE=$(nix store add "$before/source")
@@ -557,9 +555,8 @@ if (( ${#heldLines[@]} > 0 )); then
   printf '%s\n' "${heldLines[@]}" >&2
 fi
 
-# Everything from here to the final activation is a pure build: a failure leaves
-# the Mac untouched and the lock change still sitting in the working tree for
-# inspection.
+# Check and build before publishing a bump. A build failure leaves the
+# changes in the working tree for inspection.
 echo
 echo "==> Checking"
 nix flake check --impure "$flake"
@@ -617,72 +614,55 @@ done
 if [[ "$dryRun" == true ]]; then
   echo
   echo "==> Built successfully; not activating (--dry-run)"
-  echo "    Review the diff of ${versionFiles[*]}, then run ./scripts/rebuild.sh"
+  echo "    Review the diff of ${versionFiles[*]}, commit and push to a branch, then run ./scripts/rebuild.sh"
   exit 0
 fi
 
-echo
-echo "==> Activating"
+activate() {
+  echo
+  echo "==> Activating $1"
+  NIX_CONFIG_EXPECTED_REVISION="$1" "$repository/scripts/rebuild.sh" "$host"
+  if [[ -n "$delivery" ]]; then
+    installed=$(/Applications/BareDeck.app/Contents/MacOS/baredeck --version)
+    [[ "$installed" == "$BAREDECK_EXPECTED_VERSION" ]] || {
+      echo "Expected $BAREDECK_EXPECTED_VERSION, found $installed" >&2
+      exit 1
+    }
+    deliveryReady || { echo "Checkout changed during activation"; exit 1; }
+    cmp -s "$before/tested.lock" flake.lock || { echo "Lock changed during activation"; exit 1; }
+  fi
+}
+
+base=HEAD
 if [[ -n "$delivery" ]]; then
   if ! deliveryReady || ! cmp -s "$before/tested.lock" flake.lock; then
     echo "Checkout changed during build"; exit 1
   fi
+  base=main
 fi
-"$repository/scripts/rebuild.sh" "$host"
-if [[ -n "$delivery" ]]; then
-  installed=$(/Applications/BareDeck.app/Contents/MacOS/baredeck --version)
-  [[ "$installed" == "$BAREDECK_EXPECTED_VERSION" ]] || {
-    echo "Expected $BAREDECK_EXPECTED_VERSION, found $installed" >&2
-    exit 1
-  }
-fi
-
-# ── Land the lock bump ──────────────────────────────────────────────────────
-# A lock bump that only lives in this working tree is a machine that no longer
-# matches its own repository: every later nix invocation warns about a dirty
-# tree, and a wiped machine would rebuild yesterday's versions. By this point
-# the change has earned its commit — checked, built, and activated above, which
-# is the same activate-before-commit bar AGENTS.md sets for any change — so
-# land it the only way changes land here: a branch, a PR, and a squash-merge.
-# Direct pushes to main are not allowed, and that rule is not this script's to
-# bend.
-#
-# Deliberately absent on --dry-run, whose whole point is leaving the diff in
-# the tree for inspection.
-echo
-echo "==> Landing the version bump on main"
-
-base=HEAD
-if [[ -n "$delivery" ]]; then base=main; fi
 if git diff --quiet "$base" -- "${versionFiles[@]}"; then
-  echo "    ${versionFiles[*]} already match HEAD; nothing to land"
+  # The tested tap can already be on main while the app still needs installing.
+  activate "$(git rev-parse "$base")"
+  echo "    ${versionFiles[*]} already match $base; nothing to land"
   exit 0
 fi
 
-# Refuse to automate a commit while unrelated tracked changes sit in the tree:
-# branch-switching would drag them along, and an automated commit must never
-# sweep in work it does not own. Untracked files are fine — committing only
-# the version files cannot pick them up.
+# Publish only this run's files. Any other changes would block activation.
+echo
+echo "==> Publishing the version bump on a branch"
 excludes=()
-if [[ -n "$delivery" ]]; then
-  excludes+=(':(exclude)modules/home/baredeck.toml')
-  deliveryReady || { echo "Checkout changed during activation"; exit 1; }
-  cmp -s "$before/tested.lock" flake.lock || { echo "Lock changed during activation"; exit 1; }
-fi
 for file in "${versionFiles[@]}"; do
   excludes+=(":(exclude)$file")
 done
-if ! git diff --quiet HEAD -- . "${excludes[@]}"; then
-  echo "error: tracked changes besides ${versionFiles[*]} are in the tree." >&2
-  echo "The system IS activated, but the version bump is NOT landed." >&2
-  echo "Commit or stash the other changes, then land the bump via a PR." >&2
+changes=$(git status --porcelain --untracked-files=all -- . "${excludes[@]}")
+if [[ -n "$changes" ]]; then
+  echo "error: uncommitted changes besides ${versionFiles[*]}. Commit or stash them before publishing and activating." >&2
   exit 1
 fi
 
 startBranch="$(git branch --show-current)"
 if [[ -z "$startBranch" ]]; then
-  echo "error: detached HEAD; not landing automatically." >&2
-  echo "The system IS activated. Land flake.lock via a PR from a branch." >&2
+  echo "error: detached HEAD. Commit and push the bump to a branch before activating." >&2
   exit 1
 fi
 
@@ -724,21 +704,26 @@ if ! git diff --quiet HEAD -- "${versionFiles[@]}"; then
   git commit -m "$title" -m "Moved:
 ${moved}
 
-Landed by scripts/update.sh after nix flake check, a full system build,
-and activation on the machine that ran the update." -- "${versionFiles[@]}"
+Prepared by scripts/update.sh after nix flake check and a full system build." -- "${versionFiles[@]}"
 fi
 commit=$(git rev-parse "refs/heads/$branch")
-pr=""
 if [[ -n "$delivery" ]]; then
   [[ "$(git rev-parse "$commit^{tree}")" == "$BAREDECK_TREE" ]] || {
-    echo "Refusing to push a different tree from the activated one" >&2
+    echo "Refusing to push a different tree from the tested one" >&2
     exit 1
   }
   git push origin "$commit:refs/heads/$branch"
-  pr=$(gh pr list --base main --head "$branch" --json number,headRefOid \
-    --jq ".[] | select(.headRefOid == \"$commit\") | .number")
 else
   git push -u origin "$branch"
+fi
+activate "$commit"
+
+echo
+echo "==> Landing the activated version bump on main"
+pr=""
+if [[ -n "$delivery" ]]; then
+  pr=$(gh pr list --base main --head "$branch" --json number,headRefOid \
+    --jq ".[] | select(.headRefOid == \"$commit\") | .number")
 fi
 if [[ -z "$pr" ]]; then
   gh pr create \
@@ -748,7 +733,7 @@ if [[ -z "$pr" ]]; then
 
 ${moved}
 
-Automated by \`scripts/update.sh\`: the versions were moved, \`nix flake check\` passed, the system built, and the result was activated before this commit was created."
+\`scripts/update.sh\` checked and built the update, pushed this commit, then activated it and ran the post-activation checks."
 fi
 # --delete-branch also checks the default branch out afterwards and pulls it,
 # so a run started from main ends on an up-to-date main with a clean tree.

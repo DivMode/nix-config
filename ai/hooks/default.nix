@@ -282,11 +282,9 @@ let
       ];
     }
     # The session goal (`/pursue`), Claude Code's /goal under this policy: the
-    # one Stop handler the contract admits. Inert unless a goal was armed for
-    # the stopping session; see goal/src/main.rs for every condition it blocks
-    # under. It also blocks, once per stop, a final message that offers work
-    # or asks the owner to choose, and one that proposes a change its turn
-    # never made (goal/src/policy.rs).
+    # one Stop handler the contract admits. With or without a goal it checks
+    # for unpushed commits, offers of work and changes proposed but never
+    # made (goal/src/policy.rs). Git reads local refs only.
     {
       name = "session-goal";
       client = "claude";
@@ -295,6 +293,8 @@ let
       kind = "continue";
       timeout = 5;
       argv = [
+        (lib.getExe' pkgs.coreutils "env")
+        "PATH=${lib.makeBinPath [ pkgs.git ]}"
         (lib.getExe goal)
         "hook"
       ];

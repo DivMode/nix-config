@@ -12,11 +12,49 @@
 //!   the work you investigate" had been added the day before (nix-config #413).
 //!
 //! Every doubt lets the session continue: a missing message, an unreadable
-//! transcript or an unexpected shape never blocks.
+//! transcript or an unexpected shape never triggers a message rule. The
+//! unpushed-commit rule needs only a working directory and local Git refs.
 
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::fs;
+use std::path::Path;
+use std::process::Command;
+
+/// A tracking branch is optional. Any origin branch containing HEAD counts,
+/// including when the session checked out a commit directly. Never fetch
+/// from a Stop hook, even in a partial clone.
+pub fn unpushed_line(cwd: &str) -> Option<String> {
+    let git = |args: &[&str]| {
+        let output = Command::new("git").current_dir(cwd).env("GIT_NO_LAZY_FETCH", "1").args(args).output().ok()?;
+        output.status.success().then(|| String::from_utf8_lossy(&output.stdout).trim_end().to_string())
+    };
+    if !git(&["remote"])?.lines().any(|name| name == "origin") {
+        return None;
+    }
+    let count = git(&["rev-list", "--count", "HEAD", "--not", "--remotes=origin"])?.parse::<u64>().ok()?;
+    if count == 0 {
+        return None;
+    }
+    let root = git(&["rev-parse", "--show-toplevel"])?;
+    let repo = Path::new(&root).file_name()?.to_str()?;
+    let branch = git(&["branch", "--show-current"])?;
+    let branch = if branch.is_empty() { "detached HEAD" } else { &branch };
+    let plural = if count == 1 { "" } else { "s" };
+    // Keep even escaped, non-ASCII names within the supervisor's pipe write.
+    for limit in [100, 40, 12] {
+        let reason = format!(
+            "{} ({}) has {count} unpushed commit{plural}. Push to a branch on origin (create one if needed, \
+             never directly to main) or explain why you cannot.",
+            crate::clip(repo, limit), crate::clip(branch, limit)
+        );
+        let line = json!({"decision": "block", "reason": reason}).to_string();
+        if crate::forwarded_len(&line) <= crate::MAX_OUTPUT {
+            return Some(line);
+        }
+    }
+    None
+}
 
 /// Tools that change something or hand work to another agent.
 const CHANGE_TOOLS: [&str; 16] = [

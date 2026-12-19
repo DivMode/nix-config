@@ -8,5 +8,6 @@ pkgs.rustPlatform.buildRustPackage {
   version = "0.1.0";
   src = ./goal;
   cargoLock.lockFile = ./goal/Cargo.lock;
+  nativeCheckInputs = [ pkgs.git ];
   meta.mainProgram = "claude-goal";
 }

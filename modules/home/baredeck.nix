@@ -26,6 +26,7 @@ let
     version = "0.1.0";
     src = ./baredeck-delivery;
     cargoLock.lockFile = ./baredeck-delivery/Cargo.lock;
+    nativeCheckInputs = [ pkgs.git ];
     meta.mainProgram = "baredeck-delivery";
   };
 

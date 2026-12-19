@@ -25,12 +25,16 @@ fi
 
 # Ordinary edits and branch switches do not take the rebuild lock. Check
 # after network operations and immediately before switching generations.
+deckFile=modules/home/baredeck.toml
 deliveryReady() {
   local changes remote
+  local excludes=(':(exclude)flake.lock' ":(exclude)$deckFile")
   remote=$(git ls-remote --exit-code origin refs/heads/main | cut -f1) || return 1
-  changes=$(git status --porcelain -- . ':(exclude)modules/home/baredeck.toml' ':(exclude)flake.lock') || return 1
+  changes=$(git status --porcelain --untracked-files=all -- . "${excludes[@]}") || return 1
   [[ "$remote" == "$BAREDECK_BASE" && "$(git rev-parse main)" == "$remote" ]] &&
-    git diff --quiet main HEAD -- . ':(exclude)flake.lock' &&
-    git diff --quiet --cached &&
+    [[ -f "$deckFile" && ! -L "$deckFile" ]] &&
+    git diff --quiet main HEAD -- . "${excludes[@]}" &&
+    git diff --quiet --cached -- . ":(exclude)$deckFile" &&
+    { git diff --quiet --cached -- "$deckFile" || git diff --quiet -- "$deckFile"; } &&
     [[ -z "$changes" && "$(git branch --show-current)" == "$BAREDECK_BRANCH" ]]
 }

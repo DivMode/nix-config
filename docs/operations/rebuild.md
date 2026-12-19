@@ -13,7 +13,10 @@ nix build --no-link --impure \
   .#darwinConfigurations.example-mac.system
 ```
 
-Review the change and build result before activation. Then run:
+Review the change and build result. Commit the intended files on a branch
+and push with `git push -u origin <branch>`. If activation would write to a
+provider's API, get independent review before activating. Run the rebuild
+from the clean checkout.
 
 ```sh
 ./scripts/rebuild.sh
@@ -26,15 +29,19 @@ why it works from an editor-hosted or automated shell that has no TTY. It also
 installs the repository's Git hooks before building.
 
 Rebuilds and `nixup` share a per-user lock covering pin changes, checks, build,
-activation and verification. Each generation records its Git revision with a `-dirty` suffix
-when the checkout has uncommitted changes or untracked, non-ignored files. The
-script warns and proceeds if the live generation has no recorded revision, and
-refuses to replace a live commit whose changes the checkout does not contain
-(merging it into HEAD would change something; a rebased copy counts as
-contained). A dirty live generation can be replaced from its original checkout
-if that checkout contains its base commit, or from any checkout that already
-contains its activated tree. Pass `--replace-live` for a deliberate
-rollback. The checkout must still contain `origin/main`.
+activation and verification. Rebuild refuses staged, unstaged or untracked
+changes, except ignored files such as `local.nix`. It fetches origin and
+requires a branch there to contain HEAD. A failed fetch stops the rebuild.
+The build and switch use the same immutable export of that commit, and the
+generation records its Git revision.
+
+The checkout must contain `origin/main` and the live commit's changes. A
+squash counts when GitHub associates the live commit with a PR merged into
+main, even after Git prunes the branch commit. Without GitHub, the live
+commit must be an ancestor or merge without changing the checkout. A
+missing live revision produces a warning. For a deliberate rollback,
+`--replace-live` skips only the live ancestry check. It still requires a
+clean checkout, a pushed commit and current main.
 
 Routine rebuilding never uses the `op` CLI, a service account or the desktop
 application. Activation checks that the Connect environment
@@ -156,9 +163,9 @@ Do not hand-assemble the underlying command. It is recorded here only so the
 script's final step is reviewable:
 
 ```sh
-sudo -A --preserve-env=NIX_CONFIG_LOCAL,SUDO_ASKPASS \
+sudo -A --preserve-env=NIX_CONFIG_LOCAL,NIX_CONFIG_REVISION,SUDO_ASKPASS \
   /run/current-system/sw/bin/darwin-rebuild switch --impure \
-  --flake "path:$PWD#example-mac"
+  --flake "path:${switchSource}#example-mac"
 ```
 
 Activation changes the running Mac; the subsequent backup updates only its
@@ -166,8 +173,9 @@ configured recovery document.
 
 ## After activating
 
-Activation succeeding is not the same as the change working. Home Manager
-reports what it ran, not whether the application agreed.
+Verify the observable behaviour in the application or its stored state.
+Then open the PR and merge after review and checks. If a fix is needed,
+commit and push it before rebuilding again.
 
 Two failure modes have already cost hours here, both in `modules/home/mouse.nix`:
 
@@ -198,14 +206,16 @@ next commit. A failed build blocks the queue until it succeeds.
    workflow. If that run updates the tap, a second run tests the resulting
    revision. The hourly GitHub schedule remains available.
 3. The agent passes the tested revision to the normal update command.
-   Under the rebuild lock it checks that only the tap pin moves. It builds
-   and activates an immutable export of main plus that pin. The recorded
-   tree is the same one Git exported. A private temporary copy of the host
-   settings stays outside the store. The job checks the checkout and host
-   settings again before activation and compares the settings again before
-   backup. It verifies the installed version and lands the lock change
-   through a pull request. An unstaged live layout edit stays in place.
-   Other pending changes or an unrelated branch defer deployment.
+   Under the rebuild lock it checks that only the tap pin moves in the lock.
+   It builds an immutable export of main with the pin and any layout saved
+   to `modules/home/baredeck.toml`. It commits and pushes both, then
+   activates only if the pushed source matches that export. A private
+   temporary copy of the host settings stays outside the store. The job
+   checks the checkout and host settings again before activation and
+   compares the settings again before backup. It verifies the installed
+   version and lands the update through a pull request. Other pending
+   changes fail delivery before it queues a build, with the blocking paths
+   in the log. An unrelated branch defers deployment.
    The agent creates `chore/baredeck-<tap revision>` before writing the
    lock. It can resume from the original lock, the exact tested lock or
    the signed pin commit on that branch, and reuse an open pull request.
@@ -259,16 +269,21 @@ the update. Holding it at a version is not possible from this repository —
 the app rewrites its Sparkle flags on every launch — which is why the earlier
 pin was removed (see the `chatgpt` comment in `modules/darwin/homebrew.nix`).
 
-The script prints which inputs actually moved, checks and builds, and activates
-only if the build succeeds. A failure leaves the Mac untouched with the lock
-change still in the working tree for inspection.
+The script prints which inputs moved, checks and builds, then commits and
+pushes the bump to a branch. It activates that commit and runs the
+post-activation checks before opening and merging a PR. A build failure or
+`--dry-run` leaves the diff in the working tree. An activation failure leaves
+the pushed branch available for inspection.
 
 The equivalent by hand, if you want the steps separately:
 
 ```sh
+git switch -c chore/update-inputs
 nix flake update            # or: nix flake update <input> [<input>…]
 nix flake check --impure
 nix build --no-link --impure .#darwinConfigurations.example-mac.system
+git commit -m "chore(flake): update inputs" -- flake.lock
+git push -u origin chore/update-inputs
 ./scripts/rebuild.sh
 ```
 

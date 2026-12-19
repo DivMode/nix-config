@@ -206,37 +206,20 @@ NIX_BIN=$(command -v nix || true)
 "$REPO_ROOT/scripts/install-hooks.sh"
 
 run_switch() {
-  local mode="${1:-routine}"
+  local flake="path:$1#example-mac"
   export NIX_CONFIG_LOCAL="$LOCAL_FILE"
   if [[ -x /run/current-system/sw/bin/darwin-rebuild ]]; then
-    if [[ "$mode" == bootstrap ]]; then
-      export NIX_CONFIG_SETUP_BOOTSTRAP=1
-      sudo -A --preserve-env=NIX_CONFIG_LOCAL,NIX_CONFIG_SETUP_BOOTSTRAP \
-        /run/current-system/sw/bin/darwin-rebuild switch --impure \
-        --flake "path:$REPO_ROOT#example-mac"
-      unset NIX_CONFIG_SETUP_BOOTSTRAP
-    else
-      sudo -A --preserve-env=NIX_CONFIG_LOCAL \
-        /run/current-system/sw/bin/darwin-rebuild switch --impure \
-        --flake "path:$REPO_ROOT#example-mac"
-    fi
+    sudo -A --preserve-env=NIX_CONFIG_LOCAL,NIX_CONFIG_REVISION,NIX_CONFIG_SETUP_BOOTSTRAP \
+      /run/current-system/sw/bin/darwin-rebuild switch --impure --flake "$flake"
   else
-    if [[ "$mode" == bootstrap ]]; then
-      sudo env \
-        NIX_CONFIG_LOCAL="$NIX_CONFIG_LOCAL" \
-        NIX_CONFIG_SETUP_BOOTSTRAP=1 \
-        NIX_CONFIG="extra-experimental-features = nix-command flakes" \
-        /nix/var/nix/profiles/default/bin/nix \
-        run nix-darwin/nix-darwin-26.05#darwin-rebuild -- \
-        switch --impure --flake "path:$REPO_ROOT#example-mac"
-    else
-      sudo env \
-        NIX_CONFIG_LOCAL="$NIX_CONFIG_LOCAL" \
-        NIX_CONFIG="extra-experimental-features = nix-command flakes" \
-        /nix/var/nix/profiles/default/bin/nix \
-        run nix-darwin/nix-darwin-26.05#darwin-rebuild -- \
-        switch --impure --flake "path:$REPO_ROOT#example-mac"
-    fi
+    sudo env \
+      NIX_CONFIG_LOCAL="$NIX_CONFIG_LOCAL" \
+      NIX_CONFIG_REVISION="$NIX_CONFIG_REVISION" \
+      NIX_CONFIG_SETUP_BOOTSTRAP=1 \
+      NIX_CONFIG="extra-experimental-features = nix-command flakes" \
+      /nix/var/nix/profiles/default/bin/nix \
+      run nix-darwin/nix-darwin-26.05#darwin-rebuild -- \
+      switch --impure --flake "$flake"
   fi
 }
 
@@ -368,10 +351,17 @@ stage "Install the declared system" 8
 # Install-only first generation: applications and tools, credential checks deferred.
 cd "$REPO_ROOT"
 export NIX_CONFIG_SETUP_BOOTSTRAP=1
-run_nix flake check --impure
-run_nix build --no-link --impure .#darwinConfigurations.example-mac.system
-run_switch bootstrap
-unset NIX_CONFIG_SETUP_BOOTSTRAP
+NIX_CONFIG_REVISION=$("$REPO_ROOT/scripts/require-pushed.sh" "$REPO_ROOT")
+export NIX_CONFIG_REVISION
+# macOS ships plutil. jq is installed by this first generation.
+source_path=$(run_nix flake prefetch --json "git+file://$REPO_ROOT?rev=$NIX_CONFIG_REVISION" |
+  /usr/bin/plutil -extract storePath raw -o - -)
+run_nix flake check --impure "path:$source_path"
+run_nix build --no-link --impure "path:$source_path#darwinConfigurations.example-mac.system"
+checked_revision=$("$source_path/scripts/require-pushed.sh" "$REPO_ROOT")
+[[ "$checked_revision" == "$NIX_CONFIG_REVISION" ]] || { warn "Checkout changed during build. Rerun setup."; exit 1; }
+run_switch "$source_path"
+unset NIX_CONFIG_SETUP_BOOTSTRAP NIX_CONFIG_REVISION
 
 stage "Bootstrap runtime credentials" 1
 PROFILE_BIN="/etc/profiles/per-user/$MAC_USER/bin"

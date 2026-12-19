@@ -378,20 +378,23 @@ fn hook() -> Option<String> {
     policy_line(&event).or_else(|| goal_line(&event))
 }
 
-/// A block for a final message that asks the owner, or proposes a change the
-/// turn never made. At most once per stop: never while a Stop block is
-/// already being answered.
+/// At most once per stop, never while a Stop block is already being answered.
 fn policy_line(event: &Value) -> Option<String> {
     if event.get("stop_hook_active").and_then(Value::as_bool) != Some(false) {
         return None;
     }
-    let message = event.get("last_assistant_message")?.as_str()?;
+    let message = event.get("last_assistant_message").and_then(Value::as_str).unwrap_or_default();
     // Work still running will wake the session; its report is not a stop.
     let pending = |key: &str| event.get(key).and_then(Value::as_array).is_some_and(|a| !a.is_empty());
     let waiting = pending("background_tasks") || pending("session_crons");
+    let transcript = event.get("transcript_path").and_then(Value::as_str);
     let reason = if policy::asks_owner(message) {
         policy::ASKS_REASON
-    } else if !waiting && policy::recommends_without_acting(message, event.get("transcript_path")?.as_str()?) {
+    } else if waiting {
+        return None;
+    } else if let Some(line) = event.get("cwd").and_then(Value::as_str).and_then(|cwd| policy::unpushed_line(cwd, transcript)) {
+        return Some(line);
+    } else if policy::recommends_without_acting(message, transcript?) {
         policy::RECOMMENDS_REASON
     } else {
         return None;

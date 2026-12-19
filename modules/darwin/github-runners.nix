@@ -228,6 +228,9 @@ lib.mkIf (cfg != null) {
       log = "${config.home.homeDirectory}/Library/Logs/${agentName}.log";
     in
     {
+      # An agent, not a daemon: it needs the owner's gh login from the login
+      # keychain, and a daemon would start no sooner after a restart
+      # (../home/ci-runner-vm.nix, beside its runnerConfig).
       launchd.agents.${agentName} = {
         enable = true;
         config = {

@@ -1,4 +1,4 @@
-//! One reconciliation per launchd invocation. The remote tag, the release
+//! One reconciliation per invocation, one per GitHub event. The remote tag, the release
 //! workflow and the tested tap revision are the receipts, even across sleep.
 use std::{
     env,
@@ -261,37 +261,41 @@ fn outside_delivery(nix: &Path, target: &str) -> Result<String> {
     )
 }
 
-// GitHub can finish a squash merge before gh receives the response. Only
-// finish that exact local fast-forward, never pull unrelated configuration.
-fn finish_merge(nix: &Path, branch: &str, remote: &str, rev: &str) -> Result<()> {
-    let commit = api(
-        &format!("repos/DivMode/nix-config/pulls?base=main&state=closed&head=DivMode:chore/baredeck-{rev}"),
-        &format!(".[] | select(.merged_at != null and .merge_commit_sha == \"{remote}\") | .head.sha"),
-    )?;
-    sha(&commit)?;
-    let tree = api(
-        &format!("repos/DivMode/nix-config/commits/{commit}"),
-        ".commit.tree.sha",
-    )?;
+// Activation refuses a checkout behind GitHub's main
+// (scripts/require-current-main.sh), and other pull requests land on main all
+// the time, so bring main up to GitHub's before installing. Until 2026-12-19
+// delivery accepted only main's own squash merge here and failed every run
+// once anything else had merged (1,127 failures in its log, Dec 12-19).
+// GitHub can finish a squash merge before gh receives the response, leaving
+// the checkout on the merged delivery branch: return to main from there.
+// Only ever a fast-forward; local commits that GitHub's main lacks fail.
+fn follow_main(nix: &Path, branch: &str, remote: &str) -> Result<String> {
     git(nix, &["fetch", "--quiet", "--no-tags", "origin", "main"])?;
-    if git(nix, &["rev-parse", &format!("{remote}^{{tree}}")])? != tree
-        || (branch != "main" && git(nix, &["rev-parse", "HEAD"])? != commit)
-    {
-        return Err("checkout or merged tree differs from the delivery PR".into());
-    }
-    let other = outside_delivery(nix, remote)?;
-    if !other.is_empty() {
-        return Err(format!("unexpected files in merged delivery:\n{other}"));
-    }
-    git(nix, &["diff", "--quiet", "HEAD", "--", "flake.lock"])?;
-    if git(nix, &["branch", "--show-current"])? != branch {
-        return Err("checkout changed during recovery".into());
+    if git(nix, &["rev-parse", "origin/main"])? != remote {
+        return Err("GitHub main moved during delivery".into());
     }
     if branch != "main" {
+        let head = git(nix, &["rev-parse", "HEAD"])?;
+        let merged = api(
+            &format!("repos/DivMode/nix-config/pulls?base=main&state=closed&head=DivMode:{branch}"),
+            &format!(
+                ".[] | select(.merged_at != null and .head.sha == \"{head}\") | .merge_commit_sha"
+            ),
+        )?;
+        if merged.is_empty() {
+            // An unmerged delivery branch resumes in scripts/update.sh.
+            return Ok(branch.to_owned());
+        }
+        let merged = sha(&merged)?;
+        if git(nix, &["merge-base", "--is-ancestor", merged, remote]).is_err() {
+            return Err(format!(
+                "{branch} merged as {merged}, which GitHub main lacks"
+            ));
+        }
         git(nix, &["switch", "main"])?;
     }
     git(nix, &["merge", "--ff-only", remote])?;
-    Ok(())
+    Ok("main".into())
 }
 
 fn delivery_checkout(nix: &Path, branch: &str, rev: &str) -> Result<()> {
@@ -368,23 +372,19 @@ fn deliver(nix: &Path, app: &Path, mode: &str) -> Result<()> {
         eprintln!("Holding {tag}: release {result}");
         return Ok(());
     }
-    if branch != "main" && !branch.starts_with("chore/baredeck-") {
-        eprintln!("Waiting for nix-config main");
-        return Ok(());
-    }
     let Some(rev) = tested_tap(published, tag, apply)? else {
         return Ok(());
     };
-    // The cask can already be installed when the pin PR has yet to land
-    // or the checkout has yet to fast-forward to the squash commit.
+    // Delivered means installed here and pinned on GitHub's main. The local
+    // checkout's main says nothing about it: other pull requests move
+    // GitHub's main ahead of it.
     let remote = api("repos/DivMode/nix-config/commits/main", ".sha")?;
     sha(&remote)?;
     let pinned = api(
         &format!("repos/DivMode/nix-config/contents/flake.lock?ref={remote}"),
         ".content | @base64d | fromjson | .nodes[\"homebrew-divmode-tap\"].locked.rev",
     )? == rev;
-    let current_main = git(nix, &["rev-parse", "main"])? == remote;
-    if installed && pinned && current_main && branch == "main" {
+    if installed && pinned {
         if let Some(commit) = next {
             return release(app, &commit, number, apply);
         }
@@ -394,7 +394,13 @@ fn deliver(nix: &Path, app: &Path, mode: &str) -> Result<()> {
     if mode == "--check" {
         return Ok(());
     }
+    if branch != "main" && !branch.starts_with("chore/baredeck-") {
+        return Err(format!(
+            "the nix-config checkout is on {branch}; switch it to main to deliver {tag}"
+        ));
+    }
     // Fail before queuing and repeat after admission. Never run edited scripts.
+    let branch = follow_main(nix, &branch, &remote)?;
     delivery_checkout(nix, &branch, &rev)?;
     if apply {
         // Admission can take minutes. Queue this immutable store program,
@@ -412,16 +418,11 @@ fn deliver(nix: &Path, app: &Path, mode: &str) -> Result<()> {
             .then_some(())
             .ok_or_else(|| format!("installation failed ({status})"));
     }
-    if !current_main {
-        if !pinned || !installed {
-            return Err("waiting for current nix-config main".into());
-        }
-        return finish_merge(nix, &branch, &remote, &rev);
-    }
-    if git(nix, &["branch", "--show-current"])? != branch
-        || git(nix, &["rev-parse", "main"])? != remote
-    {
+    if git(nix, &["branch", "--show-current"])? != branch {
         return Err("checkout changed before installation".into());
+    }
+    if git(nix, &["rev-parse", "main"])? != remote {
+        return Err(format!("{branch} is not based on GitHub's main"));
     }
     let status = Command::new(nix.join("scripts/update.sh"))
         .current_dir(nix)
@@ -507,6 +508,58 @@ mod tests {
         assert!(delivery_checkout(&dir, retry, "abc")
             .unwrap_err()
             .contains("update.sh"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    // The wedge of Dec 12-19: any other merge left main behind GitHub's.
+    #[test]
+    fn main_behind_github_fast_forwards_and_keeps_a_saved_layout() {
+        let dir = env::temp_dir().join(format!("baredeck-follow-{}", std::process::id()));
+        let (origin, nix, other) = (dir.join("origin"), dir.join("nix"), dir.join("other"));
+        fs::create_dir_all(&dir).unwrap();
+        let run = |root: &Path, args: &[&str]| git(root, args).unwrap();
+        let commit = |root: &Path, file: &str, text: &str| {
+            fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
+            fs::write(root.join(file), text).unwrap();
+            run(root, &["add", file]);
+            run(
+                root,
+                &[
+                    "-c",
+                    "user.name=Fixture",
+                    "-c",
+                    "user.email=test@example.invalid",
+                    "-c",
+                    "commit.gpgsign=false",
+                    "commit",
+                    "-m",
+                    file,
+                ],
+            );
+        };
+        run(&dir, &["init", "--bare", "-b", "main", "origin"]);
+        let url = origin.to_str().unwrap();
+        fs::create_dir(&nix).unwrap();
+        run(&nix, &["init", "--quiet", "-b", "main"]);
+        run(&nix, &["remote", "add", "origin", url]);
+        commit(&nix, "modules/home/baredeck.toml", "deck");
+        run(&nix, &["push", "--quiet", "origin", "main"]);
+        run(&dir, &["clone", "--quiet", url, "other"]);
+        commit(&other, "unrelated.nix", "merged elsewhere");
+        run(&other, &["push", "--quiet", "origin", "main"]);
+        let remote = run(&other, &["rev-parse", "HEAD"]);
+        fs::write(nix.join("modules/home/baredeck.toml"), "saved").unwrap();
+
+        assert_eq!(follow_main(&nix, "main", &remote).as_deref(), Ok("main"));
+        assert_eq!(run(&nix, &["rev-parse", "main"]), remote);
+        let deck = fs::read_to_string(nix.join("modules/home/baredeck.toml")).unwrap();
+        assert_eq!(deck, "saved");
+        // A local commit GitHub's main lacks is never merged over.
+        commit(&nix, "local.nix", "unpushed");
+        commit(&other, "later.nix", "merged later");
+        run(&other, &["push", "--quiet", "origin", "main"]);
+        let remote = run(&other, &["rev-parse", "HEAD"]);
+        assert!(follow_main(&nix, "main", &remote).is_err());
         fs::remove_dir_all(dir).unwrap();
     }
 

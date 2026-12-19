@@ -84,436 +84,281 @@ fn blocked_with(output: &str, words: &str) -> bool {
     value["decision"] == "block" && value["reason"].as_str().unwrap().contains(words)
 }
 
-/// A local repository with a single base commit.
-fn fixture(dir: &Path, branch: &str) -> impl Fn(&[&str]) -> String {
-    fs::create_dir_all(dir).unwrap();
-    let git = fixture_in(dir);
-    git(&["init", "-b", branch]);
-    fs::write(dir.join("README"), "base\n").unwrap();
-    git(&["add", "README"]);
-    git(&["commit", "-m", "base"]);
+/// A disposable repository and its only remote. Keep fixture operations
+/// independent of the machine's identity and global Git settings.
+fn git_in(dir: &Path) -> Command {
+    let mut git = Command::new("git");
+    git.current_dir(dir).env("HOME", dir.parent().unwrap()).env("XDG_CONFIG_HOME", dir.parent().unwrap()).args([
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=test@example.invalid",
+    ]);
     git
 }
 
-/// Git in an existing directory, with a fixed identity.
-fn fixture_in(dir: &Path) -> impl Fn(&[&str]) -> String {
-    let root = dir.to_path_buf();
-    move |args: &[&str]| {
-        let result = Command::new("git")
-            .current_dir(&root)
-            .args(["-c", "user.name=Fixture", "-c", "user.email=test@example.invalid"])
-            .args(args)
-            .output()
-            .unwrap();
+fn fixture(dir: &Path) -> impl Fn(&[&str]) -> String + '_ {
+    fs::create_dir_all(dir).unwrap();
+    let git = move |args: &[&str]| {
+        let result = git_in(dir).args(args).output().unwrap();
         assert!(result.status.success(), "{args:?}: {}", String::from_utf8_lossy(&result.stderr));
-        String::from_utf8(result.stdout).unwrap()
-    }
+        String::from_utf8(result.stdout).unwrap().trim_end().to_owned()
+    };
+    git(&["init", "-b", "main"]);
+    fs::write(dir.join("README"), "base\n").unwrap();
+    git(&["add", "README"]);
+    git(&["commit", "-m", "base"]);
+    let remote = dir.parent().unwrap().join("remote.git");
+    git(&["init", "--bare", remote.to_str().unwrap()]);
+    git(&["remote", "add", "origin", remote.to_str().unwrap()]);
+    git(&["push", "origin", "main"]);
+    git
 }
 
-/// A file the owner or another session left dirty an hour before this
-/// session began.
-fn aged(path: &Path) {
-    fs::write(path, "someone else's\n").unwrap();
-    let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
-    fs::File::options().write(true).open(path).unwrap().set_modified(hour_ago).unwrap();
-}
-
-fn pre_tool(state: &PathBuf, cwd: &Path, client: &str, input: Value) {
-    let event = json!({"hook_event_name": "PreToolUse", "session_id": "policy-test",
-                       "cwd": cwd, "tool_name": "Bash", "tool_input": input});
-    let args: &[&str] = if client == "codex" { &["hook", "codex"] } else { &["hook"] };
-    assert_eq!(run(args, &event, state), "");
-}
-
-fn shell_result(output: &str, failed: bool) -> Value {
-    let mut done = result();
-    done["message"]["content"][0]["content"] = json!(output);
-    done["message"]["content"][0]["is_error"] = json!(failed);
-    done
-}
-
-fn stop_in(state: &PathBuf, cwd: &Path, client: &str, active: bool, message: &str) -> String {
+fn stop_in(state: &PathBuf, cwd: &Path, client: &str) -> String {
     let event = json!({"hook_event_name": "Stop", "session_id": "policy-test", "cwd": cwd,
-                       "stop_hook_active": active, "last_assistant_message": message,
-                       "transcript_path": state.join("transcript.jsonl")});
+                       "transcript_path": state.join("transcript.jsonl"), "last_assistant_message": "Done."});
     run(if client == "codex" { &["hook", "codex"] } else { &["hook"] }, &event, state)
 }
 
-/// #444 blocked once, so a session could simply stop again; and it blocked a
-/// reviewer for the commits of the session whose checkout it shared.
 #[test]
-fn unpushed_commits_block_every_stop_when_the_session_made_them() {
+fn delegated_push_requires_a_literal_non_default_destination() {
     let state = scratch();
     let repo = state.join("widget");
-    let git = fixture(&repo, "topic");
-    let stop_here = |active, message| stop_in(&state, &repo, "claude", active, message);
-    fs::write(repo.join("README"), "local\n").unwrap();
-    let commit = git(&["commit", "-am", "local"]);
-    transcript(&state, &[owner("Fix it."), tool("Bash", json!({"command": "git commit -m local"})), shell_result(&commit, false)]);
-    assert!(blocked_with(&stop_here(false, "Done."), "1 unpushed commit"), "no remote contains the commit");
-    git(&["remote", "add", "origin", "missing"]);
-    git(&["update-ref", "refs/remotes/origin/main", "HEAD~1"]);
-    let output = stop_here(false, "Done.");
-    for detail in [
-        "widget", "topic", "1 unpushed commit", "could not reach the remote", "never directly to main", "stays blocked",
+    let git = fixture(&repo);
+    git(&["update-ref", "refs/remotes/origin/stable", "HEAD"]);
+    git(&["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/stable"]);
+    git(&["remote", "add", "upstream", "../remote.git"]);
+    git(&["update-ref", "refs/remotes/upstream/trunk", "HEAD"]);
+    git(&["symbolic-ref", "refs/remotes/upstream/HEAD", "refs/remotes/upstream/trunk"]);
+    git(&["remote", "add", "unknown", "../remote.git"]);
+    let guard = option_env!("CODEX_GUARD")
+        .unwrap_or(concat!(env!("CARGO_MANIFEST_DIR"), "/../../codex-orchestrator/codex-guard.sh"));
+    for (command, denied) in [
+        ("git push -u origin \"$branch\"", true),
+        ("git push origin $(git branch --show-current)", true),
+        ("git push origin `branch`", true),
+        ("git push origin topic:refs/heads/*", true),
+        ("git push origin {stable,topic}", true),
+        ("git push origin HEAD:refs/heads/${branch}", true),
+        ("git push origin stable", true),
+        ("git -C widget push origin HEAD:refs/heads/stable", true),
+        ("git push -u origin topic", false),
+        ("git push -u origin HEAD:agent/fix", false),
+        ("git push upstream HEAD:refs/heads/trunk", true),
+        ("git push --repo=upstream trunk", true),
+        ("git push --repo upstream trunk", true),
+        ("git push \"$remote\" topic", true),
+        ("git push --repo=$remote topic", true),
+        ("git push unknown topic", true),
+        ("git push missing topic", true),
+        ("git push upstream stable", false),
+        ("git push origin main", true),
+        ("git push upstream master", true),
     ] {
-        assert!(blocked_with(&output, detail), "{output}");
-    }
-    assert!(blocked_with(&stop_here(true, "Done."), "1 unpushed commit"), "stopping again must not escape");
-    assert!(blocked_with(&stop_here(true, "Blocked: the remote refuses the key."), "1 unpushed commit"), "no escape line");
-    transcript(&state, &[owner("Review the diff and report findings.")]);
-    assert_eq!(stop_here(false, "Done."), "", "another session's commit in a shared checkout");
-    transcript(&state, &[owner("Independent read-only review."), tool("Bash", json!({"command": "git commit -m x"})), shell_result(&commit, false)]);
-    assert!(blocked_with(&stop_here(false, "Done."), "1 unpushed commit"), "a read-only label does not excuse a commit");
-    transcript(&state, &[owner("Fix it."), tool("Bash", json!({"command": "git -C . commit -m local"})), shell_result(&commit, false)]);
-    git(&["switch", "--detach"]);
-    assert!(blocked_with(&stop_here(false, "Done."), "1 unpushed commit"));
-    git(&["update-ref", "refs/remotes/origin/other", "HEAD"]);
-    assert_eq!(stop_here(false, "Done."), "", "already on another origin branch");
-}
-
-/// A squash merge leaves the original commits only under refs/pull after
-/// the source branch is deleted and the remote-tracking branch is pruned.
-#[test]
-fn pr_head_covers_the_pruned_branch_but_not_a_later_local_commit() {
-    let state = scratch();
-    let repo = state.join("widget");
-    let git = fixture(&repo, "main");
-    let bare = state.join("remote.git");
-    git(&["init", "--bare", bare.to_str().unwrap()]);
-    let remote = fixture_in(&bare);
-    git(&["remote", "add", "origin", bare.to_str().unwrap()]);
-    git(&["push", "origin", "main"]);
-    git(&["switch", "-c", "topic"]);
-    fs::write(repo.join("README"), "first\n").unwrap();
-    let first = git(&["commit", "-am", "first"]);
-    fs::write(repo.join("README"), "second\n").unwrap();
-    let second = git(&["commit", "-am", "second"]);
-    git(&["push", "origin", "topic"]);
-    remote(&["update-ref", "refs/pull/1/head", "refs/heads/topic"]);
-    // An unrelated PR that was never fetched must not invalidate this one.
-    let other = remote(&["commit-tree", "refs/heads/main^{tree}", "-m", "remote only"]);
-    remote(&["update-ref", "refs/pull/2/head", other.trim()]);
-    remote(&["update-ref", "-d", "refs/heads/topic"]);
-    git(&["fetch", "--prune", "origin"]);
-    assert_eq!(git(&["for-each-ref", "--contains", "HEAD~1", "refs/remotes"]), "");
-
-    let stop = || stop_in(&state, &repo, "claude", false, "Done.");
-    transcript(&state, &[
-        tool("Bash", json!({"command": "git commit -am first && git commit -am second"})),
-        shell_result(&format!("{first}{second}"), false),
-    ]);
-    assert_eq!(stop(), "", "both the PR head and its ancestor were published");
-
-    transcript(&state, &[tool("Bash", json!({"command": "git switch -c topic"})), result()]);
-    assert_eq!(stop(), "", "the session-created branch was published too");
-    fs::write(repo.join("README"), "never pushed\n").unwrap();
-    git(&["commit", "-am", "local"]);
-    assert!(blocked_with(&stop(), "1 unpushed commit"), "the PR cannot cover a later commit");
-}
-
-/// Matching file contents on main cannot show that a particular commit was
-/// pushed. A failed compound command can print the SHA before it fails.
-#[test]
-fn failed_push_then_switch_still_checks_the_exact_commit() {
-    let state = scratch();
-    let repo = state.join("widget");
-    let git = fixture(&repo, "main");
-    git(&["remote", "add", "origin", "missing"]);
-    git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
-    git(&["switch", "-c", "topic"]);
-    fs::write(repo.join("README"), "changed\n").unwrap();
-    let commit = git(&["commit", "-am", "change"]);
-    git(&["switch", "main"]);
-    transcript(&state, &[
-        tool("Bash", json!({"command": "cd widget && env -C . git commit -am change && git push"})),
-        shell_result(&format!("{commit}\nfatal: push failed"), true),
-        tool_id("Bash", "back", json!({"command": "git -C widget switch main"})),
-    ]);
-    let stop = || stop_in(&state, &state, "claude", true, "Done.");
-    assert!(blocked_with(&stop(), "1 unpushed commit"));
-    fs::write(repo.join("README"), "changed\n").unwrap();
-    git(&["commit", "-am", "independent change"]);
-    git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
-    assert!(blocked_with(&stop(), "1 unpushed commit"));
-    git(&["remote", "add", "backup", "missing"]);
-    git(&["update-ref", "refs/remotes/backup/published", "topic"]);
-    assert_eq!(stop(), "", "another remote contains it");
-}
-
-#[test]
-fn codex_uses_commit_output_even_when_head_has_moved() {
-    let state = scratch();
-    let repo = state.join("widget");
-    let git = fixture(&repo, "main");
-    git(&["remote", "add", "origin", "missing"]);
-    git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
-    git(&["switch", "-c", "topic"]);
-    fs::write(repo.join("README"), "mine\n").unwrap();
-    let output = git(&["commit", "-am", "change"]);
-    git(&["switch", "main"]);
-    let command = |cmd: &str| codex_item(json!({"type": "CommandExecution", "status": "failed",
-        "command": cmd, "cwd": repo, "aggregated_output": output}));
-    transcript(&state, &[command("git commit -am change && git push")]);
-    assert!(blocked_with(&stop_in(&state, &state, "codex", true, "Done."), "1 unpushed commit"));
-    transcript(&state, &[command("cat log")]);
-    assert_eq!(stop_in(&state, &state, "codex", true, "Done."), "", "quoted output");
-}
-
-#[test]
-fn earlier_edit_does_not_claim_another_sessions_commit() {
-    let state = scratch();
-    let repo = state.join("widget");
-    let git = fixture(&repo, "main");
-    git(&["remote", "add", "origin", "missing"]);
-    git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
-    fs::write(repo.join("README"), "theirs\n").unwrap();
-    git(&["commit", "-am", "theirs"]);
-    transcript(&state, &[tool("Edit", json!({"file_path": repo.join("README")})), result()]);
-    assert_eq!(stop_in(&state, &repo, "claude", false, "Done."), "");
-}
-
-#[test]
-fn a_created_branch_stays_in_scope_after_switching_back() {
-    let state = scratch();
-    let repo = state.join("widget");
-    let git = fixture(&repo, "main");
-    git(&["remote", "add", "origin", "missing"]);
-    git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
-    git(&["switch", "-c", "topic"]);
-    fs::write(repo.join("README"), "new\n").unwrap();
-    git(&["commit", "-qam", "quiet"]);
-    git(&["switch", "main"]);
-    for command in ["git switch -c topic", "git checkout -b topic"] {
-        transcript(&state, &[codex_item(json!({"type": "CommandExecution", "status": "completed",
-            "command": command, "cwd": repo, "aggregated_output": ""}))]);
-        assert!(blocked_with(&stop_in(&state, &state, "codex", true, "Done."), "1 unpushed commit"));
-    }
-    git(&["update-ref", "refs/remotes/origin/topic", "topic"]);
-    assert_eq!(stop_in(&state, &state, "codex", true, "Done."), "");
-}
-
-/// Dirty worktrees were 258 of the audit's items and #444 never looked at
-/// them; a file another session or the owner left there is not this one's.
-#[test]
-fn uncommitted_files_from_this_session_block_and_older_ones_do_not() {
-    let state = scratch();
-    let repo = state.join("widget");
-    let git = fixture(&repo, "topic");
-    git(&["remote", "add", "origin", "missing"]);
-    git(&["update-ref", "refs/remotes/origin/topic", "HEAD"]);
-    aged(&repo.join("theirs.txt"));
-    let wrote = |name: &str| tool("Write", json!({"file_path": repo.join(name), "content": "x"}));
-    transcript(&state, &[owner("Fix it."), wrote("ignored.txt"), result()]);
-    assert_eq!(stop_in(&state, &repo, "claude", false, "Done."), "", "only another session's file is dirty");
-    fs::write(repo.join("mine.txt"), "mine\n").unwrap();
-    fs::write(repo.join("README"), "edited\n").unwrap();
-    transcript(&state, &[owner("Fix it."), wrote("mine.txt"), result(), tool("Edit", json!({"file_path": repo.join("README")})), result()]);
-    let output = stop_in(&state, &repo, "claude", false, "Done.");
-    assert!(blocked_with(&output, "widget (topic): 2 uncommitted files"), "{output}");
-    git(&["add", "mine.txt", "README"]);
-    git(&["commit", "-m", "mine"]);
-    git(&["update-ref", "refs/remotes/origin/topic", "HEAD"]);
-    assert_eq!(stop_in(&state, &repo, "claude", false, "Done."), "", "committed and pushed");
-}
-
-/// Claude `Agent` worktrees under `<repo>/.claude/worktrees/` held about 100
-/// dirty items in one repository: the parent only ever checked its own cwd.
-#[test]
-fn a_sub_agent_worktree_the_session_created_must_be_pushed() {
-    let state = scratch();
-    let repo = state.join("widget");
-    let git = fixture(&repo, "main");
-    git(&["remote", "add", "origin", "missing"]);
-    git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
-    let agent = repo.join(".claude/worktrees/agent-a1");
-    let other = repo.join(".claude/worktrees/agent-b2");
-    git(&["worktree", "add", "-b", "worktree-agent-a1", agent.to_str().unwrap()]);
-    git(&["worktree", "add", "-b", "worktree-agent-b2", other.to_str().unwrap()]);
-    fs::write(agent.join("new.txt"), "agent work\n").unwrap();
-    fs::write(other.join("new.txt"), "another session's agent\n").unwrap();
-    let finished = json!({"type": "user", "toolUseResult": {"status": "completed", "worktreePath": agent,
-                          "worktreeBranch": "worktree-agent-a1"},
-                          "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_1", "content": "done"}]}});
-    // agent-c3 ran in the background: only its completion notification names
-    // its worktree. agent-b2 is another session's, quoted in a tool's output.
-    let background = repo.join(".claude/worktrees/agent-c3");
-    git(&["worktree", "add", "-b", "worktree-agent-c3", background.to_str().unwrap()]);
-    fs::write(background.join("new.txt"), "background agent work\n").unwrap();
-    let notified = json!({"type": "queue-operation", "operation": "enqueue", "timestamp": "2026-12-19T10:00:00.000Z",
-                          "content": format!("<task-notification>\n<tool-use-id>toolu_2</tool-use-id>\n<worktree><worktreePath>{}</worktreePath>\
-                                              <worktreeBranch>worktree-agent-c3</worktreeBranch></worktree>\n</task-notification>", background.display())});
-    let quoted = json!({"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_3",
-                        "content": format!("<task-notification><worktreePath>{}</worktreePath></task-notification>", other.display())}]}});
-    transcript(&state, &[owner("Fix it."), tool("Agent", json!({"isolation": "worktree"})), finished, notified, quoted]);
-    let output = stop_in(&state, &repo, "claude", false, "Done.");
-    assert!(blocked_with(&output, "worktree you created agent-a1 (worktree-agent-a1): 1 uncommitted file;"), "{output}");
-    assert!(blocked_with(&output, "worktree you created agent-c3 (worktree-agent-c3): 1 uncommitted file."), "{output}");
-    assert!(!output.contains("agent-b2"), "{output}");
-}
-
-#[test]
-fn shell_edits_compare_to_first_contact_even_on_initially_dirty_paths() {
-    let state = scratch();
-    let repo = state.join("widget");
-    let git = fixture(&repo, "main");
-    git(&["remote", "add", "origin", "missing"]);
-    git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
-    fs::write(repo.join("README"), "old\n").unwrap();
-    fs::write(repo.join("unchanged"), "theirs\n").unwrap();
-    let input = json!({"command": "git -C widget status && cd widget && sed -i '' s/old/new/ README"});
-    pre_tool(&state, &state, "claude", input.clone());
-    fs::write(repo.join("README"), "new\n").unwrap();
-    pre_tool(&state, &repo, "claude", json!({"command": "git status"}));
-    transcript(&state, &[tool("Bash", input), result()]);
-    let stop = || stop_in(&state, &state, "claude", true, "Done.");
-    assert!(blocked_with(&stop(), "widget (main): 1 uncommitted file."));
-    fs::write(repo.join("README"), "old\n").unwrap();
-    assert_eq!(stop(), "", "identical content despite rewritten timestamps");
-    // A staged edit can leave the working copy identical to first contact.
-    fs::write(repo.join("README"), "index only\n").unwrap();
-    git(&["add", "README"]);
-    fs::write(repo.join("README"), "old\n").unwrap();
-    assert!(blocked_with(&stop(), "1 uncommitted file"), "the staged blob changed");
-    git(&["rm", "-f", "README"]);
-    assert!(blocked_with(&stop(), "1 uncommitted file"), "a staged deletion");
-}
-
-#[test]
-fn formatter_in_a_codex_workdir_outside_the_session_cwd() {
-    let state = scratch();
-    let repo = state.join("widget");
-    let git = fixture(&repo, "main");
-    git(&["remote", "add", "origin", "missing"]);
-    git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
-    pre_tool(&state, &state, "codex", json!({"command": "nix fmt", "workdir": repo}));
-    fs::write(repo.join("README"), "formatted\n").unwrap();
-    transcript(&state, &[]);
-    assert!(blocked_with(&stop_in(&state, &state, "codex", false, "Done."), "1 uncommitted file"),
-            "the formatter has changed the file but has not returned yet");
-    transcript(&state, &[codex_item(json!({"type": "CommandExecution", "status": "completed",
-        "cwd": format!("file://{}", repo.display()), "command": ["/bin/zsh", "-lc", "nix fmt"]}))]);
-    assert!(blocked_with(&stop_in(&state, &state, "codex", false, "Done."), "widget (main): 1 uncommitted file"));
-}
-
-#[test]
-fn created_worktree_branch_is_checked_even_after_removing_the_worktree() {
-    let state = scratch();
-    let repo = state.join("widget");
-    let git = fixture(&repo, "main");
-    git(&["remote", "add", "origin", "missing"]);
-    git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
-    let worktree = state.join("widget-fix");
-    git(&["worktree", "add", "-b", "fix", worktree.to_str().unwrap()]);
-    fs::write(worktree.join("README"), "fixed\n").unwrap();
-    fixture_in(&worktree)(&["commit", "-am", "fix"]);
-    let add = tool("Bash", json!({"command": "git worktree add -b fix ../widget-fix"}));
-    let stop = || stop_in(&state, &repo, "claude", false, "Done.");
-    // A failed attempt to create an existing checkout does not own it.
-    let failed = Command::new("git").current_dir(&repo)
-        .args(["worktree", "add", "-b", "fix", "../widget-fix"]).output().unwrap();
-    assert!(!failed.status.success());
-    transcript(&state, &[add.clone(), shell_result(&String::from_utf8_lossy(&failed.stderr), true)]);
-    assert_eq!(stop(), "", "the existing worktree belongs to someone else");
-    transcript(&state, &[add, result()]);
-    assert!(blocked_with(&stop(), "worktree you created widget-fix (fix): 1 unpushed commit"));
-    git(&["worktree", "remove", worktree.to_str().unwrap()]);
-    assert!(blocked_with(&stop(), "1 unpushed commit"));
-}
-
-#[test]
-fn dirty_thirteenth_worktree_is_not_dropped() {
-    let state = scratch();
-    let repo = state.join("widget");
-    let git = fixture(&repo, "main");
-    git(&["remote", "add", "origin", "missing"]);
-    git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
-    let mut entries = Vec::new();
-    for i in 1..=13 {
-        let path = state.join(format!("tree-{i:02}"));
-        git(&["worktree", "add", "--detach", path.to_str().unwrap()]);
-        entries.push(tool_id("Bash", &format!("tree-{i}"), json!({
-            "command": format!("git worktree add --detach ../tree-{i:02}")
-        })));
-        let mut done = result();
-        done["message"]["content"][0]["tool_use_id"] = json!(format!("tree-{i}"));
-        entries.push(done);
-        if i == 13 {
-            fs::write(path.join("new.txt"), "mine\n").unwrap();
+        let cwd = if command.contains("-C widget") { &state } else { &repo };
+        let mut child = Command::new("bash")
+            .args(["-euo", "pipefail", guard])
+            .current_dir(&state)
+            .env("CODEX_ORCHESTRATOR_DELEGATED", "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let event = json!({"cwd":state,"tool_input":{"command":command,"workdir":cwd}});
+        child.stdin.take().unwrap().write_all(event.to_string().as_bytes()).unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success(), "{command}");
+        if denied {
+            let decision = serde_json::from_slice::<Value>(&output.stdout).ok();
+            assert!(decision.is_some_and(|d| d["hookSpecificOutput"]["permissionDecision"] == "deny"), "{command}");
+        } else {
+            assert!(output.stdout.is_empty(), "{command}");
         }
     }
-    transcript(&state, &entries);
-    assert!(blocked_with(&stop_in(&state, &repo, "claude", false, "Done."), "tree-13"));
+}
+
+/// Set times explicitly so a filesystem clock tick cannot decide ownership.
+fn dirty(repo: &Path, name: &str, when: std::time::SystemTime) {
+    let mut file = fs::File::create(repo.join(name)).unwrap();
+    file.write_all(b"modified\n").unwrap();
+    file.set_modified(when).unwrap();
 }
 
 #[test]
-fn pending_wakeups_never_excuse_local_work() {
+fn only_changes_after_transcript_creation_block_even_during_a_review() {
     let state = scratch();
-    let repo = state.join("widget");
-    let git = fixture(&repo, "main");
-    git(&["remote", "add", "origin", "missing"]);
-    git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
-    fs::write(repo.join("mine"), "mine\n").unwrap();
-    let path = transcript(&state, &[tool("Write", json!({"file_path": repo.join("mine")})), result()]);
-    let mut event = json!({"hook_event_name": "Stop", "session_id": "policy-test", "cwd": repo,
-                           "transcript_path": path, "last_assistant_message": "b1: running", "stop_hook_active": true});
-    for key in ["session_crons", "background_tasks"] {
-        event[key] = json!([{"type": "shell", "id": "b1"}]);
-        let output = run(&["hook"], &event, &state);
-        assert!(blocked_with(&output, "1 uncommitted file"), "{key}: {output}");
-        event[key] = json!([]);
-    }
+    let repo = state.join("shared");
+    let git = fixture(&repo);
+    dirty(&repo, "older", std::time::UNIX_EPOCH);
+    let path = transcript(&state, &[owner("Review and fix the hook. Do not edit unrelated files.")]);
+    let start = fs::metadata(&path).unwrap().created().unwrap();
+    let subdir = repo.join("src");
+    fs::create_dir(&subdir).unwrap();
+    assert_eq!(stop_in(&state, &subdir, "claude"), "");
+    dirty(&repo, "README", start + std::time::Duration::from_secs(1));
+    git(&["add", "README"]);
+    let output = stop_in(&state, &subdir, "claude");
+    assert!(blocked_with(&output, "README") && !output.contains("older"), "{output}");
+    let event = json!({"hook_event_name":"Stop","cwd":subdir,"transcript_path":path,
+                       "stop_hook_active":true,"background_tasks":[{"id":"b1","type":"shell"}],
+                       "last_assistant_message":"Blocked: cannot continue."});
+    assert!(blocked_with(&run(&["hook"], &event, &state), "README"));
 }
 
-fn codex_item(item: Value) -> Value {
-    json!({"type": "event_msg", "payload": {"type": "item_completed", "turn_id": "t", "item": item}})
-}
-
-/// Codex had no Stop hook: at 09:37 UTC on 2026-12-19, after #444, a Codex
-/// thread ended "The commit remains local."
 #[test]
-fn codex_stops_are_held_to_the_same_rule() {
+fn a_reviewer_in_an_already_dirty_checkout_can_stop() {
+    let state = scratch();
+    let repo = state.join("shared");
+    let _git = fixture(&repo);
+    dirty(&repo, "README", std::time::UNIX_EPOCH);
+    transcript(&state, &[owner("Check the diff."), tool("Bash", json!({"command":"git diff"})), result()]);
+    assert_eq!(stop_in(&state, &repo, "claude"), "");
+}
+
+#[test]
+fn codex_checks_the_stop_cwd_on_repeated_stops() {
+    let state = scratch();
+    let repo = state.join("my repo");
+    let _git = fixture(&repo);
+    let path = transcript(&state, &[json!({"type":"session_meta","payload":{"cwd":state}})]);
+    let event = json!({"hook_event_name":"Stop","cwd":format!("file://{}",repo.display().to_string().replace(' ', "%20")),
+                       "transcript_path":path,"stop_hook_active":true});
+    assert_eq!(run(&["hook","codex"], &event, &state), "");
+    dirty(&repo, "new file", std::time::SystemTime::now() + std::time::Duration::from_secs(1));
+    assert!(blocked_with(&run(&["hook","codex"], &event, &state), "new file"));
+}
+
+#[test]
+fn the_current_branch_blocks_only_for_new_commits_missing_from_all_remotes() {
     let state = scratch();
     let repo = state.join("widget");
-    let git = fixture(&repo, "topic");
-    git(&["remote", "add", "origin", "missing"]);
-    git(&["update-ref", "refs/remotes/origin/topic", "HEAD"]);
-    fs::write(repo.join("mine.txt"), "mine\n").unwrap();
-    let prompt = |text: &str| codex_item(json!({"type": "UserMessage", "content": [{"type": "text", "text": text}]}));
-    let changed = codex_item(json!({"type": "FileChange", "status": "completed",
-                                    "changes": {repo.join("mine.txt").to_str().unwrap(): {"type": "add", "content": "mine\n"}}}));
-    transcript(&state, &[prompt("Implement it."), changed.clone()]);
-    let output = stop_in(&state, &repo, "codex", true, "The commit remains local.");
-    assert!(blocked_with(&output, "1 uncommitted file"), "{output}");
-    git(&["add", "mine.txt"]);
-    let commit = git(&["commit", "-m", "local"]);
-    let committed = codex_item(json!({"type": "CommandExecution", "status": "completed", "exit_code": 0,
-                                      "cwd": format!("file://{}", repo.display()),
-                                      "aggregated_output": commit, "command": ["/bin/zsh", "-lc", "git commit -m local"]}));
-    transcript(&state, &[prompt("Implement it."), committed]);
-    assert!(blocked_with(&stop_in(&state, &repo, "codex", false, "Done."), "1 unpushed commit"));
-    git(&["update-ref", "refs/remotes/origin/topic", "HEAD"]);
-    pre_tool(&state, &repo, "codex", json!({"command": "git diff"}));
-    fs::write(repo.join("theirs.txt"), "another session's\n").unwrap();
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
-    let looked = json!({"type": "event_msg", "payload": {"type": "item_completed", "turn_id": "t",
-                        "started_at_ms": now - 1000, "completed_at_ms": now + 1000,
-                        "item": {"type": "CommandExecution", "status": "completed", "exit_code": 0,
-                                 "cwd": format!("file://{}", repo.display()), "command": ["/bin/zsh", "-lc", "git diff"]}}});
-    transcript(&state, &[prompt("Read-only review: do not edit files."), looked.clone()]);
-    assert_eq!(stop_in(&state, &repo, "codex", false, "Done."), "", "a read-only turn that changed nothing");
-    transcript(&state, &[prompt("Implement it."), looked]);
-    assert_eq!(stop_in(&state, &repo, "codex", false, "Done."), "", "git diff did not write their file");
-    fs::remove_file(repo.join("theirs.txt")).unwrap();
+    let git = fixture(&repo);
+    git(&["switch", "-c", "old"]);
+    let old = git_in(&repo).env("GIT_COMMITTER_DATE", "2001-01-01T00:00:00Z")
+        .args(["commit", "--allow-empty", "-m", "old"]).output().unwrap();
+    assert!(old.status.success());
+    git(&["switch", "main"]);
+    transcript(&state, &[owner("Fix the hook.")]);
+    git(&["switch", "old"]);
+    assert_eq!(stop_in(&state, &repo, "claude"), "");
+    git(&["commit", "--allow-empty", "-m", "mine"]);
+    let output = stop_in(&state, &repo, "claude");
+    assert!(blocked_with(&output, "old@") && output.contains(&git(&["rev-parse", "--short", "HEAD"])), "{output}");
+    git(&["remote", "add", "backup", "../remote.git"]);
+    git(&["push", "backup", "HEAD:published"]);
+    assert_eq!(stop_in(&state, &repo, "claude"), "");
+}
 
-    // apply_patch moved a file, keyed by its old path; once staged, status
-    // lists the rename under the new path.
-    git(&["mv", "mine.txt", "moved.txt"]);
-    let moved = codex_item(json!({"type": "FileChange", "status": "completed", "changes": {repo.join("mine.txt").to_str().unwrap():
-                                  {"type": "update", "move_path": repo.join("moved.txt"), "unified_diff": ""}}}));
-    transcript(&state, &[prompt("Implement it."), moved]);
-    let output = stop_in(&state, &repo, "codex", false, "Done.");
-    assert!(blocked_with(&output, "1 uncommitted file"), "a staged move: {output}");
+#[test]
+fn sibling_commits_stay_out_of_scope_when_the_checkout_is_removed() {
+    let state = scratch();
+    let repo = state.join("widget");
+    let git = fixture(&repo);
+    transcript(&state, &[owner("Fix it.")]);
+    let other = state.join("other");
+    git(&["worktree", "add", "-b", "theirs", other.to_str().unwrap()]);
+    git(&["-C", other.to_str().unwrap(), "commit", "--allow-empty", "-m", "another session"]);
+    assert_eq!(stop_in(&state, &repo, "claude"), "");
+    git(&["worktree", "remove", other.to_str().unwrap()]);
+    assert_eq!(stop_in(&state, &repo, "claude"), "");
+}
+
+#[test]
+fn only_a_structured_agent_result_adds_a_worktree() {
+    let state = scratch();
+    let repo = state.join("widget");
+    let git = fixture(&repo);
+    let tree = state.join("agent");
+    git(&["worktree", "add", "-b", "agent", tree.to_str().unwrap()]);
+    let command = format!("test -d {0} || git worktree add {0}", tree.display());
+    let shell = [tool("Bash", json!({"command":command})), result()];
+    transcript(&state, &shell);
+    dirty(&tree, "new.txt", std::time::SystemTime::now() + std::time::Duration::from_secs(1));
+    assert_eq!(stop_in(&state, &repo, "claude"), "");
+    let mut finished = result();
+    finished["toolUseResult"] = json!({"status":"completed","worktreePath":tree,"worktreeBranch":"agent"});
+    transcript(&state, &[tool("Agent", json!({"isolation":"worktree"})), finished]);
+    let output = stop_in(&state, &repo, "claude");
+    assert!(blocked_with(&output, "agent") && output.contains("new.txt"), "{output}");
+}
+
+#[test]
+fn only_merged_pull_requests_supply_a_head_for_the_ancestry_check() {
+    use claude_goal::local_work::merged_heads;
+    let open = "80e44897b3e2621fc886a4b9e4ec526c7423def4";
+    let merged = "6013db13bc87474c62751c4cfaecd3eefc5fc824";
+    // Fields from GET /repos/{owner}/{repo}/commits/{sha}/pulls.
+    let pulls = [
+        json!({"state":"open","merged_at":null,"head":{"sha":open}}),
+        json!({"state":"closed","merged_at":null,"head":{"sha":open}}),
+        json!({"state":"closed","merged_at":"2026-12-19T09:40:50Z","head":{"sha":merged}}),
+    ];
+    assert_eq!(merged_heads(&pulls).collect::<Vec<_>>(), [merged]);
+}
+
+#[test]
+fn a_squash_merged_and_pruned_branch_is_covered_only_through_the_pr_head() {
+    use claude_goal::local_work::{line, Client};
+    let state = scratch();
+    let repo = state.join("widget");
+    let git = fixture(&repo);
+    let path = transcript(&state, &[owner("Fix it.")]);
+    git(&["switch", "-c", "topic"]);
+    fs::write(repo.join("README"), "one\n").unwrap();
+    git(&["commit", "-am", "first"]);
+    git(&["branch", "first"]);
+    fs::write(repo.join("README"), "two\n").unwrap();
+    git(&["commit", "-am", "second"]);
+    git(&["push", "origin", "topic"]);
+    let tip = git(&["rev-parse", "HEAD"]);
+    git(&["switch", "main"]);
+    git(&["merge", "--squash", "topic"]);
+    git(&["commit", "-m", "squash"]);
+    git(&["push", "origin", "main"]);
+    git(&["push", "origin", "--delete", "topic"]);
+    assert_eq!(git(&["for-each-ref", "--contains", &tip, "refs/remotes"]), "");
+    git(&["switch", "topic"]);
+    assert!(blocked_with(&stop_in(&state, &repo, "claude"), "topic@"));
+    git(&["remote", "set-url", "origin", "git@github.com:example/widget.git"]);
+    let event = json!({"cwd":repo,"transcript_path":path});
+    let (send, _receive) = std::sync::mpsc::channel();
+    let check = || line(&event, Client::Claude, &send, None, &|slug, _| {
+        assert_eq!(slug, "example/widget");
+        Some(vec![json!({"state":"closed","merged_at":"2026-12-19T09:40:50Z","head":{"sha":tip}})])
+    });
+    assert_eq!(check(), None, "the exact head");
+    git(&["switch", "first"]);
+    assert_eq!(check(), None, "an ancestor of that head");
+    git(&["switch", "topic"]);
+    git(&["commit", "--allow-empty", "-m", "later"]);
+    assert!(blocked_with(&check().unwrap(), "topic@"), "a later commit is outside the PR");
+}
+
+#[test]
+fn a_deadline_during_the_pr_lookup_preserves_the_finding() {
+    use claude_goal::local_work::{line, Client};
+    let state = scratch();
+    let repo = state.join("widget");
+    let git = fixture(&repo);
+    let path = transcript(&state, &[owner("Fix it.")]);
+    git(&["switch", "-c", "topic"]);
+    git(&["commit", "--allow-empty", "-m", "mine"]);
+    let expected = stop_in(&state, &repo, "codex");
+    assert!(blocked_with(&expected, "topic@"));
+    git(&["remote", "set-url", "origin", "https://github.com/example/widget.git"]);
+    let event = json!({"cwd":repo,"transcript_path":path});
+    // Hold the external response until the decision has returned. If the
+    // budget is ignored the response would excuse the commit.
+    let (release, held) = std::sync::mpsc::channel();
+    let decision = claude_goal::stop_decision(move |progress| {
+        line(&event, Client::Codex, progress, None, &|_, sha| {
+            let _ = held.recv_timeout(std::time::Duration::from_secs(6));
+            Some(vec![json!({"state":"closed","merged_at":"2026-12-19T09:40:50Z","head":{"sha":sha}})])
+        })
+    });
+    release.send(()).unwrap();
+    assert_eq!(decision.as_deref(), Some(expected.trim()));
 }
 
 #[test]

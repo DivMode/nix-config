@@ -13,12 +13,11 @@
 //!
 //! Every doubt lets the session continue: a missing message, an unreadable
 //! transcript or an unexpected shape never triggers a message rule. Work left
-//! only on this Mac is the rule in local_work.rs, which reuses the transcript
-//! readers here.
+//! only on this Mac is the rule in local_work.rs, which streams entries to the message
+//! rule only when a proposal needs checking.
 
 use serde_json::Value;
 use std::collections::HashSet;
-use std::fs;
 
 /// Tools that change something or hand work to another agent.
 const CHANGE_TOOLS: [&str; 16] = [
@@ -68,7 +67,7 @@ fn normalize(text: &str) -> String {
 }
 
 /// A line that starts with `marker`, ignoring list bullets and emphasis.
-pub(crate) fn has_marker_line(message: &str, marker: &str) -> bool {
+fn has_marker_line(message: &str, marker: &str) -> bool {
     message.lines().any(|line| {
         line.trim_start().trim_start_matches(['-', '*', '>', ' ', '_', '`']).to_lowercase().starts_with(marker)
     })
@@ -150,7 +149,7 @@ fn proposes_change(message: &str) -> bool {
     PROPOSALS.iter().any(|proposal| text.contains(proposal))
 }
 
-pub(crate) fn flag(entry: &Value, key: &str) -> bool {
+fn flag(entry: &Value, key: &str) -> bool {
     entry.get(key).and_then(Value::as_bool) == Some(true)
 }
 
@@ -178,24 +177,6 @@ fn prompt_text(entry: &Value) -> Option<String> {
     }
 }
 
-/// The transcript's user and assistant entries, oldest first; None when it
-/// cannot be read.
-pub(crate) fn entries(transcript: &str) -> Option<Vec<Value>> {
-    Some(entries_in(&fs::read_to_string(transcript).ok()?))
-}
-
-/// The same, from a transcript already read.
-pub(crate) fn entries_in(text: &str) -> Vec<Value> {
-    text.lines()
-        .filter(|line| {
-            line.contains("\"type\":\"user\"")
-                || line.contains("\"type\":\"assistant\"")
-                || line.contains("\"queued_command\"")
-        })
-        .filter_map(|line| serde_json::from_str(line).ok())
-        .collect()
-}
-
 /// A message the owner typed while a turn was running: Claude Code delivers
 /// it as an attachment, not a user entry ("we ran out of Neon, use Opus
 /// delegation" arrived this way). It instructs, but it does not start a turn.
@@ -207,21 +188,9 @@ fn queued_text(entry: &Value) -> Option<String> {
     Some(attachment.get("prompt")?.as_str()?.to_string())
 }
 
-/// Ids of tool calls whose result was an error: a refused call changed nothing.
-pub(crate) fn failed_calls(entries: &[Value]) -> HashSet<String> {
-    entries
-        .iter()
-        .filter(|entry| entry.get("type").and_then(Value::as_str) == Some("user"))
-        .filter_map(|entry| entry.get("message")?.get("content")?.as_array())
-        .flatten()
-        .filter(|block| block.get("type").and_then(Value::as_str) == Some("tool_result") && flag(block, "is_error"))
-        .filter_map(|block| Some(block.get("tool_use_id")?.as_str()?.to_string()))
-        .collect()
-}
-
 /// The command each shell segment runs, with `membrake exec … --` and leading
 /// `VAR=value` assignments removed.
-pub(crate) fn invocations(command: &str) -> Vec<String> {
+fn invocations(command: &str) -> Vec<String> {
     command
         .split(['\n', ';', '|', '&', '(', ')'])
         .map(|segment| {
@@ -247,7 +216,7 @@ pub(crate) fn invocations(command: &str) -> Vec<String> {
 
 /// A git invocation that writes history or a remote, past global options
 /// such as `-C <dir>` and `-c key=value`.
-pub(crate) fn git_changes(invocation: &str) -> bool {
+fn git_changes(invocation: &str) -> bool {
     let mut tokens = invocation.split_whitespace();
     if !tokens.next().is_some_and(|first| first == "git" || first.ends_with("/git")) {
         return false;
@@ -275,23 +244,7 @@ fn shell_changes(command: &str) -> bool {
     })
 }
 
-fn changes_something(entry: &Value, failed: &HashSet<String>) -> bool {
-    if entry.get("type").and_then(Value::as_str) != Some("assistant") {
-        return false;
-    }
-    let Some(blocks) = entry.get("message").and_then(|m| m.get("content")).and_then(Value::as_array) else {
-        return false;
-    };
-    blocks.iter().filter(|block| block.get("type").and_then(Value::as_str) == Some("tool_use")).any(|block| {
-        let id = block.get("id").and_then(Value::as_str).unwrap_or("");
-        let name = block.get("name").and_then(Value::as_str).unwrap_or("");
-        let command = block.get("input").and_then(|input| input.get("command")).and_then(Value::as_str).unwrap_or("");
-        !failed.contains(id)
-            && (CHANGE_TOOLS.contains(&name) || name.contains("publish") || (name == "Bash" && shell_changes(command)))
-    })
-}
-
-pub(crate) fn read_only(prompt: &str) -> bool {
+fn read_only(prompt: &str) -> bool {
     let prompt = normalize(prompt);
     ["read-only", "read only", "investigate only", "do not edit", "don't change anything", "do not change anything"]
         .iter()
@@ -301,7 +254,7 @@ pub(crate) fn read_only(prompt: &str) -> bool {
 /// A prompt that gives instructions: not a summary of earlier work and not a
 /// status notification. Relayed assignments ("[T3 Code: …] Act as the review
 /// sub-agent … read-only") count, since they set a delegated session's limits.
-pub(crate) fn instruction(text: &str) -> bool {
+fn instruction(text: &str) -> bool {
     let text = text.trim_start();
     !["Context handoff", "This session is being continued", "Update on pull request", "Pull request #",
       "Delegated task", "Note: the T3", "Stop hook feedback", "<"]
@@ -309,32 +262,51 @@ pub(crate) fn instruction(text: &str) -> bool {
         .any(|prefix| text.starts_with(prefix))
 }
 
-pub(crate) fn read_only_turn(entries: &[Value]) -> bool {
-    entries
-        .iter()
-        .rev()
-        .filter_map(|entry| prompt_text(entry).or_else(|| queued_text(entry)))
-        .find(|text| instruction(text))
-        .is_some_and(|latest| read_only(&latest))
+/// Only a proposed change needs the turn's instructions and tool results.
+/// Keep the most recent instruction and the changing calls in this turn.
+/// These affect the message rule alone, never ownership of local work.
+#[derive(Default)]
+pub struct Turn {
+    prompted: bool,
+    restricted: bool,
+    changes: HashSet<String>,
 }
 
-/// True when the final message proposes a change and the turn that produced
-/// it changed nothing, outside the read-only limit of the latest instruction.
-pub fn recommends_without_acting(message: &str, transcript: &str) -> bool {
-    if has_marker_line(message, "no action:") || has_marker_line(message, "blocked:") || !proposes_change(message) {
-        return false;
+impl Turn {
+    pub fn for_message(message: &str) -> Option<Self> {
+        (!has_marker_line(message, "no action:") && !has_marker_line(message, "blocked:") && proposes_change(message))
+            .then(Self::default)
     }
-    let Some(entries) = entries(transcript) else {
-        return false;
-    };
-    let Some(start) = entries.iter().rposition(|entry| prompt_text(entry).is_some()) else {
-        return false;
-    };
-    if read_only_turn(&entries) {
-        return false;
+
+    pub(crate) fn observe(&mut self, entry: &Value) {
+        let prompt = prompt_text(entry);
+        if prompt.is_some() {
+            self.prompted = true;
+            self.changes.clear();
+        }
+        if let Some(text) = prompt.or_else(|| queued_text(entry)).filter(|text| instruction(text)) {
+            self.restricted = read_only(&text);
+        }
+        let Some(blocks) = entry["message"]["content"].as_array() else { return };
+        for block in blocks {
+            if entry["type"] == "user" && block["type"] == "tool_result" && flag(block, "is_error") {
+                if let Some(id) = block["tool_use_id"].as_str() {
+                    self.changes.remove(id);
+                }
+            } else if entry["type"] == "assistant" && block["type"] == "tool_use" {
+                let name = block["name"].as_str().unwrap_or("");
+                if CHANGE_TOOLS.contains(&name) || name.contains("publish")
+                    || (name == "Bash" && block["input"]["command"].as_str().is_some_and(shell_changes))
+                {
+                    self.changes.insert(block["id"].as_str().unwrap_or("").to_owned());
+                }
+            }
+        }
     }
-    let failed = failed_calls(&entries);
-    !entries[start..].iter().any(|entry| changes_something(entry, &failed))
+
+    pub fn recommends_without_acting(&self) -> bool {
+        self.prompted && !self.restricted && self.changes.is_empty()
+    }
 }
 
 pub const RECOMMENDS_REASON: &str = "Owner policy: finish the work. You proposed a change but this turn \

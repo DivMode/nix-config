@@ -1,5 +1,5 @@
 # PreToolUse hook for Codex jobs Claude delegates through /codex-orchestrator:codex-delegate.
-# Packaged by ai/hooks with writeShellApplication (strict mode, shellcheck, jq on PATH),
+# Packaged by ai/hooks with writeShellApplication (strict mode, shellcheck, Git and jq on PATH),
 # so this file has no shebang.
 #
 # Delegated jobs run without a sandbox. A worker commits and pushes its own named branch, so its
@@ -8,7 +8,7 @@
 # coordinator's job after review. Machine-managed requirements load it for every session; only
 # delegated launches set the environment gate.
 #
-# Each command is split into simple commands. Quotes, brackets, backticks, and redirections become
+# Each command is split into simple commands. Quotes, parentheses, and redirections become
 # spaces, so `bash -c '...'`, `$(...)`, `env X=1 ...`, and `cmd>/dev/null` expose their words. For
 # each known tool the hook then reads the real subcommand, skipping options and their values.
 # `git stash push`, `git push -u origin HEAD:agent/x`, and `gh pr view` stay allowed, while
@@ -44,6 +44,22 @@ subcommand() {
   done
 }
 
+# Resolve the remote in the checkout the push targets. A missing or
+# dangling remote HEAD cannot establish that a destination is safe.
+push_remote() {
+  local head
+  [[ -z "$remote" && "$1" =~ ^[[:alnum:]_][[:alnum:]_./-]*$ ]] || deny "use a literal named remote"
+  remote="$1"
+  git "${repo[@]}" remote get-url --push -- "$remote" >/dev/null 2>&1 || deny "unknown push remote"
+  head="$(git "${repo[@]}" symbolic-ref --quiet "refs/remotes/$remote/HEAD" 2>/dev/null)" ||
+    deny "cannot resolve the remote default branch"
+  [[ "$head" == "refs/remotes/$remote/"* ]] || deny "cannot resolve the remote default branch"
+  git "${repo[@]}" show-ref --verify --quiet "$head" || deny "cannot resolve the remote default branch"
+  default="${head#"refs/remotes/$remote/"}"
+}
+
+export GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1
+
 input="$(cat)"
 # A broken payload or dependency is not a policy denial. Only a readable,
 # specifically forbidden command may be refused, always through exit-0 JSON.
@@ -57,11 +73,20 @@ if ! cmd="$(printf '%s' "$input" | jq -r '
 fi
 [[ -n "$cmd" ]] || exit 0
 
-segments="$(printf '%s\n' "$cmd" | tr ';&|' '\n' | tr "\"'\`(){}<>" ' ')"
+# Never eval the command. Keep a marker for backtick expansion even after
+# splitting command substitutions into words.
+cwd="$(jq -r '.cwd // "."' <<<"$input")"
+workdir="$(jq -r '.tool_input.workdir // .tool_input.cwd // "."' <<<"$input")"
+dirs=(-C "$cwd" -C "$workdir")
+cmd="${cmd//\`/\$ }"
+segments="$(printf '%s\n' "$cmd" | tr ';&|' '\n' | tr "\"'()<>" ' ')"
 while IFS= read -r seg; do
   read -ra w <<<"$seg"
   ((${#w[@]})) || continue
-  case "${w[0]##*/}" in rg | grep) continue ;; esac
+  case "${w[0]##*/}" in
+    rg | grep) continue ;;
+    cd) dirs+=(-C "${w[1]:-.}") ;;
+  esac
 
   for ((n = 0; n < ${#w[@]}; n++)); do
     tool="${w[n]##*/}"
@@ -83,21 +108,40 @@ while IFS= read -r seg; do
             # one from configuration, and HEAD alone follows the checkout
             # at execution time (possibly after a switch in this command).
             k=$((n + 1))
-            while [[ ${w[k]} != push ]]; do k=$((k + 1)); done
-            remote=false
+            repo=("${dirs[@]}")
+            while [[ ${w[k]} != push ]]; do
+              case "${w[k]}" in
+                -C) k=$((k + 1)); repo+=(-C "${w[k]}") ;;
+                -C*) repo+=(-C "${w[k]#-C}") ;;
+              esac
+              k=$((k + 1))
+            done
+            remote=""
+            default=""
             destination=false
             for ((k = k + 1; k < ${#w[@]}; k++)); do
               case "${w[k]}" in
                 -f* | -[^-]*f* | --force* | +*) deny "no force pushes" ;;
-                --all | --mirror | --branches | main | master | *:main | *:master | *refs/heads/main | *refs/heads/master)
-                  deny "no pushes to the default branch"
+                --all | --mirror | --branches | --tags | --stdin | --prune | --delete | -d)
+                  deny "name the destination branch explicitly"
                   ;;
-                --repo=*) remote=true ;;
+                --repo=*) push_remote "${w[k]#--repo=}" ;;
+                --repo) k=$((k + 1)); push_remote "${w[k]:-}" ;;
                 -o | --push-option | --receive-pack | --exec) k=$((k + 1)) ;;
                 -*) ;;
-                HEAD | *:HEAD | *:) deny "name the destination branch explicitly" ;;
                 *)
-                  if [[ $remote == true ]]; then destination=true; else remote=true; fi
+                  if [[ -z "$remote" ]]; then push_remote "${w[k]}"; continue; fi
+                  branch="${w[k]##*:}"
+                  branch="${branch#refs/heads/}"
+                  case "$branch" in
+                    '' | HEAD | *'$'* | *'*'* | *'?'* | *'['* | *']'* | *'{'* | *'}'*)
+                      deny "use a literal named destination branch" ;;
+                  esac
+                  git check-ref-format "refs/heads/$branch" || deny "use a literal named destination branch"
+                  if [[ "$branch" == "$default" || "$branch" == main || "$branch" == master ]]; then
+                    deny "no pushes to the default branch"
+                  fi
+                  destination=true
                   ;;
               esac
             done

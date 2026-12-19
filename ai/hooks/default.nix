@@ -20,6 +20,7 @@ let
     name = "codex-guard";
     runtimeInputs = [
       pkgs.coreutils
+      pkgs.git
       pkgs.jq
     ];
     text = builtins.readFile ../codex-orchestrator/codex-guard.sh;
@@ -95,31 +96,18 @@ let
     client:
     [
       (lib.getExe' pkgs.coreutils "env")
-      "PATH=${lib.makeBinPath [ pkgs.git ]}"
+      "PATH=${
+        lib.makeBinPath [
+          pkgs.git
+          pkgs.gh
+        ]
+      }"
       (lib.getExe goal)
       "hook"
     ]
     ++ lib.optional (client == "codex") "codex";
 
-  # First contact is before the command runs. The same handler reads the
-  # corresponding client's session snapshot at Stop.
-  snapshot = client: {
-    name = "local-work-snapshot-${client}";
-    inherit client;
-    event = "PreToolUse";
-    matcher =
-      if client == "codex" then
-        "Bash|apply_patch"
-      else
-        "Bash|Edit|Write|MultiEdit|NotebookEdit|Agent|Task";
-    kind = "observe";
-    timeout = 10;
-    argv = localWorkCommand client;
-  };
-
   declarations = [
-    (snapshot "claude")
-    (snapshot "codex")
     {
       name = "nix-only-guard";
       client = "claude";
@@ -312,11 +300,9 @@ let
     # The session goal (`/pursue`), Claude Code's /goal under this policy:
     # Claude's one Stop handler. With or without a goal it checks for offers
     # of work, changes proposed but never made (goal/src/policy.rs), and, on
-    # every stop, work the session would leave only on this Mac: files it
-    # wrote but did not commit, commits it made but did not push, and its
-    # sub-agents' worktrees (goal/src/local_work.rs; the owner's rule of
-    # 2026-12-19). Only commits missing from remote-tracking refs need
-    # a remote PR head listing. Git never fetches objects.
+    # every stop, new changes in the Stop cwd and Agent result worktrees.
+    # Only session commits outside remote-tracking refs need a GitHub PR
+    # lookup. Git never fetches objects.
     {
       name = "session-goal";
       client = "claude";
@@ -371,6 +357,14 @@ let
             "git push"
             "git push origin"
             "git push origin HEAD"
+            "git push -u origin \"$branch\""
+            "git push origin $(git branch --show-current)"
+            "git push origin HEAD:refs/heads/*"
+            "git push --all origin"
+            "git push --mirror origin"
+            # The contract's cwd has no remote. The goal integration tests
+            # exercise permitted pushes in a real two-remote repository.
+            "git push -u origin HEAD:agent/fix"
             "git commit --amend --no-edit"
             "git push -f origin topic"
             "git push -uf origin topic"
@@ -384,11 +378,6 @@ let
           ]
         )
         ++ [
-          {
-            command = "git push -u origin HEAD:agent/fix";
-            environment.CODEX_ORCHESTRATOR_DELEGATED = "1";
-            deny = false;
-          }
           {
             command = "git push origin main";
             deny = false;

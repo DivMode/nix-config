@@ -337,10 +337,11 @@ def raw_github_write(prog, args, raw):
 # lanes timed out for a week while a dozen sessions reran them by hand
 # instead of fixing the cause. A rerun goes through the repository's own
 # command, which refuses one when a test failed or timed out. A raw HTTP
-# request to the same endpoints is a write outside gh, refused above. The id
-# may be empty: the parsed word for `runs/$(gh run list …)/rerun` keeps
-# no text for the substitution.
-RERUN_ENDPOINT_RE = re.compile(r"actions/(?:runs/[^/\s]*/rerun(?:-failed-jobs)?|jobs/[^/\s]*/rerun)\b")
+# request to the same endpoints is a write outside gh, refused above. A run
+# or job URL can come from a variable. Match the final path component even
+# when the prefix is unknown. A ? or # starts a query or fragment only
+# outside braces (e.g. ${run_url:?} and ${run_url#https://example.org}).
+RERUN_ENDPOINT_RE = re.compile(r"^(?:[^?#{}]|\{[^}]*\})*/rerun(?:-failed-jobs)?/?(?:[?#]|$)")
 RERUN_DENIAL = ("Blocked: rerunning a GitHub Actions run or job by hand. Never rerun hoping for "
                 "green: a failed or timed-out test is a defect to fix. Use the repository's own "
                 "rerun command (`pr:land --rerun` where it exists), which reruns only when the "

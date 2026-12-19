@@ -67,6 +67,26 @@ let
       deny = true;
     }
     {
+      # A script can take the run URL as an argument.
+      command = "bash ${pkgs.writeText "rerun.sh" ''
+        run_url=$1
+        gh api -X POST "$run_url/rerun"
+      ''} $url";
+      deny = true;
+    }
+    {
+      command = ''gh api --method POST "''${run_url:?}/rerun-failed-jobs"'';
+      deny = true;
+    }
+    {
+      command = ''gh api "$actions_url/jobs/$id/rerun" -X POST'';
+      deny = true;
+    }
+    {
+      command = ''gh api "search/issues?q=org/rerun"'';
+      deny = false;
+    }
+    {
       command = "gh run view 123 --log-failed";
       deny = false;
     }

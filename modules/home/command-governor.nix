@@ -1,5 +1,6 @@
 {
   config,
+  inputs,
   lib,
   local,
   pkgs,
@@ -27,20 +28,12 @@ let
 
   harness = "${checkout}/harness";
 
-  # Evaluation must not hard-fail on a machine where the repository has not been
-  # cloned yet — scripts/setup-mac.sh restores local.nix, which declares this
-  # project, before any checkout exists, and a wiped Mac has to be able to
-  # rebuild. But it must not be silent either, because the alternative is a `pi`
-  # that vanished with no explanation. Warn once, at the rebuild that would have
-  # installed it. A checkout that disappears BETWEEN this check and activation
-  # is a different case and fails loudly; see command-governor-settings.sh.
-  present = checkout != null && builtins.pathExists "${harness}/settings.project.json";
-  enable = lib.warnIf (checkout != null && !present) ''
-    local.nix declares a Command Governor checkout at the projects.commandgovernor
-    path, but ${harness}/settings.project.json is not there. The `pi` command and
-    the global Prime Agent configuration are NOT installed by this activation.
-    Clone the repository to that path and rebuild.
-  '' present;
+  # Evaluation is pure (activation builds a pushed commit from GitHub), so it
+  # cannot look at the checkout. The harness file NAMES come from the pinned
+  # public repository instead (the `commandgovernor` flake input, moved by
+  # `nixup commandgovernor`); the links still point into the checkout.
+  pinnedHarness = "${inputs.commandgovernor}/harness";
+  enable = checkout != null;
 
   # Prime Agent's CONFIG_DIR_NAME (dist/config.js): the per-user agent directory
   # is $HOME/.prime/agent, and the project one is <project>/.prime/agent. Prime
@@ -93,15 +86,15 @@ let
   # That is the whole reason a project no longer has to copy harness/agents/
   # into its own .pi/agents/.
   harnessLinks =
-    linkFiles "agents" "${harness}/agents" (markdownIn "${harness}/agents")
-    // linkFiles "prompts" "${harness}/prompts" (markdownIn "${harness}/prompts")
+    linkFiles "agents" "${harness}/agents" (markdownIn "${pinnedHarness}/agents")
+    // linkFiles "prompts" "${harness}/prompts" (markdownIn "${pinnedHarness}/prompts")
     // listToAttrs (
       map (
         name:
         nameValuePair "${agentDir}/skills/${name}" {
           source = outOfStore "${harness}/skills/${name}";
         }
-      ) (directoriesIn "${harness}/skills")
+      ) (directoriesIn "${pinnedHarness}/skills")
     );
 
   # The command itself.
@@ -203,9 +196,16 @@ in
     # rebuild here. The script does the ../../ → absolute rewrite the global
     # location requires, and fails the activation if the file is gone or holds a
     # package spelling it cannot resolve.
+    # A wiped Mac has to be able to activate before the repository is cloned,
+    # so a missing checkout warns rather than failing; a checkout that is there
+    # but broken still fails loudly in the writer.
     home.activation.installPrimeAgentSettings = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      run ${lib.getExe shell.bash} ${settings.writer} \
-        ${lib.getExe pkgs.jq} ${lib.escapeShellArg (toString checkout)} "$HOME/${agentDir}"
+      if [[ -d ${lib.escapeShellArg (toString checkout)} ]]; then
+        run ${lib.getExe shell.bash} ${settings.writer} \
+          ${lib.getExe pkgs.jq} ${lib.escapeShellArg (toString checkout)} "$HOME/${agentDir}"
+      else
+        warnEcho "No Command Governor checkout at ${toString checkout} (local.nix projects.commandgovernor): pi and the global Prime Agent configuration stay unusable until it is cloned."
+      fi
     '';
   };
 }

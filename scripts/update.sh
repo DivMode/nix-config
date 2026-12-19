@@ -81,13 +81,6 @@ if [[ -n "$delivery" ]]; then
   fi
 fi
 
-if [[ ! -f local.nix ]]; then
-  echo "error: $repository/local.nix is missing; see docs/setup/new-mac.md" >&2
-  exit 1
-fi
-
-export NIX_CONFIG_LOCAL="$repository/local.nix"
-
 dryRun=false
 cliProxyUpdate=false
 goUpdate=false
@@ -400,10 +393,6 @@ for file in "${versionFiles[@]}"; do
 done
 
 if [[ -n "$delivery" ]]; then
-  # The private input stays outside the export and the store, in the same
-  # private temporary directory that is removed when the update exits.
-  /usr/bin/install -m 600 "$repository/local.nix" "$before/local.nix"
-  NIX_CONFIG_LOCAL="$before/local.nix"
   # Resolve separately: a newer, untested tap must never hit flake.lock.
   git show "$BAREDECK_BASE:flake.lock" > "$before/base.lock"
   nix flake update "${inputs[@]}" --refresh --output-lock-file "$before/tested.lock"
@@ -566,7 +555,7 @@ fi
 # changes in the working tree for inspection.
 echo
 echo "==> Checking"
-nix flake check --impure "$flake"
+nix flake check "$flake"
 
 # Source release updates may change fixed-output dependency hashes. Refresh
 # only known dependency derivations for pins moved by this run, using Nix's
@@ -574,7 +563,7 @@ nix flake check --impure "$flake"
 # panel dependency, Manager's dependent Go fetch, and a final checked build.
 # Patch failures and all other build errors remain fatal.
 buildSystem() {
-  nix build --no-link --keep-going --impure "$flake#darwinConfigurations.${host}.system" 2>&1 | tee "$before/build.log"
+  nix build --no-link --keep-going "$flake#darwinConfigurations.${host}.system" 2>&1 | tee "$before/build.log"
   return "${PIPESTATUS[0]}"
 }
 

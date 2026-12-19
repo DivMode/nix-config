@@ -26,7 +26,7 @@ case "$mode" in
 esac
 
 repository="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-local_file="${NIX_CONFIG_LOCAL:-$repository/local.nix}"
+local_file="${NIX_CONFIG_LOCAL:-/etc/nix-config/local.nix}"
 
 # One "<name>\t<project path>\t<recipe>" line per declared kubeconfig. A project key
 # that local.nix's `projects` does not define fails the evaluation, loudly.

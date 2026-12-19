@@ -3,22 +3,22 @@
 # Refuse to let private names reach a public repository.
 #
 # nix-config is public, and so is every project that `local.nix` lists in
-# `publicProjects`. `local.nix` is the ignored file that holds everything
-# private about the machine — the owner, the host, the private project
+# `publicProjects`. `local.nix`, in the private repository the flake pins as
+# its `private` input, holds everything private about the machine — the owner, the host, the private project
 # checkouts, the 1Password vault. Nothing stops those names being typed into a
 # tracked file by hand, and on 2026-08-14 an audit found fourteen of them
 # already committed: a private monorepo named in nine comments across three
 # modules, and the vault name hard-coded in two scripts.
 #
-# This script and the local.nix it reads live in nix-config, but the repository
+# This script lives in nix-config, but the repository
 # it inspects is the one it is run in: scripts/install-hooks.sh points every
 # public checkout's core.hooksPath at nix-config's scripts/hooks, so --staged,
 # --tree and --commits check the git toplevel of the current directory. --text
 # needs no repository.
 #
 # So the denylist is not written down here. It is DERIVED from local.nix at run
-# time, which means it is always current: add a project to local.nix and it is
-# guarded from that moment, with nothing to remember and nothing to sync. The
+# time from the live system's copy: add a project to local.nix and it is guarded
+# from the activation that brings it in, with nothing to remember or sync. The
 # list itself never enters a tracked file, because a list of your private names
 # in a public repository is the leak it was meant to prevent.
 #
@@ -97,19 +97,16 @@ fi
 # Read the text before anything below can touch stdin.
 [[ "$mode" == "--text" ]] && text=$(cat)
 
-# local.nix is ignored, so a linked worktree has none of its own: read the main
-# checkout's, which is the same machine's same file.
-local_file="${NIX_CONFIG_LOCAL:-$guard_repository/local.nix}"
-if [[ -z "${NIX_CONFIG_LOCAL:-}" && ! -f "$local_file" ]]; then
-  local_file="$canonical_repository/local.nix"
-fi
+# The host values the live system was built from: the private flake input's
+# local.nix, which modules/darwin/default.nix publishes at this path.
+local_file="${NIX_CONFIG_LOCAL:-/etc/nix-config/local.nix}"
 if [[ ! -f "$local_file" ]]; then
   cat >&2 <<EOF
 error: cannot check for private names — $local_file is missing.
 
   The private-name denylist, which guards every public repository, is derived
-  from local.nix, so without it nothing can be verified. Restore it first:
-  see docs/setup/new-mac.md.
+  from local.nix, so without it nothing can be verified. The live system
+  publishes it there; activate one first (docs/setup/new-mac.md).
 EOF
   exit 1
 fi
@@ -170,7 +167,7 @@ if ! LOCAL_PATH="$local_file" REPO_PATH="$guard_repository" CANONICAL_REPO_PATH=
     # script. Write around it. Measured the hard way on 2026-08-21.
     #
     # The denylist is derived, which is what keeps it current — but derivation
-    # cannot tell a generic name like Homelab from the name of a company; both
+    # cannot tell a generic vault name from the name of a company; both
     # arrive through onePassword.vault. With no way to say which is which, a
     # generic vault name gets guarded as if it were secret, leaving only two
     # ways forward: hard-code nothing, so a wiped Mac must be told its vault by

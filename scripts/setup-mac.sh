@@ -195,7 +195,12 @@ TOTAL_MINUTES=16
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 ENV_FILE="$REPO_ROOT/.setup-mac.env"
-LOCAL_FILE="$REPO_ROOT/local.nix"
+# The host values: a clone of the private repository the flake pins as its
+# `private` input. The first generation is built from this clone
+# (--override-input), because the Connect-backed Git transport that fetches
+# the input afterwards is part of that generation.
+PRIVATE_DIR="$(dirname "$REPO_ROOT")/nix-config-private"
+LOCAL_FILE="$PRIVATE_DIR/local.nix"
 NIX_BIN=$(command -v nix || true)
 [[ -n "$NIX_BIN" ]] || NIX_BIN="/nix/var/nix/profiles/default/bin/nix"
 [[ -x "$NIX_BIN" ]] || { warn "Install Nix before running this wizard."; exit 1; }
@@ -205,39 +210,26 @@ NIX_BIN=$(command -v nix || true)
 # no guard until this runs.
 "$REPO_ROOT/scripts/install-hooks.sh"
 
+# --impure only for NIX_CONFIG_SETUP_BOOTSTRAP (modules/home/secrets.nix).
 run_switch() {
-  local flake="path:$1#example-mac"
-  export NIX_CONFIG_LOCAL="$LOCAL_FILE"
+  local -a switch_args=(switch --impure --flake "$1#example-mac" --override-input private "path:$PRIVATE_DIR")
   if [[ -x /run/current-system/sw/bin/darwin-rebuild ]]; then
-    local -a switch_args=(switch --impure --flake "$flake")
     if [[ -e /run/current-system/etc/nix-config/activation-guard ]]; then
       switch_args=(--expect-live "$(readlink /run/current-system)" "${switch_args[@]}")
     fi
-    sudo -A --preserve-env=NIX_CONFIG_LOCAL,NIX_CONFIG_REVISION,NIX_CONFIG_SETUP_BOOTSTRAP \
+    sudo -A --preserve-env=NIX_CONFIG_SETUP_BOOTSTRAP \
       /run/current-system/sw/bin/darwin-rebuild "${switch_args[@]}"
   else
     sudo env \
-      NIX_CONFIG_LOCAL="$NIX_CONFIG_LOCAL" \
-      NIX_CONFIG_REVISION="$NIX_CONFIG_REVISION" \
       NIX_CONFIG_SETUP_BOOTSTRAP=1 \
       NIX_CONFIG="extra-experimental-features = nix-command flakes" \
       /nix/var/nix/profiles/default/bin/nix \
-      run nix-darwin/nix-darwin-26.05#darwin-rebuild -- \
-      switch --impure --flake "$flake"
+      run nix-darwin/nix-darwin-26.05#darwin-rebuild -- "${switch_args[@]}"
   fi
 }
 
 run_nix() {
-  NIX_CONFIG="extra-experimental-features = nix-command flakes" \
-    NIX_CONFIG_LOCAL="$LOCAL_FILE" "$NIX_BIN" "$@"
-}
-
-read_local_attr() {
-  local attr="$1"
-  SETUP_LOCAL="$LOCAL_FILE" \
-    NIX_CONFIG="extra-experimental-features = nix-command flakes" \
-    "$NIX_BIN" eval --impure --raw --expr \
-    "(import (builtins.toPath (builtins.getEnv \"SETUP_LOCAL\"))).$attr"
+  NIX_CONFIG="extra-experimental-features = nix-command flakes" "$NIX_BIN" "$@"
 }
 
 read_local_optional_attr() {
@@ -263,8 +255,8 @@ say "Detected $MAC_USER ($MAC_SYSTEM)."
 
 stage "Connect to 1Password Connect" 2
 # The one credential this Mac is given by hand. Everything that reads or writes
-# 1Password afterwards (Git signing and push, AWS, the network share, the
-# local.nix backup) goes through Connect with this token: never the `op` CLI,
+# 1Password afterwards (Git signing and push, AWS, the network share) goes
+# through Connect with this token: never the `op` CLI,
 # a service account, or the desktop application, and never a fallback.
 CONNECT_ENV="$MAC_HOME/.config/op/connect.env"
 CONNECT_NOTE=(/usr/bin/python3 "$REPO_ROOT/scripts/onepassword-connect-note.py")
@@ -300,21 +292,17 @@ else
   say "Connect accepted the token; wrote $CONNECT_ENV (mode 600)."
 fi
 
-stage "Restore local.nix from 1Password" 1
-# local.nix lives in 1Password as the one Secure Note "nix-config local.nix",
-# saved by every rebuild. Found by its exact title in whichever vault holds it.
-local_is_complete() {
-  [[ -s "$LOCAL_FILE" ]] \
-    && read_local_optional_attr "git.signingKeyReference" 2>/dev/null | grep -q '^op://' \
-    && ! read_local_attr git.signingKey 2>/dev/null | grep -q 'AAAAAAAAAAAAAAAA'
-}
+stage "Fetch the private host values" 1
+# This Mac has no Connect-backed Git transport yet, so the first clone of the
+# private repository signs in to GitHub with the GitHub CLI (a browser
+# sign-in, no token is pasted). Later fetches use the transport.
 local_attr_of() {
   SETUP_LOCAL="$1" NIX_CONFIG="extra-experimental-features = nix-command flakes" \
     "$NIX_BIN" eval --impure --raw --expr \
     "(import (builtins.toPath (builtins.getEnv \"SETUP_LOCAL\"))).$2" 2>/dev/null
 }
 # Account, home and architecture must match this Mac. The computer's name is
-# not configuration (macOS owns it). Applies to a restored and an existing file.
+# not configuration (macOS owns it).
 adopt_local() {
   local file="$1" attr expected actual
   for attr_and_expected in "user|$MAC_USER" "system|$MAC_SYSTEM" "homeDirectory|$MAC_HOME"; do
@@ -327,45 +315,29 @@ adopt_local() {
     fi
   done
 }
-if local_is_complete; then
-  adopt_local "$LOCAL_FILE" || exit 1
-  say "local.nix is complete and matches this Mac; keeping it."
-else
-  notes=$("${CONNECT_NOTE[@]}" "$CONNECT_ENV" list "nix-config local.nix") \
-    || { warn "ERROR: could not search 1Password through Connect (see above)."; exit 1; }
-  count=$(printf '%s' "$notes" | grep -c . || true)
-  [[ "$count" -eq 1 ]] || { warn "ERROR: expected exactly one 'nix-config local.nix' Secure Note visible to the Connect token; found $count."; exit 1; }
-  choice="$notes"
-  note_vault=$(printf '%s' "$choice" | cut -f1)
-  note_title=$(printf '%s' "$choice" | cut -f2)
-  restore_dir=$(mktemp -d "$REPO_ROOT/.local.nix.restore.XXXXXX")
-  trap 'rm -rf "$restore_dir"' EXIT
-  restored="$restore_dir/local.nix"
-  "${CONNECT_NOTE[@]}" "$CONNECT_ENV" get "$note_vault" "$note_title" "$restored" \
-    || { warn "ERROR: could not read '$note_title' through Connect (see above)."; exit 1; }
-  adopt_local "$restored" || exit 1
-  chmod 600 "$restored"
-  mv "$restored" "$LOCAL_FILE"
-  rm -rf "$restore_dir"
-  trap - EXIT
-  say "Restored local.nix from 1Password."
+if [[ ! -s "$LOCAL_FILE" ]]; then
+  GH=("$NIX_BIN" --extra-experimental-features "nix-command flakes" run github:NixOS/nixpkgs/nixos-26.05#gh --)
+  "${GH[@]}" auth status --hostname github.com >/dev/null 2>&1 \
+    || "${GH[@]}" auth login --hostname github.com --git-protocol https --web \
+    || { warn "ERROR: GitHub sign-in did not complete."; exit 1; }
+  "${GH[@]}" repo clone DivMode/nix-config-private "$PRIVATE_DIR" \
+    || { warn "ERROR: could not clone the private host values (see above)."; exit 1; }
 fi
+adopt_local "$LOCAL_FILE" || exit 1
+say "Host values: $LOCAL_FILE"
 
 stage "Install the declared system" 8
 # Install-only first generation: applications and tools, credential checks deferred.
 cd "$REPO_ROOT"
 export NIX_CONFIG_SETUP_BOOTSTRAP=1
-NIX_CONFIG_REVISION=$("$REPO_ROOT/scripts/require-pushed.sh" "$REPO_ROOT")
-export NIX_CONFIG_REVISION
-# macOS ships plutil. jq is installed by this first generation.
-source_path=$(run_nix flake prefetch --json "git+file://$REPO_ROOT?rev=$NIX_CONFIG_REVISION" |
-  /usr/bin/plutil -extract storePath raw -o - -)
-run_nix flake check --impure "path:$source_path"
-run_nix build --no-link --impure "path:$source_path#darwinConfigurations.example-mac.system"
-checked_revision=$("$source_path/scripts/require-pushed.sh" "$REPO_ROOT")
-[[ "$checked_revision" == "$NIX_CONFIG_REVISION" ]] || { warn "Checkout changed during build. Rerun setup."; exit 1; }
-run_switch "$source_path"
-unset NIX_CONFIG_SETUP_BOOTSTRAP NIX_CONFIG_REVISION
+# The pushed commit, from GitHub, so the system records its revision.
+revision=$("$REPO_ROOT/scripts/require-pushed.sh" "$REPO_ROOT")
+flake="github:DivMode/nix-config/$revision"
+run_nix flake check --impure "$flake" --override-input private "path:$PRIVATE_DIR"
+run_nix build --no-link --impure "$flake#darwinConfigurations.example-mac.system" \
+  --override-input private "path:$PRIVATE_DIR"
+run_switch "$flake"
+unset NIX_CONFIG_SETUP_BOOTSTRAP
 
 stage "Bootstrap runtime credentials" 1
 PROFILE_BIN="/etc/profiles/per-user/$MAC_USER/bin"
@@ -384,8 +356,8 @@ else
 fi
 
 stage "Apply the final configuration" 3
-# The routine rebuild: final switch, then the local.nix backup saved to
-# 1Password through Connect.
+# The routine rebuild: the final switch, with the private input fetched
+# through the Connect-backed transport the first generation installed.
 "$REPO_ROOT/scripts/rebuild.sh"
 # GitHub pushes go through the declared Connect-backed SSH transport.
 git -C "$REPO_ROOT" remote set-url origin git@github.com:DivMode/nix-config.git

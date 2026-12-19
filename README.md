@@ -61,35 +61,30 @@ The repeatable setup wizard handles the two-pass bootstrap:
 
 4. Type your Mac password once. When asked, paste the two Connect values, both
    in 1Password (on a phone is fine; copy there, then Cmd-V on the Mac):
-   - **Connect URL:** open the Secure Note `nix-config local.nix`
-     and copy the value of `onePassword.connectHost` (an `http://…:8091` address).
+   - **Connect URL:** the value of `onePassword.connectHost` in `local.nix` in
+     the private repository `DivMode/nix-config-private` (an `http://…:8091` address).
    - **Connect token:** search 1Password for "Connect", open the Connect
      server's credentials item, and copy its `access-token` field.
 5. Grant the Karabiner and LinearMouse permissions it lists at the end.
 
 It installs the Command Line Tools and Nix, clones this repository, and runs the
-setup wizard, which asks only for the 1Password Connect URL and token, restores
-`local.nix` from its 1Password Secure Note, and applies everything. Details: [`docs/setup/new-mac.md`](docs/setup/new-mac.md).
+setup wizard, which asks for the 1Password Connect URL and token and a GitHub
+sign-in, clones the private host values, and applies everything. Details: [`docs/setup/new-mac.md`](docs/setup/new-mac.md).
 
 The manual short path is:
 
 1. Install Nix and clone the repository. Do not install 1Password manually.
-2. Create the ignored host input. For the first pass, replace only the Mac
-   account, architecture, and home-directory placeholders; leave the
-   public Git/1Password bootstrap placeholders until Nix installs 1Password:
-
-   ```sh
-   cp local.example.nix local.nix
-   export NIX_CONFIG_LOCAL="$PWD/local.nix"
-   ```
+2. Host values come from `local.nix` in the private repository the flake pins
+   as its `private` input. For a new host, copy `local.example.nix` there
+   ([setup guide](docs/setup/new-mac.md#a-brand-new-host)); without access to
+   it, pass `--override-input private path:/absolute/dir` to the commands below.
 
 3. Validate and build without changing the Mac:
 
    ```sh
    nix fmt
-   nix flake check --impure
-   nix build --no-link --impure \
-     .#darwinConfigurations.example-mac.system
+   nix flake check
+   nix build --no-link .#darwinConfigurations.example-mac.system
    ```
 
 4. Review the result. On a new Mac, use the first-generation command in the
@@ -97,8 +92,9 @@ The manual short path is:
    nix-darwin host, follow [Apply changes](#apply-changes).
 
 Do not put passwords, tokens, SSH private keys, recovery material, or private
-repository information in `local.nix`. The ignored file contains host identity,
-public Git metadata, and an SSH **public** signing key only.
+repository information in `local.nix`. It contains host identity, public Git
+metadata, item references and an SSH **public** signing key only, and is copied
+into the world-readable Nix store.
 
 ## Apply changes
 
@@ -107,8 +103,8 @@ checkout, run the checks and activate, then [verify the result](docs/operations/
 before opening the PR.
 
 ```sh
-nix flake check --impure
-nix build --no-link --impure .#darwinConfigurations.example-mac.system
+nix flake check
+nix build --no-link .#darwinConfigurations.example-mac.system
 ./scripts/rebuild.sh
 ```
 

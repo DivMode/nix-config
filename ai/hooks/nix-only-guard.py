@@ -333,6 +333,39 @@ def raw_github_write(prog, args, raw):
     return any(re.match(r"[^=:@\s]+(?::=|=(?!=)|@)", a) for a in positional[1:])
 
 
+# Never rerun hoping for green (owner, 2026-12-19): one repository's database
+# lanes timed out for a week while a dozen sessions reran them by hand
+# instead of fixing the cause. A rerun goes through the repository's own
+# command, which refuses one when a test failed or timed out. A raw HTTP
+# request to the same endpoints is a write outside gh, refused above.
+RERUN_ENDPOINT_RE = re.compile(r"actions/(?:runs/[^/\s]+/rerun(?:-failed-jobs)?|jobs/[^/\s]+/rerun)\b")
+RERUN_DENIAL = ("Blocked: rerunning a GitHub Actions run or job by hand. Never rerun hoping for "
+                "green: a failed or timed-out test is a defect to fix. Use the repository's own "
+                "rerun command (`pr:land --rerun` where it exists), which reruns only when the "
+                "runner or network died before the tests ran.")
+
+
+# gh's options that take a value, global and `gh api`'s, so that a value such
+# as `--jq` or `-f body=…` is never read as the subcommand or the endpoint.
+GH_VALUE_FLAGS = {"-R", "--repo", "--hostname", "-F", "--field", "-f", "--raw-field", "-H",
+                  "--header", "-X", "--method", "-q", "--jq", "-t", "--template", "-p",
+                  "--preview", "--cache", "--input"}
+
+
+def rerun_verdict(commands):
+    """RERUN_DENIAL for `gh run rerun` or `gh api <rerun endpoint>` anywhere in
+    the command: after `do` or `then`, behind `xargs`, inside `bash -c`."""
+    for record in commands:
+        prog, *args = record["argv"]
+        if os.path.basename(prog) != "gh":
+            continue
+        words = positionals(args, GH_VALUE_FLAGS)
+        if words[:2] == ["run", "rerun"] or (words[:1] == ["api"] and len(words) > 1
+                                             and RERUN_ENDPOINT_RE.search(words[1])):
+            return RERUN_DENIAL
+    return None
+
+
 # An unquoted heredoc body is expanded by the shell before it is written:
 # every `...` and $(...) in it runs as a command. On 2026-10-09 a project
 # session wrote a prompt file with `cat > prompt.md <<EOF`, and the Markdown
@@ -2220,7 +2253,7 @@ def read_command(command, cwd, depth, seen, typed, prompts):
         runs_script_string(command, scripts, commands)
     else:
         walk_script(command, scripts, commands)
-    reason = signal_verdict(commands) or interpreter_verdict(command, commands, cwd, seen)
+    reason = signal_verdict(commands) or rerun_verdict(commands) or interpreter_verdict(command, commands, cwd, seen)
     if reason:
         return reason
     for path, kind in scripts:

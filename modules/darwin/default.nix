@@ -22,6 +22,7 @@ in
     ./membrake.nix
     ./macos-defaults.nix
     ./nix.nix
+    ./periodic-jobs.nix
     ./power.nix
     ./spotlight.nix
     ./sysv-shm.nix

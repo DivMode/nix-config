@@ -6,7 +6,7 @@
   ...
 }:
 let
-  inherit (lib) escapeShellArg escapeShellArgs getExe';
+  inherit (lib) escapeShellArg getExe';
 
   # Releases asked for over a Unix socket. A self-hosted GitHub Actions job
   # (which runs as the runner account and holds no credentials) connects,
@@ -33,7 +33,6 @@ let
 
   package = pkgs.callPackage ./release-socket/package.nix { };
   install = getExe' pkgs.coreutils "install";
-  shell = import ../../lib/shell.nix { inherit pkgs; };
 
   # The runner account's group (./github-runners.nix). Only the owner and
   # runner jobs may connect, and the service directory is what enforces it:
@@ -47,42 +46,34 @@ let
   directory = name: "${root}/${name}";
   log = name: "${local.homeDirectory}/Library/Logs/release-socket-${name}.log";
 
-  # The service process for one connection. It runs the binary through the
-  # system profile and stays its parent instead of exec'ing it. macOS privacy
-  # protection attributes file access to the process launchd started: a
-  # store-path binary there is a new identity whenever it is rebuilt, and on
-  # 2026-12-19 the first request raised a removable-volume prompt for
-  # `/nix/store/...-release-socket-0.1.0/bin/release-socket` that held `git`
-  # in the kernel until someone answered it. A script from ../../lib/shell.nix
-  # keeps that process the repository's shell, the interpreter the scheduled
-  # commands (../home/scheduled-commands.nix) run on the external volume
-  # without a prompt. It also keeps the plist unchanged when only the binary
-  # changes, so a rebuild does not reload the agent under a running release.
-  # The connection is standard input and output (inetdCompatibility,
-  # Wait = false), inherited by the binary.
-  serveScript =
+  # Keep Apple's /bin/zsh as the responsible process throughout the request.
+  # On 2026-12-19 tccd attributed removable-volume access to the store binary
+  # that replaced the agent with exec. A store Bash wrapper also changes
+  # identity on rebuild. `codesign -d -r- /bin/zsh` gives com.apple.zsh with
+  # anchor apple. The explicit exit prevents zsh from exec'ing its last child.
+  # Pass argv verbatim and inherit the connection on stdin (Wait = false).
+  serveArgs =
     name: service:
-    shell.writeShellScript "release-socket-${name}" (
-      escapeShellArgs (
-        [
-          "/run/current-system/sw/bin/release-socket"
-          "serve"
-          "--repository"
-          service.repository
-          "--worktree"
-          service.worktree
-          "--branch"
-          (service.branch or "main")
-          "--lock"
-          "${directory name}/lock"
-          "--log"
-          (log name)
-          "--"
-        ]
-        ++ service.command
-      )
-      + "\n"
-    );
+    [
+      "/bin/zsh"
+      "-c"
+      ''"$@"; exit $?''
+      "release-socket-${name}"
+      "/run/current-system/sw/bin/release-socket"
+      "serve"
+      "--repository"
+      service.repository
+      "--worktree"
+      service.worktree
+      "--branch"
+      (service.branch or "main")
+      "--lock"
+      "${directory name}/lock"
+      "--log"
+      (log name)
+      "--"
+    ]
+    ++ service.command;
 
   absolute = path: builtins.isString path && lib.hasPrefix "/" path;
   invalid = lib.filterAttrs (
@@ -131,22 +122,16 @@ lib.mkIf (services != { }) {
     # launchd starts the agent with a bare environment. A non-interactive zsh
     # reads /etc/zshenv (nix-darwin's PATH) and ~/.zshenv (Home Manager's
     # session variables and the mise shims), the environment an agent's own
-    # shell runs the same commands in; it execs the script, which inherits
-    # that environment.
+    # shell runs the same commands in.
     launchd.agents = lib.mapAttrs' (
       name: service:
       lib.nameValuePair "release-socket-${name}" {
         enable = true;
         config = {
-          ProgramArguments = [
-            "/bin/zsh"
-            "-c"
-            "exec ${serveScript name service}"
-          ];
+          ProgramArguments = serveArgs name service;
           Sockets.Listeners = {
             SockPathName = "${directory name}/release.sock";
-            # 0666, written in decimal because property lists have no octal.
-            # Access is decided by the directory above.
+            # The 0750 directory controls access. 0666 lets the runner use the owner's socket.
             SockPathMode = 438;
           };
           inetdCompatibility.Wait = false;

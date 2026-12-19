@@ -13,27 +13,33 @@ let
   pstack = import ai.pstack { inherit inputs pkgs; };
 
   # Theo's tstack modes as commands (`/catch-up`, `/full-send`, ...) for
-  # Claude Code and Codex, linked from the reviewed copies in
-  # `pstack.references`. sol-loop stays out: global Roles never use Sol.
-  # Whole-directory links, as `pstack-route` below: Codex lists a symlinked
-  # skill directory.
-  tstackCommands = [
-    "babysit-pr"
-    "catch-up"
-    "council"
-    "file-pr"
-    "full-send"
-    "full-stop"
-    "modernize"
-    "takeover"
-  ];
+  # Claude Code and Codex, linked from the reviewed SKILL.md copies in
+  # `pstack.references` (babysit-pr without its Python `scripts/pr-wait`;
+  # under T3 it watches natively). sol-loop stays out: the binding rules never
+  # use Sol. leaving-pr-comments, which five of them name, is prose only and
+  # comes from the same pin. Whole-directory links, as `pstack-route` below:
+  # Codex lists a symlinked skill directory.
+  tstackCommands =
+    lib.genAttrs [
+      "babysit-pr"
+      "catch-up"
+      "council"
+      "file-pr"
+      "full-send"
+      "full-stop"
+      "modernize"
+      "takeover"
+    ] (name: "${pstack.references}/tstack/${name}")
+    // {
+      leaving-pr-comments = "${inputs.tstack-src}/skills/leaving-pr-comments";
+    };
   tstackCommandFiles = listToAttrs (
-    lib.concatMap (name: [
-      (nameValuePair "${config.programs.claude-code.configDir}/skills/${name}" {
-        source = "${pstack.references}/tstack/${name}";
-      })
-      (nameValuePair ".codex/skills/${name}" { source = "${pstack.references}/tstack/${name}"; })
-    ]) tstackCommands
+    lib.concatLists (
+      lib.mapAttrsToList (name: source: [
+        (nameValuePair "${config.programs.claude-code.configDir}/skills/${name}" { inherit source; })
+        (nameValuePair ".codex/skills/${name}" { inherit source; })
+      ]) tstackCommands
+    )
   );
   inherit (lib)
     concatMapStringsSep

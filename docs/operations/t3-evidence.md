@@ -15,7 +15,7 @@ events requiring another observation of the original outcome.
 The read-only references are Theo's [tstack](https://github.com/t3dotgg/tstack/tree/b4260d887cf22bd26617cdf86847138577d46414)
 and T3's [workflow skill](https://github.com/pingdotgg/t3code/blob/v0.1.16/skills/t3-workflows/SKILL.md).
 Review the selected files and validate the running server version again before
-moving either pin. Only pstack is discoverable as a skill. From a fresh T3
+moving either pin. pstack and the tstack commands (`tstackCommands`) are discoverable as skills. From a fresh T3
 lead follow its lifecycle section to `~/.config/nix-config/ai/t3-references/`.
 Read `tstack/takeover/SKILL.md` for a takeover and `tstack/sol-loop/SKILL.md`
 for the review procedure. Local rules choose models and limit retries.

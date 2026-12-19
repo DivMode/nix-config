@@ -187,6 +187,13 @@ CASES = [
     ("a commit message describing the rule",
      "git commit -F - <<'MSG'\nguard: deny curl -X POST to " + GH_API + "\nMSG", "ALLOW"),
     ("grep for the host", "grep -rn " + GH_API + " scripts", "ALLOW"),
+    # ---- Never rerun hoping for green (2026-12-19). ----
+    ("gh run rerun of failed jobs", "gh run rerun 123 --failed", "DENY"),
+    ("gh run rerun behind -R", "gh -R o/r run rerun 123 --job 456", "DENY"),
+    ("gh api rerun-failed-jobs", "gh api -X POST repos/o/r/actions/runs/1/rerun-failed-jobs", "DENY"),
+    ("gh api job rerun", "gh api --method POST /repos/o/r/actions/jobs/9/rerun", "DENY"),
+    ("reading a failed run's log", "gh run view 123 --log-failed", "ALLOW"),
+    ("listing a run's jobs", "gh api repos/o/r/actions/runs/1/jobs", "ALLOW"),
     # ---- Unquoted heredocs run the substitutions in their body (2026-10-09). ----
     ("the incident: Markdown code spans in an unquoted prompt heredoc",
      "cat > prompt.md <<EOF\n# Review\nRun `just test` in the checkout.\n"

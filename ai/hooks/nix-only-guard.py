@@ -333,6 +333,27 @@ def raw_github_write(prog, args, raw):
     return any(re.match(r"[^=:@\s]+(?::=|=(?!=)|@)", a) for a in positional[1:])
 
 
+# Never rerun hoping for green (owner, 2026-12-19): one repository's database
+# lanes timed out for a week while a dozen sessions reran them by hand
+# instead of fixing the cause. A rerun goes through the repository's own
+# command, which refuses one when a test failed or timed out. A raw HTTP
+# request to the same endpoints is a write outside gh, refused above.
+RERUN_ENDPOINT_RE = re.compile(r"actions/(?:runs/[^/\s]+/rerun(?:-failed-jobs)?|jobs/[^/\s]+/rerun)\b")
+RERUN_DENIAL = ("Blocked: rerunning a GitHub Actions run or job by hand. Never rerun hoping for "
+                "green: a failed or timed-out test is a defect to fix. Use the repository's own "
+                "rerun command (`pr:land --rerun` where it exists), which reruns only when the "
+                "runner or network died before the tests ran.")
+
+
+def reruns_actions(prog, args):
+    """True for `gh run rerun` and `gh api` calls to the Actions rerun endpoints."""
+    if prog != "gh":
+        return False
+    if "run" in args and "rerun" in args[args.index("run") + 1:]:
+        return True
+    return "api" in args and any(RERUN_ENDPOINT_RE.search(a) for a in args)
+
+
 # An unquoted heredoc body is expanded by the shell before it is written:
 # every `...` and $(...) in it runs as a command. On 2026-10-09 a project
 # session wrote a prompt file with `cat > prompt.md <<EOF`, and the Markdown
@@ -1778,6 +1799,9 @@ def check(segment, typed=True, heavy=True, others=True):
 
     if raw_github_write(prog, args, raw):
         return RAW_GITHUB_WRITE
+
+    if reruns_actions(prog, args):
+        return RERUN_DENIAL
 
     def blocked(what):
         return (f"Blocked: `{raw.strip()}`\n\n{what} changes the machine outside Nix. "

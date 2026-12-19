@@ -62,6 +62,15 @@ let
       deny = true;
     }
     {
+      # Never rerun hoping for green, for either client (owner, 2026-12-19).
+      command = "gh run rerun 123 --failed";
+      deny = true;
+    }
+    {
+      command = "gh run view 123 --log-failed";
+      deny = false;
+    }
+    {
       command = groupSignal;
       deny = true;
     }

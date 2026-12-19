@@ -424,6 +424,51 @@
                 throw "GitHub runner slot plists reference the Nix store: ${lib.concatStringsSep ", " storeReferences}"
               else
                 pkgs.writeText "github-runner-slot-plists" "Checked ${toString (builtins.length slots)} slot plists\n";
+            # modules/darwin/periodic-jobs.nix refuses scheduled launchd jobs
+            # that are not on its allowlist. A polling daemon and a polling
+            # Home Manager agent must both trip it; the example host must not.
+            no-periodic-jobs =
+              let
+                pkgs = nixpkgs.legacyPackages.${system};
+                inherit (pkgs) lib;
+                local = import ./local.example.nix;
+                example = inputs.self.darwinConfigurations.example-mac.extendModules {
+                  specialArgs.local = local;
+                };
+                fixture = example.extendModules {
+                  modules = [
+                    {
+                      launchd.daemons.fixture-poller.serviceConfig = {
+                        ProgramArguments = [ "/usr/bin/true" ];
+                        StartInterval = 60;
+                      };
+                      home-manager.users.${local.user}.launchd.agents.fixture-agent = {
+                        enable = true;
+                        config = {
+                          ProgramArguments = [ "/usr/bin/true" ];
+                          StartCalendarInterval = [ { Hour = 3; } ];
+                        };
+                      };
+                    }
+                  ];
+                };
+                refusals =
+                  host:
+                  map (a: a.message) (
+                    builtins.filter (
+                      a: !a.assertion && lib.hasPrefix "Periodic launchd jobs are forbidden" a.message
+                    ) host.config.assertions
+                  );
+                caught = refusals fixture;
+              in
+              if refusals example != [ ] then
+                throw "the example host already has an unlisted periodic job: ${toString (refusals example)}"
+              else if
+                !(builtins.any (m: lib.hasInfix "fixture-poller" m && lib.hasInfix "fixture-agent" m) caught)
+              then
+                throw "a polling daemon and agent off the allowlist were not refused: ${toString caught}"
+              else
+                pkgs.writeText "no-periodic-jobs" "${builtins.head caught}\n";
             codex-journal =
               let
                 pkgs = nixpkgs.legacyPackages.${system};

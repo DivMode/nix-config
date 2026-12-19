@@ -97,13 +97,14 @@ fn sha(text: &str) -> Result<&str> {
     }
 }
 
-// A finished run that did not succeed. Runs are reported to the owner only
-// through this program's exit status, so these fail it; runs still going
-// wait for their own completion event.
-fn failed(conclusion: &str) -> bool {
-    matches!(
-        conclusion,
-        "failure" | "cancelled" | "timed_out" | "action_required" | "startup_failure" | "stale"
+// A finished run that did not succeed, from run_result's conclusion or
+// status. The owner learns of it only through this program's exit status,
+// so it fails the run; an unfinished or absent run waits for its own
+// completion event.
+fn failed(result: &str) -> bool {
+    !matches!(
+        result,
+        "success" | "absent" | "queued" | "in_progress" | "waiting" | "requested" | "pending"
     )
 }
 
@@ -309,9 +310,16 @@ fn follow_main(nix: &Path, branch: &str, remote: &str) -> Result<String> {
             ));
         }
         // Move main first, so a layout saved on the branch carries over.
+        // Fetching from the repository itself refuses anything but a
+        // fast-forward to the commit verified above.
         git(
             nix,
-            &["fetch", "--quiet", "--no-tags", "origin", "main:main"],
+            &[
+                "fetch",
+                "--quiet",
+                ".",
+                &format!("{remote}:refs/heads/main"),
+            ],
         )?;
         git(nix, &["switch", "main"])?;
     }
@@ -378,7 +386,7 @@ fn deliver(nix: &Path, app: &Path, mode: &str) -> Result<()> {
     let (tag, published) = latest.split_once('\t').ok_or("missing release")?;
     let number = tag.strip_prefix('v').ok_or("unexpected release tag")?;
     version(number)?;
-    let (released, next) = verify_release(app, &head, tag, apply)?;
+    let (released, next) = verify_release(app, &head, tag, mode != "--check")?;
     let expected = format!("BareDeck {number}");
     let branch = git(nix, &["branch", "--show-current"])?;
     let installed =
@@ -398,6 +406,11 @@ fn deliver(nix: &Path, app: &Path, mode: &str) -> Result<()> {
         let result = run_result("release", newer, sha(&commit)?)?;
         if failed(&result) {
             return Err(format!("release workflow for {newer}: {result}"));
+        }
+        if result == "success" {
+            return Err(format!(
+                "{newer} released, but GitHub's latest release is still {tag}"
+            ));
         }
         eprintln!("Waiting for publication of {newer}");
         return Ok(());
@@ -438,7 +451,9 @@ fn deliver(nix: &Path, app: &Path, mode: &str) -> Result<()> {
         ));
     }
     if mode == "--follow-up" {
-        return Err(format!("{tag} is installed but not delivered"));
+        return Err(format!(
+            "{tag} is still not installed and pinned after installing"
+        ));
     }
     // Fail before queuing and repeat after admission. Never run edited scripts.
     clean_tree(nix, branch == format!("chore/baredeck-{rev}"))?;
@@ -446,7 +461,7 @@ fn deliver(nix: &Path, app: &Path, mode: &str) -> Result<()> {
     delivery_checkout(nix, &branch, &rev)?;
     if git(nix, &["rev-parse", "main"])? != remote {
         return Err(format!(
-            "main is behind GitHub's main under the unmerged {branch}"
+            "local main is not GitHub's main {remote} (on {branch})"
         ));
     }
     if apply {
@@ -487,12 +502,37 @@ fn deliver(nix: &Path, app: &Path, mode: &str) -> Result<()> {
     Ok(())
 }
 
+fn exclusive() -> Result<std::fs::File> {
+    let home = env::var("HOME").map_err(|e| e.to_string())?;
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(Path::new(&home).join("Library/Caches/baredeck-delivery.lock"))
+        .map_err(|e| e.to_string())?;
+    file.lock().map_err(|e| e.to_string())?;
+    Ok(file)
+}
+
 fn main() -> ExitCode {
     let args: Vec<_> = env::args().collect();
     if args.len() != 4 || !matches!(args[1].as_str(), "--check" | "--apply" | "--install") {
         eprintln!("usage: baredeck-delivery --check|--apply NIX_CONFIG BAREDECK");
         return ExitCode::FAILURE;
     }
+    // launchd never ran two copies of the old agent. T3 can start a run for
+    // the next event while one still installs, so queue behind it; its
+    // --install child runs under this lock.
+    let _lock = if args[1] == "--apply" {
+        match exclusive() {
+            Ok(file) => Some(file),
+            Err(error) => {
+                eprintln!("BareDeck delivery: lock: {error}");
+                return ExitCode::FAILURE;
+            }
+        }
+    } else {
+        None
+    };
     match deliver(Path::new(&args[2]), Path::new(&args[3]), &args[1]) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

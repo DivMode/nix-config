@@ -72,6 +72,14 @@ let
     "macOS"
     "ARM64"
   ];
+  # Extra labels for some slots (slot number -> labels), so a workflow can
+  # route a job kind to exactly those slots: GitHub holds the job in its own
+  # queue until one of them is free, without occupying any other slot. The
+  # supervisor replaces an idle registration whose labels differ, so a change
+  # here takes effect on activation.
+  slotLabels = lib.concatLists (
+    lib.mapAttrsToList (slot: map (label: "${slot}=${label}")) (cfg.slotLabels or { })
+  );
   check =
     pkgs.runCommand "nix-config-github-runners-check"
       {
@@ -117,6 +125,29 @@ let
       '';
 in
 lib.mkIf (cfg != null) {
+  # The supervisor refuses these too, but only after activation, and then
+  # stops refilling slots; fail the build instead.
+  assertions = [
+    {
+      assertion = builtins.all (slot: builtins.elem slot (map toString (lib.range 1 cfg.count))) (
+        builtins.attrNames (cfg.slotLabels or { })
+      );
+      message = "githubRunners.slotLabels keys must be slot numbers from 1 to githubRunners.count.";
+    }
+    {
+      # GitHub compares labels without regard to case.
+      assertion = builtins.all (
+        extra:
+        let
+          names = map lib.toLower (labels ++ extra);
+        in
+        builtins.all (label: label != "" && lib.trim label == label) extra
+        && builtins.length (lib.unique names) == builtins.length names
+      ) (builtins.attrValues (cfg.slotLabels or { }));
+      message = "githubRunners.slotLabels labels must be non-empty, without surrounding spaces, and differ (ignoring case) from each other and from self-hosted, macOS and ARM64.";
+    }
+  ];
+
   # Keep the same nix-darwin-managed account after removing services.github-runners.
   # The owner reads the mode 0750 state and logs and publishes JIT config
   # through the group-writable slot directories.
@@ -218,7 +249,11 @@ lib.mkIf (cfg != null) {
           ++ lib.concatMap (label: [
             "--label"
             label
-          ]) labels;
+          ]) labels
+          ++ lib.concatMap (value: [
+            "--slot-label"
+            value
+          ]) slotLabels;
           RunAtLoad = true;
           KeepAlive = true;
           ThrottleInterval = 60;

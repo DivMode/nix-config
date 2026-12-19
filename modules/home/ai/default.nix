@@ -11,6 +11,30 @@ let
   shell = import ../../../lib/shell.nix { inherit pkgs; };
   gateEvidence = (local.t3Code or { }).gateEvidence or false;
   pstack = import ai.pstack { inherit inputs pkgs; };
+
+  # Theo's tstack modes as commands (`/catch-up`, `/full-send`, ...) for
+  # Claude Code and Codex, linked from the reviewed copies in
+  # `pstack.references`. sol-loop stays out: global Roles never use Sol.
+  # Whole-directory links, as `pstack-route` below: Codex lists a symlinked
+  # skill directory.
+  tstackCommands = [
+    "babysit-pr"
+    "catch-up"
+    "council"
+    "file-pr"
+    "full-send"
+    "full-stop"
+    "modernize"
+    "takeover"
+  ];
+  tstackCommandFiles = listToAttrs (
+    lib.concatMap (name: [
+      (nameValuePair "${config.programs.claude-code.configDir}/skills/${name}" {
+        source = "${pstack.references}/tstack/${name}";
+      })
+      (nameValuePair ".codex/skills/${name}" { source = "${pstack.references}/tstack/${name}"; })
+    ]) tstackCommands
+  );
   inherit (lib)
     concatMapStringsSep
     elem
@@ -853,6 +877,7 @@ in
         };
       }
       // sharedCodexSkills
+      // tstackCommandFiles
       // {
         # Codex reads this as global user instructions for every project, from
         # $CODEX_HOME/AGENTS.md — $CODEX_HOME being ~/.codex unless the
@@ -872,7 +897,8 @@ in
         # what the clients were given can be checked without reading either
         # client's directory.
         ".config/nix-config/ai/agent-instructions.md".source = instructions.document;
-        # Only our route is a skill. Keep the upstream tree outside plugin and skill discovery.
+        # The upstream trees stay outside plugin discovery; only the route and
+        # tstackCommands above are skills.
         ".config/nix-config/ai/pstack".source = pstack.tree;
         ".config/nix-config/ai/t3-pstack".source = pstack.t3Tree;
         ".config/nix-config/ai/t3-references".source = pstack.references;

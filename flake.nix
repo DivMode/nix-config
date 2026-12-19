@@ -68,7 +68,7 @@
       flake = false;
     };
 
-    # Reviewed prose only, outside skill discovery. No upstream watcher.
+    # Reviewed prose only; tstackCommands links its modes as commands. No upstream watcher.
     tstack-src = {
       url = "github:t3dotgg/tstack/b4260d887cf22bd26617cdf86847138577d46414";
       flake = false;

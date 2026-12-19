@@ -15,17 +15,34 @@ let
     prune-caches = "Nightly build-cache pruning bounds disk use; nothing else triggers it.";
   };
 
+  # nix-darwin installs every enabled plist in these, both the ones it
+  # generates from `launchd.*` (named `org.nixos.<name>.plist`) and any
+  # written there directly, so their text is what launchd will load.
+  plists =
+    config.environment.launchDaemons
+    // config.environment.launchAgents
+    // config.environment.userLaunchAgents;
+  scheduledText =
+    text:
+    text != null
+    && (
+      lib.hasInfix "<key>StartInterval</key>" text || lib.hasInfix "<key>StartCalendarInterval</key>" text
+    );
+  darwinJobs =
+    map (file: lib.removePrefix "${config.launchd.labelPrefix}." (lib.removeSuffix ".plist" file))
+      (
+        lib.attrNames (
+          lib.filterAttrs (_: plist: plist.enable && scheduledText (plist.text or null)) plists
+        )
+      );
+  # Home Manager writes its agents itself, from `launchd.agents`.
   scheduled =
     service: (service.StartInterval or null) != null || (service.StartCalendarInterval or null) != null;
-  timed = jobs: lib.attrNames (lib.filterAttrs (_: job: scheduled job) jobs);
-  jobs =
-    timed (lib.mapAttrs (_: job: job.serviceConfig) config.launchd.daemons)
-    ++ timed (lib.mapAttrs (_: job: job.serviceConfig) config.launchd.agents)
-    ++ timed (lib.mapAttrs (_: job: job.serviceConfig) config.launchd.user.agents)
-    ++ lib.concatMap (
-      user:
-      timed (lib.mapAttrs (_: job: job.config) (lib.filterAttrs (_: job: job.enable) user.launchd.agents))
-    ) (lib.attrValues config.home-manager.users);
+  homeJobs = lib.concatMap (
+    user:
+    lib.attrNames (lib.filterAttrs (_: job: job.enable && scheduled job.config) user.launchd.agents)
+  ) (lib.attrValues config.home-manager.users);
+  jobs = darwinJobs ++ homeJobs;
   unlisted = lib.filter (name: !(allowed ? ${name})) jobs;
 in
 {

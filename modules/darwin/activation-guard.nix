@@ -21,7 +21,9 @@ in
   environment.systemPackages = [
     (pkgs.linkFarm "darwin-rebuild" {
       "bin/darwin-rebuild" = shell.writeShellScript "darwin-rebuild" ''
-        exec ${lib.getExe guard} ${lock} /run/current-system ${config.system.build.darwin-rebuild}/bin/darwin-rebuild "$@"
+        exec ${lib.getExe guard} ${lock} /run/current-system \
+          ${config.nix.package}/bin/nix /usr/bin/curl \
+          ${config.system.build.darwin-rebuild}/bin/darwin-rebuild "$@"
       '';
       # Keep nix-darwin's Zsh completion when replacing its executable.
       share = "${config.system.build.darwin-rebuild}/share";

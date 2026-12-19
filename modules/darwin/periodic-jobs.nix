@@ -6,7 +6,6 @@ let
   # event instead or added here with a reason the owner accepts.
   allowed = {
     agy-update = "Google's own updater for agy; there is no update event to react to.";
-    baredeck-delivery = "A known poller (a separate thread is replacing it); listed so this check lands first.";
     chrome-managed-policy = "macOS wipes Chrome's managed policy without notice, after a one-shot would have run.";
     fseventsd-guard = "fseventsd's runaway heap (FB25046068) raises no event before it exhausts swap.";
     fseventsd-guard-evidence = "Saves the evidence the guard requests, on the guard's minute.";

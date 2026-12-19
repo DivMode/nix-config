@@ -245,8 +245,8 @@ fn a_recommendation_after_real_changes_or_under_a_read_only_limit_passes() {
 }
 
 #[test]
-fn stop_rules_without_a_transcript_pass() {
-    // The recommendation rule needs a readable transcript.
+fn stop_rules_without_a_message_or_transcript_pass() {
+    // The Stop rules need a final message, and the recommendation rule a transcript.
     assert_eq!(stop("We should automate deployments.", None, false), "");
     assert_eq!(stop("We should automate deployments.", Some("/nonexistent/transcript.jsonl"), false), "");
 }

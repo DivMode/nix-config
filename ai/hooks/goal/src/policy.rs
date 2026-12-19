@@ -334,4 +334,3 @@ pub const RECOMMENDS_REASON: &str = "Owner policy: finish the work. You proposed
 changed nothing. If the owner reported a problem or asked why something is missing, deliver and verify the \
 fix now. If the request was purely informational or limited to investigation, or the action needs an \
 explicit purchase yes, add a line starting `No action:` with the reason.";
-

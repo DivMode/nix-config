@@ -16,6 +16,7 @@ previous machine's assistant configuration; everything here is restored by
 | `instructions/` | `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.gemini/{AGENTS,GEMINI}.md` (split) |
 | `pstack/` + flake input `pstack-src` | `~/.config/nix-config/ai/pstack/`, upstream pstack's Claude Code tree, read-only, after the contract check |
 | `pstack/` + flake input `t3-pstack-src` | `~/.config/nix-config/ai/t3-pstack/`, pmwoz's T3 Code port (`plugins/pstack` without hooks or plugin manifests), read-only, after the contract check |
+| `pstack/` + `tstack-src` and T3 0.1.16 | `~/.config/nix-config/ai/t3-references/`, selected text only; its tstack modes are also linked as commands (`tstackCommands` in `modules/home/ai/default.nix`). See the [opt-in evidence pilot](../docs/operations/t3-evidence.md). |
 | `agents/*/prompt.md` | `~/.claude/agents/<name>.md`, `~/.codex/skills/<name>/SKILL.md` |
 | `skills/` | `~/.claude/skills/<name>/`, `~/.codex/skills/<name>/` (pstack: one directory link, `~/.codex/skills/pstack-route`, which Codex lists; it leaves out a symlinked `SKILL.md`) |
 | `claude-skills/` | `~/.claude/skills/<name>/` (Claude Code only) |
@@ -425,13 +426,12 @@ Deleting that directory cannot disarm the rule.
 
 ### Codex delegation (codex-orchestrator)
 
-Delegation defaults to Codex, including generic requests for sub-agents.
-An explicit worker choice applies to the work named. Codex uses only GPT-6.3
-Astra (`gpt-6.3-astra`). The coordinator selects `high` by default and `medium`
-only for simple, well-specified, low-risk tasks. After the last edit, a fresh
-read-only Codex reviewer runs at `high` unless the user names another reviewer.
-An unavailable selection stops that piece without substitution, except that a
-Codex usage limit moves the work and its review to Opus at once.
+An explicit worker choice applies only to the role named. In T3 the default
+lead and implementation model is GPT-6.3 Astra at `xhigh`. A fresh Gemini 4
+Neon reviewer runs at `high`. Denials, usage limits or model mismatches stop
+that piece. Outside T3, Codex defaults to `high` with `medium` available
+for simple low-risk work, fresh Codex reviews at `high`, and an Opus handoff
+on Codex exhaustion.
 
 T3 Code uses `delegate_task` with provider `codex`, the selected `reasoningEffort`
 and `serviceTier: "default"`. An explicit Fast request selects `"priority"`

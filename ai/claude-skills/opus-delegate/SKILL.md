@@ -1,6 +1,6 @@
 ---
 name: opus-delegate
-description: Delegate implementation, debugging, review or research to Claude workers when the user names Opus or Claude for that work. The default for delegation and independent reviews is codex-delegate.
+description: Delegate implementation, debugging, review or research to Claude workers when the user names Opus or Claude for that work. Follow global role defaults.
 ---
 
 # Delegate work from the Opus coordinator to Claude sub-agents
@@ -8,7 +8,7 @@ description: Delegate implementation, debugging, review or research to Claude wo
 Use the active client's native tools. In T3 Code use its provider tools for Claude.
 Outside T3, use the Agent tool and `SendMessage` as described below. Follow global Roles for
 worker selection. A named model takes precedence over the Claude routing table. Report an
-unavailable selection and stop that piece without substituting a different worker. When Codex is
+unavailable selection and stop that piece without substituting a different worker. Outside T3 only, when Codex is
 out of usage, this skill is the worker and the reviewer for every piece Codex would have taken.
 
 ## Delegate or do it yourself
@@ -133,14 +133,11 @@ piece still fails, stop and bring the unresolved issue back for a fresh decision
    Account for every exception before going further.
 3. Read the actual diff, new untracked files included. Evaluate every acceptance criterion by
    observation and run the verification commands yourself.
-4. Apply global rule 9 before integrating or reporting completion. Use a fresh Codex reviewer
-   through `codex-delegate` unless the user names another reviewer, or a fresh Opus reviewer when
-   Codex is out of usage. Give it the actual final diff,
+4. Apply global rules 1 and 9 before integrating or reporting completion. Give the fresh reviewer the actual final diff,
    new untracked files, original requirement and worktree's absolute path. Repeat after a correction,
    a fix after review or a combination of pieces.
-5. Integrate through the repository's workflow: commit in the worktree on a branch named for the
-   change, push, open the pull request, merge, and record the outcome on the issue or pull request.
-6. After the merge, `git worktree remove <path>` and delete the worker's branch.
+5. Integrate only within the authorized scope. Follow repository signing and PR rules.
+   Follow global Roles for merging. Cleanup requires separate authority.
 
 After a cancel or a failure, keep the worktree exactly as it is: run the scope check and report
 what exists, for a fresh decision.

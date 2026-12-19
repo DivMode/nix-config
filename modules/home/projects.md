@@ -6,11 +6,10 @@ and starts Claude Code there with permissions bypassed, and an entry in the `p`
 jump function, which changes directory without starting anything. `p` has
 completion over the same names.
 
-Project names are machine identity, not configuration. They live in the
-git-ignored `local.nix` for the same reason the Git identity and the 1Password
-item IDs do: this repository is public. `scripts/rebuild.sh` syncs `local.nix`
-to 1Password after each successful activation, so the list survives a wiped
-machine.
+Project names are machine identity, not configuration. They live in
+`local.nix` in the private repository the flake pins, for the same reason the
+Git identity and the 1Password item IDs do: this repository is public. Git
+keeps that repository, so the list survives a wiped machine.
 
 These are paths, not secrets, and they are written into the world-readable Nix
 store as part of `.zshrc` — the same exposure the declared home directory

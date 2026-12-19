@@ -103,11 +103,11 @@ through the application; there is no automatic data deletion policy here.
 From the configuration repository root:
 
 ```sh
-export NIX_CONFIG_LOCAL="$PWD/local.nix"
 nix fmt
-nix flake check --impure
-nix eval --impure .#darwinConfigurations.example-mac.system
-./scripts/rebuild.sh
+nix flake check
+nix eval .#darwinConfigurations.example-mac.system
+git push -u origin <branch>
+sudo darwin-rebuild switch --flake github:DivMode/nix-config/<branch>#example-mac
 launchctl print "gui/$(id -u)/org.nix-community.home.cli-proxy-api"
 launchctl print "gui/$(id -u)/org.nix-community.home.cpa-manager-plus"
 curl -fsS http://127.0.0.1:18317/health

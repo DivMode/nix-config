@@ -7,7 +7,7 @@ let
   # ONE askpass helper, for every consumer that needs one.
   #
   # It existed twice before: as a let-binding inside ./sudo.nix, reachable only
-  # by sudo(8) itself, and as scripts/sudo-askpass.sh for scripts/rebuild.sh.
+  # by sudo(8) itself, and as a script for the old rebuild wrapper.
   # ./homebrew.nix now needs the same dialog, and a third copy of an osascript
   # string is exactly the kind of duplicate that drifts. This module owns it and
   # hands it to the others as a module argument.

@@ -98,21 +98,22 @@ into the world-readable Nix store.
 
 ## Apply changes
 
-Commit and push changes to a branch before rebuilding. From that clean
-checkout, run the checks and activate, then [verify the result](docs/operations/rebuild.md#after-activating)
+Commit and push changes to a branch, run the checks, activate the pushed
+commit, then [verify the result](docs/operations/rebuild.md#after-activating)
 before opening the PR.
 
 ```sh
 nix flake check
 nix build --no-link .#darwinConfigurations.example-mac.system
-./scripts/rebuild.sh
+sudo darwin-rebuild switch --flake github:DivMode/nix-config/<branch>#example-mac
 ```
 
-`scripts/rebuild.sh` builds first, then calls the system's guarded
-`darwin-rebuild`. The sudoers rule in `modules/darwin/sudo.nix` allows this
-account to run any command as root without a password. The first switch on
-a wiped machine still uses the askpass dialog. Do not hand-assemble the
-`darwin-rebuild switch` command.
+Nix builds the pushed commit from GitHub, so only pushed work activates.
+`darwin-rebuild` is the activation guard: it serializes activations and
+refuses a commit that does not contain the live system's commit. The
+sudoers rule in `modules/darwin/sudo.nix` allows this account to run any
+command as root without a password; the first switch on a wiped machine
+uses the askpass dialog.
 
 To move the pinned inputs forward and apply the result in one step, type
 `nixup` (a shell alias for `scripts/update.sh`; arguments pass through):

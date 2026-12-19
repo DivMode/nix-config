@@ -176,18 +176,8 @@ in
     }
 
     (mkIf cfg.connect.enable {
-      # The local.nix backup in 1Password (a Secure Note, written and read
-      # through Connect): scripts/rebuild.sh saves it after every activation.
-      # A declared command, so nothing outside it handles the Connect path.
+      # Declared commands, so nothing outside them handles the Connect path.
       home.packages = [
-        (shell.writeShellApplication {
-          name = "nix-config-connect-note";
-          text = ''
-            exec ${pkgs.python3}/bin/python3 ${../../scripts}/onepassword-connect-note.py \
-              ${escapeShellArg cfg.connect.envPath} "$@"
-          '';
-        })
-
         # Storing or deleting a credential through Connect
         # (`nix-config-connect-item put VAULT TITLE FILE`,
         # `nix-config-connect-item delete VAULT TITLE`). See

@@ -69,7 +69,7 @@ def main():
         print(f"stored copy: {claims(stored) or 'not a JWT'}")
         print(f"in use:      {claims(in_use) or 'not a JWT'}")
         if stored != in_use:
-            # Non-zero so rebuild.sh can warn: a new Mac is set up from the copy.
+            # Non-zero so the post-activation check fails: a new Mac is set up from the copy.
             print("stored copy differs from the token in use; run: nix-config-connect-store-token store")
             sys.exit(1)
         print("stored copy matches the token in use")

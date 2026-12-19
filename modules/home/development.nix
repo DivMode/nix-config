@@ -3,6 +3,7 @@
   inputs,
   lib,
   local,
+  osConfig,
   pkgs,
   ...
 }:
@@ -267,6 +268,27 @@ in
         '';
       }
     ];
+
+    # Every activation re-asserts the private-name hooks, so a fresh clone of a
+    # public repository is guarded from the next activation on. It runs the
+    # pinned install-hooks.sh against the nix-config checkout.
+    home.activation.installPrivateNameHooks = lib.mkIf (ghCheckout != null) (
+      lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+        if [[ -e ${lib.escapeShellArg ghCheckout}/.git ]]; then
+          PATH=${
+            lib.makeBinPath [
+              pkgs.git
+              osConfig.nix.package
+            ]
+          }:$PATH \
+            NIX_CONFIG_REPOSITORY=${lib.escapeShellArg ghCheckout} \
+            NIX_CONFIG_LOCAL=${inputs.private}/local.nix \
+            run ${pkgs.bash}/bin/bash ${../../scripts/install-hooks.sh}
+        else
+          warnEcho "No nix-config checkout at ${ghCheckout}; private-name hooks not installed"
+        fi
+      ''
+    );
 
     # Portable workstation tools come from the flake-declared nixpkgs input. Git and Zsh
     # are installed by their Home Manager program modules in default.nix.

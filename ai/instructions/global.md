@@ -496,7 +496,6 @@ The approved Connect interfaces are declarative and read the cached
   no `SSH_AUTH_SOCK`. The transport enforces host-key verification, disables
   agent and password authentication, and accepts only GitHub upload/receive-pack.
 - AWS `credential_process` reads its key pair from Connect.
-- `nix-config-connect-note` saves and restores the `local.nix` backup.
 - `nix-config-connect-rotate [--add-vault VAULT]... [--dry-run]` replaces this
   Mac's Connect token (a new vault means a new token): it issues one with
   `op connect` administration, installs it, and updates the stored copy. It
@@ -530,11 +529,12 @@ yourself with `nix-config-connect-item put VAULT TITLE FILE` and do not ask the
 owner. Follow the `onepassword` skill: values go in a mode-0600 JSON file in
 the session scratchpad, deleted right after, never in argv.
 
-`scripts/rebuild.sh` is the declarative rebuild entry point. Activation only
-checks that the Connect environment exists and fails loudly when it does not;
-after it, `rebuild.sh` saves the `local.nix` backup and warns when the stored
-token copy is stale, both through Connect. First-time Connect setup belongs to the
-human setup workflow (`scripts/setup-mac.sh`).
+Activation is the platform's own command, built from GitHub:
+`sudo darwin-rebuild switch --flake github:DivMode/nix-config#<host>`. Host
+values come from the private repository the flake pins, so Git is their
+backup. Activation only checks that the Connect environment exists and fails
+loudly when it does not. First-time Connect setup belongs to the human setup
+workflow (`scripts/setup-mac.sh`).
 
 ## Shell commands never prompt the owner
 

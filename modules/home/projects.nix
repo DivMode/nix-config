@@ -13,10 +13,10 @@ let
     ;
 
   # Project directories are machine identity, not configuration. They live in
-  # the git-ignored local.nix so this public repository never carries the names
-  # of private work, exactly as the Git identity and 1Password item IDs do.
-  # scripts/rebuild.sh syncs local.nix to 1Password after every successful
-  # activation, so the list survives a wiped machine.
+  # local.nix in the private repository the flake pins, so this public
+  # repository never carries the names of private work, exactly as the Git
+  # identity and 1Password item IDs do. Git keeps that repository, so the list
+  # survives a wiped machine.
   #
   # These are paths, not secrets. They are still written into the world-readable
   # Nix store as part of .zshrc, which is the same exposure as the home

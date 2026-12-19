@@ -4,10 +4,11 @@
 # nix-config's scripts/hooks.
 #
 # Hooks are per-clone: `.git/hooks` is not tracked and nothing in a fresh clone
-# runs the guard until this has been executed once. It is therefore called from
-# scripts/rebuild.sh and scripts/setup-mac.sh rather than left to memory — a
-# guard that has to be installed by hand is a guard that is absent on the one
-# machine where it mattered.
+# runs the guard until this has been executed once. It is therefore run by every
+# activation (modules/home/development.nix, with NIX_CONFIG_REPOSITORY naming the
+# checkout) and by scripts/setup-mac.sh rather than left to memory — a guard
+# that has to be installed by hand is a guard that is absent on the one machine
+# where it mattered.
 #
 # The public repositories are the checkouts local.nix names as `nixconfig` and
 # in `publicProjects`. nix-config keeps the relative `scripts/hooks`, so each of
@@ -24,7 +25,7 @@
 
 set -euo pipefail
 
-repository="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+repository="${NIX_CONFIG_REPOSITORY:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 
 git -C "$repository" rev-parse --git-dir >/dev/null 2>&1 || exit 0
 

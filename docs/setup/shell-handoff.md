@@ -66,7 +66,7 @@ Resume means rechecking and reconciling the current state, not jumping to a
 saved line number. Validation, builds, and activation run again, reusing
 available Nix build results. Previously completed installation steps and saved
 identity are not wiped. For incomplete first setup, use this bootstrap rather
-than `scripts/rebuild.sh`, which assumes nix-darwin is already installed.
+than the routine `darwin-rebuild switch`, which assumes nix-darwin is already\ninstalled.
 
 ## Still-unrecognized contents
 

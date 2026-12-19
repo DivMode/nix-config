@@ -101,12 +101,12 @@ succeeded and been reviewed.
 ### First generation
 
 Before the first nix-darwin generation, use the official nix-darwin 26.05
-bootstrap command with the clean, pushed revision from GitHub and the private
-clone. The setup wizard checks and builds this same source before switching.
+bootstrap command with main's commit on GitHub and the private clone. The
+setup wizard checks and builds this same source before switching.
 
 ```sh
 set -eo pipefail
-revision=$(./scripts/require-pushed.sh "$PWD")
+revision=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
 sudo env \
   NIX_CONFIG_SETUP_BOOTSTRAP=1 \
   NIX_CONFIG="extra-experimental-features = nix-command flakes" \

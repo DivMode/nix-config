@@ -2,64 +2,71 @@
 
 ## Routine change
 
-From the repository root with `NIX_CONFIG_LOCAL` set to the absolute ignored
-`local.nix` path:
+From the repository root:
 
 ```sh
 nix fmt
-nix flake check --impure
-nix eval --impure .#darwinConfigurations.example-mac.system
-nix build --no-link --impure \
-  .#darwinConfigurations.example-mac.system
+nix flake check
+nix eval .#darwinConfigurations.example-mac.system
+nix build --no-link .#darwinConfigurations.example-mac.system
 ```
+
+Evaluation is pure. The host values come from the private repository the
+flake pins as its `private` input, fetched through the Connect-backed Git
+transport; Git is their backup. To try an uncommitted change to them, add
+`--override-input private path:<clone>`.
 
 Review the change and build result. Commit the intended files on a branch
 and push with `git push -u origin <branch>`. If activation would write to a
-provider's API, get independent review before activating. Run the rebuild
-from the clean checkout.
+provider's API, get independent review before activating. Then activate the
+pushed commit:
 
 ```sh
-./scripts/rebuild.sh
+sudo darwin-rebuild switch --flake github:DivMode/nix-config/<branch-or-commit>#example-mac
 ```
 
-That is the activation path, for people and for agents alike. It sets
-`NIX_CONFIG_LOCAL` and `SUDO_ASKPASS` and calls `sudo -A`, so the password is
-collected in a native dialog rather than from a controlling terminal — which is
-why it works from an editor-hosted or automated shell that has no TTY. It also
-installs the repository's Git hooks before building.
+That is the activation path, for people and for agents alike. Nix builds the
+commit from GitHub, so only pushed work activates and the generation records
+its Git revision. `sudo` reads the password through the askpass helper
+declared in `sudo.conf` and may run `darwin-rebuild` without one, so the
+command works from a shell with no terminal. Homebrew's nested `sudo` uses
+the same helper, so casks with installers still install.
 
-Rebuilds and `nixup` share a per-user lock covering pin changes, checks, build,
-activation and verification. Rebuild refuses staged, unstaged or untracked
-changes, except ignored files such as `local.nix`. It fetches origin and
-requires a branch there to contain HEAD. A failed fetch stops the rebuild.
-The build and switch use the same immutable export of that commit, and the
-generation records its Git revision.
+`darwin-rebuild` is the activation guard (`modules/darwin/activation-guard`).
+It takes a root lock, so two activations never interleave, and checks the
+commit against the live system before handing over:
 
-The checkout must contain `origin/main` and the live commit's changes. A
-squash counts when GitHub associates the live commit with a PR merged into
-main, even after Git prunes the branch commit. Without GitHub, the live
-commit must be an ancestor or merge without changing the checkout. A
-missing live revision produces a warning. For a deliberate rollback,
-`--replace-live` skips only the live ancestry check. It still requires a
-clean checkout, a pushed commit and current main.
+- `--flake` must name a GitHub commit, branch or tag, once. The guard
+  resolves it to one commit and builds exactly that.
+- The commit must contain the live system's commit. A squash merge counts
+  when GitHub associates the live commit with a pull request merged into a
+  branch that contains the new one. Otherwise the guard refuses with exit 65.
+- When GitHub cannot answer, the guard refuses with exit 75 rather than
+  guess.
+- `--replace-live` skips the check, for a deliberate rollback or a live
+  system built from uncommitted work. `--rollback` and `--switch-generation`
+  need it too.
 
-Routine rebuilding never uses the `op` CLI, a service account or the desktop
+Routine activation never uses the `op` CLI, a service account or the desktop
 application. Activation checks that the Connect environment
-(`~/.config/op/connect.env`, mode 600) exists and fails loudly when it does not.
-After a successful activation the script saves `local.nix` to 1Password through
-Connect, as the Secure Note `nix-config local.nix` in the vault
-named by `onePassword.vault`: created when missing, updated when it differs,
-then read back (waiting up to 60 s for Connect to catch up) to verify the exact
-text. Connect cannot write Document items, hence a Secure Note. A failure says
-that activation succeeded but the backup is not current, and exits non-zero.
+(`~/.config/op/connect.env`, mode 600) exists and fails loudly when it does
+not. Each activation also points every public repository's Git hooks at the
+private-name guard (`scripts/install-hooks.sh`).
 
-If `local.nix` declares `githubRunners`, the script runs
-`nix-config-github-runners-check` for the native macOS slots. If it declares
-`ciRunnerVms`, the script also runs `nix-config-ci-runner-vm-check` for the
-Linux slots. The checks wait up to five minutes per supervisor for each
-declared slot to have an owned just-in-time (JIT) runner online or busy.
-Each declared slot counts once. The VM check attempts every declared VM.
-A shortfall exits non-zero.
+### After activating: checks
+
+These read live state, so they run after activation rather than inside it:
+
+- `nix-config-github-runners-check`, when `local.nix` declares
+  `githubRunners`, and `nix-config-ci-runner-vm-check`, when it declares
+  `ciRunnerVms`. Each waits up to five minutes per supervisor for every
+  declared slot to have an owned just-in-time (JIT) runner online or busy, and
+  exits non-zero on a shortfall. The VM check attempts every declared VM.
+- `scripts/kubeconfigs.sh --check` reports a declared kubeconfig this Mac
+  lacks; `setup-mac.sh` restores them.
+- `nix-config-connect-store-token ids` exits non-zero when the 1Password copy
+  of the Connect token is not the one in use. A new Mac is set up from that
+  copy, so store the current one with `nix-config-connect-store-token store`.
 
 ### Native macOS slots
 
@@ -158,20 +165,6 @@ job, so the supervisor stops it; a declared slot is then refilled. This also
 recovers a listener that outlives its registration (actions/runner#4617). The
 supervisor removes a surplus directory once the unit has stopped and the slot
 still has no owned registration.
-
-Use `scripts/rebuild.sh`. On a guarded system it passes the link target
-recorded just before the live ancestor check. The guard refuses a busy
-activation lock or a changed target. The script invokes it as follows.
-
-```sh
-/usr/bin/sudo -A \
-  --preserve-env=NIX_CONFIG_LOCAL,NIX_CONFIG_REVISION,SUDO_ASKPASS \
-  /run/current-system/sw/bin/darwin-rebuild --expect-live "$live_system" switch --impure \
-  --flake "path:${switchSource}#example-mac" 9>&-
-```
-
-Activation changes the running Mac; the subsequent backup updates only its
-configured recovery document.
 
 ## After activating
 
@@ -272,8 +265,8 @@ the app rewrites its Sparkle flags on every launch — which is why the earlier
 pin was removed (see the `chatgpt` comment in `modules/darwin/homebrew.nix`).
 
 The script prints which inputs moved, checks and builds, then commits and
-pushes the bump to a branch. It activates that commit and runs the
-post-activation checks before opening and merging a PR. A build failure or
+pushes the bump to a branch. It activates that commit before opening and
+merging a PR. A build failure or
 `--dry-run` leaves the diff in the working tree. An activation failure leaves
 the pushed branch available for inspection.
 
@@ -282,11 +275,11 @@ The equivalent by hand, if you want the steps separately:
 ```sh
 git switch -c chore/update-inputs
 nix flake update            # or: nix flake update <input> [<input>…]
-nix flake check --impure
-nix build --no-link --impure .#darwinConfigurations.example-mac.system
+nix flake check
+nix build --no-link .#darwinConfigurations.example-mac.system
 git commit -m "chore(flake): update inputs" -- flake.lock
 git push -u origin chore/update-inputs
-./scripts/rebuild.sh
+sudo darwin-rebuild switch --flake github:DivMode/nix-config/chore/update-inputs#example-mac
 ```
 
 Do not activate an unreviewed lock update.

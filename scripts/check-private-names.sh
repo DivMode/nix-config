@@ -337,7 +337,7 @@ ignored precisely so these stay off GitHub.
   Messages   — the same for commit messages, branch and tag names, and PR or
                issue text: reword the commit or the text, then retry.
   Values     — move them into local.nix and read them from there at run time,
-               the way scripts/rebuild.sh reads the 1Password vault.
+               the way modules/home/projects.nix reads the project paths.
   Misfire    — a term that is genuinely public belongs outside the denylist:
                a public project's name goes in publicProjects, anything else
                in publicTerms (both in local.nix). Fix that rather than

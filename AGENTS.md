@@ -13,8 +13,8 @@ today and is intentionally structured to add NixOS servers later.
   the flake pins as its `private` input, and are read from there. This rule is
   enforced, not trusted: `scripts/check-private-names.sh` derives a denylist
   from `local.nix` and a `pre-commit` hook blocks any commit that matches.
-  Install it with `scripts/install-hooks.sh` (`rebuild.sh` and `setup-mac.sh`
-  both do), and audit the whole tree with `--tree`. The hooks guard every
+  Install it with `scripts/install-hooks.sh` (every activation and
+  `setup-mac.sh` do), and audit the whole tree with `--tree`. The hooks guard every
   public repository, not only this one: `local.nix` lists the others in
   `publicProjects`, and `install-hooks.sh` points each existing checkout's
   `core.hooksPath` at this repository's `scripts/hooks`. It exists because a
@@ -96,13 +96,15 @@ today and is intentionally structured to add NixOS servers later.
 - Evaluate with `nix flake check` and
   `nix eval .#darwinConfigurations.example-mac.system` before activation.
 - Inspect activation diffs before switching a host.
-- Activate with `./scripts/rebuild.sh`, and run it yourself rather than handing
-  the command to the user. It sets `SUDO_ASKPASS` and uses `sudo -A`, so the
-  password is collected in a native dialog and no controlling terminal is
-  needed — that script exists precisely so an agent can activate. Do not
-  assemble a `darwin-rebuild switch` command line by hand.
+- Activate with `sudo darwin-rebuild switch --flake
+  github:DivMode/nix-config/<branch-or-commit>#<host>`, and run it yourself
+  rather than handing the command to the user. It needs no terminal: the
+  sudoers rule and the askpass helper declared in `sudo.conf` cover it.
+  `darwin-rebuild` is the activation guard, which refuses a commit that does
+  not contain the live system's commit; pass `--replace-live` only for a
+  deliberate rollback.
 - Commit and push to a branch with `git push -u origin <branch>` before
-  activation. Rebuild from a clean checkout, verify the result, then open
+  activation. Nix builds only what GitHub has. Verify the result, then open
   the PR and merge after review and checks. If activation writes outside
   this Mac, such as deleting or registering something through a provider's
   API, get independent review **before activation**. On 2026-12-03 an

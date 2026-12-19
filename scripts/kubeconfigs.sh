@@ -11,7 +11,7 @@
 # and nothing said where it came from (2026-10-06).
 #
 #   --check    warn about each missing kubeconfig and the command that writes it
-#              (rebuild.sh runs this; it never fails a rebuild)
+#              (a post-activation check; docs/operations/rebuild.md)
 #   --restore  run the owning project's recipe for each missing kubeconfig
 #              (setup-mac.sh runs this). A project not yet cloned is reported, not fatal.
 set -euo pipefail

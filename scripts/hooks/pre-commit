@@ -45,11 +45,6 @@ if [[ "$repository_common_dir" == "$nix_config_common_dir" ]]; then
     bash "$repository/scripts/check-private-names-test.sh" >/dev/null
     bash "$repository/scripts/gh-private-names-guard-test.sh" >/dev/null
   fi
-
-  if ! git diff --cached --quiet -- 'scripts/require-*.sh' scripts/rebuild.sh scripts/setup-mac.sh scripts/hooks/; then
-    bash "$repository/scripts/require-pushed-test.sh" >/dev/null
-    bash "$repository/scripts/require-live-ancestor-test.sh" >/dev/null
-  fi
 fi
 
 exec "$hooks_dir/../check-private-names.sh" --staged

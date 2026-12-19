@@ -214,9 +214,6 @@ NIX_BIN=$(command -v nix || true)
 run_switch() {
   local -a switch_args=(switch --impure --flake "$1#example-mac" --override-input private "path:$PRIVATE_DIR")
   if [[ -x /run/current-system/sw/bin/darwin-rebuild ]]; then
-    if [[ -e /run/current-system/etc/nix-config/activation-guard ]]; then
-      switch_args=(--expect-live "$(readlink /run/current-system)" "${switch_args[@]}")
-    fi
     sudo -A --preserve-env=NIX_CONFIG_SETUP_BOOTSTRAP \
       /run/current-system/sw/bin/darwin-rebuild "${switch_args[@]}"
   else
@@ -330,8 +327,10 @@ stage "Install the declared system" 8
 # Install-only first generation: applications and tools, credential checks deferred.
 cd "$REPO_ROOT"
 export NIX_CONFIG_SETUP_BOOTSTRAP=1
-# The pushed commit, from GitHub, so the system records its revision.
-revision=$("$REPO_ROOT/scripts/require-pushed.sh" "$REPO_ROOT")
+# main on GitHub, resolved once so the check, build and switch see one commit
+# and the system records it as its revision.
+revision=$(git -C "$REPO_ROOT" ls-remote --exit-code origin refs/heads/main | cut -f1)
+[[ "$revision" =~ ^[0-9a-f]{40}$ ]] || { warn "ERROR: could not resolve main on GitHub."; exit 1; }
 flake="github:DivMode/nix-config/$revision"
 run_nix flake check --impure "$flake" --override-input private "path:$PRIVATE_DIR"
 run_nix build --no-link --impure "$flake#darwinConfigurations.example-mac.system" \
@@ -356,9 +355,9 @@ else
 fi
 
 stage "Apply the final configuration" 3
-# The routine rebuild: the final switch, with the private input fetched
+# The routine activation: the final switch, with the private input fetched
 # through the Connect-backed transport the first generation installed.
-"$REPO_ROOT/scripts/rebuild.sh"
+sudo -A /run/current-system/sw/bin/darwin-rebuild switch --flake github:DivMode/nix-config#example-mac
 # GitHub pushes go through the declared Connect-backed SSH transport.
 git -C "$REPO_ROOT" remote set-url origin git@github.com:DivMode/nix-config.git
 

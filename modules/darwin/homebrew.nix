@@ -233,9 +233,9 @@
       #
       # 1. It is a `pkg` cask ("Acrobat/Acrobat DC Installer.pkg"), not an app
       #    bundle. Homebrew hands that to macOS's installer, which needs root.
-      #    scripts/rebuild.sh already activates under sudo with SUDO_ASKPASS, so
-      #    the first install may surface a dialog rather than completing
-      #    silently. That is the installer asking, not a fault in this config.
+      #    Activation runs under sudo with the askpass helper sudo.conf
+      #    declares, so the first install may surface a dialog rather than
+      #    completing silently. That is the installer asking, not a fault in this config.
       # 2. It declares `sha256 :no_check` and downloads from trials.adobe.com,
       #    so the artefact behind the pinned version string can change without
       #    the tap moving. This is the one cask here whose bytes the lock does
@@ -300,10 +300,9 @@
       # Measured here on 2026-08-31, when karabiner-elements and
       # adobe-acrobat-pro both failed that way and `brew bundle` returned
       # non-zero, which under the activation script's `set -e` aborted the
-      # switch with the generation half-applied. That also corrects the note in
-      # scripts/rebuild.sh recording a silent exit 0 from the 2026-08-21
-      # logi-options+ failure: on these versions it is not silent, it stops the
-      # rebuild.
+      # switch with the generation half-applied. That also corrects an earlier
+      # note recording a silent exit 0 from the 2026-08-21 logi-options+
+      # failure: on these versions it is not silent, it stops the rebuild.
       #
       # extraEnv is what makes this reachable. Its values are written literally
       # into the activation command line rather than inherited, so unlike an

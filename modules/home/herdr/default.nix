@@ -237,8 +237,8 @@ in
   # private repository, and scripts/check-private-names.sh enforces it from a
   # denylist derived from local.nix, so a layout naming the work repositories
   # cannot live in this file. Adding those means rendering the workspace list
-  # from local.nix at build time, the way scripts/rebuild.sh reads the backup
-  # vault — a separate change, deliberately not smuggled into this one.
+  # from local.nix at build time, the way modules/home/projects.nix reads the
+  # project paths — a separate change, deliberately not smuggled into this one.
   xdg.configFile."herdr-spreader/config.yaml".source = spreaderLayout;
 
   # Reconcile the linked plugin set against the declared one.

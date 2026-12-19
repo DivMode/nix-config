@@ -49,14 +49,14 @@
 
   # Passwordless sudo, to root, for any command this account runs.
   #
-  # scripts/rebuild.sh runs the system's guarded darwin-rebuild under
-  # `sudo -A --preserve-env=...` (the original 2026-08-14 request: agent-driven
-  # activation must not stall on a human at the machine). Homebrew, nested
+  # Activation is `sudo darwin-rebuild switch ...`, run by agents as well as
+  # people (the original 2026-08-14 request: agent-driven activation must not
+  # stall on a human at the machine). Homebrew, nested
   # inside that activation, runs every privileged cask step of its own --
   # /usr/sbin/installer for a pkg, and on uninstall or upgrade the vendor's
   # scripts, /bin/launchctl, /usr/sbin/pkgutil, /usr/bin/xargs over /bin/rm and
   # its cask/utils/rmdir.sh, and /bin/rm for a `delete:` stanza. Both callers
-  # need SETENV: rebuild.sh passes --preserve-env, and Homebrew's
+  # need SETENV: setup-mac.sh passes --preserve-env, and Homebrew's
   # Library/Homebrew/system_command.rb#sudo_prefix always appends -E:
   #
   #   ["/usr/bin/sudo", "-u", "root", "-A", "-E", "--"]

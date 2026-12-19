@@ -2,8 +2,8 @@
 #
 # Move the pinned inputs forward, then build and activate the result.
 #
-# The BareDeck launch agent calls this same command with a tested tap
-# revision. Other updates are explicit.
+# BareDeck delivery (`baredeck-deliver --apply`) calls this same command with a
+# tested tap revision. Other updates are explicit.
 #
 # You never edit a version by hand. `nix flake update` rewrites the lock; this
 # script prints exactly what moved, builds it, pushes the bump to a branch,
@@ -50,10 +50,24 @@ set -euo pipefail
 repository="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repository"
 
-# Hold the rebuild lock from the first pin it rewrites through activation, so
-# a concurrent rebuild cannot record one revision and activate these pins.
-# shellcheck source=scripts/rebuild-lock.sh
-. "$repository/scripts/rebuild-lock.sh"
+# Activation builds the pushed commit from GitHub, so a concurrent update
+# cannot activate this run's uncommitted pins; the activation guard at
+# darwin-rebuild serializes the activations themselves.
+
+deckFile=modules/home/baredeck.toml
+# The BareDeck delivery still owns the checkout it started from.
+deliveryReady() {
+  local changes remote
+  local excludes=(':(exclude)flake.lock' ":(exclude)$deckFile")
+  remote=$(git ls-remote --exit-code origin refs/heads/main | cut -f1) || return 1
+  changes=$(git status --porcelain --untracked-files=all -- . "${excludes[@]}") || return 1
+  [[ "$remote" == "$BAREDECK_BASE" && "$(git rev-parse main)" == "$remote" ]] &&
+    [[ -f "$deckFile" && ! -L "$deckFile" ]] &&
+    git diff --quiet main HEAD -- . "${excludes[@]}" &&
+    git diff --quiet --cached -- . ":(exclude)$deckFile" &&
+    { git diff --quiet --cached -- "$deckFile" || git diff --quiet -- "$deckFile"; } &&
+    [[ -z "$changes" && "$(git branch --show-current)" == "$BAREDECK_BRANCH" ]]
+}
 
 # BareDeck saves through a link into this checkout. Deliver those layout
 # edits with the tested pin, without picking up any other pending work.
@@ -610,14 +624,25 @@ done
 if [[ "$dryRun" == true ]]; then
   echo
   echo "==> Built successfully; not activating (--dry-run)"
-  echo "    Review the diff of ${versionFiles[*]}, commit and push to a branch, then run ./scripts/rebuild.sh"
+  echo "    Review the diff of ${versionFiles[*]}, commit and push to a branch, then activate it:"
+  echo "    sudo darwin-rebuild switch --flake github:DivMode/nix-config/<commit>#$host"
   exit 0
 fi
 
 activate() {
   echo
   echo "==> Activating $1"
-  NIX_CONFIG_EXPECTED_REVISION="$1" "$repository/scripts/rebuild.sh" "$host"
+  local flake="github:DivMode/nix-config/$1"
+  if [[ -n "$delivery" ]]; then
+    # The pushed commit must be the tree that was tested.
+    [[ "$(nix flake prefetch --json "$flake" | jq -er .storePath)" == "$BAREDECK_SOURCE" ]] || {
+      echo "Pushed commit differs from the tested BareDeck source" >&2
+      exit 1
+    }
+    deliveryReady || { echo "Checkout changed before activation" >&2; exit 1; }
+  fi
+  # The activation guard checks this commit against the live system.
+  sudo darwin-rebuild switch --flake "$flake#$host"
   if [[ -n "$delivery" ]]; then
     installed=$(/Applications/BareDeck.app/Contents/MacOS/baredeck --version)
     [[ "$installed" == "$BAREDECK_EXPECTED_VERSION" ]] || {
@@ -734,7 +759,7 @@ if [[ -z "$pr" ]]; then
 
 ${moved}
 
-\`scripts/update.sh\` checked and built the update, pushed this commit, then activated it and ran the post-activation checks."
+\`scripts/update.sh\` checked and built the update, pushed this commit, then activated it."
 fi
 # --delete-branch also checks the default branch out afterwards and pulls it,
 # so a run started from main ends on an up-to-date main with a clean tree.

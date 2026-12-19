@@ -24,7 +24,7 @@ let
       }
       ''
         ${pkgs.gnutar}/bin/tar -xOf ${source pins.manager} \
-          CPA-Manager-Plus-${pins.manager.version}/package-lock.json > package-lock.json
+          ${builtins.baseNameOf pins.manager.repository}-${pins.manager.version}/package-lock.json > package-lock.json
         ${pkgs.nodejs}/bin/node ${./cli-proxy-npm-lock.mjs} package-lock.json "$out"
       '';
   panel = pkgs.buildNpmPackage {

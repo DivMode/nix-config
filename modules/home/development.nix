@@ -113,18 +113,15 @@ let
     '';
   };
 
-  # Bun at the version the repositories declare in `packageManager`; their
-  # `check:bun` guards fail on any other. nixpkgs trails it (2026-10-18:
-  # nixos-26.05 packages 1.3.13 and nixpkgs-unstable 1.4.2, against 1.4.3), so
-  # this overrides the version and the release zips. The derivation reads `src`
-  # from `finalAttrs.passthru.sources`, so nothing else needs to change; that
-  # is also why nixpkgs' "overridden with `version` but not `src`" evaluation
-  # warning is a false positive here, and the flag below says so. Drop the
-  # override once the locked nixpkgs packages this version or newer.
+  # Keep Bun on the stable upstream release while nixos-26.05 trails it.
+  # The nixpkgs derivation selects `src` from `finalAttrs.passthru.sources`,
+  # so replacing the archives here also updates `src`. The flag suppresses
+  # the warning about overriding only `version`. Drop the override when
+  # the locked nixpkgs catches up.
   bun = pkgs.bun.overrideAttrs (
     finalAttrs: previous: {
       __intentionallyOverridingVersion = true;
-      version = "1.4.3";
+      version = "1.5.0";
       passthru = previous.passthru // {
         sources =
           lib.mapAttrs
@@ -138,19 +135,19 @@ let
             {
               aarch64-darwin = {
                 name = "darwin-aarch64";
-                hash = "sha256-gK/UwGm0am+o8+xSC+vHUKeEPkqNW5WD0prUNsAKNAM=";
+                hash = "sha256-8ZTCyXwYzzseVbW+hrzG8x2PthThltomaYbfRAJ+bmc=";
               };
               aarch64-linux = {
                 name = "linux-aarch64";
-                hash = "sha256-76mBPaXtckI7+Ef5FujSxHwNd2rdlyNUAmp14Q2pqiE=";
+                hash = "sha256-JPAjC8twdHz0iSAZeiK6TgV9Z2NjgaOnZLanf3Bi8Vk=";
               };
               x86_64-darwin = {
                 name = "darwin-x64-baseline";
-                hash = "sha256-D94E6LCSFWuX/mQy6Jm68W2e1s5Sy7QhjS2cB6L4J+8=";
+                hash = "sha256-SmgMZ8JTTq1GRUbvMvVBp03mVZeQ/5h24CnpN9DfxOw=";
               };
               x86_64-linux = {
                 name = "linux-x64";
-                hash = "sha256-PnMFKNiXdfA/h/BcBnh8TfQJnQo38/JS57gpyyOBbhg=";
+                hash = "sha256-qIJw1DASw90L9B8Zd691OFHDg7F5yImuHbqCLENTO44=";
               };
             };
       };

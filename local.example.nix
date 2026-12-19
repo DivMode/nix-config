@@ -172,6 +172,10 @@
   githubRunners = {
     repository = "example-owner/example-repository";
     count = 4;
+    # For example-owner/release-repository only: observe wake hints in a separate log.
+    # Leave off unless running the shadow verification with the repo workflow.
+    # The timed release command is not changed.
+    releaseWakeShadow = false;
   };
 
   # Each entry creates an isolated OrbStack Ubuntu machine with rootful Docker

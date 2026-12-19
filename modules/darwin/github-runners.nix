@@ -7,11 +7,23 @@
 }:
 let
   shell = import ../../lib/shell.nix { inherit pkgs; };
+  launchd = import ../../lib/launchd.nix;
   inherit (lib) escapeShellArg getExe getExe';
 
   # Self-hosted GitHub Actions runners for one private repository, declared in
   # local.nix (githubRunners).
   cfg = local.githubRunners or null;
+
+  releaseWakeShadow = cfg != null && (cfg.releaseWakeShadow or false);
+  releaseWakeMarker = "/private/var/db/release-wake/signal";
+  releaseWakeGroup = toString config.users.groups.${user}.gid;
+  releaseWakePython = [
+    (getExe pkgs.python3)
+    "-I"
+    "-S"
+    "-B"
+    "${./release-wake-marker.py}"
+  ];
 
   # Keep all eight daemon definitions when reducing the declared slot count
   # on this Mac. Eight was the high-water mark (2026-11-20).
@@ -117,6 +129,13 @@ let
       '';
 in
 lib.mkIf (cfg != null) {
+  assertions = [
+    {
+      assertion = !releaseWakeShadow || cfg.repository == "example-owner/release-repository";
+      message = "githubRunners.releaseWakeShadow is only for example-owner/release-repository.";
+    }
+  ];
+
   # Keep the same nix-darwin-managed account after removing services.github-runners.
   # The owner reads the mode 0750 state and logs and publishes JIT config
   # through the group-writable slot directories.
@@ -232,6 +251,23 @@ lib.mkIf (cfg != null) {
           StandardErrorPath = log;
         };
       };
+
+      launchd.agents.release-wake-shadow = lib.mkIf releaseWakeShadow {
+        enable = true;
+        config = {
+          ProgramArguments = launchd.ifStoreMounted (
+            releaseWakePython
+            ++ [
+              "observe"
+              releaseWakeGroup
+            ]
+          );
+          WatchPaths = [ releaseWakeMarker ];
+          ThrottleInterval = 20;
+          StandardOutPath = "${config.home.homeDirectory}/Library/Logs/release-wake-shadow.log";
+          StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/release-wake-shadow.log";
+        };
+      };
     };
 
   environment.systemPackages = [
@@ -256,5 +292,16 @@ lib.mkIf (cfg != null) {
         ${install} -d -m 0770 -o ${escapeShellArg local.user} -g ${user} ${escapeShellArg slot.dir}
       '') (lib.attrValues slots)}
       ${getExe' pkgs.coreutils "rm"} -f ${root}/registration-token
+      ${lib.optionalString releaseWakeShadow ''
+        ${
+          lib.escapeShellArgs (
+            releaseWakePython
+            ++ [
+              "provision"
+              releaseWakeGroup
+            ]
+          )
+        } || exit 1
+      ''}
     '';
 }

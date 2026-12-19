@@ -172,6 +172,15 @@
   githubRunners = {
     repository = "example-owner/example-repository";
     count = 4;
+    # Optional extra labels by slot number. A job whose `runs-on` names one
+    # waits in GitHub's queue until one of those slots is free; give the other
+    # slots their own label so ordinary jobs never hold these.
+    # slotLabels = {
+    #   "1" = [ "example-heavy" ];
+    #   "2" = [ "example-heavy" ];
+    #   "3" = [ "example-general" ];
+    #   "4" = [ "example-general" ];
+    # };
   };
 
   # Releases asked for over a Unix socket by a job on those runners

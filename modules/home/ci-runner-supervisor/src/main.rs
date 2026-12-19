@@ -164,6 +164,12 @@ struct ListedRunner {
     name: String,
     status: String,
     busy: bool,
+    labels: Vec<ListedLabel>,
+}
+
+#[derive(Deserialize)]
+struct ListedLabel {
+    name: String,
 }
 
 #[derive(Deserialize)]
@@ -197,11 +203,23 @@ impl GitHub {
         Ok(pages.into_iter().flat_map(|page| page.runners).collect())
     }
 
-    fn owned<'a>(&self, runner: &'a ListedRunner) -> Option<Registration<'a>> {
+    fn owned<'a>(
+        &self,
+        runner: &'a ListedRunner,
+        desired: impl Fn(&str) -> Vec<String>,
+    ) -> Option<Registration<'a>> {
+        let slot = owned_name(&self.name, &runner.name)?;
+        // GitHub matches and deduplicates labels without regard to case.
+        let set = |names: &mut dyn Iterator<Item = &str>| -> BTreeSet<String> {
+            names.map(str::to_ascii_lowercase).collect()
+        };
+        let listed = set(&mut runner.labels.iter().map(|label| label.name.as_str()));
+        let wanted = set(&mut desired(slot).iter().map(String::as_str));
         Some(Registration {
             id: runner.id,
-            slot: owned_name(&self.name, &runner.name)?,
+            slot,
             busy: runner.busy,
+            labels_match: listed == wanted,
         })
     }
 
@@ -430,18 +448,27 @@ struct Supervisor {
     backend: Backend,
     count: usize,
     labels: Vec<String>,
+    /// Extra labels by slot number, on top of `labels`.
+    slot_labels: BTreeMap<String, Vec<String>>,
 }
 
 impl Supervisor {
+    fn slot_labels(&self, slot: &str) -> Vec<String> {
+        let extra = self.slot_labels.get(slot).into_iter().flatten();
+        self.labels.iter().chain(extra).cloned().collect()
+    }
+
     fn start(&self, slot: &str) -> Result<()> {
         let nonce =
             random_nonce().map_err(|error| format!("read random runner suffix: {error}"))?;
         let name = format!("{}-{slot}-jit{nonce:08x}", self.github.name);
         self.backend
             .log_action(format_args!("starting slot {slot} as {name}"));
-        let jit = self
-            .github
-            .generate(&name, &self.labels, &self.backend.work_folder(slot))?;
+        let jit = self.github.generate(
+            &name,
+            &self.slot_labels(slot),
+            &self.backend.work_folder(slot),
+        )?;
         // A failed start can leave a registration for the next listing.
         self.backend
             .start(slot, jit.encoded_jit_config)
@@ -472,7 +499,7 @@ impl Supervisor {
         *last_list = Some(Instant::now());
         let registrations: Vec<_> = listed
             .iter()
-            .filter_map(|runner| self.github.owned(runner))
+            .filter_map(|runner| self.github.owned(runner, |slot| self.slot_labels(slot)))
             .collect();
 
         // One failed action (GitHub refusing to delete a runner that took a
@@ -492,7 +519,15 @@ impl Supervisor {
                 Action::Delete(id) => {
                     self.backend
                         .log_action(format_args!("deleting runner {id}"));
-                    self.github.delete(id)
+                    let deleted = self.github.delete(id);
+                    if deleted.is_ok() {
+                        // A listener can outlive its deleted registration
+                        // (actions/runner#4617): list again on the next pass
+                        // so the planner stops and refills its slot then,
+                        // not after LIST_INTERVAL.
+                        *last_list = None;
+                    }
+                    deleted
                 }
                 Action::Start(slot) => self.start(&slot.to_string()),
                 Action::RemoveDir(slot) => {
@@ -561,6 +596,42 @@ fn check(github: &GitHub, count: usize) -> Result<()> {
     ))
 }
 
+/// `--slot-label <slot>=<label>` values: extra labels for one declared slot.
+fn parse_slot_labels(
+    values: &[String],
+    base: &[String],
+    count: usize,
+) -> Result<BTreeMap<String, Vec<String>>> {
+    let mut slots = BTreeMap::<String, Vec<String>>::new();
+    for value in values {
+        let (slot, label) = value
+            .split_once('=')
+            .filter(|(slot, label)| {
+                desired_slot(slot, count)
+                    && positive_integer(slot)
+                    && !label.is_empty()
+                    && label.trim() == *label
+            })
+            .ok_or_else(|| {
+                format!(
+                    "--slot-label {value}: expected <slot>=<label> for a slot from 1 to {count}"
+                )
+            })?;
+        let extra = slots.entry(slot.to_owned()).or_default();
+        if base
+            .iter()
+            .chain(extra.iter())
+            .any(|known| known.eq_ignore_ascii_case(label))
+        {
+            return Err(format!(
+                "--slot-label {value}: slot {slot} already has label {label}"
+            ));
+        }
+        extra.push(label.to_owned());
+    }
+    Ok(slots)
+}
+
 fn main_result() -> Result<()> {
     let mut args = env::args().skip(1);
     let mode = args.next();
@@ -572,11 +643,12 @@ fn main_result() -> Result<()> {
     };
     let mut options = BTreeMap::new();
     let mut labels = Vec::new();
+    let mut slot_labels = Vec::new();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--gh" | "--repository" | "--name" | "--runners" => {}
-            "--instance" | "--orb" | "--label" | "--provision-stamp" | "--log" | "--slots-dir"
-            | "--capacity" | "--work-root" | "--slot-launcher"
+            "--instance" | "--orb" | "--label" | "--slot-label" | "--provision-stamp" | "--log"
+            | "--slots-dir" | "--capacity" | "--work-root" | "--slot-launcher"
                 if run => {}
             _ => return Err(format!("unexpected argument {arg}")),
         }
@@ -586,6 +658,8 @@ fn main_result() -> Result<()> {
             .ok_or_else(|| format!("{arg} requires a value"))?;
         if arg == "--label" {
             labels.push(value);
+        } else if arg == "--slot-label" {
+            slot_labels.push(value);
         } else if options.insert(arg.clone(), value).is_some() {
             return Err(format!("{arg} was supplied more than once"));
         }
@@ -621,6 +695,7 @@ fn main_result() -> Result<()> {
     if !run {
         return check(&github, total);
     }
+    let slot_labels = parse_slot_labels(&slot_labels, &labels, total)?;
     if let Some(log) = log {
         LOG.get_or_init(|| PathBuf::from(log));
     }
@@ -653,6 +728,7 @@ fn main_result() -> Result<()> {
         backend,
         count: total,
         labels,
+        slot_labels,
     }
     .run()
 }
@@ -681,6 +757,66 @@ mod tests {
         ] {
             assert_eq!(utc(UNIX_EPOCH + Duration::from_secs(seconds)), expected);
         }
+    }
+
+    #[test]
+    fn slot_labels_add_to_the_base_labels_of_declared_slots_only() {
+        let base = ["self-hosted".to_owned(), "macOS".to_owned()];
+        let parsed = parse_slot_labels(
+            &[
+                "1=heavy".to_owned(),
+                "2=heavy".to_owned(),
+                "2=extra".to_owned(),
+            ],
+            &base,
+            2,
+        )
+        .unwrap();
+        assert_eq!(parsed["1"], ["heavy"]);
+        assert_eq!(parsed["2"], ["heavy", "extra"]);
+        for bad in [
+            "3=heavy", "0=heavy", "01=heavy", "1=", "heavy", "1=macOS", "1=MACOS", "1= heavy",
+        ] {
+            assert!(
+                parse_slot_labels(&[bad.to_owned()], &base, 2).is_err(),
+                "{bad}"
+            );
+        }
+        assert!(parse_slot_labels(&["1=a".to_owned(), "1=A".to_owned()], &base, 2).is_err());
+    }
+
+    // GitHub compares labels without regard to case, so only a different set
+    // of names, not different casing, means the registration drifted.
+    #[test]
+    fn listed_labels_must_equal_the_slot_labels() {
+        let github = GitHub {
+            gh: PathBuf::new(),
+            repository: "owner/repo".to_owned(),
+            name: "mac".to_owned(),
+        };
+        // The shape `gh api repos/{repo}/actions/runners` returns.
+        let page: RunnerPage = serde_json::from_str(
+            r#"{"total_count":2,"runners":[
+              {"id":1,"name":"mac-1-jitabcdef01","os":"macOS","status":"online","busy":false,
+               "labels":[{"id":1,"name":"self-hosted","type":"read-only"},{"id":2,"name":"macos","type":"read-only"},{"id":3,"name":"Heavy","type":"custom"}]},
+              {"id":2,"name":"mac-2-jitabcdef02","os":"macOS","status":"online","busy":false,
+               "labels":[{"id":1,"name":"self-hosted","type":"read-only"},{"id":2,"name":"macOS","type":"read-only"}]}
+            ]}"#,
+        )
+        .unwrap();
+        let desired = |_: &str| {
+            vec![
+                "macOS".to_owned(),
+                "self-hosted".to_owned(),
+                "heavy".to_owned(),
+            ]
+        };
+        let matches: Vec<_> = page
+            .runners
+            .iter()
+            .map(|runner| github.owned(runner, desired).unwrap().labels_match)
+            .collect();
+        assert_eq!(matches, [true, false]);
     }
 
     #[test]
@@ -713,6 +849,7 @@ mod tests {
             name: name.to_owned(),
             status: status.to_owned(),
             busy,
+            labels: Vec::new(),
         })
         .collect::<Vec<_>>();
         assert_eq!(github.ready_slots(&listed, 2), 1);

@@ -18,8 +18,8 @@ Leave interactive preferences alone.
 
 Call `orchestrator_capabilities` before the first `delegate_task` in the thread. Confirm the
 provider, model and selected options. Use global rule 1's worker target (GPT-6.3 Astra
-`xhigh`, standard speed) unless the owner overrides it. Report any guard denial, usage
-limit or mismatch and stop that piece. Never fall back or bypass a guard.
+`xhigh`, standard speed) unless the owner overrides it. Report any denial, usage
+limit or mismatch and stop that piece. Never fall back.
 Use [assignment.md](assignment.md) for the brief, including the repository rules,
 scope, checks and prohibition on commits or deploys.
 T3 creates a writing child's worktree with `isolation: "worktree"` from the parent commit.

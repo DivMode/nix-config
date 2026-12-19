@@ -211,66 +211,6 @@ let
         }
       ];
     }
-    # T3 defaults to Astra xhigh at standard speed for workers and Neon high
-    # for independent read-only reviews. Only the owner can change the route.
-    {
-      name = "delegation-guard";
-      client = "claude";
-      event = "PreToolUse";
-      matcher = "mcp__t3-code__delegate_task";
-      kind = "deny";
-      timeout = 5;
-      argv = [
-        (lib.getExe goal)
-        "delegation"
-      ];
-      probes = [
-        {
-          label = "delegate to Opus when the owner named no worker";
-          tool_name = "mcp__t3-code__delegate_task";
-          tool_input = {
-            role = "implementation";
-            task = "fix it";
-            target = {
-              providerInstanceId = "claudeAgent";
-              model = "claude-opus-5-5";
-            };
-          };
-          deny = true;
-        }
-        {
-          label = "delegate implementation to GPT-6.3 Astra at xhigh";
-          tool_name = "mcp__t3-code__delegate_task";
-          tool_input = {
-            role = "implementation";
-            task = "fix it";
-            target = {
-              providerInstanceId = "codex";
-              model = "gpt-6.3-astra";
-              options = {
-                reasoningEffort = "xhigh";
-                serviceTier = "default";
-              };
-            };
-          };
-          deny = false;
-        }
-        {
-          label = "delegate independent read-only review to Gemini 4 Neon at high";
-          tool_name = "mcp__t3-code__delegate_task";
-          tool_input = {
-            role = "review";
-            task = builtins.readFile ../delegation/review.md;
-            target = {
-              providerInstanceId = "antigravity";
-              model = "gemini-4-neon";
-              options.thought_level = "high";
-            };
-          };
-          deny = false;
-        }
-      ];
-    }
     # The owner never answers approval prompts. T3 Code starts each thread in
     # whatever permission mode its launcher picked, and its machine policy
     # caps that mode but sets no floor, so a Claude thread launched in

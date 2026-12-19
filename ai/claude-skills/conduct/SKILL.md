@@ -30,7 +30,7 @@ which playbook steps never apply here.
 - Call `orchestrator_capabilities` before the first dispatch in the thread.
   Set the role explicitly and use the targets in global rule 1. Report a
   denial and stop that piece, as for unavailable settings, usage limits or a
-  model mismatch. Never bypass the guard, lower the effort or switch workers.
+  model mismatch. Never lower the effort or switch workers.
 - Include the extra safeguards from `neon-delegate` in every Neon brief, including
   reviews. Neon lacks the commit, heavy-command and `op` hooks. Follow
   `opus-delegate` for named Claude work. Global T3 rules govern both skills.

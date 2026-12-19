@@ -198,7 +198,8 @@ DivMode/homebrew-tap send their `workflow_run` webhooks to the
 "BareDeck delivery" T3 Code webhook automation. It keeps completed runs
 triggered by `push` or `workflow_dispatch`, coalesces a burst into one run,
 and runs the command in its own T3 thread, which reports every result,
-failures included. A step that waits on GitHub (CI, packaging, the
+failures included: a finished CI, packaging, release or tap run that did
+not succeed fails the command. A step that waits on GitHub (CI, packaging, the
 release, the tap) resumes on that workflow's own completion event; T3
 holds events that arrive while the Mac is asleep or offline. `baredeck-deliver
 --check` reports the next step without acting.
@@ -213,13 +214,13 @@ the run fast-forwards the checkout's main to GitHub's, because activation
 refuses a checkout behind it.
 
 1. Successful BareDeck CI and packaging runs on main for that commit
-   permit the agent to sign and push the next version tag. A higher version
+   permit the run to sign and push the next version tag. A higher version
    in Cargo.toml takes precedence over the next patch. Existing tags stay
    in place, including when a release fails.
 2. After the tag workflow succeeds the Mac dispatches the tap's existing
    workflow. If that run updates the tap, a second run tests the resulting
    revision. The hourly GitHub schedule remains available.
-3. The agent passes the tested revision to the normal update command.
+3. The run passes the tested revision to the normal update command.
    Under the rebuild lock it checks that only the tap pin moves in the lock.
    It builds an immutable export of main with the pin and any layout saved
    to `modules/home/baredeck.toml`. It commits and pushes both, then
@@ -228,9 +229,11 @@ refuses a checkout behind it.
    checks the checkout and host settings again before activation and
    compares the settings again before backup. It verifies the installed
    version and lands the update through a pull request. Other pending
-   changes fail delivery before it queues a build, with the blocking paths
-   in the log. An unrelated branch defers deployment.
-   The agent creates `chore/baredeck-<tap revision>` before writing the
+   changes fail delivery before it moves the checkout or queues a build,
+   naming the blocking paths. A checkout on an unrelated branch fails it.
+   After installing, the run checks once more and tags a commit that
+   merged meanwhile, since no GitHub event follows an installation.
+   The run creates `chore/baredeck-<tap revision>` before writing the
    lock. It can resume from the original lock, the exact tested lock or
    the signed pin commit on that branch, and reuse an open pull request.
 

@@ -72,6 +72,14 @@ let
     "macOS"
     "ARM64"
   ];
+  # Extra labels for some slots (slot number -> labels), so a workflow can
+  # route a job kind to exactly those slots: GitHub holds the job in its own
+  # queue until one of them is free, without occupying any other slot. The
+  # supervisor replaces an idle registration whose labels differ, so a change
+  # here takes effect on activation.
+  slotLabels = lib.concatLists (
+    lib.mapAttrsToList (slot: map (label: "${slot}=${label}")) (cfg.slotLabels or { })
+  );
   check =
     pkgs.runCommand "nix-config-github-runners-check"
       {
@@ -218,7 +226,11 @@ lib.mkIf (cfg != null) {
           ++ lib.concatMap (label: [
             "--label"
             label
-          ]) labels;
+          ]) labels
+          ++ lib.concatMap (value: [
+            "--slot-label"
+            value
+          ]) slotLabels;
           RunAtLoad = true;
           KeepAlive = true;
           ThrottleInterval = 60;

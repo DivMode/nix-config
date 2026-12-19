@@ -192,13 +192,25 @@ Two failure modes have already cost hours here, both in `modules/home/mouse.nix`
 
 ## BareDeck delivery
 
-The development Mac runs `baredeck-delivery` at login and every three
-minutes. It needs the declared BareDeck and Nix checkouts, the repository
+The development Mac runs `baredeck-deliver --apply` once for each GitHub
+event that can move a release forward, never on a timer. DivMode/baredeck and
+DivMode/homebrew-tap send their `workflow_run` webhooks to the
+"BareDeck delivery" T3 Code webhook automation. It keeps completed runs
+triggered by `push` or `workflow_dispatch`, coalesces a burst into one run,
+and runs the command in its own T3 thread, which reports every result,
+failures included. A step that waits on GitHub (CI, packaging, the
+release, the tap) resumes on that workflow's own completion event; T3
+holds events that arrive while the Mac is asleep or offline. `baredeck-deliver
+--check` reports the next step without acting.
+
+The command needs the declared BareDeck and Nix checkouts, the repository
 owner's GitHub CLI session and the configured Connect signer and transport.
-The Mac makes outbound requests only. While it sleeps, GitHub continues
-building. On wake the agent walks main's first-parent history in order.
-It finishes the previous publication and installation before tagging the
-next commit. A failed build blocks the queue until it succeeds.
+Each run walks main's first-parent history in order. It finishes the previous
+publication and installation before tagging the next commit. A failed build
+blocks the queue until it succeeds. Delivered means the latest release is
+installed and GitHub's main pins its tested tap revision; before installing,
+the run fast-forwards the checkout's main to GitHub's, because activation
+refuses a checkout behind it.
 
 1. Successful BareDeck CI and packaging runs on main for that commit
    permit the agent to sign and push the next version tag. A higher version
@@ -222,8 +234,8 @@ next commit. A failed build blocks the queue until it succeeds.
    lock. It can resume from the original lock, the exact tested lock or
    the signed pin commit on that branch, and reuse an open pull request.
 
-Inspect `~/Library/Logs/baredeck-delivery.log` and the Actions run for the
-reported commit or tag if a step fails. Fix the failing check before
+Read the automation's T3 thread and the Actions run for the reported commit
+or tag if a step fails. Fix the failing check before
 retrying the failed job. A pre-existing local tag pointing to another
 commit or a conflicting lock edit needs investigation before continuing.
 The next invocation checks remote state again.

@@ -7,6 +7,7 @@
 }:
 let
   shell = import ../../lib/shell.nix { inherit pkgs; };
+  launchd = import ../../lib/launchd.nix;
   inherit (lib) escapeShellArg getExe getExe';
 
   # Self-hosted GitHub Actions runners for one private repository, declared in
@@ -14,9 +15,15 @@ let
   cfg = local.githubRunners or null;
 
   releaseWakeShadow = cfg != null && (cfg.releaseWakeShadow or false);
-  releaseWakeDir = "/private/var/db/release-wake";
-  releaseWakeMarker = "${releaseWakeDir}/signal";
-  releaseWakeIdentity = "0:${toString config.users.groups.${user}.gid}:660:1";
+  releaseWakeMarker = "/private/var/db/release-wake/signal";
+  releaseWakeGroup = toString config.users.groups.${user}.gid;
+  releaseWakePython = [
+    (getExe pkgs.python3)
+    "-I"
+    "-S"
+    "-B"
+    "${./release-wake-marker.py}"
+  ];
 
   # Keep all eight daemon definitions when reducing the declared slot count
   # on this Mac. Eight was the high-water mark (2026-11-20).
@@ -248,22 +255,13 @@ lib.mkIf (cfg != null) {
       launchd.agents.release-wake-shadow = lib.mkIf releaseWakeShadow {
         enable = true;
         config = {
-          ProgramArguments = [
-            "/bin/sh"
-            "-c"
-            ''
-              [ ! -L "$1" ] && [ -f "$1" ] || exit 1
-              metadata=$(/usr/bin/stat -f '%u:%g:%Lp:%l:%m' "$1") || exit 1
-              case "$metadata" in
-                "$2":*) printf '%s release-wake-shadow: observed marker_unix=%s\n' \
-                  "$(/bin/date -u +%FT%TZ)" "''${metadata##*:}" ;;
-                *) exit 1 ;;
-              esac
-            ''
-            "release-wake-shadow"
-            releaseWakeMarker
-            releaseWakeIdentity
-          ];
+          ProgramArguments = launchd.ifStoreMounted (
+            releaseWakePython
+            ++ [
+              "observe"
+              releaseWakeGroup
+            ]
+          );
           WatchPaths = [ releaseWakeMarker ];
           ThrottleInterval = 20;
           StandardOutPath = "${config.home.homeDirectory}/Library/Logs/release-wake-shadow.log";
@@ -295,19 +293,15 @@ lib.mkIf (cfg != null) {
       '') (lib.attrValues slots)}
       ${getExe' pkgs.coreutils "rm"} -f ${root}/registration-token
       ${lib.optionalString releaseWakeShadow ''
-        wakeFail() { printf 'Release wake marker: %s\n' "$1" >&2; exit 1; }
-        [ ! -L ${releaseWakeDir} ] || wakeFail 'refusing a linked directory'
-        if [ ! -e ${releaseWakeDir} ]; then
-          ${install} -d -m 0755 -o root -g wheel ${releaseWakeDir}
-        fi
-        [ -d ${releaseWakeDir} ] &&
-          [ "$(/usr/bin/stat -f '%u:%Lp' ${releaseWakeDir})" = "0:755" ] || wakeFail 'directory is not root:0755'
-        [ ! -L ${releaseWakeMarker} ] || wakeFail 'refusing a linked marker'
-        if [ ! -e ${releaseWakeMarker} ]; then
-          ${install} -m 0660 -o root -g ${user} /dev/null ${releaseWakeMarker}
-        fi
-        [ -f ${releaseWakeMarker} ] &&
-          [ "$(/usr/bin/stat -f '%u:%g:%Lp:%l' ${releaseWakeMarker})" = "${releaseWakeIdentity}" ] || wakeFail 'marker ownership, mode or link count is unexpected'
+        ${
+          lib.escapeShellArgs (
+            releaseWakePython
+            ++ [
+              "provision"
+              releaseWakeGroup
+            ]
+          )
+        } || exit 1
       ''}
     '';
 }

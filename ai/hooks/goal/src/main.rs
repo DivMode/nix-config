@@ -347,6 +347,8 @@ fn hook() -> Option<String> {
     if event.get("hook_event_name")?.as_str()? != "Stop" {
         return None;
     }
+    // Record a Codex usage-limit notice for every session, even one that never delegates again.
+    codex_out(event.get("transcript_path").and_then(Value::as_str));
     // A running shell the message hides comes first. The goal step still runs
     // then, so an expired or capped goal is disarmed; it never blocks while a
     // background task is pending, so the two blocks cannot both apply.
@@ -380,6 +382,66 @@ fn policy_line(event: &Value) -> Option<String> {
     Some(json!({"decision": "block", "reason": reason}).to_string())
 }
 
+const CODEX_OUT: &str = "codex-out.json";
+
+/// Seconds east of UTC, from the system's own clock settings.
+fn local_offset() -> Option<i64> {
+    let output = std::process::Command::new("/bin/date").arg("+%z").output().ok()?;
+    let text = String::from_utf8(output.stdout).ok()?;
+    let sign = match text.get(..1)? {
+        "+" => 1,
+        "-" => -1,
+        _ => return None,
+    };
+    let (hours, minutes): (i64, i64) = (text.get(1..3)?.parse().ok()?, text.get(3..5)?.parse().ok()?);
+    Some(sign * (hours * 3600 + minutes * 60))
+}
+
+/// Whether Codex is out of usage now. A notice in any Claude session counts
+/// until the reset it names: this session's own, and every other session's
+/// through `codex-out.json`, because a session told to work on Opus never
+/// tries Codex itself (a 1263 lead's Opus delegation was refused at
+/// 2026-12-13 04:15Z while four other sessions held notices). A notice whose
+/// time cannot be read counts in its own session for the longest quota
+/// window. Writes race harmlessly: each writer stores a reset still ahead.
+fn codex_out(transcript: Option<&str>) -> bool {
+    let current = now() as i64;
+    let directory = state_directory();
+    let notices = transcript.map(policy::usage_limit_notices).unwrap_or_default();
+    if !notices.is_empty() {
+        // Unknown offset: read the time as UTC, at most 14 hours off.
+        let offset = local_offset().unwrap_or(0);
+        let mut until = None;
+        let mut unreadable = false;
+        for notice in &notices {
+            match policy::quota_reset(notice, offset) {
+                Some(reset) if reset > current => until = until.max(Some(reset)),
+                Some(_) => {}
+                None if notice.at.is_none_or(|at| current < at + 8 * 86_400) => unreadable = true,
+                None => {}
+            }
+        }
+        if let Some(until) = until {
+            if let Some(directory) = &directory {
+                if shared_codex_out(directory).is_none_or(|known| known < until)
+                    && DirBuilder::new().recursive(true).mode(0o700).create(directory).is_ok()
+                {
+                    let _ = write_json(&directory.join(CODEX_OUT), &json!({"until": until}));
+                }
+            }
+            return true;
+        }
+        if unreadable {
+            return true;
+        }
+    }
+    directory.and_then(|directory| shared_codex_out(&directory)).is_some_and(|known| known > current)
+}
+
+fn shared_codex_out(directory: &Path) -> Option<i64> {
+    serde_json::from_str::<Value>(&fs::read_to_string(directory.join(CODEX_OUT)).ok()?).ok()?.get("until")?.as_i64()
+}
+
 /// The PreToolUse denial for a delegation that ignores the owner's choice of
 /// worker, effort or fast mode; None lets the call through.
 fn delegation() -> Option<String> {
@@ -392,8 +454,9 @@ fn delegation() -> Option<String> {
         return None;
     }
     // A transcript that was named but cannot be read lets the call through.
-    let (owner, codex_out) = policy::delegation_inputs(event.get("transcript_path").and_then(Value::as_str))?;
-    let reason = policy::delegation_denial(event.get("tool_input")?, &owner, codex_out)?;
+    let transcript = event.get("transcript_path").and_then(Value::as_str);
+    let owner = policy::owner_messages_from(transcript)?;
+    let reason = policy::delegation_denial(event.get("tool_input")?, &owner, codex_out(transcript))?;
     Some(
         json!({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                        "permissionDecisionReason": reason}})

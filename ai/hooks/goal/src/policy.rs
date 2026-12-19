@@ -14,8 +14,9 @@
 //!   the owner's standing choice was Codex on GPT-6.3 Astra, and on 2026-12-12
 //!   one did so right after the owner wrote "Use Astra delegations". The same
 //!   day a Codex worker failed on its usage limit and the session stopped the
-//!   piece instead of handing it to Opus: once a Codex task in the session has
-//!   failed on its usage limit, Opus is the worker without being named.
+//!   piece instead of handing it to Opus: while a Codex usage-limit notice in
+//!   any session names a reset still ahead, Opus is the worker without being
+//!   named.
 //!
 //! Every doubt lets the session continue: a missing message, an unreadable
 //! transcript or an unexpected shape never blocks.
@@ -23,6 +24,7 @@
 use serde_json::Value;
 use std::collections::HashSet;
 use std::fs;
+use std::io::{BufRead, BufReader};
 
 /// User-role text the harness injects. It may start a turn, but it is not the
 /// owner speaking, so it never chooses a worker, an effort or a limit.
@@ -532,13 +534,13 @@ fn fast_mode(owner: &[String]) -> Option<bool> {
 }
 
 pub const PROVIDER_REASON: &str = "Owner policy: delegate to Codex unless the owner's latest instruction \
-choosing a worker asks for another one, or a Codex task in this session failed on its usage limit (then use \
+choosing a worker asks for another one, or Codex is out of usage (then use \
 Opus: providerInstanceId \"claudeAgent\", model \"claude-opus-5-5\"). Use target {providerInstanceId: \"codex\", \
 model: \"gpt-6.3-astra\", options: {reasoningEffort: \"high\", serviceTier: \"default\"}}.";
 
 /// The denial for a delegation that ignores the owner's choice, or None.
-/// `owner` holds what the owner typed, oldest first; `codex_out` says a Codex
-/// task in this session failed on its usage limit, which makes Opus the worker.
+/// `owner` holds what the owner typed, oldest first; `codex_out` says Codex is
+/// out of usage (see main.rs), which makes Opus the worker.
 pub fn delegation_denial(input: &Value, owner: &[String], codex_out: bool) -> Option<&'static str> {
     let target = input.get("target");
     let field = |key: &str| target.and_then(|t| t.get(key)).and_then(Value::as_str);
@@ -576,20 +578,106 @@ pub fn delegation_denial(input: &Value, owner: &[String], codex_out: bool) -> Op
     None
 }
 
-/// T3 Code reports a delegated task that ended on its provider's limit as
-/// "Delegated task … [failed]:\nYou've hit your usage limit. …" (2026-12-12).
-fn codex_out(entries: &[Value]) -> bool {
-    // A notice that lands mid-turn is a queued command, not a user entry (2026-12-12).
-    entries.iter().filter_map(|entry| prompt_text(entry).or_else(|| queued_text(entry))).any(|text| {
-        text.starts_with("Delegated task") && text.contains("[failed]") && text.contains("usage limit")
-    })
+/// A Codex usage-limit notice and when the session received it (Unix seconds).
+pub struct Notice {
+    pub text: String,
+    pub at: Option<i64>,
 }
 
-/// The owner's messages and whether Codex ran out of usage, from one read of
-/// the transcript; None when one was named but cannot be read.
-pub fn delegation_inputs(transcript: Option<&str>) -> Option<(Vec<String>, bool)> {
+/// T3 Code reports a delegated task that ended on its provider's limit as
+/// "Delegated task … [failed]:\nYou've hit your usage limit. …" (2026-12-12).
+/// Only that shape counts: a finished child's report arrives as "Delegated
+/// task … [completed]:\n…" and may quote a notice, and another agent's message
+/// starts "[T3 Code:".
+fn is_usage_limit_notice(text: &str) -> bool {
+    let Some((first, rest)) = text.split_once('\n') else { return false };
+    first.starts_with("Delegated task")
+        && first.trim_end().ends_with("[failed]:")
+        && (rest.starts_with("You\u{2019}ve hit your usage limit") || rest.starts_with("You've hit your usage limit"))
+}
+
+/// Unix seconds of a transcript timestamp such as "2026-12-13T05:30:25.453Z".
+fn iso_seconds(text: &str) -> Option<i64> {
+    let part = |range: std::ops::Range<usize>| text.get(range)?.parse::<i64>().ok();
+    let days = days_from_civil(part(0..4)?, part(5..7)?, part(8..10)?);
+    Some(days * 86_400 + part(11..13)? * 3600 + part(14..16)? * 60 + part(17..19)?)
+}
+
+/// This session's usage-limit notices. A notice that lands mid-turn is a
+/// queued command, not a user entry (2026-12-12). Only lines that carry the
+/// notice's words are parsed, a line at a time: transcripts reach 186 MB and
+/// this runs on every stop.
+pub fn usage_limit_notices(transcript: &str) -> Vec<Notice> {
+    let Ok(file) = fs::File::open(transcript) else { return Vec::new() };
+    BufReader::new(file)
+        .split(b'\n')
+        .map_while(Result::ok)
+        .filter_map(|line| String::from_utf8(line).ok())
+        .filter(|line| line.contains("hit your usage limit"))
+        .filter_map(|line| serde_json::from_str::<Value>(&line).ok())
+        .filter_map(|entry| {
+            let text = prompt_text(&entry).or_else(|| queued_text(&entry))?;
+            let at = entry.get("timestamp").and_then(Value::as_str).and_then(iso_seconds);
+            is_usage_limit_notice(&text).then_some(Notice { text, at })
+        })
+        .collect()
+}
+
+const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/// Days since 1970-01-01 of a civil date (Howard Hinnant's days_from_civil).
+fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year.div_euclid(400);
+    let yoe = year - era * 400;
+    let doy = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
+    era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468
+}
+
+/// Seconds after midnight of "5:59" and "PM." (12 AM is 0:00, 12 PM is noon).
+fn clock_seconds(clock: &str, meridiem: &str) -> Option<i64> {
+    let (hour, minute) = clock.split_once(':')?;
+    let (hour, minute): (i64, i64) = (hour.parse().ok()?, minute.parse().ok()?);
+    Some((hour % 12 + if meridiem.starts_with("PM") { 12 } else { 0 }) * 3600 + minute * 60)
+}
+
+/// Codex's shortest limit window: "or try again later." names no time.
+const LATER_WINDOW: i64 = 5 * 3600;
+
+/// When the quota a notice names returns, in Unix seconds. Codex renders the
+/// time in local time (`offset`, seconds east of UTC) in one of three forms
+/// found in its binary: "at Dec 18th, 2026 5:59 PM.", the same-day "at 3:12
+/// PM." (the next such time after the notice) and "later".
+pub fn quota_reset(notice: &Notice, offset: i64) -> Option<i64> {
+    // Only the notice's own line: T3 can append the worker's last message,
+    // and Codex writes "Try again" after its plain limit message.
+    let line = notice.text.lines().nth(1)?;
+    let rest = line.get(line.to_ascii_lowercase().find("try again ")? + "try again ".len()..)?;
+    if rest.starts_with("later") {
+        return Some(notice.at? + LATER_WINDOW);
+    }
+    let words: Vec<&str> = rest.strip_prefix("at ")?.split_whitespace().take(5).collect();
+    match words.as_slice() {
+        [clock, meridiem, ..] if clock.contains(':') => {
+            let at = notice.at?;
+            let reset = (at + offset).div_euclid(86_400) * 86_400 + clock_seconds(clock, meridiem)? - offset;
+            Some(if reset <= at { reset + 86_400 } else { reset })
+        }
+        [month, day, year, clock, meridiem] => {
+            let month = MONTHS.iter().position(|name| month.starts_with(name))? as i64 + 1;
+            let day: i64 = day.trim_end_matches(',').trim_end_matches(|c: char| c.is_ascii_alphabetic()).parse().ok()?;
+            let year: i64 = year.trim_end_matches(',').parse().ok()?;
+            Some(days_from_civil(year, month, day) * 86_400 + clock_seconds(clock, meridiem)? - offset)
+        }
+        _ => None,
+    }
+}
+
+/// The owner's messages from a transcript, oldest first: empty when there is
+/// no transcript, None when one was named but cannot be read.
+pub fn owner_messages_from(transcript: Option<&str>) -> Option<Vec<String>> {
     match transcript {
-        None => Some((Vec::new(), false)),
-        Some(path) => entries(path).map(|entries| (owner_messages(&entries), codex_out(&entries))),
+        None => Some(Vec::new()),
+        Some(path) => entries(path).map(|entries| owner_messages(&entries)),
     }
 }

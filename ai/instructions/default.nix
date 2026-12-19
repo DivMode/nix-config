@@ -165,7 +165,7 @@ let
       "**Implementation workers do not self-approve**"
       "**An independent review is mandatory** after implementation and before"
       "merging or reporting the work complete. Use a fresh Codex reviewer through `codex-delegate`"
-      "unless the user names another reviewer. The coordinator starts a read-only review of"
+      "unless the user names another reviewer (Opus when Codex is out of usage). The coordinator starts a read-only review of"
       "Give it the actual diff and the original requirement."
       "The review applies to all implementation work, whoever implemented it."
       "the final diff that will merge, after the last edit to it."

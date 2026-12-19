@@ -245,12 +245,18 @@ fn a_recommendation_after_real_changes_or_under_a_read_only_limit_passes() {
 }
 
 fn delegate(target: Value, entries: &[Value]) -> String {
+    delegate_in(&scratch(), target, entries)
+}
+
+/// A delegation from its own session (its own transcript) that shares the
+/// state directory `state` with other sessions.
+fn delegate_in(state: &PathBuf, target: Value, entries: &[Value]) -> String {
     let dir = scratch();
     let path = transcript(&dir, entries);
     let event = json!({"hook_event_name": "PreToolUse", "session_id": "policy-test", "cwd": "/",
                        "transcript_path": path, "tool_name": "mcp__t3-code__delegate_task",
                        "tool_input": {"task": "do it", "target": target}});
-    run(&["delegation"], &event, &dir)
+    run(&["delegation"], &event, state)
 }
 
 fn denied(output: &str) -> bool {
@@ -356,27 +362,104 @@ fn the_owners_latest_named_worker_effort_and_fast_mode_are_honoured() {
 fn opus_takes_over_once_a_codex_task_fails_on_its_usage_limit() {
     let opus = json!({"providerInstanceId": "claudeAgent", "model": "claude-opus-5-5",
                       "options": {"effort": "high", "fastMode": false}});
-    let failed = owner("Delegated task node:delegated-task:x (Remove comments) in child thread thread:x [failed]:\n\
-                        You\u{2019}ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more \
-                        credits or try again at Dec 18th, 2026 5:59 PM.");
+    // T3's notice, as a user entry with the transcript's own timestamp.
+    let notice = |at: &str, retry: &str| {
+        json!({"type": "user", "timestamp": at, "message": {"role": "user", "content": format!(
+            "Delegated task node:delegated-task:x (Remove comments) in child thread thread:x [failed]:\n\
+             You\u{2019}ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more \
+             credits or try again {retry}")}})
+    };
+    let failed = notice("2099-12-13T05:30:25.453Z", "at Dec 18th, 2099 5:59 PM.");
     let start = owner("Turn the no-comments rule on and fix what it finds.");
     assert_eq!(delegate(opus.clone(), &[start.clone(), failed.clone()]), "");
     // The same notice arriving mid-turn is a queued command.
-    let queued = json!({"type": "attachment", "attachment": {"type": "queued_command",
-        "prompt": failed["message"]["content"].as_str().unwrap()}});
+    let queued = json!({"type": "attachment", "timestamp": "2099-12-13T05:30:25.453Z",
+        "attachment": {"type": "queued_command", "prompt": failed["message"]["content"].as_str().unwrap()}});
     assert_eq!(delegate(opus.clone(), &[start.clone(), queued]), "");
+    // Codex's same-day and "later" forms count until their reset.
+    assert_eq!(delegate(opus.clone(), &[start.clone(), notice("2099-12-13T05:30:25.453Z", "at 3:12 PM.")]), "");
+    assert_eq!(delegate(opus.clone(), &[start.clone(), notice("2099-12-13T05:30:25.453Z", "later.")]), "");
     // The owner having chosen Codex earlier does not stop the fallback.
     assert_eq!(delegate(opus.clone(), &[owner("Use Codex delegation."), failed.clone()]), "");
     // Fast mode stays off on the fallback too.
     let fast = json!({"providerInstanceId": "claudeAgent", "model": "claude-opus-5-5", "options": {"fastMode": true}});
-    assert!(denied(&delegate(fast, &[start.clone(), failed])));
-    // A task that failed for another reason, or the owner merely mentioning limits, keeps Codex.
+    assert!(denied(&delegate(fast, &[start.clone(), failed.clone()])));
+    // Evidence ends at the reset it names, whatever its form.
+    for (at, retry) in [
+        ("2020-12-13T05:30:25.453Z", "at Dec 18th, 2020 5:59 PM."),
+        ("2020-12-13T05:30:25.453Z", "at 3:12 PM."),
+        ("2020-12-13T05:30:25.453Z", "later."),
+    ] {
+        assert!(denied(&delegate(opus.clone(), &[start.clone(), notice(at, retry)])), "{retry}");
+    }
+    // T3 can append the worker's last message: only the notice's own line names the reset.
+    let mut trailing = notice("2020-12-13T05:30:25.453Z", "at Dec 18th, 2099 5:59 PM.");
+    let content = format!("{}\n\nLast assistant message before the run failed:\n\nI'll try again later.",
+                          trailing["message"]["content"].as_str().unwrap());
+    trailing["message"]["content"] = json!(content);
+    assert_eq!(delegate(opus.clone(), &[start.clone(), trailing]), "");
+    // Codex's plain limit message capitalises "Try again"; its reset is read and shared.
+    let plain = json!({"type": "user", "timestamp": "2099-12-13T05:30:25.453Z", "message": {"role": "user", "content":
+        "Delegated task node:delegated-task:x (Remove comments) in child thread thread:x [failed]:\nYou've hit your usage limit. Try again at Dec 18th, 2099 5:59 PM."}});
+    let shared = scratch();
+    assert_eq!(delegate_in(&shared, opus.clone(), &[start.clone(), plain]), "");
+    assert_eq!(delegate_in(&shared, opus.clone(), &[start.clone()]), "");
+    // A task that failed for another reason, a finished child's report quoting
+    // a notice, or the owner merely mentioning limits, keeps Codex.
     let other = owner("Delegated task node:delegated-task:x (Remove comments) in child thread thread:x [failed]:\n\
                        The worker's build exited 101.");
-    assert!(denied(&delegate(opus.clone(), &[start, other])));
+    assert!(denied(&delegate(opus.clone(), &[start.clone(), other])));
+    let quoted = format!(
+        "Delegated task node:delegated-task:x (Review) in child thread thread:x [completed]:\nThe notice read: {}",
+        failed["message"]["content"].as_str().unwrap()
+    );
+    let report = json!({"type": "user", "timestamp": "2099-12-13T05:30:25.453Z",
+                        "message": {"role": "user", "content": quoted}});
+    assert!(denied(&delegate(opus.clone(), &[start.clone(), report])));
     assert!(denied(&delegate(opus.clone(), &[owner("Codex weekly usage limit is at 74%.")])));
+    // Another session that never tried Codex falls back too, through the shared state.
+    let state = scratch();
+    assert!(denied(&delegate_in(&state, opus.clone(), &[start.clone()])));
+    assert_eq!(delegate_in(&state, opus.clone(), &[start.clone(), failed.clone()]), "");
+    assert_eq!(delegate_in(&state, opus.clone(), &[start.clone()]), "");
+    // The same-day and "later" forms are read, not just counted locally: only
+    // a parsed reset is shared.
+    for retry in ["at 3:12 PM.", "later."] {
+        let shared = scratch();
+        assert_eq!(delegate_in(&shared, opus.clone(), &[start.clone(), notice("2099-12-13T05:30:25.453Z", retry)]), "", "{retry}");
+        assert_eq!(delegate_in(&shared, opus.clone(), &[start.clone()]), "", "{retry}");
+    }
+    // A stop records it as well, for a session that never delegates again.
+    let stopped = scratch();
+    let path = transcript(&scratch(), &[start.clone(), failed]);
+    let event = json!({"hook_event_name": "Stop", "session_id": "policy-test", "cwd": "/", "stop_hook_active": false,
+                       "background_tasks": [], "session_crons": [], "last_assistant_message": "Done.",
+                       "transcript_path": path});
+    run(&["hook"], &event, &stopped);
+    assert_eq!(delegate_in(&stopped, opus.clone(), &[start.clone()]), "");
+    // An expired notice is never shared.
+    let old = scratch();
+    assert!(denied(&delegate_in(&old, opus.clone(), &[start.clone(), notice("2020-12-13T05:30:25.453Z", "later.")])));
+    assert!(denied(&delegate_in(&old, opus.clone(), &[start])));
     // Dictated "Opus delegation" (2026-12-12) chooses Opus.
     assert_eq!(delegate(opus, &[owner("When codex is out of usage, that means you open the legation.")]), "");
+}
+
+#[test]
+fn every_delegation_denial_fits_one_supervisor_line() {
+    // The hook supervisor drops a line longer than PIPE_BUF (512 bytes), which
+    // would silently turn the rule off.
+    let targets = [
+        json!({"providerInstanceId": "claudeAgent", "model": "claude-opus-5-5"}),
+        json!({"providerInstanceId": "codex", "model": "gpt-6.2-sol", "options": {"reasoningEffort": "high"}}),
+        astra("max", "default"),
+        astra("high", "priority"),
+    ];
+    for target in targets {
+        let output = delegate(target.clone(), &[owner("Fix the sidebar.")]);
+        assert!(denied(&output), "{target}");
+        assert!(output.trim_end().len() <= 500, "{} bytes: {output}", output.trim_end().len());
+    }
 }
 
 #[test]

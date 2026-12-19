@@ -172,24 +172,6 @@ expect blocked "a private name in a tag message" refs/tags/leaky-tag "$(git -C "
 git -C "$fixture" tag -a -m "clean release notes" clean-tag
 expect passed "a clean tag (its header carries the Git identity)" refs/tags/clean-tag "$(git -C "$fixture" rev-parse clean-tag)"
 
-# A linked worktree has no local.nix of its own (it is ignored), so the staged
-# check must read the main checkout's and still catch a private name there.
-git -C "$fixture" add scripts
-git -C "$fixture" commit -m "track the guard" >/dev/null
-linked="$work_dir/linked"
-git -C "$fixture" worktree add -b linked "$linked" >/dev/null 2>&1
-printf '%s\n' "fixture-private-name" > "$linked/staged-leak.txt"
-git -C "$linked" add staged-leak.txt
-linked_output="$work_dir/linked-output"
-if (cd "$linked" && ./scripts/check-private-names.sh --staged >"$linked_output" 2>&1); then
-  echo "error: private name staged in a linked worktree was not rejected" >&2
-  exit 1
-fi
-if ! grep -F 'fixture-private-name' "$linked_output" >/dev/null; then
-  echo "error: linked-worktree check failed for the wrong reason:" >&2
-  cat "$linked_output" >&2
-  exit 1
-fi
 # Another public repository (local.nix publicProjects). nix-config is stood in
 # for by $nixcfg: it holds the check, the hooks and local.nix. The second
 # repository has none of them; scripts/install-hooks.sh points its

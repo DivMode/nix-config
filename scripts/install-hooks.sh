@@ -45,11 +45,8 @@ install_into() { # <checkout> <hooksPath>
 
 install_into "$canonical_repository" scripts/hooks
 
-# local.nix is ignored, so a linked worktree has none of its own.
-local_file="${NIX_CONFIG_LOCAL:-$repository/local.nix}"
-if [[ -z "${NIX_CONFIG_LOCAL:-}" && ! -f "$local_file" ]]; then
-  local_file="$canonical_repository/local.nix"
-fi
+# The live system's host values (modules/darwin/default.nix publishes them).
+local_file="${NIX_CONFIG_LOCAL:-/etc/nix-config/local.nix}"
 if [[ ! -f "$local_file" ]] || ! command -v nix >/dev/null 2>&1; then
   echo "==> Cannot read the public projects (no local.nix or no nix yet): only nix-config's hooks are installed; rerun this once both exist." >&2
   exit 0

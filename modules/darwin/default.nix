@@ -1,7 +1,11 @@
-{ lib, pkgs, ... }:
+{
+  inputs,
+  lib,
+  pkgs,
+  ...
+}:
 let
   shell = import ../../lib/shell.nix { inherit pkgs; };
-  revision = builtins.getEnv "NIX_CONFIG_REVISION";
 in
 {
   imports = [
@@ -49,8 +53,14 @@ in
     "cf0f7b7775b4c058d6085d9e7e57d58c307ca43730f8e4d921a9ef4e530e7e16" # macOS 26+
   ];
 
-  # rebuild.sh supplies this because path: flakes have no Git revision metadata.
-  system.configurationRevision = if revision == "" then null else revision;
+  # The commit this system was built from. Activation builds a pushed GitHub
+  # commit, so this is always set there; the activation guard reads it to
+  # refuse a later commit that does not contain it.
+  system.configurationRevision = inputs.self.rev or null;
+
+  # The host values this system was built from, for the scripts that read
+  # them at run time (the private-name guard, install-hooks.sh, kubeconfigs.sh).
+  environment.etc."nix-config/local.nix".source = "${inputs.private}/local.nix";
 
   # Bump only after reviewing nix-darwin release notes. This is not macOS's version.
   system.stateVersion = 6;

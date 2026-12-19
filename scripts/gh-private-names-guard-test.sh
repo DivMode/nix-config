@@ -24,6 +24,8 @@ cp "$repository/scripts/check-private-names.sh" "$repository/scripts/gh-private-
 cat > "$public/local.nix" <<'EOF'
 { privateTerms = [ "fixture-private-name" ]; }
 EOF
+# The check reads host values from the live system unless told otherwise.
+export NIX_CONFIG_LOCAL="$public/local.nix"
 git -C "$public" init -q -b main
 git -C "$public" remote add origin git@github.com:fixture-owner/public-repo.git
 

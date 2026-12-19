@@ -9,8 +9,8 @@ today and is intentionally structured to add NixOS servers later.
   material, decrypted secrets, private prompts, chat histories, or session data.
 - Never commit the name of a private repository, project, or 1Password vault —
   not in code, not in a comment, not in a docs example. Comments describe them
-  generically ("the work monorepo"); values live in `local.nix` and are read at
-  run time, the way `scripts/rebuild.sh` reads the backup vault. This rule is
+  generically ("the work monorepo"); values live in `local.nix` in the private repository
+  the flake pins as its `private` input, and are read from there. This rule is
   enforced, not trusted: `scripts/check-private-names.sh` derives a denylist
   from `local.nix` and a `pre-commit` hook blocks any commit that matches.
   Install it with `scripts/install-hooks.sh` (`rebuild.sh` and `setup-mac.sh`
@@ -31,10 +31,11 @@ today and is intentionally structured to add NixOS servers later.
   asks GitHub about visibility. A 2026-10-09 audit found
   private project names in six commit messages and nine pull requests, all of
   which the diff-only check had let through.
-- Keep machine identity in the ignored `local.nix`; update
-  `local.example.nix` only with generic placeholders.
-- Load ignored identity metadata only through an explicit `NIX_CONFIG_LOCAL`
-  absolute path and `--impure`; never infer or scan the home directory for it.
+- Keep machine identity in `local.nix` in the private repository
+  `DivMode/nix-config-private` (the `private` flake input, fetched through the
+  Connect-backed Git transport); update `local.example.nix` only with generic
+  placeholders. Evaluation is pure: never read identity from the environment,
+  an ignored file or the home directory.
 - Never put secret values in Nix expressions: evaluation can copy them into the
   world-readable Nix store. Store only secret names and runtime paths here.
 - Homebrew activation cleanup must remain `"uninstall"` for strict desired-state

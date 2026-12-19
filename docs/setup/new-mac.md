@@ -1,12 +1,14 @@
 # New Mac setup
 
 This documents bootstrap and its current limitations. The public repository
-contains no personal or machine identity.
+contains no personal or machine identity: the host's values (`local.nix`) live
+in the private repository `DivMode/nix-config-private`, which `flake.nix` pins
+as its `private` input.
 
 ## One command
 
 1. In Setup Assistant, create the macOS account with the same short name as
-   the Mac it replaces (the stored `local.nix` names it). Any computer name is fine; the configuration never sets or uses it.
+   the Mac it replaces (`local.nix` in the private repository names it). Any computer name is fine; the configuration never sets or uses it.
 2. Plug in the external `Data` drive and join the network the 1Password Connect
    server is on.
 3. In Terminal:
@@ -15,38 +17,36 @@ contains no personal or machine identity.
    curl -fsSL https://raw.githubusercontent.com/DivMode/nix-config/main/scripts/bootstrap.sh | bash
    ```
 
-4. When asked, paste the Connect URL (`onePassword.connectHost`, in the old
-   Mac's `local.nix` and in the 1Password Secure Note `nix-config local.nix`) and the Connect token (the `access-token` field of the
+4. When asked, paste the Connect URL (`onePassword.connectHost` in `local.nix`)
+   and the Connect token (the `access-token` field of the
    Connect server's credentials item in 1Password; copy it on a phone or the
    web, then Cmd-V on the Mac via Universal Clipboard; the desktop application
-   is not needed). Type your Mac password once when asked.
+   is not needed). Sign in to GitHub in the browser when the GitHub CLI asks.
+   Type your Mac password once when asked.
 5. Grant the macOS permissions listed in the manual checklist below.
 
 `scripts/bootstrap.sh` installs Apple's Command Line Tools and Nix without
 prompts, clones or updates this repository at `/Volumes/Data/Developer/nix-config`,
 and runs `scripts/setup-mac.sh`. The wizard writes the Connect environment
 (`~/.config/op/connect.env`, mode 600; the token never reaches `.setup-mac.env`),
-finds the Secure Note `nix-config local.nix` through Connect, checks that its account, home and architecture match this Mac, installs
-everything declared, seeds the network-share password from Connect, and runs
-`scripts/rebuild.sh`. The computer's name is not part of the configuration: macOS owns it. Nothing uses the 1Password desktop application, the
+clones the private repository next to this one with the GitHub CLI (this Mac
+has no Connect-backed Git transport until the first generation installs it),
+checks that its account, home and architecture match this Mac, installs
+everything declared from that clone (`--override-input private`), seeds the
+network-share password from Connect, and runs the routine switch, which then
+fetches the private input through the transport. The computer's name is not part of the configuration: macOS owns it. Nothing uses the 1Password desktop application, the
 `op` CLI or a service account, and any failure stops with the reason.
 
-## Manual fallback
+## A brand-new host
 
-For a brand-new host with no stored `local.nix` (the wizard stops with an
-error in that case), write a **complete** `local.nix` first: copy
-`local.example.nix` and fill every field with real values, including the Git
-signing key's public key and its `git.signingKeyReference` (the placeholders
-below are rejected). Place it in the clone and run the one command again; the
-wizard keeps a complete `local.nix` that matches this Mac.
+For a host the private repository does not describe yet, write a **complete**
+`local.nix` there first: copy `local.example.nix` and fill every field with
+real values, including the Git signing key's public key and its
+`git.signingKeyReference` (the placeholders below are rejected). Commit and
+push it to the private repository, then update the pin here
+(`nix flake update private`) in a pull request.
 
-### Create the local host input
-
-Copy the public template:
-
-```sh
-cp local.example.nix local.nix
-```
+### Fields
 
 For the first pass, fill only these Mac fields:
 
@@ -58,7 +58,7 @@ Leave the public Git and 1Password placeholders intact for the first switch.
 They are structurally valid bootstrap values, not credentials and not a usable
 signing identity.
 
-After the first switch, replace them (copy the values from the old Mac's
+After the first switch, replace them (copy the values from another host's
 `local.nix`, or from 1Password on the web or a phone):
 
 - `git.name`: public author name embedded in commits;
@@ -73,25 +73,11 @@ not expose a personal mailbox. Its numeric prefix is the GitHub account ID, not
 a key identifier.
 
 Copy only the public key from the existing SSH Key item. Never put an SSH
-private key, password, token, recovery value, or private repository detail in
-`local.nix` or another Nix expression. Item IDs keep private item and vault
-names out of the public repository.
-
-Keep the file ignored and expose its absolute path to Nix:
-
-```sh
-export NIX_CONFIG_LOCAL="$PWD/local.nix"
-```
-
-Commands require `--impure` because a flake intentionally excludes ignored
-files. Evaluation validates every required field and accepts only an Ed25519
-public signing key.
-
-Older host inputs and restored backups must have `git.signingKeyReference`
-added before rebuilding. Preserve every existing field; do not replace the
-host input with bootstrap placeholders. The reference contains only item
-metadata, never the token or private key. Every rebuild saves it to the
-1Password Secure Note automatically.
+private key, password, token or recovery value in `local.nix` or another Nix
+expression: the private input is copied into the world-readable Nix store.
+Item IDs keep private item and vault names out of the public repository.
+Evaluation validates every required field and accepts only an Ed25519 public
+signing key.
 
 GitHub SSH fetches and pushes use the same key, read from Connect, through the
 declarative Git transport. Register its public key for authentication on the
@@ -99,44 +85,44 @@ intended GitHub account as well as for signing. The transport accepts only
 GitHub repository fetch/push commands, requires a trusted GitHub host key in
 OpenSSH's known-hosts file, and disables desktop-agent and password fallback.
 Other SSH Git hosts fail closed until a declarative transport is configured.
-Ordinary SSH outside Git retains its existing configuration.
+Ordinary SSH outside Git retains its existing configuration. Root uses the
+same transport during activation: `sudo` keeps `HOME`, so root's Git reads the
+same `core.sshCommand` when Nix fetches the private input.
 
 ### Validate
 
 Run the validation and non-activating build in
 [`../operations/rebuild.md`](../operations/rebuild.md). For the human first-time
-installation only, set `NIX_CONFIG_SETUP_BOOTSTRAP=1` during evaluation/build
-to defer credential maintenance until sign-in. Never switch a generation
-whose lock, format, checks, evaluation, and build have not succeeded and been
-reviewed.
+installation only, set `NIX_CONFIG_SETUP_BOOTSTRAP=1` and pass `--impure`
+during evaluation/build to defer credential maintenance until sign-in. Never
+switch a generation whose lock, format, checks, evaluation, and build have not
+succeeded and been reviewed.
 
 ### First generation
 
 Before the first nix-darwin generation, use the official nix-darwin 26.05
-bootstrap command with an export of the clean, pushed revision. The setup
-wizard checks and builds this same export before switching.
+bootstrap command with the clean, pushed revision from GitHub and the private
+clone. The setup wizard checks and builds this same source before switching.
 
 ```sh
 set -eo pipefail
 revision=$(./scripts/require-pushed.sh "$PWD")
-source_path=$(nix flake prefetch --json "git+file://$PWD?rev=$revision" |
-  /usr/bin/plutil -extract storePath raw -o - -)
 sudo env \
-  NIX_CONFIG_LOCAL="$NIX_CONFIG_LOCAL" \
-  NIX_CONFIG_REVISION="$revision" \
   NIX_CONFIG_SETUP_BOOTSTRAP=1 \
   NIX_CONFIG="extra-experimental-features = nix-command flakes" \
   /nix/var/nix/profiles/default/bin/nix \
   run nix-darwin/nix-darwin-26.05#darwin-rebuild -- \
-  switch --impure --flake "path:$source_path#example-mac"
+  switch --impure --flake "github:DivMode/nix-config/$revision#example-mac" \
+  --override-input private "path:$(dirname "$PWD")/nix-config-private"
 ```
 
 After the first generation, write the Connect environment by hand (or let the
 wizard do it): `~/.config/op/connect.env`, mode 600, containing
 `OP_CONNECT_HOST=<url>` and `OP_CONNECT_TOKEN=<token>`. Replace the bootstrap
-Git/SSH placeholders in `local.nix`, run the network-share bootstrap below when
-configured, remove the install-only marker from the setup environment, and run
-the routine switch in the operations guide to apply the final identity. This distinction follows the
+Git/SSH placeholders in `local.nix` (and push them), run the network-share
+bootstrap below when configured, remove the install-only marker from the
+setup environment, and run the routine switch in the operations guide to apply
+the final identity. This distinction follows the
 [official nix-darwin installation instructions](https://github.com/nix-darwin/nix-darwin#step-2-installing-nix-darwin).
 
 ### Git
@@ -158,7 +144,7 @@ a service account. Every read goes through the Connect server, and its token's
 vault scope decides what this Mac can reach. Give the Connect token read access
 to the vault holding the Git signing key and the vault holding the AWS profiles,
 and **read and write** access to the infrastructure vault: it holds the network-share
-password and the `local.nix` Secure Note that every rebuild creates or updates.
+password.
 
 To enable a secondary Connect endpoint, set `onePassword.connectFallbackHost`
 in `local.nix` to the HTTPS origin of a replica that accepts the same Connect

@@ -148,6 +148,20 @@ fn refuses_unchecked_activation_without_a_flake_or_for_a_rollback() {
     }
     fixture.refused(&["switch", "--expect-live", "generation"], 64);
     fixture.refused(&["switch", "--flake"], 64);
+    fixture.refused(&["switch", "--flake", "--impure"], 64);
+}
+
+/// darwin-rebuild keeps the last action and the last --flake, so either
+/// could replace the commit the guard checked.
+#[test]
+fn refuses_a_second_flake_or_a_trailing_rollback() {
+    let fixture = Fixture::new("exit 0");
+    fixture.github(LIVE, NEW);
+    fixture.api(&format!("compare/{LIVE}...{NEW}"), r#"{"status":"ahead"}"#);
+    fixture.refused(&["switch", "--flake", "github:o/r#host", "--flake", "path:/x#host"], 64);
+    for rollback in ["--rollback", "-G", "--switch-generation"] {
+        fixture.refused(&["switch", "--flake", "github:o/r#host", rollback], 64);
+    }
 }
 
 #[test]

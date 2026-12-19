@@ -190,7 +190,8 @@ impl Pinned {
     /// Resolve the reference now, past Nix's cache of branch heads
     /// (tarball-ttl), so `main` means GitHub's main at this moment.
     fn resolve(nix: &OsStr, reference: &str) -> Result<Option<Self>, String> {
-        let metadata = json(Command::new(nix).args([
+        let mut command = Command::new(nix);
+        command.args([
             "--extra-experimental-features",
             "nix-command flakes",
             "flake",
@@ -198,7 +199,13 @@ impl Pinned {
             "--json",
             "--refresh",
             reference,
-        ]))?;
+        ]);
+        // Through the daemon, as darwin-rebuild itself does, never root's
+        // direct access to the store database.
+        if env::var_os("NIX_REMOTE").is_none() {
+            command.env("NIX_REMOTE", "daemon");
+        }
+        let metadata = json(&mut command)?;
         let locked = &metadata["locked"];
         let field = |name: &str| locked[name].as_str().map(str::to_owned);
         Ok(match (field("type").as_deref(), field("owner"), field("repo"), field("rev")) {
@@ -329,15 +336,23 @@ fn run() -> io::Result<i32> {
     // Without --expect-live (which scripts/rebuild.sh passes after its own
     // checks), the guard resolves and checks the commit itself. A generation
     // rollback names no commit to check, so it must be asked for explicitly.
-    let switching = args.iter().any(|arg| arg == "switch");
-    let flake = args.iter().position(|arg| arg == "--flake").map(|index| index + 1);
+    // darwin-rebuild takes the LAST action and the LAST --flake it is given,
+    // so the guard checks the only one or refuses: a rollback anywhere in the
+    // arguments, or a second --flake, would replace what was checked.
+    let rolling_back = args.iter().any(|arg| {
+        matches!(arg.as_bytes(), b"--rollback" | b"--switch-generation" | b"-G")
+    });
+    let switching = !rolling_back && args.iter().any(|arg| arg == "switch");
+    let flakes: Vec<usize> = (0..args.len()).filter(|&i| args[i] == "--flake").collect();
+    let flake = flakes.first().map(|index| index + 1);
     if expected.is_none() && !replace_live {
         if !switching {
             eprintln!("error: a generation rollback replaces the live system without checking it; pass --replace-live to do it deliberately");
             return Ok(USAGE);
         }
-        if flake.is_none_or(|index| index >= args.len()) {
-            eprintln!("error: activate with darwin-rebuild switch --flake github:OWNER/REPO#HOST");
+        let reference = flake.and_then(|index| args.get(index));
+        if flakes.len() != 1 || reference.is_none_or(|arg| arg.as_bytes().starts_with(b"-")) {
+            eprintln!("error: activate with exactly one darwin-rebuild switch --flake github:OWNER/REPO#HOST");
             return Ok(USAGE);
         }
     }

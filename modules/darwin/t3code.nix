@@ -1,7 +1,5 @@
 {
-  ai,
   config,
-  inputs,
   lib,
   local,
   pkgs,
@@ -130,97 +128,6 @@ let
   target = "${directory}/policy.json";
   receipt = "${directory}/.nix-config-policy.sha256";
 
-  gateHistory = local.t3Code.gateHistory or null;
-  pstack = import ai.pstack {
-    inherit inputs pkgs;
-    history =
-      if gateHistory == null then
-        null
-      else
-        {
-          inherit (gateHistory) repositoryId workflowId gateBlob;
-          inherit (local.githubRunners) repository;
-          gh = bin "gh";
-        };
-  };
-
-  # On 0.1.16 WorkflowRuntime.reload read the new directory but import()
-  # resolved gate-history.ts under the previous store path (ENOENT). Keep
-  # every component of the resolved path stable, including the files.
-  # Exchange the complete set so the watcher never sees partial writes.
-  installWorkflows = shell.writeShellApplication {
-    name = "install-t3code-workflows";
-    text = ''
-      dest=${lib.escapeShellArg (builtins.dirOf pstack.workflowDirectory)}
-      definitions="$dest/definitions"
-      receipt="$dest/sha256"
-      hash=${config.nix.package}/bin/nix-hash
-      expected=$("$hash" --type sha256 ${pstack.workflows})
-      if [[ -L "$dest" || $(/usr/bin/stat -f '%u:%Lp' "${directory}") != 0:755 ]]; then
-        echo "Unsafe T3 workflow directory" >&2
-        exit 1
-      fi
-      if [[ -e "$dest" ]]; then
-        shopt -s dotglob
-        members=("$dest"/*)
-        if [[ ! -d "$dest" || $(/usr/bin/stat -f '%u:%Lp' "$dest") != 0:555 ||
-              ''${#members[@]} != 2 || -L "$definitions" || ! -d "$definitions" ||
-              $(/usr/bin/stat -f '%u:%Lp' "$definitions") != 0:555 ||
-              -L "$receipt" || ! -f "$receipt" || $(/usr/bin/stat -f '%u:%Lp' "$receipt") != 0:444 ]]; then
-          echo "Refusing an unmanaged T3 workflow directory" >&2
-          exit 1
-        fi
-        for file in "$definitions"/*; do
-          [[ "$file" == *.ts && -f "$file" && ! -L "$file" && $(/usr/bin/stat -f '%u:%Lp' "$file") == 0:444 ]]
-        done
-        actual=$("$hash" --type sha256 "$definitions")
-        if [[ "$actual" != "$(<"$receipt")" ]]; then
-          echo "Managed T3 workflow contents changed outside activation" >&2
-          exit 1
-        fi
-        if [[ "$actual" == "$expected" ]]; then exit 0; fi
-      fi
-      # Publish the receipt with its definitions, including on first install.
-      next=$(/usr/bin/mktemp -d "$dest.XXXXXX")
-      /bin/mkdir "$next/definitions"
-      /usr/bin/install -m 0444 ${pstack.workflows}/*.ts "$next/definitions/"
-      /usr/bin/printf '%s\n' "$expected" > "$next/sha256"
-      /bin/chmod 0444 "$next/sha256"
-      /bin/chmod 0555 "$next/definitions" "$next"
-      [[ $("$hash" --type sha256 "$next/definitions") == "$expected" ]]
-      if [[ -d "$dest" ]]; then
-        ${pkgs.coreutils}/bin/mv -T --exchange --no-copy "$next" "$dest"
-        [[ $("$hash" --type sha256 "$next/definitions") == "$actual" ]]
-        /bin/rm "$next"/definitions/*.ts "$next/sha256"
-        /bin/rmdir "$next/definitions" "$next"
-      else
-        ${pkgs.coreutils}/bin/mv -T --no-copy --update=none-fail "$next" "$dest"
-      fi
-    '';
-  };
-
-  # Expose only the read-only mode, independently of the one-shot handoff.
-  handoff = import ../home/t3-service-handoff/package.nix { inherit pkgs; };
-  workflowCheck = shell.writeShellScriptBin "t3-workflows-check" ''
-    set -eu
-    export TZ=UTC LC_ALL=C
-    root=${lib.escapeShellArg "${local.homeDirectory}/.t3"}
-    definitions=${lib.escapeShellArg pstack.workflowDirectory}
-    hash=${config.nix.package}/bin/nix-hash
-    if [[ ! -L "$root/workflows" || ! "$root/workflows" -ef "$definitions" ||
-          -L "$definitions" || ! -d "$definitions" ]]; then
-      echo "blocked: expected the managed workflow directory" >&2
-      exit 1
-    fi
-    actual=$("$hash" --type sha256 "$definitions")
-    expected=$("$hash" --type sha256 ${pstack.workflows})
-    if [[ "$actual" != "$expected" || "$actual" != "$(<"$definitions/../sha256")" ]]; then
-      echo "blocked: installed workflows do not match the managed set" >&2
-      exit 1
-    fi
-    exec ${lib.getExe handoff} workflows "$root" "$definitions" "$@"
-  '';
-
   # T3 v0.1.15's serverSettings.ts watches settings.json and gives saved
   # choices precedence over unlocked defaults. Carry a saved copy of the old
   # default forward only when the policy changes. Leave custom choices alone.
@@ -277,14 +184,50 @@ let
       /bin/chmod 0644 "$receipt"
     '';
   };
+
+  # Retire the removed gate-evidence pilot (#446). Remove its definitions
+  # directory only while it holds exactly what install-t3code-workflows
+  # published: the 0:555 directory with only `definitions` (0:555, regular
+  # 0:444 .ts files) and the receipt `sha256` (0:444) that matches them.
+  retireWorkflows = shell.writeShellApplication {
+    name = "retire-t3code-workflows";
+    text = ''
+      retired=${lib.escapeShellArg "${directory}/nix-config-workflows"}
+      definitions="$retired/definitions"
+      receipt="$retired/sha256"
+      if [[ ! -e "$retired" && ! -L "$retired" ]]; then exit 0; fi
+      refuse() {
+        echo "Refusing to remove an unmanaged T3 workflow directory: $retired" >&2
+        exit 1
+      }
+      mode() { /usr/bin/stat -f '%u:%Lp' "$1"; }
+      if [[ -L "$retired" || ! -d "$retired" || $(mode "$retired") != 0:555 ||
+            -L "$definitions" || ! -d "$definitions" || $(mode "$definitions") != 0:555 ||
+            -L "$receipt" || ! -f "$receipt" || ! -s "$receipt" || $(mode "$receipt") != 0:444 ]]; then
+        refuse
+      fi
+      shopt -s dotglob nullglob
+      members=("$retired"/*)
+      if (( ''${#members[@]} != 2 )); then refuse; fi
+      for file in "$definitions"/*; do
+        if [[ "$file" != *.ts || -L "$file" || ! -f "$file" || $(mode "$file") != 0:444 ]]; then refuse; fi
+      done
+      actual=$(${config.nix.package}/bin/nix-hash --type sha256 "$definitions")
+      if [[ -z "$actual" || "$actual" != "$(<"$receipt")" ]]; then refuse; fi
+      /bin/chmod -R u+w "$retired"
+      /bin/rm -r "$retired"
+    '';
+  };
 in
 {
-  environment.systemPackages = lib.optional (
-    (local.t3Code.gateEvidence or false) && gateHistory != null
-  ) workflowCheck;
   system.activationScripts.extraActivation.text = lib.mkAfter ''
     echo "installing the T3 Code machine policy..."
     ${lib.getExe installPolicy}
-    ${lib.optionalString (local.t3Code.gateEvidence or false) (lib.getExe installWorkflows)}
+  '';
+  # postActivation runs after Home Manager, which first turns Workflows off
+  # and unlinks ~/.t3/workflows (modules/home/ai/default.nix). A failed
+  # activation before this point leaves the definitions in place.
+  system.activationScripts.postActivation.text = lib.mkAfter ''
+    ${lib.getExe retireWorkflows}
   '';
 }

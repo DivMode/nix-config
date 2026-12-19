@@ -18,9 +18,6 @@ use std::process::{Command, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-mod registration;
-mod workflows;
-
 // Thread statuses that are not live (T3 0.1.15: OrchestratorMcpThreadStatus is
 // "idle" or an OrchestrationV2RunStatus; the live ones are queued, preparing,
 // starting, running and waiting). Anything else, or no status, counts as busy.
@@ -42,7 +39,6 @@ const TERMINAL: [&str; 5] = [
 const SERVICE_LABEL: &str = "com.t3tools.t3code.service";
 const QUIET_POLLS: u32 = 3;
 
-#[derive(Default)]
 struct Cfg {
     t3: String,
     home: PathBuf,
@@ -420,7 +416,7 @@ fn is_loopback(addr: &str) -> bool {
     addr.starts_with("127.") || addr.starts_with("[::1]:") || addr.starts_with("localhost:")
 }
 
-/// Local ownership checks shared with the read-only workflow check.
+/// The live server runs under the KeepAlive launchd job and listens only on loopback.
 fn local_service(cfg: &Cfg, rt: &Value) -> Result<Vec<String>, String> {
     let mut ev = Vec::new();
     if rt["serviceManaged"] != json!(true) {
@@ -920,16 +916,6 @@ fn preflight(cfg: &Cfg) -> Result<Vec<String>, String> {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    if args.get(1).is_some_and(|mode| mode == "workflows") {
-        match workflows::check(&args[2..]) {
-            Ok(message) => println!("{message}"),
-            Err(reason) => {
-                eprintln!("blocked: {reason}");
-                std::process::exit(1);
-            }
-        }
-        return;
-    }
     let get = |flag: &str| {
         args.iter()
             .position(|a| a == flag)

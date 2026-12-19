@@ -84,31 +84,24 @@ in
   # is checked out there, the deck shows that branch's baredeck.toml.
   xdg.configFile."baredeck/deck.toml".source = config.lib.file.mkOutOfStoreSymlink checkoutDeck;
 
-  # Only the development Mac has the signing checkout. launchd never runs
-  # two copies of the same job, and checks again after sleep or a missed run.
-  launchd.agents.baredeck-delivery = lib.mkIf (local.projects ? baredeck) {
-    enable = true;
-    config = {
-      ProgramArguments = [
-        (lib.getExe delivery)
-        "--apply"
-        local.projects.nixconfig
-        local.projects.baredeck
-      ];
-      EnvironmentVariables = {
-        PATH = "/etc/profiles/per-user/${local.user}/bin:/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin:/usr/bin:/bin:/usr/sbin:/sbin";
-        CONNECT_SIGNER = config.programs.git.settings.gpg.ssh.program;
-        CONNECT_TRANSPORT = config.programs.git.settings.core.sshCommand;
-        GH_PROMPT_DISABLED = "1";
-        GIT_TERMINAL_PROMPT = "0";
-      };
-      RunAtLoad = true;
-      StartInterval = 180;
-      ProcessType = "Background";
-      StandardOutPath = "${config.home.homeDirectory}/Library/Logs/baredeck-delivery.log";
-      StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/baredeck-delivery.log";
-    };
-  };
+  # `baredeck-deliver --apply` reconciles one step of BareDeck delivery
+  # (docs/operations/rebuild.md, "BareDeck delivery"); `--check` only reports.
+  # Only the development Mac has the signing checkout. GitHub starts it: the
+  # baredeck and homebrew-tap repositories send their workflow_run webhooks to
+  # a T3 Code webhook automation, which runs this once per event and reports
+  # the result, failure included, in its T3 thread. No timer polls GitHub.
+  home.packages = lib.optional (local.projects ? baredeck) (
+    pkgs.runCommand "baredeck-deliver" { nativeBuildInputs = [ pkgs.makeBinaryWrapper ]; } ''
+      makeWrapper ${lib.getExe delivery} $out/bin/baredeck-deliver \
+        --append-flag ${lib.escapeShellArg local.projects.nixconfig} \
+        --append-flag ${lib.escapeShellArg local.projects.baredeck} \
+        --set PATH ${lib.escapeShellArg "/etc/profiles/per-user/${local.user}/bin:/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin:/usr/bin:/bin:/usr/sbin:/sbin"} \
+        --set CONNECT_SIGNER ${lib.escapeShellArg config.programs.git.settings.gpg.ssh.program} \
+        --set CONNECT_TRANSPORT ${lib.escapeShellArg config.programs.git.settings.core.sshCommand} \
+        --set GH_PROMPT_DISABLED 1 \
+        --set GIT_TERMINAL_PROMPT 0
+    ''
+  );
 
   # A failed run (Connect unreachable, no network at login) retries after
   # the throttle interval; a successful one exits 0 and stays down.

@@ -790,9 +790,15 @@ let
   # forwarding or automatic port forwards (./orbstack.nix).
   # OrbStack machines share its Linux kernel rather than booting their own.
   #
-  # It starts at login and stays up (launchd KeepAlive). This Mac has no
-  # automatic login, so after a restart the runner is offline until the owner
-  # logs in.
+  # It starts at login and stays up (launchd KeepAlive). After any restart,
+  # power loss included, it is offline until the owner enters the password at
+  # the Mac. A LaunchDaemon would start no sooner: FileVault is on
+  # (`fdesetup status`), so the data volume holding /Library/LaunchDaemons
+  # stays locked until that password, and entering it also logs the owner in
+  # (no DisableFDEAutoLogin in com.apple.loginwindow; `last` shows the
+  # 2026-12-13 10:48 boot and console login in the same minute). The
+  # supervisor also needs the owner's gh login in the login keychain and
+  # OrbStack, which runs in the owner's session.
   #
   # OrbStack returns unused memory to macOS. In the 2026-11-27 Lima VZ
   # measurement, the guest freed 23.7 GB of page cache while `top -o cmprs`

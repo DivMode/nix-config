@@ -23,6 +23,11 @@ pub struct Registration<'a> {
     pub id: u64,
     pub slot: &'a str,
     pub busy: bool,
+    /// Whether GitHub lists exactly the labels this slot registers with now.
+    /// An idle registration with other labels (the declaration changed since
+    /// it registered) is replaced, so jobs routed by label reach the slots
+    /// declared for them.
+    pub labels_match: bool,
 }
 
 pub struct GuestSlot {
@@ -53,8 +58,14 @@ pub fn plan<'a>(
     let mut deletes = BTreeSet::new();
     let mut latest_jit = BTreeMap::<_, u64>::new();
 
-    for &Registration { id, slot, .. } in registrations.iter().filter(|entry| !entry.busy) {
-        if !desired_slot(slot, count) || !running(slot) || stale(slot) {
+    for &Registration {
+        id,
+        slot,
+        labels_match,
+        ..
+    } in registrations.iter().filter(|entry| !entry.busy)
+    {
+        if !desired_slot(slot, count) || !running(slot) || stale(slot) || !labels_match {
             deletes.insert(id);
         } else if let Some(latest) = latest_jit.insert(slot, id) {
             // Only idle JIT registrations compete for the newest id.
@@ -94,7 +105,12 @@ mod tests {
     use super::{Action::*, *};
 
     fn registration(id: u64, slot: &str, busy: bool) -> Registration<'_> {
-        Registration { id, slot, busy }
+        Registration {
+            id,
+            slot,
+            busy,
+            labels_match: true,
+        }
     }
 
     fn guest(slots: &[(&str, bool, bool)]) -> BTreeMap<String, GuestSlot> {
@@ -151,6 +167,19 @@ mod tests {
         assert_eq!(plan(1, &[registration(1, "1", false)], &slots), [Delete(1)]);
         assert_eq!(plan(1, &[registration(1, "1", true)], &slots), []);
         assert_eq!(plan(1, &[], &slots), [Stop("1")]);
+    }
+
+    #[test]
+    fn registration_with_other_labels_is_replaced_only_when_idle() {
+        let slots = guest(&[("1", true, true)]);
+        let drifted = |busy| Registration {
+            labels_match: false,
+            ..registration(1, "1", busy)
+        };
+
+        assert_eq!(plan(1, &[drifted(false)], &slots), [Delete(1)]);
+        assert_eq!(plan(1, &[drifted(true)], &slots), []);
+        assert_eq!(plan(1, &[registration(1, "1", false)], &slots), []);
     }
 
     #[test]

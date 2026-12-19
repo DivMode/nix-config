@@ -172,6 +172,33 @@
   githubRunners = {
     repository = "example-owner/example-repository";
     count = 4;
+    # Optional extra labels by slot number. A job whose `runs-on` names one
+    # waits in GitHub's queue until one of those slots is free; give the other
+    # slots their own label so ordinary jobs never hold these.
+    # slotLabels = {
+    #   "1" = [ "example-heavy" ];
+    #   "2" = [ "example-heavy" ];
+    #   "3" = [ "example-general" ];
+    #   "4" = [ "example-general" ];
+    # };
+  };
+
+  # Releases asked for over a Unix socket by a job on those runners
+  # (modules/darwin/release-socket.nix). launchd starts the service only when
+  # a job connects to /var/lib/release-sockets/<name>/release.sock; it checks
+  # the SHA is on origin/<branch>, moves its own worktree there and runs
+  # `command` with the SHA appended. Needs githubRunners. Omit to run none.
+  # Each service logs to ~/Library/Logs/release-socket-<name>.log.
+  releaseSockets = {
+    example-release = {
+      repository = "/Users/replace-me/Developer/example-repository";
+      worktree = "/Users/replace-me/Developer/example-repository-release";
+      branch = "main";
+      command = [
+        "/bin/bash"
+        "scripts/release.sh"
+      ];
+    };
   };
 
   # Each entry creates an isolated OrbStack Ubuntu machine with rootful Docker

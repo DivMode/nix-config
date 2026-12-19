@@ -16,12 +16,13 @@
 //! * uncommitted files it wrote with an edit tool, or that changed while one
 //!   of its own shell commands or sub-agents ran: shell edits (`sed -i`,
 //!   heredocs, formatters, `rm`, `mv`) leave no edit-tool record, so a change
-//!   time inside that command's window (from the transcript's timestamps) is
-//!   the evidence;
+//!   time inside that command's window (from the transcript's timestamps, a
+//!   background one's lasting until its completion notification) is the
+//!   evidence;
 //! * commits no origin branch contains, and whose content has not landed on
 //!   origin's default branch, in a repository it wrote to, committed in
 //!   (`cd`, `git -C` and `env -C` followed, failed compound commands included),
-//!   or left changed files in;
+//!   left changed files in, or committed to during one of its commands;
 //! * everything in a worktree it created: a sub-agent's (`worktreePath` in the
 //!   `Agent` result or the background agent's notification) or one it added
 //!   with `git worktree add`.
@@ -61,6 +62,9 @@ const SLACK: Duration = Duration::from_secs(2);
 /// Git subcommands that make local commits. Not `push`: pushing makes nothing
 /// local, and a push elsewhere must not claim a shared checkout's commits.
 const COMMITS: [&str; 6] = ["commit", "merge", "rebase", "cherry-pick", "revert", "am"];
+
+/// Words that can precede a command in a shell list.
+const SHELL_KEYWORDS: [&str; 10] = ["", "if", "then", "else", "elif", "do", "while", "until", "!", "time"];
 
 /// What the transcript says this session did.
 #[derive(Default)]
@@ -137,7 +141,10 @@ fn unquote(word: &str) -> &str {
 fn shell_effects(command: &str, cwd: &Path, session: &mut Session) {
     let mut directory = cwd.to_path_buf();
     for run in policy::invocations(command) {
-        let mut words: &[&str] = &run.split_whitespace().collect::<Vec<_>>();
+        let all: Vec<&str> = run.split_whitespace().map(|word| word.trim_start_matches(['(', '{'])).collect();
+        // `if …; then git commit …; fi`, `for …; do …; done`, `! git …`
+        let start = all.iter().position(|word| !SHELL_KEYWORDS.contains(word)).unwrap_or(all.len());
+        let mut words: &[&str] = &all[start..];
         let mut here = directory.clone();
         if words.first() == Some(&"cd") {
             if let Some(target) = words.get(1) {
@@ -202,25 +209,63 @@ fn shell_effects(command: &str, cwd: &Path, session: &mut Session) {
     }
 }
 
-/// Every `<worktreePath>…</worktreePath>` in the text: how a background
-/// sub-agent's completion notification names its worktree.
-fn notified_worktrees(text: &str) -> Vec<PathBuf> {
-    const OPEN: &str = "<worktreePath>";
-    text.match_indices(OPEN)
-        .filter_map(|(at, _)| {
-            let rest = &text[at + OPEN.len()..];
-            let path = &rest[..rest.find("</worktreePath>")?];
-            path.starts_with('/').then(|| PathBuf::from(path))
+/// The text between `<tag>` and `</tag>`, first occurrence.
+fn tagged<'a>(text: &'a str, tag: &str) -> Option<&'a str> {
+    let rest = &text[text.find(&format!("<{tag}>"))? + tag.len() + 2..];
+    Some(&rest[..rest.find(&format!("</{tag}>"))?])
+}
+
+/// A background task's completion, as Claude Code delivers it: a
+/// `<task-notification>` naming the call (`<tool-use-id>`) and, for a
+/// sub-agent in its own worktree, `<worktreePath>`.
+struct Notification {
+    at: Option<SystemTime>,
+    call: Option<String>,
+    worktree: Option<PathBuf>,
+}
+
+/// Notifications Claude Code itself queued: a queue operation's `content`, a
+/// `queued_command` attachment's `prompt`, or a user entry's plain-text
+/// content. Never tool output, which may quote another session's.
+fn notifications(text: &str) -> Vec<Notification> {
+    text.lines()
+        .filter(|line| line.contains("<task-notification>"))
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter(|entry| !policy::flag(entry, "isSidechain"))
+        .filter_map(|entry| {
+            let body = match entry.get("type").and_then(Value::as_str)? {
+                "queue-operation" => entry.get("content"),
+                "attachment" => entry.get("attachment").and_then(|a| a.get("prompt")),
+                "user" => entry.get("message").and_then(|m| m.get("content")),
+                _ => None,
+            }?
+            .as_str()?;
+            body.trim_start().starts_with("<task-notification>").then(|| Notification {
+                at: text_of(entry.get("timestamp")).and_then(parse_utc),
+                call: tagged(body, "tool-use-id").map(str::to_string),
+                worktree: tagged(body, "worktreePath").filter(|p| p.starts_with('/')).map(PathBuf::from),
+            })
         })
         .collect()
 }
 
 fn claude_session(transcript: &str, cwd: &Path) -> Option<Session> {
-    let entries = policy::entries(transcript)?;
+    let text = fs::read_to_string(transcript).ok()?;
+    let entries = policy::entries_in(&text);
     let failed = policy::failed_calls(&entries);
     let mut session = Session { read_only: policy::read_only_turn(&entries), ..Session::default() };
-    session.worktrees.extend(notified_worktrees(&fs::read_to_string(transcript).ok()?));
-    // When each shell command or foreground sub-agent started, by call id.
+    // When each background call finished: its first notification.
+    let mut finished: HashMap<String, SystemTime> = HashMap::new();
+    for notification in notifications(&text) {
+        session.worktrees.extend(notification.worktree);
+        if let (Some(call), Some(at)) = (notification.call, notification.at) {
+            let end = finished.entry(call).or_insert(at);
+            *end = (*end).min(at);
+        }
+    }
+    // When each shell command or foreground sub-agent started, by call id. A
+    // background one's result comes back at once; its window runs until its
+    // notification, or until now while it has none.
     let mut started: HashMap<&str, SystemTime> = HashMap::new();
     for entry in entries.iter().filter(|entry| !policy::flag(entry, "isSidechain")) {
         if let Some(path) = text_of(entry.get("toolUseResult").and_then(|r| r.get("worktreePath"))) {
@@ -244,8 +289,10 @@ fn claude_session(transcript: &str, cwd: &Path) -> Option<Session> {
             let input = block.get("input");
             let field = |key: &str| text_of(input.and_then(|i| i.get(key)));
             let name = block.get("name").and_then(Value::as_str).unwrap_or("");
-            if matches!(name, "Bash" | "Agent" | "Task") {
-                if let Some(at) = at {
+            if let (true, Some(at)) = (matches!(name, "Bash" | "Agent" | "Task"), at) {
+                if input.and_then(|i| i.get("run_in_background")).and_then(Value::as_bool) == Some(true) {
+                    session.windows.push((at, finished.get(id).copied().unwrap_or_else(SystemTime::now)));
+                } else {
                     started.insert(id, at);
                 }
             }
@@ -327,8 +374,11 @@ fn codex_session(transcript: &str, cwd: &Path) -> Option<Session> {
         let directory = text_of(item.get("cwd")).map_or_else(|| cwd.to_path_buf(), codex_path);
         match item.get("type").and_then(Value::as_str).unwrap_or("") {
             "FileChange" if item.get("status").and_then(Value::as_str) == Some("completed") => {
-                if let Some(changes) = item.get("changes").and_then(Value::as_object) {
-                    session.written.extend(changes.keys().map(|path| directory.join(codex_path(path))));
+                // A move is keyed by its old path, with the new one in
+                // `move_path`.
+                for (path, change) in item.get("changes").and_then(Value::as_object).into_iter().flatten() {
+                    session.written.push(directory.join(codex_path(path)));
+                    session.written.extend(text_of(change.get("move_path")).map(|to| directory.join(codex_path(to))));
                 }
             }
             "CommandExecution" => {
@@ -481,9 +531,10 @@ fn landed(root: &Path) -> bool {
 }
 
 /// When the file last changed, content (mtime) or name (ctime, which `mv`
-/// sets); for a deleted file, when its directory last changed.
+/// sets); for a deleted file, when its nearest remaining directory last
+/// changed (`git rm -r dir` removes the directory too).
 fn changed_at(path: &Path) -> Option<SystemTime> {
-    let metadata = fs::symlink_metadata(path).or_else(|_| fs::metadata(path.parent().unwrap_or(path))).ok()?;
+    let metadata = path.ancestors().find_map(|p| fs::symlink_metadata(p).ok())?;
     let ctime = UNIX_EPOCH + Duration::new(metadata.ctime().try_into().ok()?, metadata.ctime_nsec().try_into().ok()?);
     Some(metadata.modified().ok()?.max(ctime))
 }
@@ -494,38 +545,40 @@ fn check(target: &Target, windows: &[(SystemTime, SystemTime)]) -> Option<Findin
         return None;
     }
     let status = git(root, &["status", "--porcelain=v1", "-z", "-uall"])?;
-    let during_own_command = |path: &Path| {
-        changed_at(path).is_some_and(|at| windows.iter().any(|&(start, end)| at + SLACK >= start && at <= end + SLACK))
-    };
+    let during_own_command =
+        |at: SystemTime| windows.iter().any(|&(start, end)| at + SLACK >= start && at <= end + SLACK);
+    let own = |path: &Path| target.written.contains(path) || changed_at(path).is_some_and(during_own_command);
     let mut uncommitted = 0;
     let mut entries = status.split('\0').filter(|e| !e.is_empty());
     while let Some(entry) = entries.next() {
         if entry.len() < 4 {
             continue;
         }
-        if entry[..2].contains(['R', 'C']) {
-            entries.next();
-        }
+        // A rename or copy is followed by its original path.
+        let original = if entry[..2].contains(['R', 'C']) { entries.next() } else { None };
         // A nested repository, such as a sub-agent's worktree inside this
         // one, is checked as its own target.
         if entry.ends_with('/') {
             continue;
         }
-        let path = root.join(&entry[3..]);
-        if target.created || target.written.contains(&path) || during_own_command(&path) {
+        if target.created || own(&root.join(&entry[3..])) || original.is_some_and(|o| own(&root.join(o))) {
             uncommitted += 1;
         }
     }
-    let mut unpushed = 0;
-    if target.committed || target.created || uncommitted > 0 {
-        // An unborn HEAD has nothing to push: zero, not a doubt that drops
-        // the uncommitted files.
-        unpushed = git(root, &["rev-list", "--count", "HEAD", "--not", "--remotes=origin"])
-            .and_then(|count| count.parse::<u64>().ok())
-            .unwrap_or(0);
-        if unpushed > 0 && landed(root) {
-            unpushed = 0;
-        }
+    // Commit times of the commits no origin branch has; an unborn HEAD has
+    // none, which is not a doubt that drops the uncommitted files. A commit
+    // made inside one of the session's commands is its own however it was
+    // made (`bash commit.sh`, an alias, a recipe).
+    let times: Vec<SystemTime> = git(root, &["log", "-n", "1000", "--format=%ct", "HEAD", "--not", "--remotes=origin"])
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|seconds| seconds.parse::<u64>().ok())
+        .map(|seconds| UNIX_EPOCH + Duration::from_secs(seconds))
+        .collect();
+    let mine = target.committed || target.created || uncommitted > 0 || times.iter().any(|&at| during_own_command(at));
+    let mut unpushed = if mine { times.len() as u64 } else { 0 };
+    if unpushed > 0 && landed(root) {
+        unpushed = 0;
     }
     if unpushed == 0 && uncommitted == 0 {
         return None;

@@ -115,7 +115,7 @@ fn aged(path: &Path) {
     fs::File::options().write(true).open(path).unwrap().set_modified(hour_ago).unwrap();
 }
 
-fn stop_in(state: &PathBuf,cwd: &Path, client: &str, active: bool, message: &str) -> String {
+fn stop_in(state: &PathBuf, cwd: &Path, client: &str, active: bool, message: &str) -> String {
     let event = json!({"hook_event_name": "Stop", "session_id": "policy-test", "cwd": cwd,
                        "stop_hook_active": active, "last_assistant_message": message,
                        "transcript_path": state.join("transcript.jsonl")});
@@ -217,9 +217,20 @@ fn a_sub_agent_worktree_the_session_created_must_be_pushed() {
     let finished = json!({"type": "user", "toolUseResult": {"status": "completed", "worktreePath": agent,
                           "worktreeBranch": "worktree-agent-a1"},
                           "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_1", "content": "done"}]}});
-    transcript(&state, &[owner("Fix it."), tool("Agent", json!({"isolation": "worktree"})), finished]);
+    // agent-c3 ran in the background: only its completion notification names
+    // its worktree. agent-b2 is another session's, quoted in a tool's output.
+    let background = repo.join(".claude/worktrees/agent-c3");
+    git(&["worktree", "add", "-b", "worktree-agent-c3", background.to_str().unwrap()]);
+    fs::write(background.join("new.txt"), "background agent work\n").unwrap();
+    let notified = json!({"type": "queue-operation", "operation": "enqueue", "timestamp": "2026-12-19T10:00:00.000Z",
+                          "content": format!("<task-notification>\n<tool-use-id>toolu_2</tool-use-id>\n<worktree><worktreePath>{}</worktreePath>\
+                                              <worktreeBranch>worktree-agent-c3</worktreeBranch></worktree>\n</task-notification>", background.display())});
+    let quoted = json!({"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_3",
+                        "content": format!("<task-notification><worktreePath>{}</worktreePath></task-notification>", other.display())}]}});
+    transcript(&state, &[owner("Fix it."), tool("Agent", json!({"isolation": "worktree"})), finished, notified, quoted]);
     let output = stop_in(&state, &repo, "claude", false, "Done.");
-    assert!(blocked_with(&output, "worktree you created agent-a1 (worktree-agent-a1): 1 uncommitted file."), "{output}");
+    assert!(blocked_with(&output, "worktree you created agent-a1 (worktree-agent-a1): 1 uncommitted file;"), "{output}");
+    assert!(blocked_with(&output, "worktree you created agent-c3 (worktree-agent-c3): 1 uncommitted file."), "{output}");
     assert!(!output.contains("agent-b2"), "{output}");
 }
 
@@ -288,6 +299,47 @@ fn shell_edits_commits_and_worktrees_count_as_the_sessions_own() {
     transcript(&state, &[vec![owner("Fix it.")], failed_push.to_vec()].concat());
     let output = stop_in(&state, &state, "claude", false, "Done.");
     assert!(blocked_with(&output, "widget (main): 1 unpushed commit"), "{output}");
+    git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+
+    // A commit from a script the session ran, which names no git command.
+    let start = SystemTime::now() - Duration::from_secs(1);
+    fs::write(repo.join("README"), "scripted\n").unwrap();
+    git(&["commit", "-am", "scripted"]);
+    let script = timed_shell("toolu_4", "bash commit.sh", start, SystemTime::now() + Duration::from_secs(1), false);
+    transcript(&state, &[vec![owner("Fix it.")], script.to_vec()].concat());
+    let output = stop_in(&state, &repo, "claude", false, "Done.");
+    assert!(blocked_with(&output, "widget (main): 1 unpushed commit"), "{output}");
+    git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+
+    // `git rm -r` takes the directory with it.
+    fs::create_dir(repo.join("old")).unwrap();
+    fs::write(repo.join("old/only.txt"), "old\n").unwrap();
+    git(&["add", "old"]);
+    git(&["commit", "-m", "old"]);
+    git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    let start = SystemTime::now() - Duration::from_secs(1);
+    git(&["rm", "-rq", "old"]);
+    let removed = timed_shell("toolu_5", "git rm -r old", start, SystemTime::now() + Duration::from_secs(1), false);
+    transcript(&state, &[vec![owner("Fix it.")], removed.to_vec()].concat());
+    let output = stop_in(&state, &repo, "claude", false, "Done.");
+    assert!(blocked_with(&output, "widget (main): 1 uncommitted file."), "{output}");
+    git(&["commit", "-qm", "removed"]);
+    git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+
+    // A background command's result returns at once; it runs until its
+    // completion notification, or until now while there is none.
+    let mut background = tool_id("Bash", "toolu_bg", json!({"command": "nix fmt", "run_in_background": true}));
+    background["timestamp"] = json!(iso(hour_ago));
+    let launched = json!({"type": "user", "timestamp": iso(hour_ago), "message": {"role": "user",
+                          "content": [{"type": "tool_result", "tool_use_id": "toolu_bg", "content": "started"}]}});
+    fs::write(repo.join("README"), "formatted\n").unwrap();
+    transcript(&state, &[owner("Fix it."), background.clone(), launched.clone()]);
+    let output = stop_in(&state, &repo, "claude", false, "Done.");
+    assert!(blocked_with(&output, "widget (main): 1 uncommitted file."), "still running: {output}");
+    let done = json!({"type": "queue-operation", "operation": "enqueue", "timestamp": iso(hour_ago + Duration::from_secs(5)),
+                      "content": "<task-notification>\n<task-id>b1</task-id>\n<tool-use-id>toolu_bg</tool-use-id>\n<status>completed</status>\n</task-notification>"});
+    transcript(&state, &[owner("Fix it."), background, launched, done]);
+    assert_eq!(stop_in(&state, &repo, "claude", false, "Done."), "", "finished an hour ago");
 }
 
 fn codex_item(item: Value) -> Value {
@@ -328,6 +380,16 @@ fn codex_stops_are_held_to_the_same_rule() {
     assert_eq!(stop_in(&state, &repo, "codex", false, "Done."), "", "a read-only turn that changed nothing");
     transcript(&state, &[prompt("Implement it."), looked]);
     assert!(blocked_with(&stop_in(&state, &repo, "codex", false, "Done."), "1 uncommitted file"), "changed during its command");
+    fs::remove_file(repo.join("theirs.txt")).unwrap();
+
+    // apply_patch moved a file, keyed by its old path; once staged, status
+    // lists the rename under the new path.
+    git(&["mv", "mine.txt", "moved.txt"]);
+    let moved = codex_item(json!({"type": "FileChange", "status": "completed", "changes": {repo.join("mine.txt").to_str().unwrap():
+                                  {"type": "update", "move_path": repo.join("moved.txt"), "unified_diff": ""}}}));
+    transcript(&state, &[prompt("Implement it."), moved]);
+    let output = stop_in(&state, &repo, "codex", false, "Done.");
+    assert!(blocked_with(&output, "1 uncommitted file"), "a staged move: {output}");
 }
 
 #[test]

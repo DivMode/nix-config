@@ -392,7 +392,7 @@ fn hook() -> Option<String> {
 /// already being answered. Work left only on this Mac blocks on every stop
 /// until it is pushed.
 fn policy_line(event: &Value) -> Option<String> {
-    let first = !event.get("stop_hook_active")?.as_bool()?;
+    let first = event.get("stop_hook_active").and_then(Value::as_bool) != Some(true);
     let message = event.get("last_assistant_message").and_then(Value::as_str).unwrap_or_default();
     // Work still running will wake the session; its report is not a stop.
     let pending = |key: &str| event.get(key).and_then(Value::as_array).is_some_and(|a| !a.is_empty());

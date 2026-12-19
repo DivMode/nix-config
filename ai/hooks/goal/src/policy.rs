@@ -181,17 +181,19 @@ fn prompt_text(entry: &Value) -> Option<String> {
 /// The transcript's user and assistant entries, oldest first; None when it
 /// cannot be read.
 pub(crate) fn entries(transcript: &str) -> Option<Vec<Value>> {
-    let text = fs::read_to_string(transcript).ok()?;
-    Some(
-        text.lines()
-            .filter(|line| {
-                line.contains("\"type\":\"user\"")
-                    || line.contains("\"type\":\"assistant\"")
-                    || line.contains("\"queued_command\"")
-            })
-            .filter_map(|line| serde_json::from_str(line).ok())
-            .collect(),
-    )
+    Some(entries_in(&fs::read_to_string(transcript).ok()?))
+}
+
+/// The same, from a transcript already read.
+pub(crate) fn entries_in(text: &str) -> Vec<Value> {
+    text.lines()
+        .filter(|line| {
+            line.contains("\"type\":\"user\"")
+                || line.contains("\"type\":\"assistant\"")
+                || line.contains("\"queued_command\"")
+        })
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect()
 }
 
 /// A message the owner typed while a turn was running: Claude Code delivers

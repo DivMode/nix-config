@@ -68,6 +68,12 @@
       flake = false;
     };
 
+    # Reviewed prose only, outside skill discovery. No upstream watcher.
+    tstack-src = {
+      url = "github:t3dotgg/tstack/b4260d887cf22bd26617cdf86847138577d46414";
+      flake = false;
+    };
+
     # Paul Bakaus's Impeccable design skill, which grew out of Anthropic's
     # frontend-design. Upstream installs it with `npx skills add` or its
     # plugin marketplace, both of which write a mutable copy under ~/.claude;
@@ -332,6 +338,16 @@
                 inherit inputs;
                 pkgs = nixpkgs.legacyPackages.${system};
               }).t3Tree;
+            t3-references =
+              (import ai.pstack {
+                inherit inputs;
+                pkgs = nixpkgs.legacyPackages.${system};
+              }).references;
+            t3-workflows =
+              (import ai.pstack {
+                inherit inputs;
+                pkgs = nixpkgs.legacyPackages.${system};
+              }).workflows;
             heredoc-safe-bash =
               let
                 pkgs = nixpkgs.legacyPackages.${system};

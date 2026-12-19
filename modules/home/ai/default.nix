@@ -9,6 +9,7 @@
 }:
 let
   shell = import ../../../lib/shell.nix { inherit pkgs; };
+  gateEvidence = (local.t3Code or { }).gateEvidence or false;
   pstack = import ai.pstack { inherit inputs pkgs; };
   inherit (lib)
     concatMapStringsSep
@@ -864,12 +865,44 @@ in
         # Only our route is a skill. Keep the upstream tree outside plugin and skill discovery.
         ".config/nix-config/ai/pstack".source = pstack.tree;
         ".config/nix-config/ai/t3-pstack".source = pstack.t3Tree;
+        ".config/nix-config/ai/t3-references".source = pstack.references;
+        ".t3/workflows" = mkIf gateEvidence {
+          source = config.lib.file.mkOutOfStoreSymlink pstack.workflowDirectory;
+        };
         # MCP endpoints remain a review artifact. Codex's live config paths and
         # plugin state are application-owned and may include private metadata.
         ".config/nix-config/ai/codex-config.toml".source = codexToml;
         ".config/nix-config/ai/codex-managed-preferences.toml".source = codexConfig.preferencesToml;
         ".config/nix-config/ai/mcp-registry.json".source = mcpRegistryJson;
       };
+
+    # Check the managed link and first-install prerequisites. Leave the
+    # user's Labs choice and any previous migration receipt untouched.
+    home.activation.t3GateEvidence = mkIf gateEvidence (
+      lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+        (
+          root="$HOME/.t3"
+          file="$root/userdata/settings.json"
+          receipt="$root/userdata/.nix-config-workflows-v1"
+          jq=${pkgs.jq}/bin/jq
+          if [[ ! -L "$root/workflows" || ! "$root/workflows" -ef ${lib.escapeShellArg pstack.workflowDirectory} ||
+                ! -f "$file" || -L "$file" ]]; then
+            echo "Expected managed T3 workflows and regular settings file" >&2
+            exit 1
+          fi
+          if [[ -f "$receipt" && ! -L "$receipt" ]]; then exit 0; fi
+          if [[ -e "$receipt" || -L "$receipt" ]]; then
+            echo "Unexpected T3 Workflows migration receipt" >&2
+            exit 1
+          fi
+          if [[ -n "''${T3CODE_WORKFLOWS:-}" ]] || grep -q T3CODE_WORKFLOWS "$root/service.env" 2>/dev/null ||
+             ! "$jq" -e '.serverVersion == "0.1.16"' "$root/userdata/server-runtime.json" >/dev/null; then
+            echo "Check T3 version and workflow directory before using these definitions" >&2
+            exit 1
+          fi
+        )
+      ''
+    );
 
     # config.toml mixes a small set of durable preferences with state Codex
     # writes itself: plugin and marketplace registrations, project trust,

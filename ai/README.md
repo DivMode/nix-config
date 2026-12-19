@@ -16,6 +16,7 @@ previous machine's assistant configuration; everything here is restored by
 | `instructions/` | `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.gemini/{AGENTS,GEMINI}.md` (split) |
 | `pstack/` + flake input `pstack-src` | `~/.config/nix-config/ai/pstack/`, upstream pstack's Claude Code tree, read-only, after the contract check |
 | `pstack/` + flake input `t3-pstack-src` | `~/.config/nix-config/ai/t3-pstack/`, pmwoz's T3 Code port (`plugins/pstack` without hooks or plugin manifests), read-only, after the contract check |
+| `pstack/` + `tstack-src` and T3 0.1.16 | `~/.config/nix-config/ai/t3-references/`, selected text only, outside discovery. See the [opt-in evidence pilot](../docs/operations/t3-evidence.md). |
 | `agents/*/prompt.md` | `~/.claude/agents/<name>.md`, `~/.codex/skills/<name>/SKILL.md` |
 | `skills/` | `~/.claude/skills/<name>/`, `~/.codex/skills/<name>/` (pstack: one directory link, `~/.codex/skills/pstack-route`, which Codex lists; it leaves out a symlinked `SKILL.md`) |
 | `claude-skills/` | `~/.claude/skills/<name>/` (Claude Code only) |
@@ -425,15 +426,16 @@ Deleting that directory cannot disarm the rule.
 
 ### Codex delegation (codex-orchestrator)
 
-Delegation defaults to Codex, including generic requests for sub-agents.
-An explicit worker choice applies to the work named. Codex uses only GPT-6.3
-Astra (`gpt-6.3-astra`). The coordinator selects `high` by default and `medium`
-only for simple, well-specified, low-risk tasks. After the last edit, a fresh
-read-only Codex reviewer runs at `high` unless the user names another reviewer.
-An unavailable selection stops that piece without substitution, except that a
-Codex usage limit moves the work and its review to Opus at once.
+An explicit worker choice applies only to the role named. In T3 the default
+lead and implementation model is GPT-6.3 Astra at `xhigh`. A fresh Gemini 4
+Neon reviewer defaults to `high`. Denials, usage limits or model mismatches stop
+that piece. Follow the [review template](delegation/review.md) before dispatch.
+Neither the role nor a separate worktree prevents writes. Leave review pending
+without verified read-only enforcement. Outside T3, Codex defaults to `high` with `medium` available
+for simple low-risk work, fresh Codex reviews at `high`, and an Opus handoff
+on Codex exhaustion.
 
-T3 Code uses `delegate_task` with provider `codex`, the selected `reasoningEffort`
+For Codex, T3 Code uses `delegate_task` with provider `codex`, the selected `reasoningEffort`
 and `serviceTier: "default"`. An explicit Fast request selects `"priority"`
 until turned off or the session ends, including resumes and reviews.
 Delegation leaves the interactive model and effort unchanged.
@@ -453,32 +455,30 @@ in their brief and the coordinator checks their work directly.
 worktree, single-correction, and acceptance discipline, with the Agent tool as
 the mechanism instead of a runner, journal, and guard hook. Claude picks the
 model, effort, and agent type per piece when the owner names Claude or Opus.
-All three delegation skills write their briefs
+All three delegation skills write their implementation briefs
 from `delegation/assignment.md`, copied beside each `SKILL.md`, so they cannot
 drift.
 
 ### Gemini 4 Neon delegation (neon-delegate)
 
-`claude-skills/neon-delegate` is the third sibling, for when the owner names Neon
-(on trial from 2026-12-07). In T3 Code it starts each worker with `delegate_task`
-on the Antigravity provider (`gemini-4-neon`, a `thought_level` Claude picks per
-piece) in its own worktree; elsewhere it runs the agy CLI as the `agy:neon` skill
+`claude-skills/neon-delegate` covers independent T3 reviews and explicitly
+named Neon work. T3 Code uses `delegate_task` on the Antigravity provider
+(`gemini-4-neon`). Outside T3 it runs the agy CLI as the `agy:neon` skill
 describes. Neon gets the same policy as the other clients: the canonical
 document, split in two to fit agy's 24 KB rule-file limit, as
 `~/.gemini/AGENTS.md` and `~/.gemini/GEMINI.md`, the two global rule files T3
 Code copies into its Antigravity threads' private agy home. The `agy` launcher
-sets the signal guard environment and `OP_BIOMETRIC_UNLOCK_ENABLED=false`. No
-hook stops a Neon job committing, so the coordinator's scope and reflog checks
-are that enforcement. The independent review follows global rule 9.
-The brief is the same `delegation/assignment.md`, linked beside its `SKILL.md`.
+sets the signal guard environment and `OP_BIOMETRIC_UNLOCK_ENABLED=false`.
+The coordinator's scope and reflog checks can detect unauthorized commits
+after the fact. Independent review follows global rule 9.
 
 ### Leading a team from T3 Code (conduct)
 
 `claude-skills/conduct` is for a Claude thread inside T3 Code
 (`modules/darwin/t3code.nix`). `/conduct <task>` makes that thread the lead.
 It uses the same Codex defaults and named overrides as global Roles. Children
-leave changes uncommitted. The lead verifies them, dispatches a fresh review
-with access to the actual diff, and commits the reviewed work.
+leave changes uncommitted. The lead verifies them and requires an independent
+review of the exact final diff before any authorized delivery.
 
 ### Plugins and marketplaces are deliberately not declared
 

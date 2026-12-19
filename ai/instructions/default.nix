@@ -138,40 +138,49 @@ let
   # matches the text wherever it appears. These phrases must additionally be
   # found inside a named section of orchestration.md.
   #
-  # Who merges belongs in Roles because it is a standing fact about the
-  # coordinator, not a step to follow; so does which worker the user's words
-  # pick. Pin the worker, settings, Fast opt-in and independent reviewer to
-  # their sections so a change in one cannot silently undo another.
+  # Pin merge authority, role overrides, T3 and other clients' defaults,
+  # Fast opt-in and independent review to their respective sections.
   sectionPhrases = {
     "## Roles" = [
-      "delegates, verifies, and **merges verified work** for changes the user asked"
-      "**The user's most recent instruction picks the worker:**"
-      "\"Codex\", \"sub-agents\" or no instruction means `codex-delegate` (GPT-6.3 Astra only, `high` by default)."
-      "The coordinator chooses `medium` only for simple, well-specified, low-risk tasks. Codex reviews always use `high`."
-      "\"Opus\" means `opus-delegate` and \"Neon\" means `neon-delegate` for the work named."
-      "Honor named settings for both."
+      "Keep informational questions read-only."
+      "For changes, stop at a ready PR. Merge or enable auto-merge only with explicit user authorization."
+      "Merge only the reviewed head after verification, required checks, approvals and branch protections pass."
+      "**The user's latest explicit choice overrides defaults only for the role and work named.**"
+      "Honor the model, effort and tier requested. Naming an implementer never selects the reviewer."
+      "\"Opus\" means `opus-delegate` and \"Neon\" means `neon-delegate`."
+      "In T3 Code, new leads and implementation default to GPT-6.3 Astra `xhigh` at standard speed."
+      "T3 reviews default to Gemini 4 Neon `high`. Preserve saved custom choices."
+      "Outside T3, \"Codex\", \"sub-agents\" or no instruction means `codex-delegate` (GPT-6.3 Astra only, `high` by default)."
+      "Outside T3, choose `medium` only for simple, well-specified, low-risk tasks. Codex reviews there always use `high`."
       "Fast is off by default. Enable it only on explicit request and keep it on until turned off or the session ends."
     ];
     "## Binding rules" = [
-      "For Codex in T3 Code, use `delegate_task` with"
-      "providerInstanceId: \"codex\", model: \"gpt-6.3-astra\", options: { reasoningEffort: \"high\", serviceTier: \"default\" }"
+      "In T3 Code use `delegate_task` with these defaults."
+      "These T3 rules take precedence over skill defaults and fallback instructions."
+      "Workers use `target: { providerInstanceId: \"codex\", model: \"gpt-6.3-astra\", options: { reasoningEffort: \"xhigh\", serviceTier: \"default\" } }`."
+      "Reviews use `role: \"review\", target: { providerInstanceId: \"antigravity\", model: \"gemini-4-neon\", options: { thought_level: \"high\" } }`."
       "Use `serviceTier: \"priority\"` only in Fast mode."
+      "Never use Sol or bypass guards or usage limits in T3."
+      "Check T3's returned target and reported `executedModel`. On denial, unavailability, usage limit or mismatch,"
+      "report it and stop that piece. Never fall back in T3."
       "`-m gpt-6.3-astra -c 'model_reasoning_effort=\"high\"'` and add `-c 'service_tier=\"fast\"'` only in Fast mode."
-      "Set `reasoningEffort` or `model_reasoning_effort` to the chosen effort on starts, resumes and reviews."
-      "Report unavailable settings and stop that piece. Never substitute a provider or model on failure."
-      "**When Codex is out of usage, delegate to Opus at once:**"
+      "For Codex, set `reasoningEffort` or `model_reasoning_effort` to the chosen effort on starts, resumes and reviews."
+      "Outside T3 only, a Codex usage limit moves the same brief to Opus at once via `opus-delegate` for workers and reviews."
+      "Otherwise report unavailable settings and stop that piece without substitution."
       "**Reconcile before you open.**"
       "**Implementation and review stay separate**"
       "**Implementation workers do not self-approve**"
       "**An independent review is mandatory** after implementation and before"
-      "merging or reporting the work complete. Use a fresh Codex reviewer through `codex-delegate`"
-      "unless the user names another reviewer. The coordinator starts a read-only review of"
+      "merging or reporting the work complete. Unless the user names another reviewer,"
+      "use a fresh Neon reviewer in T3 and a fresh Codex reviewer through `codex-delegate` elsewhere."
+      "In T3 follow `~/.config/nix-config/ai/t3-references/review.md`. Without verified read-only enforcement, leave review pending."
+      "The coordinator starts a fresh read-only review of the final diff after the last edit."
       "Give it the actual diff and the original requirement."
       "The review applies to all implementation work, whoever implemented it."
-      "the final diff that will merge, after the last edit to it."
       "Include new untracked files."
       "Workers return edits unreviewed. Start a fresh review after any further edit."
       "**Never open a Claude session solely to watch another one.**"
+      "Keep writes in scope. Only for authorized changes, record outcomes there and commit and push completed work."
     ];
   };
 

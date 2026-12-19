@@ -140,6 +140,17 @@
   # Omit for false.
   t3Code.startAtLogin = false;
 
+  # Explicit host opt-in. Inventory workflows first (docs/operations/t3-evidence.md).
+  # Home Manager must own the entire definitions directory.
+  t3Code.gateEvidence = false;
+  # Optional manual reads for the owner-operated githubRunners.repository.
+  # Verify both numeric IDs and the reviewed gate.yml Git blob before opting in.
+  # t3Code.gateHistory = {
+  #   repositoryId = 123;
+  #   workflowId = 456;
+  #   gateBlob = "0123456789abcdef0123456789abcdef01234567";
+  # };
+
   # One-shot move of ~/.t3 from the desktop app's server to T3's background
   # service (modules/home/t3-service-handoff.nix, docs/operations/t3-host.md).
   # It waits for a moment when no thread is live, at most maxWaitHours, then

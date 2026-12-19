@@ -22,13 +22,7 @@ let
   shell = import ../../lib/shell.nix { inherit pkgs; };
   handoff = (local.t3Code or { }).serviceHandoff or null;
   home = config.home.homeDirectory;
-  program = pkgs.rustPlatform.buildRustPackage {
-    pname = "t3-service-handoff";
-    version = "0.1.0";
-    src = ./t3-service-handoff;
-    cargoLock.lockFile = ./t3-service-handoff/Cargo.lock;
-    meta.mainProgram = "t3-service-handoff";
-  };
+  program = import ./t3-service-handoff/package.nix { inherit pkgs; };
   stateDir = "${home}/Library/Application Support/t3-service-handoff/${handoff.id}";
   arguments = [
     "--t3"

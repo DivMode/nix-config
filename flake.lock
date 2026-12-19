@@ -145,6 +145,22 @@
         "type": "github"
       }
     },
+    "commandgovernor": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1788681054,
+        "narHash": "sha256-S7akJEcvBSjKjjNLmaLlsxbC8zvGmrCQXGnuLRLtweg=",
+        "owner": "DivMode",
+        "repo": "commandgovernor",
+        "rev": "28c15afdba4a9c415de67e4eb13160dd6c844569",
+        "type": "github"
+      },
+      "original": {
+        "owner": "DivMode",
+        "repo": "commandgovernor",
+        "type": "github"
+      }
+    },
     "flake-parts": {
       "inputs": {
         "nixpkgs-lib": [
@@ -433,6 +449,22 @@
         "type": "github"
       }
     },
+    "private": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797679095,
+        "narHash": "sha256-nMsMzAebPwwKnX5pInKlJ05xDIsmbp4DZLrIansc6RI=",
+        "ref": "refs/heads/main",
+        "rev": "bee8dd599a6468cfc89007b5115c0ec8f4c402a3",
+        "revCount": 2,
+        "type": "git",
+        "url": "ssh://git@github.com/DivMode/nix-config-private.git"
+      },
+      "original": {
+        "type": "git",
+        "url": "ssh://git@github.com/DivMode/nix-config-private.git"
+      }
+    },
     "pstack-src": {
       "flake": false,
       "locked": {
@@ -458,6 +490,7 @@
         "app-store-preflight-skills": "app-store-preflight-skills",
         "asc-skills": "asc-skills",
         "codex-orchestrator": "codex-orchestrator",
+        "commandgovernor": "commandgovernor",
         "gcx-src": "gcx-src",
         "home-manager": "home-manager",
         "homebrew-cask": "homebrew-cask",
@@ -471,6 +504,7 @@
         "nix-darwin": "nix-darwin",
         "nix-homebrew": "nix-homebrew",
         "nixpkgs": "nixpkgs_3",
+        "private": "private",
         "pstack-src": "pstack-src",
         "swift-concurrency-skill": "swift-concurrency-skill",
         "swift-testing-skill": "swift-testing-skill",

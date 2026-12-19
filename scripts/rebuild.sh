@@ -4,9 +4,9 @@
 # dialog rather than on a terminal.
 #
 # This is the same command documented in docs/operations/rebuild.md, wrapped so
-# it can be started from a shell with no controlling terminal. It never calls
-# the 1Password CLI or the desktop application: the local.nix backup is saved
-# through Connect. First-time setup belongs to setup-mac.sh.
+# it can be started from a shell with no controlling terminal. It builds the
+# pushed commit from GitHub, so the host values come from the private flake
+# input pinned in flake.lock. First-time setup belongs to setup-mac.sh.
 
 set -euo pipefail
 
@@ -27,23 +27,6 @@ host="${1:-example-mac}"
 # shellcheck source=scripts/rebuild-lock.sh
 . "$repository/scripts/rebuild-lock.sh"
 
-# local.nix is ignored, so a linked worktree has none of its own: use the main
-# checkout's, the same machine's same file (as check-private-names.sh does).
-local_file="$repository/local.nix"
-if [[ ! -f "$local_file" ]]; then
-  common_dir="$(git -C "$repository" rev-parse --path-format=absolute --git-common-dir)"
-  local_file="$(dirname "$common_dir")/local.nix"
-fi
-if [[ ! -f "$local_file" ]]; then
-  echo "error: $repository/local.nix is missing; see docs/setup/new-mac.md" >&2
-  exit 1
-fi
-
-if [[ -n "${BAREDECK_TESTED_REV:-}" ]]; then
-  cmp -s "$NIX_CONFIG_LOCAL" "$local_file" || { echo "Host settings changed before build" >&2; exit 1; }
-else
-  export NIX_CONFIG_LOCAL="$local_file"
-fi
 export SUDO_ASKPASS="$repository/scripts/sudo-askpass.sh"
 
 if [[ -n "${NIX_CONFIG_SETUP_BOOTSTRAP:-}" ]]; then
@@ -69,23 +52,22 @@ if [[ "$(git rev-parse HEAD)" != "$revision" || "${NIX_CONFIG_EXPECTED_REVISION:
   echo "Checkout changed before build. Rerun ./scripts/rebuild.sh from the pushed commit." >&2
   exit 1
 fi
-export NIX_CONFIG_REVISION="$revision"
-
-# Edits and branch switches do not take the rebuild lock. Both Nix calls
-# must read the checked commit, even if the checkout changes during the build.
-switchSource=$(nix flake prefetch --json "git+file://$repository?rev=$revision" | jq -er .storePath)
+# Both Nix calls read the checked commit from GitHub, whatever the checkout
+# does meanwhile; a GitHub source also gives the system its revision.
+flake="github:DivMode/nix-config/$revision"
+switchSource=$(nix flake prefetch --json "$flake" | jq -er .storePath)
 if [[ -n "${BAREDECK_TESTED_REV:-}" && "$switchSource" != "$BAREDECK_SOURCE" ]]; then
   echo "Pushed commit differs from the tested BareDeck source" >&2
   exit 1
 fi
 echo "==> Building $host"
-nix build --no-link --impure "path:$switchSource#darwinConfigurations.${host}.system"
+nix build --no-link "$flake#darwinConfigurations.${host}.system"
 
 echo "==> Activating $host (password dialog will appear)"
 # sudo runs the system's darwin-rebuild directly. The NOPASSWD:SETENV rule
 # in modules/darwin/sudo.nix allows --preserve-env on a configured host.
 #
-# SUDO_ASKPASS is preserved alongside NIX_CONFIG_LOCAL and the revision metadata.
+# SUDO_ASKPASS is preserved.
 # That preserves the helper for the first sudo call only.
 #
 # Homebrew starts a SECOND, nested sudo for any cask shipping an installer
@@ -107,8 +89,8 @@ echo "==> Activating $host (password dialog will appear)"
 # installed by an unattended activation today. It needs either a terminal, or
 # an askpass path declared in sudo.conf(5), which no environment hop can strip.
 if [[ -n "${BAREDECK_TESTED_REV:-}" ]]; then
-  if ! deliveryReady || ! cmp -s "$NIX_CONFIG_LOCAL" "$local_file"; then
-    echo "Checkout or host settings changed before activation" >&2
+  if ! deliveryReady; then
+    echo "Checkout changed before activation" >&2
     exit 1
   fi
 fi
@@ -121,40 +103,16 @@ if [[ -e /run/current-system/etc/nix-config/activation-guard ]]; then
   # The guard checks the pre-build generation under its own lock. Close fd 9
   # so a sudo front-end that outlives its command cannot stall rebuilds (#423).
   /usr/bin/sudo -A \
-    --preserve-env=NIX_CONFIG_LOCAL,NIX_CONFIG_REVISION,SUDO_ASKPASS \
-    /run/current-system/sw/bin/darwin-rebuild --expect-live "$live_system" switch --impure \
-    --flake "path:${switchSource}#${host}" 9>&-
+    --preserve-env=SUDO_ASKPASS \
+    /run/current-system/sw/bin/darwin-rebuild --expect-live "$live_system" switch \
+    --flake "$flake#${host}" 9>&-
 else
   # Until the guard is installed, keep fd 9 in sudo to exclude old rebuilds.
   /usr/bin/sudo -A \
-    --preserve-env=NIX_CONFIG_LOCAL,NIX_CONFIG_REVISION,SUDO_ASKPASS \
-    /run/current-system/sw/bin/darwin-rebuild switch --impure \
-    --flake "path:${switchSource}#${host}"
+    --preserve-env=SUDO_ASKPASS \
+    /run/current-system/sw/bin/darwin-rebuild switch \
+    --flake "$flake#${host}"
 fi
-
-# ── Keep the 1Password copy of local.nix current, through Connect ───────────
-# The host's local.nix (Connect host, item IDs, AWS profiles: everything a new
-# Mac needs) is stored as the Secure Note "nix-config local.nix"
-# in the vault named by local.nix's onePassword.vault. It is created or updated
-# after every successful activation and read back to verify the exact text.
-# Connect cannot write Document items, hence a Secure Note. A failure is loud:
-# activation has already succeeded, but the backup is not current.
-vault=$(nix eval --impure --raw --expr \
-  '(import (builtins.toPath (builtins.getEnv "NIX_CONFIG_LOCAL"))).onePassword.vault or ""')
-if [[ -z "$vault" ]]; then
-  echo "error: local.nix sets no onePassword.vault, so the local.nix backup has nowhere to go." >&2
-  exit 1
-fi
-note_bin="/etc/profiles/per-user/$(id -un)/bin/nix-config-connect-note"
-if [[ -n "${BAREDECK_TESTED_REV:-}" ]] && ! cmp -s "$NIX_CONFIG_LOCAL" "$local_file"; then
-  echo "Host settings changed during activation, leaving the backup untouched" >&2
-  exit 1
-fi
-if ! outcome=$("$note_bin" save "$vault" "nix-config local.nix" "$NIX_CONFIG_LOCAL"); then
-  echo "ERROR: activation succeeded, but the local.nix backup in 1Password could not be saved through Connect (see above)." >&2
-  exit 1
-fi
-echo "==> local.nix backup in 1Password: $outcome and verified"
 
 # ── Check the macOS CI runners ─────────────────────────────────────────────
 # Present only when local.nix declares githubRunners. The launchd supervisor

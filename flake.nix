@@ -200,6 +200,27 @@
       url = "github:DivMode/membrake";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+
+    # This host's values (local.nix: account names, paths, 1Password item
+    # IDs, LAN addresses, runner sizing). References and facts, never secret
+    # values, but private, so they live in a private repository pinned here
+    # rather than in an ignored file read with --impure. Nix fetches it with
+    # git over SSH, which uses core.sshCommand: the Connect-backed transport
+    # (scripts/git-connect-sign.py), for the user and for root under sudo,
+    # which keeps HOME. Without access to it, start from local.example.nix
+    # and pass --override-input private path:/absolute/directory.
+    private = {
+      url = "git+ssh://git@github.com/DivMode/nix-config-private.git";
+      flake = false;
+    };
+
+    # Command Governor (modules/home/command-governor.nix), public. Only the
+    # names of its harness files are read from this pin, at evaluation time;
+    # the home links point at the checkout local.nix declares.
+    commandgovernor = {
+      url = "github:DivMode/commandgovernor";
+      flake = false;
+    };
   };
 
   outputs =
@@ -209,14 +230,7 @@
       ...
     }:
     let
-      localPath = builtins.getEnv "NIX_CONFIG_LOCAL";
-      rawLocal =
-        if localPath == "" then
-          import ./local.example.nix
-        else if builtins.substring 0 1 localPath != "/" then
-          throw "NIX_CONFIG_LOCAL must be an absolute path"
-        else
-          import (builtins.toPath localPath);
+      rawLocal = import "${inputs.private}/local.nix";
       requiredLocalFields = [
         "user"
         "system"
@@ -272,7 +286,6 @@
           throw "local.nix git.signingKey must be an Ed25519 SSH public key, never private-key material"
         else
           rawLocal;
-      localConfigured = localPath != "";
       ai = import ./ai;
       agentHooks =
         system:
@@ -293,7 +306,6 @@
           inherit
             inputs
             local
-            localConfigured
             ai
             ;
         };

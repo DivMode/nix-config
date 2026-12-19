@@ -1,19 +1,11 @@
 {
   inputs,
   local,
-  localConfigured,
   ai,
   pkgs,
   ...
 }:
 {
-  assertions = [
-    {
-      assertion = localConfigured;
-      message = "Refusing to build or activate a host without an explicit absolute NIX_CONFIG_LOCAL path and --impure";
-    }
-  ];
-
   imports = [
     inputs.home-manager.darwinModules.home-manager
     inputs.nix-homebrew.darwinModules.nix-homebrew

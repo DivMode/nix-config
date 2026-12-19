@@ -1,5 +1,7 @@
 {
-  # Copy this file to the ignored local.nix and replace every placeholder.
+  # The template for local.nix, which lives in the private repository the
+  # flake pins as its `private` input (docs/setup/new-mac.md). Copy it there
+  # and replace every placeholder.
   user = "replace-me";
   system = "aarch64-darwin";
   homeDirectory = "/Users/replace-me";
@@ -54,10 +56,9 @@
   # this one.
   publicProjects = [ "example-project" ];
 
-  # The vault holding the "nix-config local.nix" Secure Note that
-  # scripts/rebuild.sh saves through Connect. Read from here rather than
-  # hard-coded, which keeps a private vault name out of the tracked scripts;
-  # scripts/setup-mac.sh finds the note by title in any vault it can see.
+  # The host's infrastructure vault. Read from here rather than hard-coded,
+  # which keeps a private vault name out of the tracked scripts, and part of
+  # the private-name denylist (scripts/check-private-names.sh).
   onePassword.vault = "ExampleVault";
 
   # The 1Password Connect server every 1Password read on this Mac goes

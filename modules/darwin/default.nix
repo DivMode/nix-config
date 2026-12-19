@@ -23,6 +23,7 @@ in
     ./macos-defaults.nix
     ./nix.nix
     ./power.nix
+    ./release-socket.nix
     ./spotlight.nix
     ./sysv-shm.nix
     ./sudo.nix

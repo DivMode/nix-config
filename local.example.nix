@@ -174,6 +174,24 @@
     count = 4;
   };
 
+  # Releases asked for over a Unix socket by a job on those runners
+  # (modules/darwin/release-socket.nix). launchd starts the service only when
+  # a job connects to /var/lib/release-sockets/<name>/release.sock; it checks
+  # the SHA is on origin/<branch>, moves its own worktree there and runs
+  # `command` with the SHA appended. Needs githubRunners. Omit to run none.
+  # Each service logs to ~/Library/Logs/release-socket-<name>.log.
+  releaseSockets = {
+    example-release = {
+      repository = "/Users/replace-me/Developer/example-repository";
+      worktree = "/Users/replace-me/Developer/example-repository-release";
+      branch = "main";
+      command = [
+        "/bin/bash"
+        "scripts/release.sh"
+      ];
+    };
+  };
+
   # Each entry creates an isolated OrbStack Ubuntu machine with rootful Docker
   # (modules/home/ci-runner-vm.nix). `labels` go in the workflows' `runs-on`.
   # Omit `cpus` or `memory` to share the corresponding OrbStack global limit.

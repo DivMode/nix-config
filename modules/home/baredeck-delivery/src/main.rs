@@ -446,8 +446,13 @@ fn deliver(nix: &Path, app: &Path, mode: &str) -> Result<()> {
         return Ok(());
     }
     if branch != "main" && !branch.starts_with("chore/baredeck-") {
+        let on = if branch.is_empty() {
+            "a detached HEAD".to_owned()
+        } else {
+            branch
+        };
         return Err(format!(
-            "the nix-config checkout is on {branch}; switch it to main to deliver {tag}"
+            "the nix-config checkout is on {on}; switch it to main to deliver {tag}"
         ));
     }
     if mode == "--follow-up" {

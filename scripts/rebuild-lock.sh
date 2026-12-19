@@ -4,10 +4,11 @@
 # nix-config rebuild lock, so two sessions cannot interleave a checkout's
 # changes, its build and its activation (#345).
 #
-# The lock is held on descriptor 9 of the sourcing script, which every child
-# inherits (nix, sudo, darwin-rebuild): it stays held until the last of them
-# exits, so signalling the script cannot release it while activation still
-# runs. lockf's fd form (lockf(1)) takes it without a wrapping process. The
+# The lock is held on descriptor 9 of the sourcing script, which its children
+# inherit (nix, the Connect and check helpers): it stays held until the last of
+# them exits. Once the system's darwin-rebuild has its own activation guard,
+# rebuild.sh closes the descriptor for sudo so a lingering front-end cannot
+# hold this lock (#423). lockf's fd form takes it without a wrapping process. The
 # lock is per user, because the build runs unprivileged and every agent
 # session runs as the owner. NIX_CONFIG_REBUILD_LOCKED tells a rebuild.sh that
 # nixup starts that it already holds the inherited lock.
@@ -19,6 +20,21 @@ if [[ "${NIX_CONFIG_REBUILD_LOCKED:-}" != 1 ]]; then
   if ! /usr/bin/lockf -s -t 0 9; then
     printf '==> Waiting for another nix-config rebuild to finish\n' >&2
     /usr/bin/lockf -s 9
+  fi
+  # Wait out a surviving activation before the checks. The guard detects
+  # later races when it takes the lock and checks the live generation.
+  activation_guard=/run/current-system/etc/nix-config/activation-guard
+  if [[ -e "$activation_guard" ]]; then
+    activation_lock_file=$(<"$activation_guard")
+    if [[ -e "$activation_lock_file" ]]; then
+      # The guard owns this file as root. flock only needs read access.
+      exec 8<"$activation_lock_file"
+      if ! /usr/bin/lockf -s -t 0 8; then
+        printf '==> Waiting for a nix-config activation still running from an interrupted rebuild\n' >&2
+        /usr/bin/lockf -s 8
+      fi
+      exec 8<&-
+    fi
   fi
   export NIX_CONFIG_REBUILD_LOCKED=1
 fi

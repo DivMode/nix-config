@@ -49,7 +49,7 @@
 
   # Passwordless sudo, to root, for any command this account runs.
   #
-  # Two callers depend on it. scripts/rebuild.sh runs darwin-rebuild under
+  # scripts/rebuild.sh runs the system's guarded darwin-rebuild under
   # `sudo -A --preserve-env=...` (the original 2026-08-14 request: agent-driven
   # activation must not stall on a human at the machine). Homebrew, nested
   # inside that activation, runs every privileged cask step of its own --

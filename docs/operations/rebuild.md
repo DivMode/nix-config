@@ -159,13 +159,15 @@ recovers a listener that outlives its registration (actions/runner#4617). The
 supervisor removes a surplus directory once the unit has stopped and the slot
 still has no owned registration.
 
-Do not hand-assemble the underlying command. It is recorded here only so the
-script's final step is reviewable:
+Use `scripts/rebuild.sh`. On a guarded system it passes the link target
+recorded just before the live ancestor check. The guard refuses a busy
+activation lock or a changed target. The script invokes it as follows.
 
 ```sh
-sudo -A --preserve-env=NIX_CONFIG_LOCAL,NIX_CONFIG_REVISION,SUDO_ASKPASS \
-  /run/current-system/sw/bin/darwin-rebuild switch --impure \
-  --flake "path:${switchSource}#example-mac"
+/usr/bin/sudo -A \
+  --preserve-env=NIX_CONFIG_LOCAL,NIX_CONFIG_REVISION,SUDO_ASKPASS \
+  /run/current-system/sw/bin/darwin-rebuild --expect-live "$live_system" switch --impure \
+  --flake "path:${switchSource}#example-mac" 9>&-
 ```
 
 Activation changes the running Mac; the subsequent backup updates only its

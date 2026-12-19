@@ -343,11 +343,6 @@
                 inherit inputs;
                 pkgs = nixpkgs.legacyPackages.${system};
               }).references;
-            t3-workflows =
-              (import ai.pstack {
-                inherit inputs;
-                pkgs = nixpkgs.legacyPackages.${system};
-              }).workflows;
             heredoc-safe-bash =
               let
                 pkgs = nixpkgs.legacyPackages.${system};

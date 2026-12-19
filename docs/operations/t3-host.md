@@ -121,44 +121,6 @@ matched `SHA256SUMS` (`df287940…09d64`), printed `t3 v0.1.15` with a
 throwaway `T3CODE_HOME`, and is signed by the same team (`ARK85ZXQ4Z`) as
 the app.
 
-## Checking a quiet service restart
-
-For an already installed service with both evidence workflows enabled,
-the independent operator uses Ghostty or Terminal on this Mac, outside
-T3 and under the host account. Preserve the same login, default T3 home
-and environment. Do not run the handoff, reinstall or update the service.
-An active team, a hold, an unexpected home override or an incomplete
-check means defer the restart.
-
-1. Before any action, confirm both teams have finished and no new work is
-   being submitted. Check `~/.t3/bin/t3 service status`. Use the following
-   one-shot check at each quiet observation.
-
-   ```sh
-   /run/current-system/sw/bin/t3-workflows-check quiet
-   ```
-
-   It checks every project for live threads, pending background work and
-   waits. The read-only T3 journal also covers queued runs, child threads,
-   undelivered results, unresolved requests and unfinished workflows.
-   Require exit zero three times a minute apart and once immediately
-   before proceeding, as in the handoff below. Any failure cancels this
-   window. This snapshot cannot reserve the service or lift a hold.
-2. Only the outside operator, with restart authorization and a quiet
-   window, runs `~/.t3/bin/t3 service restart` once. No agent inside T3
-   runs or schedules it. A normal service start also suffices.
-3. After startup, check `~/.t3/bin/t3 service status`,
-   `~/.t3/bin/t3 policy show` and `~/.t3/bin/t3 connect status` locally.
-   Confirm the same environment, the installed policy and reachability.
-   Run `/run/current-system/sw/bin/t3-workflows-check registered` promptly.
-   Require [both registrations](t3-evidence.md#registration-after-the-next-normal-start)
-   before recording live success. Keep private identifiers and logs local.
-4. Reconcile any interrupted work against its original goal, holds, active
-   children and existing keyed workflow before continuing. A stopped run
-   or a passing PR alone cannot prove delivery. Follow the
-   [recovery rules](t3-evidence.md#disposable-behavior-checks) for a wait or
-   paused step. Never duplicate a run to clear a hold.
-
 ## Cutover to the background service
 
 ### Automated handoff

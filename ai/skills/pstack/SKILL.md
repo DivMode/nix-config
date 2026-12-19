@@ -124,10 +124,7 @@ change without specific authority. A hold wins over any finish mode.
 
 For explicit T3 workflow work read `t3-workflows/SKILL.md` under that same
 root (server 0.1.16 only). Never enable Labs, install files, or start a run
-from a routing match. Only by explicit opt-in, follow `docs/operations/t3-evidence.md`
-in the configuration repository. Use the same keyed run after restart.
-Recheck independent evidence after turn and PR. A blocked run never
-completes the owner's goal.
+from a routing match. A blocked run never completes the owner's goal.
 
 ## Route
 

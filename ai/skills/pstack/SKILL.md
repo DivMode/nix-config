@@ -222,8 +222,9 @@ It ranks below items 1 to 3 of Precedence, which settle these points:
   `~/.claude/skills/opus-delegate/assignment.md` (Nix installs it there for
   every client; Codex reads it at that path too; there is none in the T3
   root), without poteto-mode's `worker.md`
-  kickoff line, whose rules claim to outrank the brief. Workers leave changes
-  uncommitted for their coordinator.
+  kickoff line, whose rules claim to outrank the brief. Workers commit and
+  push their work to a named branch, without a pull request; their
+  coordinator reviews that branch, opens the pull request and merges.
 - Where it says to ask the user, the owner's rule applies: make the choice
   yourself and say what you chose. That never grants an approval, a purchase,
   a credential or anything item 1 reserves; those still wait, stated as a

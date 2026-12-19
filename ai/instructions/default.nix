@@ -180,6 +180,7 @@ let
       "Workers return edits unreviewed. Start a fresh review after any further edit."
       "**Never open a Claude session solely to watch another one.**"
       "Keep writes in scope. Only for authorized changes, record outcomes there and commit and push completed work."
+      "Never stop with work only on this Mac (owner, 2026-12-19). Workers push a named branch, no PR;"
     ];
   };
 

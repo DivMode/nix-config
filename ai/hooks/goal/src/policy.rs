@@ -12,50 +12,13 @@
 //!   the work you investigate" had been added the day before (nix-config #413).
 //!
 //! Every doubt lets the session continue: a missing message, an unreadable
-//! transcript or an unexpected shape never triggers a message rule. The
-//! unpushed-commit rule also works without a transcript, but honors a
-//! read-only instruction when one is available.
+//! transcript or an unexpected shape never triggers a message rule. Work left
+//! only on this Mac is the rule in local_work.rs, which reuses the transcript
+//! readers here.
 
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::collections::HashSet;
 use std::fs;
-use std::path::Path;
-use std::process::Command;
-
-/// A tracking branch is optional. Any origin branch containing HEAD counts,
-/// including when the session checked out a commit directly. Never fetch
-/// from a Stop hook, even in a partial clone.
-pub fn unpushed_line(cwd: &str, transcript: Option<&str>) -> Option<String> {
-    let git = |args: &[&str]| {
-        let output = Command::new("git").current_dir(cwd).env("GIT_NO_LAZY_FETCH", "1").args(args).output().ok()?;
-        output.status.success().then(|| String::from_utf8_lossy(&output.stdout).trim_end().to_string())
-    };
-    if !git(&["remote"])?.lines().any(|name| name == "origin") {
-        return None;
-    }
-    let count = git(&["rev-list", "--count", "HEAD", "--not", "--remotes=origin"])?.parse::<u64>().ok()?;
-    if count == 0 || transcript.and_then(entries).is_some_and(|turn| read_only_turn(&turn)) {
-        return None;
-    }
-    let root = git(&["rev-parse", "--show-toplevel"])?;
-    let repo = Path::new(&root).file_name()?.to_str()?;
-    let branch = git(&["branch", "--show-current"])?;
-    let branch = if branch.is_empty() { "detached HEAD" } else { &branch };
-    let plural = if count == 1 { "" } else { "s" };
-    // Keep even escaped, non-ASCII names within the supervisor's pipe write.
-    for limit in [100, 40, 12] {
-        let reason = format!(
-            "{} ({}) has {count} unpushed commit{plural}. Push to a branch on origin (create one if needed, \
-             never directly to main) or explain why you cannot.",
-            crate::clip(repo, limit), crate::clip(branch, limit)
-        );
-        let line = json!({"decision": "block", "reason": reason}).to_string();
-        if crate::forwarded_len(&line) <= crate::MAX_OUTPUT {
-            return Some(line);
-        }
-    }
-    None
-}
 
 /// Tools that change something or hand work to another agent.
 const CHANGE_TOOLS: [&str; 16] = [
@@ -105,7 +68,7 @@ fn normalize(text: &str) -> String {
 }
 
 /// A line that starts with `marker`, ignoring list bullets and emphasis.
-fn has_marker_line(message: &str, marker: &str) -> bool {
+pub(crate) fn has_marker_line(message: &str, marker: &str) -> bool {
     message.lines().any(|line| {
         line.trim_start().trim_start_matches(['-', '*', '>', ' ', '_', '`']).to_lowercase().starts_with(marker)
     })
@@ -187,7 +150,7 @@ fn proposes_change(message: &str) -> bool {
     PROPOSALS.iter().any(|proposal| text.contains(proposal))
 }
 
-fn flag(entry: &Value, key: &str) -> bool {
+pub(crate) fn flag(entry: &Value, key: &str) -> bool {
     entry.get(key).and_then(Value::as_bool) == Some(true)
 }
 
@@ -217,7 +180,7 @@ fn prompt_text(entry: &Value) -> Option<String> {
 
 /// The transcript's user and assistant entries, oldest first; None when it
 /// cannot be read.
-fn entries(transcript: &str) -> Option<Vec<Value>> {
+pub(crate) fn entries(transcript: &str) -> Option<Vec<Value>> {
     let text = fs::read_to_string(transcript).ok()?;
     Some(
         text.lines()
@@ -243,7 +206,7 @@ fn queued_text(entry: &Value) -> Option<String> {
 }
 
 /// Ids of tool calls whose result was an error: a refused call changed nothing.
-fn failed_calls(entries: &[Value]) -> HashSet<String> {
+pub(crate) fn failed_calls(entries: &[Value]) -> HashSet<String> {
     entries
         .iter()
         .filter(|entry| entry.get("type").and_then(Value::as_str) == Some("user"))
@@ -256,7 +219,7 @@ fn failed_calls(entries: &[Value]) -> HashSet<String> {
 
 /// The command each shell segment runs, with `membrake exec … --` and leading
 /// `VAR=value` assignments removed.
-fn invocations(command: &str) -> Vec<String> {
+pub(crate) fn invocations(command: &str) -> Vec<String> {
     command
         .split(['\n', ';', '|', '&', '(', ')'])
         .map(|segment| {
@@ -282,7 +245,7 @@ fn invocations(command: &str) -> Vec<String> {
 
 /// A git invocation that writes history or a remote, past global options
 /// such as `-C <dir>` and `-c key=value`.
-fn git_changes(invocation: &str) -> bool {
+pub(crate) fn git_changes(invocation: &str) -> bool {
     let mut tokens = invocation.split_whitespace();
     if !tokens.next().is_some_and(|first| first == "git" || first.ends_with("/git")) {
         return false;
@@ -326,7 +289,7 @@ fn changes_something(entry: &Value, failed: &HashSet<String>) -> bool {
     })
 }
 
-fn read_only(prompt: &str) -> bool {
+pub(crate) fn read_only(prompt: &str) -> bool {
     let prompt = normalize(prompt);
     ["read-only", "read only", "investigate only", "do not edit", "don't change anything", "do not change anything"]
         .iter()
@@ -336,7 +299,7 @@ fn read_only(prompt: &str) -> bool {
 /// A prompt that gives instructions: not a summary of earlier work and not a
 /// status notification. Relayed assignments ("[T3 Code: …] Act as the review
 /// sub-agent … read-only") count, since they set a delegated session's limits.
-fn instruction(text: &str) -> bool {
+pub(crate) fn instruction(text: &str) -> bool {
     let text = text.trim_start();
     !["Context handoff", "This session is being continued", "Update on pull request", "Pull request #",
       "Delegated task", "Note: the T3", "Stop hook feedback", "<"]
@@ -344,7 +307,7 @@ fn instruction(text: &str) -> bool {
         .any(|prefix| text.starts_with(prefix))
 }
 
-fn read_only_turn(entries: &[Value]) -> bool {
+pub(crate) fn read_only_turn(entries: &[Value]) -> bool {
     entries
         .iter()
         .rev()

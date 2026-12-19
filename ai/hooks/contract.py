@@ -14,8 +14,9 @@ import tomllib
 from supervisor import permission_approval, permission_denial, stop_continuation
 
 
-# Stop is allowed for exactly one handler, of the `continue` kind (the session
-# goal, ai/hooks/goal). Everything else that can force or stall a turn stays
+# Stop is allowed for one handler per client, of the `continue` kind: the
+# session goal and its work-on-GitHub rule for Claude, that rule alone for
+# Codex (ai/hooks/goal). Everything else that can force or stall a turn stays
 # banned.
 FORBIDDEN_EVENTS = {"SubagentStop", "PreCompact", "UserPromptSubmit"}
 
@@ -106,8 +107,9 @@ def rendered_hooks(handlers, client):
 def main():
     manifest, claude_file, codex_file, destination, env_program, bare_path = sys.argv[1:]
     handlers = json.loads(Path(manifest).read_text())
-    require(sum(hook["kind"] == "continue" for hook in handlers) <= 1,
-            "at most one continue (Stop) handler")
+    for client in {"claude", "codex"}:
+        require(sum(hook["kind"] == "continue" and hook["client"] == client for hook in handlers) <= 1,
+                f"at most one continue (Stop) handler for {client}")
     for hook in handlers:
         require(hook["event"] not in FORBIDDEN_EVENTS, f"forbidden event {hook['event']}")
         require(hook["kind"] in {"observe", "deny", "allow", "continue"}, "unknown hook kind")
@@ -118,7 +120,6 @@ def main():
                 "PermissionRequest requires the allow kind, and allow requires PermissionRequest")
         require((hook["kind"] == "continue") == (hook["event"] == "Stop"),
                 "Stop requires the continue kind, and continue requires Stop")
-        require(hook["kind"] != "continue" or hook["client"] == "claude", "continue is Claude-only")
         require(type(hook["timeout"]) is int and 0 < hook["timeout"] <= 15,
                 "timeout must be explicit and between 1 and 15 seconds")
         require(hook["client"] in {"claude", "codex"}, "unknown hook client")

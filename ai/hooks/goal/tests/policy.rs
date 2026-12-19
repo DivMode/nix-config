@@ -6,7 +6,7 @@
 use serde_json::{json, Value};
 use std::fs;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -81,46 +81,211 @@ fn blocked_with(output: &str, words: &str) -> bool {
     value["decision"] == "block" && value["reason"].as_str().unwrap().contains(words)
 }
 
-#[test]
-fn unpushed_commits_block_once_on_a_branch_or_detached_head() {
-    let state = scratch();
-    let repo = state.join("widget");
-    let cwd = repo.join("src");
-    fs::create_dir_all(&cwd).unwrap();
-    let git = |args: &[&str]| {
+/// A repository with an `origin` remote known only by its refs: nothing is
+/// ever fetched or pushed.
+fn fixture(dir: &Path, branch: &str) -> impl Fn(&[&str]) {
+    fs::create_dir_all(dir).unwrap();
+    let git = fixture_in(dir);
+    git(&["init", "-b", branch]);
+    fs::write(dir.join("README"), "base\n").unwrap();
+    git(&["add", "README"]);
+    git(&["commit", "-m", "base"]);
+    git
+}
+
+/// Git in an existing directory, with a fixed identity.
+fn fixture_in(dir: &Path) -> impl Fn(&[&str]) {
+    let root = dir.to_path_buf();
+    move |args: &[&str]| {
         let result = Command::new("git")
-            .current_dir(&repo)
+            .current_dir(&root)
             .args(["-c", "user.name=Fixture", "-c", "user.email=test@example.invalid"])
             .args(args)
             .output()
             .unwrap();
         assert!(result.status.success(), "{args:?}: {}", String::from_utf8_lossy(&result.stderr));
-    };
-    let path = state.join("transcript.jsonl");
-    let stop_here = |active| {
-        let event = json!({"hook_event_name": "Stop", "session_id": "policy-test", "cwd": cwd,
-                           "stop_hook_active": active, "last_assistant_message": "Done.", "transcript_path": path});
-        run(&["hook"], &event, &state)
-    };
-    git(&["init", "-b", "topic"]);
-    git(&["commit", "--allow-empty", "-m", "base"]);
-    assert_eq!(stop_here(false), "", "no origin");
+    }
+}
+
+/// A file the owner or another session left dirty an hour before this
+/// session began.
+fn aged(path: &Path) {
+    fs::write(path, "someone else's\n").unwrap();
+    let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    fs::File::options().write(true).open(path).unwrap().set_modified(hour_ago).unwrap();
+}
+
+fn stop_in(state: &PathBuf,cwd: &Path, client: &str, active: bool, message: &str) -> String {
+    let event = json!({"hook_event_name": "Stop", "session_id": "policy-test", "cwd": cwd,
+                       "stop_hook_active": active, "last_assistant_message": message,
+                       "transcript_path": state.join("transcript.jsonl")});
+    run(if client == "codex" { &["hook", "codex"] } else { &["hook"] }, &event, state)
+}
+
+/// #444 blocked once, so a session could simply stop again; and it blocked a
+/// reviewer for the commits of the session whose checkout it shared.
+#[test]
+fn unpushed_commits_block_every_stop_when_the_session_made_them() {
+    let state = scratch();
+    let repo = state.join("widget");
+    let git = fixture(&repo, "topic");
+    let stop_here = |active, message| stop_in(&state, &repo, "claude", active, message);
+    fs::write(repo.join("README"), "local\n").unwrap();
+    git(&["commit", "-am", "local"]);
+    transcript(&state, &[owner("Fix it."), tool("Bash", json!({"command": "git commit -m local"})), result()]);
+    assert_eq!(stop_here(false, "Done."), "", "no origin");
     git(&["remote", "add", "origin", "missing"]);
-    git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
-    git(&["commit", "--allow-empty", "-m", "local"]);
-    let output = stop_here(false);
-    assert!(!output.is_empty(), "the local commit did not block Stop");
-    for detail in ["widget", "topic", "1 unpushed commit", "never directly to main"] {
+    git(&["update-ref", "refs/remotes/origin/main", "HEAD~1"]);
+    let output = stop_here(false, "Done.");
+    for detail in ["widget", "topic", "1 unpushed commit", "never directly to main", "stays blocked"] {
         assert!(blocked_with(&output, detail), "{output}");
     }
-    assert_eq!(stop_here(true), "", "already answering a block");
-    transcript(&state, &[owner("Independent read-only review. Do not edit files.")]);
-    assert_eq!(stop_here(false), "", "a reviewer must not push the author's commit");
-    transcript(&state, &[owner("Read-only review."), owner("Now implement the fix.")]);
+    assert!(blocked_with(&stop_here(true, "Done."), "1 unpushed commit"), "stopping again must not escape");
+    assert!(blocked_with(&stop_here(true, "Blocked: the remote refuses the key."), "1 unpushed commit"), "no escape line");
+    transcript(&state, &[owner("Review the diff and report findings.")]);
+    assert_eq!(stop_here(false, "Done."), "", "another session's commit in a shared checkout");
+    transcript(&state, &[owner("Independent read-only review."), tool("Bash", json!({"command": "git commit -m x"})), result()]);
+    assert_eq!(stop_here(false, "Done."), "", "a read-only turn");
+    transcript(&state, &[owner("Fix it."), tool("Bash", json!({"command": "git -C . commit -m local"})), result()]);
     git(&["switch", "--detach"]);
-    assert!(blocked_with(&stop_here(false), "detached HEAD"));
+    assert!(blocked_with(&stop_here(false, "Done."), "detached HEAD"));
     git(&["update-ref", "refs/remotes/origin/other", "HEAD"]);
-    assert_eq!(stop_here(false), "", "already on another origin branch");
+    assert_eq!(stop_here(false, "Done."), "", "already on another origin branch");
+}
+
+/// A squash merge leaves the branch's own commits on no origin branch once
+/// the merged branch is pruned; its content is on main, so nothing is lost.
+#[test]
+fn a_branch_whose_content_landed_on_main_is_not_unpushed() {
+    let state = scratch();
+    let repo = state.join("widget");
+    let git = fixture(&repo, "main");
+    git(&["remote", "add", "origin", "missing"]);
+    git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    git(&["switch", "-c", "topic"]);
+    fs::write(repo.join("README"), "changed\n").unwrap();
+    git(&["commit", "-am", "change"]);
+    transcript(&state, &[owner("Fix it."), tool("Bash", json!({"command": "git commit -am change"})), result()]);
+    assert!(blocked_with(&stop_in(&state, &repo, "claude", false, "Done."), "1 unpushed commit"));
+    git(&["switch", "main"]);
+    fs::write(repo.join("README"), "changed\n").unwrap();
+    git(&["commit", "-am", "squashed change (#1)"]);
+    git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    git(&["switch", "topic"]);
+    assert_eq!(stop_in(&state, &repo, "claude", false, "Done."), "");
+}
+
+/// Dirty worktrees were 258 of the audit's items and #444 never looked at
+/// them; a file another session or the owner left there is not this one's.
+#[test]
+fn uncommitted_files_from_this_session_block_and_older_ones_do_not() {
+    let state = scratch();
+    let repo = state.join("widget");
+    let git = fixture(&repo, "topic");
+    git(&["remote", "add", "origin", "missing"]);
+    git(&["update-ref", "refs/remotes/origin/topic", "HEAD"]);
+    aged(&repo.join("theirs.txt"));
+    let wrote = |name: &str| tool("Write", json!({"file_path": repo.join(name), "content": "x"}));
+    transcript(&state, &[owner("Fix it."), wrote("ignored.txt"), result()]);
+    assert_eq!(stop_in(&state, &repo, "claude", false, "Done."), "", "only another session's file is dirty");
+    fs::write(repo.join("mine.txt"), "mine\n").unwrap();
+    fs::write(repo.join("README"), "edited\n").unwrap();
+    transcript(&state, &[owner("Fix it."), wrote("mine.txt"), result(), tool("Edit", json!({"file_path": repo.join("README")})), result()]);
+    let output = stop_in(&state, &repo, "claude", false, "Done.");
+    assert!(blocked_with(&output, "widget (topic): 2 uncommitted files"), "{output}");
+    git(&["add", "mine.txt", "README"]);
+    git(&["commit", "-m", "mine"]);
+    git(&["update-ref", "refs/remotes/origin/topic", "HEAD"]);
+    assert_eq!(stop_in(&state, &repo, "claude", false, "Done."), "", "committed and pushed");
+}
+
+/// Claude `Agent` worktrees under `<repo>/.claude/worktrees/` held about 100
+/// dirty items in one repository: the parent only ever checked its own cwd.
+#[test]
+fn a_sub_agent_worktree_the_session_created_must_be_pushed() {
+    let state = scratch();
+    let repo = state.join("widget");
+    let git = fixture(&repo, "main");
+    git(&["remote", "add", "origin", "missing"]);
+    git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    let agent = repo.join(".claude/worktrees/agent-a1");
+    let other = repo.join(".claude/worktrees/agent-b2");
+    git(&["worktree", "add", "-b", "worktree-agent-a1", agent.to_str().unwrap()]);
+    git(&["worktree", "add", "-b", "worktree-agent-b2", other.to_str().unwrap()]);
+    fs::write(agent.join("new.txt"), "agent work\n").unwrap();
+    fs::write(other.join("new.txt"), "another session's agent\n").unwrap();
+    let finished = json!({"type": "user", "toolUseResult": {"status": "completed", "worktreePath": agent,
+                          "worktreeBranch": "worktree-agent-a1"},
+                          "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_1", "content": "done"}]}});
+    transcript(&state, &[owner("Fix it."), tool("Agent", json!({"isolation": "worktree"})), finished]);
+    let output = stop_in(&state, &repo, "claude", false, "Done.");
+    assert!(blocked_with(&output, "worktree you created agent-a1 (worktree-agent-a1): 1 uncommitted file."), "{output}");
+    assert!(!output.contains("agent-b2"), "{output}");
+}
+
+/// Shell edits (`sed -i`, heredocs, formatters) leave no edit-tool record;
+/// commits made after `cd` or `git -C`, and worktrees added from the shell,
+/// would otherwise escape.
+#[test]
+fn shell_edits_commits_and_worktrees_count_as_the_sessions_own() {
+    let state = scratch();
+    let repo = state.join("widget");
+    let git = fixture(&repo, "main");
+    git(&["remote", "add", "origin", "missing"]);
+    git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    aged(&repo.join("theirs.txt"));
+    let shell = |command: &str| tool("Bash", json!({"command": command}));
+    transcript(&state, &[owner("Fix it."), shell("sed -i '' s/base/fixed/ README"), result()]);
+    assert_eq!(stop_in(&state, &repo, "claude", false, "Done."), "", "nothing changed since the session began");
+    fs::write(repo.join("README"), "fixed\n").unwrap();
+    let output = stop_in(&state, &repo, "claude", false, "Done.");
+    assert!(blocked_with(&output, "widget (main): 1 uncommitted file."), "{output}");
+    git(&["stash", "push", "README"]);
+    let worktree = state.join("widget-fix");
+    git(&["worktree", "add", "-b", "fix", worktree.to_str().unwrap()]);
+    fs::write(worktree.join("README"), "fixed\n").unwrap();
+    let wt = fixture_in(&worktree);
+    wt(&["commit", "-am", "fix"]);
+    transcript(&state, &[owner("Fix it."), shell("git worktree add -b fix ../widget-fix"), result()]);
+    let output = stop_in(&state, &repo, "claude", false, "Done.");
+    assert!(blocked_with(&output, "worktree you created widget-fix (fix): 1 unpushed commit"), "{output}");
+    git(&["worktree", "remove", "--force", worktree.to_str().unwrap()]);
+    git(&["stash", "pop"]);
+    git(&["commit", "-am", "fixed"]);
+    transcript(&state, &[owner("Fix it."), shell("cd widget && git commit -am fixed"), result()]);
+    let output = stop_in(&state, &state, "claude", false, "Done.");
+    assert!(blocked_with(&output, "widget (main): 1 unpushed commit"), "{output}");
+}
+
+fn codex_item(item: Value) -> Value {
+    json!({"type": "event_msg", "payload": {"type": "item_completed", "turn_id": "t", "item": item}})
+}
+
+/// Codex had no Stop hook: at 09:37 UTC on 2026-12-19, after #444, a Codex
+/// thread ended "The commit remains local."
+#[test]
+fn codex_stops_are_held_to_the_same_rule() {
+    let state = scratch();
+    let repo = state.join("widget");
+    let git = fixture(&repo, "topic");
+    git(&["remote", "add", "origin", "missing"]);
+    git(&["update-ref", "refs/remotes/origin/topic", "HEAD"]);
+    fs::write(repo.join("mine.txt"), "mine\n").unwrap();
+    let prompt = |text: &str| codex_item(json!({"type": "UserMessage", "content": [{"type": "text", "text": text}]}));
+    let changed = codex_item(json!({"type": "FileChange", "status": "completed",
+                                    "changes": {repo.join("mine.txt").to_str().unwrap(): {"type": "add", "content": "mine\n"}}}));
+    transcript(&state, &[prompt("Implement it."), changed.clone()]);
+    let output = stop_in(&state, &repo, "codex", true, "The commit remains local.");
+    assert!(blocked_with(&output, "1 uncommitted file"), "{output}");
+    git(&["add", "mine.txt"]);
+    git(&["commit", "-m", "local"]);
+    let committed = codex_item(json!({"type": "CommandExecution", "status": "completed", "exit_code": 0,
+                                      "cwd": format!("file://{}", repo.display()),
+                                      "command": ["/bin/zsh", "-lc", "git commit -m local"]}));
+    transcript(&state, &[prompt("Implement it."), committed]);
+    assert!(blocked_with(&stop_in(&state, &repo, "codex", false, "Done."), "1 unpushed commit"));
+    transcript(&state, &[prompt("Read-only review: do not edit files."), changed]);
+    assert_eq!(stop_in(&state, &repo, "codex", false, "Done."), "", "a read-only turn");
 }
 
 #[test]

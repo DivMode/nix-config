@@ -36,8 +36,9 @@ one-line fix, are yours. Say in one line which way each piece went and why.
 
 You: the feature actually requested, inspecting the code, product and architecture decisions,
 acceptance criteria and boundaries, dispatch, reviewing the real diff, running the checks,
-committing, and merging. The worker: the assigned behavior inside those boundaries, the named
-checks, and an accurate report of evidence and blockers. The worker leaves its changes uncommitted.
+opening the pull request, and merging. The worker: the assigned behavior inside those boundaries,
+the named checks, an accurate report of evidence and blockers, and its work committed and pushed
+to a named branch (no pull request, never the default branch).
 
 ## Choose the worker for each piece
 

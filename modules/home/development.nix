@@ -283,7 +283,7 @@ in
           }:$PATH \
             NIX_CONFIG_REPOSITORY=${lib.escapeShellArg ghCheckout} \
             NIX_CONFIG_LOCAL=${inputs.private}/local.nix \
-            run ${pkgs.bash}/bin/bash ${../../scripts/install-hooks.sh}
+            run ${shell.bash}/bin/bash ${../../scripts/install-hooks.sh}
         else
           warnEcho "No nix-config checkout at ${ghCheckout}; private-name hooks not installed"
         fi

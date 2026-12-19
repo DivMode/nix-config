@@ -30,14 +30,52 @@ impl Fixture {
         )
         .unwrap();
         fs::set_permissions(fake, fs::Permissions::from_mode(0o700)).unwrap();
+        // `nix flake metadata` prints metadata.json; the GitHub API answers
+        // from api/<path with / and . as _>, and fails (curl -f) otherwise.
+        for (name, body) in [
+            ("nix", "printf '%s\\n' \"$@\" >> nix-calls\ncat metadata.json"),
+            (
+                "curl",
+                "for url; do :; done\n\
+                 key=$(printf %s \"$url\" | sed 's|^https://api.github.com/repos/o/r/||; s|[/.]|_|g')\n\
+                 [ -f \"api/$key\" ] || exit 22\ncat \"api/$key\"",
+            ),
+        ] {
+            let path = fixture.0.join(name);
+            fs::write(&path, format!("#!/bin/sh\nset -eu\n{body}\n")).unwrap();
+            fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        fs::create_dir(fixture.0.join("api")).unwrap();
         fixture
+    }
+
+    /// The live system was built from `live`; the flake resolves to `new`.
+    fn github(&self, live: &str, new: &str) {
+        fs::write(
+            self.0.join("generation/darwin-version.json"),
+            format!(r#"{{"configurationRevision":"{live}"}}"#),
+        )
+        .unwrap();
+        fs::write(
+            self.0.join("metadata.json"),
+            format!(r#"{{"locked":{{"type":"github","owner":"o","repo":"r","rev":"{new}"}}}}"#),
+        )
+        .unwrap();
+    }
+
+    fn api(&self, path: &str, body: &str) {
+        fs::write(self.0.join("api").join(path.replace(['/', '.'], "_")), body).unwrap();
+    }
+
+    fn calls(&self) -> String {
+        fs::read_to_string(self.0.join("calls")).unwrap()
     }
 
     fn start(&self, args: &[&str]) -> Guard {
         Guard(
             Command::new(env!("CARGO_BIN_EXE_nix-config-activation-guard"))
                 .current_dir(&self.0)
-                .args(["lock", "live", "./fake"])
+                .args(["lock", "live", "./nix", "./curl", "./fake"])
                 .args(args)
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
@@ -91,8 +129,13 @@ impl Drop for Guard {
     }
 }
 
+const LIVE: &str = "1111111111111111111111111111111111111111";
+const NEW: &str = "2222222222222222222222222222222222222222";
+const MERGE: &str = "3333333333333333333333333333333333333333";
+const FLAKE: &[&str] = &["switch", "--flake", "github:o/r#host"];
+
 #[test]
-fn refuses_old_callers_for_every_activating_action() {
+fn refuses_unchecked_activation_without_a_flake_or_for_a_rollback() {
     let fixture = Fixture::new("exit 0");
     for action in [
         "switch",
@@ -104,6 +147,106 @@ fn refuses_old_callers_for_every_activating_action() {
         fixture.refused(&["--impure", action], 64);
     }
     fixture.refused(&["switch", "--expect-live", "generation"], 64);
+    fixture.refused(&["switch", "--flake"], 64);
+}
+
+#[test]
+fn pins_the_resolved_commit_when_it_contains_the_live_one() {
+    let fixture = Fixture::new("exit 0");
+    fixture.github(LIVE, NEW);
+    fixture.api(&format!("compare/{LIVE}...{NEW}"), r#"{"status":"ahead"}"#);
+    assert_eq!(fixture.start(FLAKE).exit_code(), 0);
+    assert_eq!(
+        fixture.calls(),
+        format!("switch\n--flake\ngithub:o/r/{NEW}#host\n")
+    );
+    let resolved = fs::read_to_string(fixture.0.join("nix-calls")).unwrap();
+    assert!(resolved.contains("--refresh\ngithub:o/r\n"), "{resolved}");
+    fixture.assert_unlocked();
+}
+
+#[test]
+fn reactivating_the_live_commit_needs_no_github_call() {
+    let fixture = Fixture::new("exit 0");
+    fixture.github(LIVE, LIVE);
+    assert_eq!(fixture.start(FLAKE).exit_code(), 0);
+    assert_eq!(fixture.calls(), format!("switch\n--flake\ngithub:o/r/{LIVE}#host\n"));
+}
+
+#[test]
+fn refuses_a_commit_that_would_undo_the_live_one() {
+    let fixture = Fixture::new("exit 0");
+    fixture.github(LIVE, NEW);
+    fixture.api(&format!("compare/{LIVE}...{NEW}"), r#"{"status":"diverged"}"#);
+    fixture.api(&format!("commits/{LIVE}/pulls"), "[]");
+    fixture.refused(FLAKE, 65);
+    fixture.assert_unlocked();
+}
+
+#[test]
+fn accepts_main_after_the_live_branch_was_squash_merged() {
+    let fixture = Fixture::new("exit 0");
+    fixture.github(LIVE, NEW);
+    fixture.api(&format!("compare/{LIVE}...{NEW}"), r#"{"status":"diverged"}"#);
+    let pulls = format!(
+        r#"[{{"merged_at":null,"base":{{"ref":"main"}},"merge_commit_sha":"{NEW}"}},
+            {{"merged_at":"2026-12-19T00:00:00Z","base":{{"ref":"main"}},"merge_commit_sha":"{MERGE}"}}]"#
+    );
+    fixture.api(&format!("commits/{LIVE}/pulls"), &pulls);
+    fixture.api(&format!("compare/{MERGE}...{NEW}"), r#"{"status":"ahead"}"#);
+    assert_eq!(fixture.start(FLAKE).exit_code(), 0);
+
+    // A main from before that merge would still undo it.
+    fixture.api(&format!("compare/{MERGE}...{NEW}"), r#"{"status":"behind"}"#);
+    assert_eq!(fixture.start(FLAKE).exit_code(), 65);
+    assert_eq!(fixture.calls().lines().count(), 3, "only the first ran");
+}
+
+#[test]
+fn fails_closed_when_github_cannot_answer() {
+    let fixture = Fixture::new("exit 0");
+    fixture.github(LIVE, NEW);
+    fixture.refused(FLAKE, 75);
+    fixture.assert_unlocked();
+}
+
+#[test]
+fn refuses_a_live_system_built_from_uncommitted_work() {
+    let fixture = Fixture::new("exit 0");
+    fixture.github(&format!("{LIVE}-dirty"), NEW);
+    fixture.refused(FLAKE, 65);
+}
+
+#[test]
+fn refuses_a_reference_that_names_no_github_commit() {
+    let fixture = Fixture::new("exit 0");
+    fixture.github(LIVE, NEW);
+    fs::write(fixture.0.join("metadata.json"), r#"{"locked":{"type":"path","path":"/x"}}"#).unwrap();
+    fixture.refused(&["switch", "--flake", "path:/x#host"], 64);
+}
+
+#[test]
+fn replace_live_skips_the_check_and_never_reaches_darwin_rebuild() {
+    let fixture = Fixture::new("exit 0");
+    fixture.github(LIVE, NEW);
+    assert_eq!(
+        fixture
+            .start(&["switch", "--replace-live", "--flake", "github:o/r#host"])
+            .exit_code(),
+        0
+    );
+    assert_eq!(fixture.calls(), format!("switch\n--flake\ngithub:o/r/{NEW}#host\n"));
+    assert_eq!(fixture.start(&["--rollback", "--replace-live"]).exit_code(), 0);
+    assert!(fixture.calls().ends_with("switch\n--flake\ngithub:o/r/2222222222222222222222222222222222222222#host\n--rollback\n"));
+}
+
+#[test]
+fn a_record_or_held_lock_stops_the_check_before_github() {
+    let fixture = Fixture::new("exit 0");
+    fixture.github(LIVE, NEW);
+    let _holder = fixture.hold_lock();
+    fixture.refused(FLAKE, 75);
+    assert!(!fixture.0.join("nix-calls").exists(), "resolved outside the lock");
 }
 
 #[test]

@@ -1,14 +1,17 @@
+use serde_json::Value;
 use std::env;
-use std::ffi::CString;
+use std::ffi::{CString, OsStr, OsString};
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Read};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::{self, Command};
+use std::process::{self, Command, Stdio};
 
 const USAGE: i32 = 64;
+/// The requested commit would undo the live system.
+const STALE: i32 = 65;
 const RETRY: i32 = 75;
 
 fn open_lock(path: &Path) -> io::Result<File> {
@@ -158,10 +161,136 @@ fn run_recorded(lock: &File, real: &[u8], args: &[std::ffi::OsString]) -> io::Re
     })
 }
 
+/// Run a command that prints JSON on success.
+fn json(command: &mut Command) -> Result<Value, String> {
+    let output = command
+        .stdin(Stdio::null())
+        .stderr(Stdio::inherit())
+        .output()
+        .map_err(|error| format!("{:?}: {error}", command.get_program()))?;
+    if !output.status.success() {
+        return Err(format!("{:?} failed ({})", command.get_program(), output.status));
+    }
+    serde_json::from_slice(&output.stdout)
+        .map_err(|error| format!("{:?} printed no JSON: {error}", command.get_program()))
+}
+
+fn is_commit(value: &str) -> bool {
+    value.len() == 40 && value.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+}
+
+/// A flake reference resolved to one commit of a GitHub repository.
+struct Pinned {
+    owner: String,
+    repo: String,
+    rev: String,
+}
+
+impl Pinned {
+    /// Resolve the reference now, past Nix's cache of branch heads
+    /// (tarball-ttl), so `main` means GitHub's main at this moment.
+    fn resolve(nix: &OsStr, reference: &str) -> Result<Option<Self>, String> {
+        let metadata = json(Command::new(nix).args([
+            "--extra-experimental-features",
+            "nix-command flakes",
+            "flake",
+            "metadata",
+            "--json",
+            "--refresh",
+            reference,
+        ]))?;
+        let locked = &metadata["locked"];
+        let field = |name: &str| locked[name].as_str().map(str::to_owned);
+        Ok(match (field("type").as_deref(), field("owner"), field("repo"), field("rev")) {
+            (Some("github"), Some(owner), Some(repo), Some(rev)) if is_commit(&rev) => {
+                Some(Self { owner, repo, rev })
+            }
+            _ => None,
+        })
+    }
+
+    fn api(&self, curl: &OsStr, path: &str) -> Result<Value, String> {
+        json(Command::new(curl).args([
+            "--fail",
+            "--silent",
+            "--show-error",
+            "--location",
+            "--max-time",
+            "30",
+            "--header",
+            "Accept: application/vnd.github+json",
+            &format!("https://api.github.com/repos/{}/{}/{path}", self.owner, self.repo),
+        ]))
+    }
+
+    /// Whether `base` is this commit or one of its ancestors.
+    fn contains(&self, curl: &OsStr, base: &str) -> Result<bool, String> {
+        if base == self.rev {
+            return Ok(true);
+        }
+        let compare = self.api(curl, &format!("compare/{base}...{}", self.rev))?;
+        Ok(matches!(compare["status"].as_str(), Some("ahead" | "identical")))
+    }
+
+    /// Whether this commit carries the live commit's change: it contains the
+    /// commit itself, or the squash merge that landed it on main (a branch
+    /// activated before its PR merged, as nixup does).
+    fn carries(&self, curl: &OsStr, live: &str) -> Result<bool, String> {
+        if self.contains(curl, live)? {
+            return Ok(true);
+        }
+        let pulls = self.api(curl, &format!("commits/{live}/pulls"))?;
+        for pull in pulls.as_array().into_iter().flatten() {
+            let merged = !pull["merged_at"].is_null() && pull["base"]["ref"] == "main";
+            if let Some(merge) = pull["merge_commit_sha"].as_str().filter(|_| merged) {
+                if is_commit(merge) && self.contains(curl, merge)? {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+}
+
+/// The commit the live system was built from, if it recorded one.
+fn live_revision(link: &Path) -> Result<Option<String>, String> {
+    let file = link.join("darwin-version.json");
+    let text = match fs::read_to_string(&file) {
+        Ok(text) => text,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("{}: {error}", file.display())),
+    };
+    let version: Value =
+        serde_json::from_str(&text).map_err(|error| format!("{}: {error}", file.display()))?;
+    Ok(version["configurationRevision"].as_str().map(str::to_owned))
+}
+
+/// Refuse to replace the live system with a commit that does not contain it.
+/// On 2026-12-03 one session activated an unmerged branch and, two minutes
+/// later, another activated a different one, silently undoing it.
+fn check_live(curl: &OsStr, link: &Path, pinned: &Pinned) -> Result<Option<i32>, String> {
+    let Some(live) = live_revision(link)? else {
+        eprintln!("warning: the live system records no revision; allowing activation");
+        return Ok(None);
+    };
+    if !is_commit(&live) {
+        eprintln!("error: the live system was built from {live}, which no GitHub commit can contain. Pass --replace-live to replace it deliberately.");
+        return Ok(Some(STALE));
+    }
+    if pinned.carries(curl, &live)? {
+        return Ok(None);
+    }
+    eprintln!(
+        "error: {}/{} {} does not contain the live commit {live}. Merge or rebase onto it, or pass --replace-live for a deliberate rollback.",
+        pinned.owner, pinned.repo, pinned.rev
+    );
+    Ok(Some(STALE))
+}
+
 fn run() -> io::Result<i32> {
     let argv: Vec<_> = env::args_os().collect();
-    let [_, lock_path, link, real, args @ ..] = &argv[..] else {
-        eprintln!("usage: nix-config-activation-guard <lock-file> <current-system-link> <real-darwin-rebuild> [args...]");
+    let [_, lock_path, link, nix, curl, real, args @ ..] = &argv[..] else {
+        eprintln!("usage: nix-config-activation-guard <lock-file> <current-system-link> <nix> <curl> <real-darwin-rebuild> [args...]");
         return Ok(USAGE);
     };
 
@@ -179,23 +308,39 @@ fn run() -> io::Result<i32> {
         }
         _ => (None, args),
     };
+    // The guard's own flag, wherever it is typed; darwin-rebuild never sees it.
+    let replace_live = args.iter().any(|arg| arg == "--replace-live");
+    let mut args: Vec<OsString> = args
+        .iter()
+        .filter(|arg| *arg != "--replace-live")
+        .cloned()
+        .collect();
     // Standalone `activate` finds its system by stripping /sw/bin/darwin-rebuild
     // from $0 (pinned nix-darwin's darwin-rebuild, line 213). Run from its store
     // path here, $0 has no such suffix, so it would activate nothing sensible.
     // Nothing in this repository uses it; refuse it rather than misrun it.
     if args.iter().any(|arg| arg == "activate") {
-        eprintln!("error: `darwin-rebuild activate` is not supported through the activation guard; use scripts/rebuild.sh");
+        eprintln!("error: `darwin-rebuild activate` is not supported through the activation guard; use darwin-rebuild switch --flake");
         return Ok(USAGE);
     }
-    let mut command = Command::new(real);
-    command.args(args);
     if !activating {
-        return Err(command.exec());
+        return Err(Command::new(real).args(&args).exec());
     }
-    let Some(expected) = expected else {
-        eprintln!("error: your scripts predate the activation guard. Use scripts/rebuild.sh from a current checkout or deliberately pass --expect-live \"$(readlink {})\" first.", Path::new(link).display());
-        return Ok(USAGE);
-    };
+    // Without --expect-live (which scripts/rebuild.sh passes after its own
+    // checks), the guard resolves and checks the commit itself. A generation
+    // rollback names no commit to check, so it must be asked for explicitly.
+    let switching = args.iter().any(|arg| arg == "switch");
+    let flake = args.iter().position(|arg| arg == "--flake").map(|index| index + 1);
+    if expected.is_none() && !replace_live {
+        if !switching {
+            eprintln!("error: a generation rollback replaces the live system without checking it; pass --replace-live to do it deliberately");
+            return Ok(USAGE);
+        }
+        if flake.is_none_or(|index| index >= args.len()) {
+            eprintln!("error: activate with darwin-rebuild switch --flake github:OWNER/REPO#HOST");
+            return Ok(USAGE);
+        }
+    }
 
     // Rust opens files close-on-exec. Only this process holds the lock
     // while waiting for darwin-rebuild, never its background descendants.
@@ -234,7 +379,8 @@ fn run() -> io::Result<i32> {
     let link = Path::new(link);
     let actual = match fs::read_link(link) {
         Ok(target) if !link.exists() => Some(format!("{} (target unavailable)", target.display())),
-        Ok(target) if target.as_os_str() == expected => None,
+        Ok(_) if expected.is_none() => None,
+        Ok(target) if Some(target.as_os_str()) == expected.map(|path| path.as_os_str()) => None,
         Ok(target) => Some(target.display().to_string()),
         Err(error) => Some(format!("<unreadable: {error}>")),
     };
@@ -242,9 +388,55 @@ fn run() -> io::Result<i32> {
         eprintln!(
             "error: expected {} to point to {}, actual {actual}; rebuild again",
             link.display(),
-            Path::new(expected).display()
+            expected.map_or(Path::new("a live system"), Path::new).display()
         );
         return Ok(RETRY);
+    }
+
+    // Resolve and check under the lock, so no other activation can change
+    // the live system between this check and darwin-rebuild, and pin the
+    // commit, so darwin-rebuild builds exactly the commit that was checked.
+    if let (None, true, Some(index)) = (expected, switching, flake) {
+        let Some(reference) = args.get(index).and_then(|arg| arg.to_str()) else {
+            eprintln!("error: --flake requires a reference");
+            return Ok(USAGE);
+        };
+        let (base, attribute) = match reference.rsplit_once('#') {
+            Some((base, attribute)) => (base, Some(attribute)),
+            None => (reference, None),
+        };
+        let pinned = match Pinned::resolve(nix, base) {
+            Ok(pinned) => pinned,
+            Err(error) => {
+                eprintln!("error: could not resolve {base}: {error}");
+                return Ok(RETRY);
+            }
+        };
+        match pinned {
+            Some(pinned) => {
+                if replace_live {
+                    eprintln!("warning: replacing the live system without checking that {} contains it", pinned.rev);
+                } else {
+                    match check_live(curl, link, &pinned) {
+                        Ok(None) => {}
+                        Ok(Some(code)) => return Ok(code),
+                        Err(error) => {
+                            eprintln!("error: could not check the live system against {}: {error}", pinned.rev);
+                            return Ok(RETRY);
+                        }
+                    }
+                }
+                let attribute = attribute.map(|attribute| format!("#{attribute}")).unwrap_or_default();
+                args[index] = format!("github:{}/{}/{}{attribute}", pinned.owner, pinned.repo, pinned.rev).into();
+            }
+            None if replace_live => {
+                eprintln!("warning: activating {reference}, which names no GitHub commit, without checking the live system");
+            }
+            None => {
+                eprintln!("error: {reference} does not resolve to a GitHub commit, so it cannot be checked against the live system. Activate a pushed commit (github:OWNER/REPO), or pass --replace-live.");
+                return Ok(USAGE);
+            }
+        }
     }
 
     // Caught signals reset to their default disposition on exec. SIG_IGN
@@ -258,7 +450,7 @@ fn run() -> io::Result<i32> {
         }
     }
 
-    run_recorded(&lock, real.as_bytes(), args)
+    run_recorded(&lock, real.as_bytes(), &args)
 }
 
 fn main() {

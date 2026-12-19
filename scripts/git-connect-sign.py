@@ -44,8 +44,10 @@ if mode == "transport":
     if len(arguments) != 2 or arguments[0] != "git@github.com":
         fail("only GitHub Git transport is configured")
     remote = shlex.split(arguments[1])
+    # Git sends `owner/repo.git` for an scp-style remote and `/owner/repo.git`
+    # for an ssh:// URL, the only form a Nix git+ssh flake input can name.
     if (len(remote) != 2 or remote[0] not in {"git-upload-pack", "git-receive-pack"}
-            or re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\.git", remote[1]) is None):
+            or re.fullmatch(r"/?[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\.git", remote[1]) is None):
         fail("unsupported remote Git command")
     remote_command = shlex.join(remote)
 if mode == "sign":

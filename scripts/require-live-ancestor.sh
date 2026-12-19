@@ -17,13 +17,21 @@ repository="$1"
 # merge base, or from $2, the dirty tree's base commit). The merge covers a
 # rebased branch (require-current-main.sh makes sessions rebase, rewriting the
 # commit they activated) and a merge commit's own conflict resolution.
-contains() {
-  if [[ -z "${2:-}" ]] && git -C "$repository" merge-base --is-ancestor "$1" HEAD 2>/dev/null; then
-    return 0
-  fi
+merge_unchanged() {
   local merged
   merged=$(git -C "$repository" merge-tree --write-tree ${2:+--merge-base="$2"} HEAD "$1" 2>/dev/null) || return 1
   [[ "${merged%%$'\n'*}" == "$(git -C "$repository" rev-parse 'HEAD^{tree}')" ]]
+}
+
+ancestor() {
+  git -C "$repository" merge-base --is-ancestor "$1" HEAD 2>/dev/null
+}
+
+# require-current-main.sh has checked that HEAD includes origin/main. A
+# squash there can supersede the live pin even after its branch is pruned.
+merged_on_main() {
+  (cd "$repository" && gh api "repos/{owner}/{repo}/commits/$1/pulls" --paginate) |
+    jq -es 'any(.[][]; .merged_at != null and .base.ref == "main")' >/dev/null
 }
 
 darwin_version_json="${NIX_CONFIG_LIVE_VERSION_JSON:-/run/current-system/darwin-version.json}"
@@ -62,22 +70,21 @@ if [[ "$live_revision" == *-dirty ]]; then
     if git -C "$repository" rev-list --format=%T --no-commit-header HEAD | grep -Fx -- "$live_tree" >/dev/null; then
       exit 0
     fi
-    # rebuild.sh passes this checkout's identity (path#git-dir-inode).
-    if [[ "$live_checkout" == "${NIX_CONFIG_CHECKOUT_ID:-}" ]] &&
-      contains "$live_base"; then
-      exit 0
-    fi
-    # Both halves: the committed base, then the uncommitted delta on top of it.
-    if contains "$live_base" && contains "$live_tree" "$live_base"; then
+    # A different checkout must contain both the base and its dirty delta.
+    if { ancestor "$live_base" || merge_unchanged "$live_base"; } &&
+      { [[ "$live_checkout" == "${NIX_CONFIG_CHECKOUT_ID:-}" ]] || merge_unchanged "$live_tree" "$live_base"; }; then
       exit 0
     fi
     printf 'error: cannot replace dirty live generation based on %s from checkout %s.\n' "$live_base" "$live_checkout" >&2
   else
     printf 'error: no readable source metadata for dirty live generation based on %s at %s.\n' "$live_base" "$live_source_json" >&2
   fi
+elif [[ "$live_revision" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]] &&
+  { ancestor "$live_revision" || merged_on_main "$live_revision"; }; then
+  exit 0
 elif ! live_commit=$(git -C "$repository" rev-parse --verify --quiet --end-of-options "$live_revision^{commit}"); then
   printf 'error: live commit %s is not in this repository.\n' "$live_revision" >&2
-elif contains "$live_commit"; then
+elif merge_unchanged "$live_commit"; then
   exit 0
 else
   printf 'error: this checkout does not contain live commit %s.\n' "$(git -C "$repository" show -s --format='%h (%s)' "$live_commit")" >&2

@@ -36,7 +36,9 @@ The build and switch use the same immutable export of that commit, and the
 generation records its Git revision.
 
 The checkout must contain `origin/main` and the live commit's changes. A
-rebased copy counts if merging the live commit would change nothing. A
+squash counts when GitHub associates the live commit with a PR merged into
+main, even after Git prunes the branch commit. Without GitHub, the live
+commit must be an ancestor or merge without changing the checkout. A
 missing live revision produces a warning. For a deliberate rollback,
 `--replace-live` skips only the live ancestry check. It still requires a
 clean checkout, a pushed commit and current main.
@@ -204,15 +206,16 @@ next commit. A failed build blocks the queue until it succeeds.
    workflow. If that run updates the tap, a second run tests the resulting
    revision. The hourly GitHub schedule remains available.
 3. The agent passes the tested revision to the normal update command.
-   Under the rebuild lock it checks that only the tap pin moves. It builds
-   an immutable export of main plus that pin, commits and pushes the bump,
-   then activates only if the pushed source matches that export. A private
+   Under the rebuild lock it checks that only the tap pin moves in the lock.
+   It builds an immutable export of main with the pin and any layout saved
+   to `modules/home/baredeck.toml`. It commits and pushes both, then
+   activates only if the pushed source matches that export. A private
    temporary copy of the host settings stays outside the store. The job
    checks the checkout and host settings again before activation and
    compares the settings again before backup. It verifies the installed
-   version and lands the lock change
-   through a pull request. Pending changes, including a live layout edit,
-   or an unrelated branch defer deployment.
+   version and lands the update through a pull request. Other pending
+   changes fail delivery before it queues a build, with the blocking paths
+   in the log. An unrelated branch defers deployment.
    The agent creates `chore/baredeck-<tap revision>` before writing the
    lock. It can resume from the original lock, the exact tested lock or
    the signed pin commit on that branch, and reuse an open pull request.

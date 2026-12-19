@@ -112,18 +112,23 @@ reviewed.
 
 ### First generation
 
-Before the first nix-darwin generation, `darwin-rebuild` and 1Password are not
-installed. Use
-the official nix-darwin 26.05 bootstrap command and pass this repository's flake:
+Before the first nix-darwin generation, use the official nix-darwin 26.05
+bootstrap command with an export of the clean, pushed revision. The setup
+wizard checks and builds this same export before switching.
 
 ```sh
+set -eo pipefail
+revision=$(./scripts/require-pushed.sh "$PWD")
+source_path=$(nix flake prefetch --json "git+file://$PWD?rev=$revision" |
+  /usr/bin/plutil -extract storePath raw -o - -)
 sudo env \
   NIX_CONFIG_LOCAL="$NIX_CONFIG_LOCAL" \
+  NIX_CONFIG_REVISION="$revision" \
   NIX_CONFIG_SETUP_BOOTSTRAP=1 \
   NIX_CONFIG="extra-experimental-features = nix-command flakes" \
   /nix/var/nix/profiles/default/bin/nix \
   run nix-darwin/nix-darwin-26.05#darwin-rebuild -- \
-  switch --impure --flake "path:$PWD#example-mac"
+  switch --impure --flake "path:$source_path#example-mac"
 ```
 
 After the first generation, write the Connect environment by hand (or let the
@@ -152,7 +157,7 @@ Nothing uses the 1Password desktop application, its SSH agent, the `op` CLI, or
 a service account. Every read goes through the Connect server, and its token's
 vault scope decides what this Mac can reach. Give the Connect token read access
 to the vault holding the Git signing key and the vault holding the AWS profiles,
-and **read and write** access to the homelab vault: it holds the network-share
+and **read and write** access to the infrastructure vault: it holds the network-share
 password and the `local.nix` Secure Note that every rebuild creates or updates.
 
 To enable a secondary Connect endpoint, set `onePassword.connectFallbackHost`

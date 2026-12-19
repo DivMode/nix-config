@@ -96,9 +96,10 @@ fn unpushed_commits_block_once_on_a_branch_or_detached_head() {
             .unwrap();
         assert!(result.status.success(), "{args:?}: {}", String::from_utf8_lossy(&result.stderr));
     };
+    let path = state.join("transcript.jsonl");
     let stop_here = |active| {
         let event = json!({"hook_event_name": "Stop", "session_id": "policy-test", "cwd": cwd,
-                           "stop_hook_active": active, "last_assistant_message": "Done."});
+                           "stop_hook_active": active, "last_assistant_message": "Done.", "transcript_path": path});
         run(&["hook"], &event, &state)
     };
     git(&["init", "-b", "topic"]);
@@ -113,6 +114,9 @@ fn unpushed_commits_block_once_on_a_branch_or_detached_head() {
         assert!(blocked_with(&output, detail), "{output}");
     }
     assert_eq!(stop_here(true), "", "already answering a block");
+    transcript(&state, &[owner("Independent read-only review. Do not edit files.")]);
+    assert_eq!(stop_here(false), "", "a reviewer must not push the author's commit");
+    transcript(&state, &[owner("Read-only review."), owner("Now implement the fix.")]);
     git(&["switch", "--detach"]);
     assert!(blocked_with(&stop_here(false), "detached HEAD"));
     git(&["update-ref", "refs/remotes/origin/other", "HEAD"]);

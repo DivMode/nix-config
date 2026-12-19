@@ -387,13 +387,14 @@ fn policy_line(event: &Value) -> Option<String> {
     // Work still running will wake the session; its report is not a stop.
     let pending = |key: &str| event.get(key).and_then(Value::as_array).is_some_and(|a| !a.is_empty());
     let waiting = pending("background_tasks") || pending("session_crons");
+    let transcript = event.get("transcript_path").and_then(Value::as_str);
     let reason = if policy::asks_owner(message) {
         policy::ASKS_REASON
     } else if waiting {
         return None;
-    } else if let Some(line) = event.get("cwd").and_then(Value::as_str).and_then(policy::unpushed_line) {
+    } else if let Some(line) = event.get("cwd").and_then(Value::as_str).and_then(|cwd| policy::unpushed_line(cwd, transcript)) {
         return Some(line);
-    } else if policy::recommends_without_acting(message, event.get("transcript_path")?.as_str()?) {
+    } else if policy::recommends_without_acting(message, transcript?) {
         policy::RECOMMENDS_REASON
     } else {
         return None;

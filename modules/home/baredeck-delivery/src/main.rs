@@ -242,6 +242,25 @@ fn tested_tap(published: &str, tag: &str, apply: bool) -> Result<Option<String>>
     Ok(None)
 }
 
+// Check committed changes separately so a working-tree edit cannot mask a
+// change to a script on the retry branch or in the recovered squash.
+fn outside_delivery(nix: &Path, target: &str) -> Result<String> {
+    git(
+        nix,
+        &[
+            "diff",
+            "--name-only",
+            "--no-renames",
+            "main",
+            target,
+            "--",
+            ".",
+            ":(exclude)flake.lock",
+            ":(exclude)modules/home/baredeck.toml",
+        ],
+    )
+}
+
 // GitHub can finish a squash merge before gh receives the response. Only
 // finish that exact local fast-forward, never pull unrelated configuration.
 fn finish_merge(nix: &Path, branch: &str, remote: &str, rev: &str) -> Result<()> {
@@ -260,18 +279,10 @@ fn finish_merge(nix: &Path, branch: &str, remote: &str, rev: &str) -> Result<()>
     {
         return Err("checkout or merged tree differs from the delivery PR".into());
     }
-    git(
-        nix,
-        &[
-            "diff",
-            "--quiet",
-            "main",
-            remote,
-            "--",
-            ".",
-            ":(exclude)flake.lock",
-        ],
-    )?;
+    let other = outside_delivery(nix, remote)?;
+    if !other.is_empty() {
+        return Err(format!("unexpected files in merged delivery:\n{other}"));
+    }
     git(nix, &["diff", "--quiet", "HEAD", "--", "flake.lock"])?;
     if git(nix, &["branch", "--show-current"])? != branch {
         return Err("checkout changed during recovery".into());
@@ -280,6 +291,40 @@ fn finish_merge(nix: &Path, branch: &str, remote: &str, rev: &str) -> Result<()>
         git(nix, &["switch", "main"])?;
     }
     git(nix, &["merge", "--ff-only", remote])?;
+    Ok(())
+}
+
+fn delivery_checkout(nix: &Path, branch: &str, rev: &str) -> Result<()> {
+    let retry = branch == format!("chore/baredeck-{rev}");
+    if branch != "main" && !retry {
+        return Err(format!("unexpected delivery branch {branch}"));
+    }
+    let committed = outside_delivery(nix, "HEAD")?;
+    let status = git(
+        nix,
+        &[
+            "status",
+            "--porcelain",
+            "--no-renames",
+            "--untracked-files=all",
+        ],
+    )?;
+    // A save can be staged or unstaged. Preserve partial staging, deletions
+    // and type changes for manual review. Only a retry can own a dirty lock.
+    let blocking: Vec<_> = committed
+        .lines()
+        .chain(status.lines().filter(|line| match line.trim_start() {
+            "M modules/home/baredeck.toml" | "M  modules/home/baredeck.toml" => false,
+            "M flake.lock" if retry => false,
+            _ => true,
+        }))
+        .collect();
+    if !blocking.is_empty() {
+        return Err(format!(
+            "nix-config changes block delivery:\n{}",
+            blocking.join("\n")
+        ));
+    }
     Ok(())
 }
 
@@ -349,6 +394,8 @@ fn deliver(nix: &Path, app: &Path, mode: &str) -> Result<()> {
     if mode == "--check" {
         return Ok(());
     }
+    // Fail before queuing and repeat after admission. Never run edited scripts.
+    delivery_checkout(nix, &branch, &rev)?;
     if apply {
         // Admission can take minutes. Queue this immutable store program,
         // then check the release and checkout again before running any script.
@@ -364,27 +411,6 @@ fn deliver(nix: &Path, app: &Path, mode: &str) -> Result<()> {
             .success()
             .then_some(())
             .ok_or_else(|| format!("installation failed ({status})"));
-    }
-    // Never execute edited scripts. A retry must be on the exact tap branch
-    // and differ from the current upstream base only in its lock.
-    if (branch != "main" && branch != format!("chore/baredeck-{rev}"))
-        || !git(nix, &["diff", "--cached", "--name-only"])?.is_empty()
-        || !git(
-            nix,
-            &[
-                "diff",
-                "--name-only",
-                "main",
-                "--",
-                ".",
-                ":(exclude)flake.lock",
-            ],
-        )?
-        .is_empty()
-        || !git(nix, &["ls-files", "--others", "--exclude-standard"])?.is_empty()
-    {
-        eprintln!("Waiting for current nix-config without pending changes");
-        return Ok(());
     }
     if !current_main {
         if !pinned || !installed {
@@ -432,6 +458,58 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
+
+    #[test]
+    fn delivery_accepts_layout_and_reports_all_other_edits() {
+        let dir = env::temp_dir().join(format!("baredeck-checkout-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        fs::create_dir_all(dir.join("modules/home")).unwrap();
+        let deck = dir.join("modules/home/baredeck.toml");
+        fs::write(&deck, "original").unwrap();
+        fs::write(dir.join("flake.lock"), "base").unwrap();
+        fs::write(dir.join("update.sh"), "original").unwrap();
+        let run = |args: &[&str]| git(&dir, args).unwrap();
+        let commit = || {
+            run(&[
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=test@example.invalid",
+                "commit",
+                "-am",
+                "fixture",
+            ]);
+        };
+        run(&["init", "-b", "main"]);
+        run(&["add", "."]);
+        commit();
+        fs::write(&deck, "saved").unwrap();
+        delivery_checkout(&dir, "main", "abc").unwrap();
+        run(&["add", "modules/home/baredeck.toml"]);
+        delivery_checkout(&dir, "main", "abc").unwrap();
+        let retry = "chore/baredeck-abc";
+        run(&["switch", "-c", retry]);
+        fs::write(dir.join("flake.lock"), "pin").unwrap();
+        delivery_checkout(&dir, retry, "abc").unwrap();
+        commit();
+        delivery_checkout(&dir, retry, "abc").unwrap();
+        fs::write(dir.join("update.sh"), "edited").unwrap();
+        fs::write(dir.join("untracked"), "other").unwrap();
+        run(&["add", "update.sh"]);
+        let paths = delivery_checkout(&dir, retry, "abc").unwrap_err();
+        assert!(
+            paths.contains("update.sh") && paths.contains("untracked"),
+            "{paths}"
+        );
+        commit();
+        // Even after committing, a script change on a retry branch still blocks.
+        assert!(delivery_checkout(&dir, retry, "abc")
+            .unwrap_err()
+            .contains("update.sh"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn automatic_patch_or_declared_bump() {
         assert_eq!(next_tag("0.7.10", "0.7.11").as_deref(), Ok("v0.7.11"));

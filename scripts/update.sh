@@ -55,8 +55,8 @@ cd "$repository"
 # shellcheck source=scripts/rebuild-lock.sh
 . "$repository/scripts/rebuild-lock.sh"
 
-# The launch agent must never activate a development branch or sweep up a
-# user's edits. The live deck is an out-of-store link, never part of the pin.
+# BareDeck saves through a link into this checkout. Deliver those layout
+# edits with the tested pin, without picking up any other pending work.
 delivery="${BAREDECK_TESTED_REV:-}"
 deliveryBranch="chore/baredeck-$delivery"
 flake=.
@@ -66,12 +66,17 @@ if [[ -n "$delivery" ]]; then
   BAREDECK_BRANCH=$(git branch --show-current)
   export BAREDECK_BASE BAREDECK_BRANCH
   [[ "$BAREDECK_BRANCH" == main || "$BAREDECK_BRANCH" == "$deliveryBranch" ]]
-  deliveryReady || { echo "Waiting for a clean, current nix-config main"; exit 1; }
+  deliveryReady || { echo "Checkout changed before BareDeck delivery" >&2; exit 1; }
   if [[ "$(git branch --show-current)" == main ]]; then
     git diff --quiet HEAD -- flake.lock
   elif [[ "$(git rev-parse HEAD)" != "$(git rev-parse main)" ]]; then
-    [[ "$(git show -s --format=%P HEAD)" == "$(git rev-parse main)" ]]
-    git verify-commit HEAD
+    # A save after a push can add a layout commit on the next attempt.
+    git merge-base --is-ancestor main HEAD
+    revisions=$(git rev-list main..HEAD)
+    while read -r revision; do
+      git verify-commit "$revision"
+      git diff --quiet "$revision^" "$revision" -- . ':(exclude)flake.lock' ":(exclude)$deckFile"
+    done <<< "$revisions"
     git diff --quiet HEAD -- flake.lock
   fi
 fi
@@ -357,6 +362,7 @@ describeLockMoves() {
 gcxPin="modules/home/gcx-pin.json"
 goPin="modules/home/go-pin.json"
 versionFiles=(flake.lock "$gcxPin" "$goPin")
+if [[ -n "$delivery" ]]; then versionFiles=(flake.lock "$deckFile"); fi
 cliProxyPin="modules/home/cli-proxy-pin.json"
 if [[ "$fullUpdate" == true || "$cliProxyUpdate" == true ]]; then
   if ! git diff --quiet HEAD -- "$cliProxyPin"; then
@@ -366,7 +372,7 @@ if [[ "$fullUpdate" == true || "$cliProxyUpdate" == true ]]; then
   versionFiles+=("$cliProxyPin")
 fi
 for file in "${versionFiles[@]}"; do
-  if [[ -n "$delivery" && "$file" == flake.lock ]]; then continue; fi
+  if [[ -n "$delivery" ]]; then continue; fi
   if ! git diff --quiet HEAD -- "$file"; then
     echo "error: $file has uncommitted changes; not updating or committing over them." >&2
     exit 1
@@ -405,31 +411,32 @@ if [[ -n "$delivery" ]]; then
     .nodes["homebrew-divmode-tap"].locked.rev == $rev and
     (del(.nodes["homebrew-divmode-tap"].locked) == ($old[0] | del(.nodes["homebrew-divmode-tap"].locked)))
   ' "$before/tested.lock" >/dev/null
-  if ! deliveryReady || ! cmp -s "$before/flake.lock" flake.lock; then
+  if ! deliveryReady || ! cmp -s "$before/flake.lock" flake.lock || ! cmp -s "$before/$deckFile" "$deckFile"; then
     echo "Checkout changed during tap resolution"; exit 1
   fi
   # The branch records ownership before the first write. On retry accept
   # only the untouched base or the exact lock resolved for this revision.
+  cmp -s "$before/tested.lock" flake.lock || cmp -s "$before/base.lock" flake.lock
+  if [[ "$BAREDECK_BRANCH" == main ]] &&
+    { ! cmp -s "$before/tested.lock" flake.lock || ! git diff --quiet HEAD -- "$deckFile"; }; then
+    git switch -c "$deliveryBranch"
+    BAREDECK_BRANCH="$deliveryBranch"
+  fi
   if ! cmp -s "$before/tested.lock" flake.lock; then
-    cmp -s "$before/base.lock" flake.lock
-    if [[ "$BAREDECK_BRANCH" == main ]]; then
-      git switch -c "$deliveryBranch"
-      BAREDECK_BRANCH="$deliveryBranch"
-    fi
     cp "$before/tested.lock" flake.lock
   fi
-  # Test and activate the same immutable main tree plus the verified pin.
-  # No working-tree files, ignored secrets or live layout edits enter it.
+  # Freeze just the verified lock and the saved layout on top of main.
   lockBlob=$(git hash-object -w "$before/tested.lock")
+  deckBlob=$(git hash-object -w "$before/$deckFile")
   GIT_INDEX_FILE="$before/index" git read-tree "$BAREDECK_BASE"
   GIT_INDEX_FILE="$before/index" git update-index --cacheinfo "100644,$lockBlob,flake.lock"
+  GIT_INDEX_FILE="$before/index" git update-index --cacheinfo "100644,$deckBlob,$deckFile"
   BAREDECK_TREE=$(GIT_INDEX_FILE="$before/index" git write-tree)
   mkdir "$before/source"
   git archive "$BAREDECK_TREE" | tar -xf - -C "$before/source"
   BAREDECK_SOURCE=$(nix store add "$before/source")
   export BAREDECK_SOURCE
   flake="path:$BAREDECK_SOURCE"
-  versionFiles=(flake.lock)
 elif [[ "$fullUpdate" == true ]]; then
   echo "==> Updating every input"
   nix flake update
@@ -629,13 +636,13 @@ activate() {
       exit 1
     }
     deliveryReady || { echo "Checkout changed during activation"; exit 1; }
-    cmp -s "$before/tested.lock" flake.lock || { echo "Lock changed during activation"; exit 1; }
+    git diff --quiet "$BAREDECK_TREE" -- "${versionFiles[@]}" || { echo "Lock or layout changed during activation"; exit 1; }
   fi
 }
 
 base=HEAD
 if [[ -n "$delivery" ]]; then
-  if ! deliveryReady || ! cmp -s "$before/tested.lock" flake.lock; then
+  if ! deliveryReady || ! git diff --quiet "$BAREDECK_TREE" -- "${versionFiles[@]}"; then
     echo "Checkout changed during build"; exit 1
   fi
   base=main
@@ -690,6 +697,11 @@ fi
 title="chore(flake): update inputs"
 if git diff --quiet "$base" -- flake.lock; then
   title="chore(pins): update pinned versions"
+fi
+if [[ -n "$delivery" ]] && ! git diff --quiet "$base" -- "$deckFile"; then
+  title="chore(baredeck): deliver $BAREDECK_EXPECTED_VERSION with saved layout"
+  moved="${moved}
+    $deckFile: saved layout"
 fi
 
 if [[ -n "$delivery" ]]; then

@@ -13,7 +13,8 @@
 //!
 //! Every doubt lets the session continue: a missing message, an unreadable
 //! transcript or an unexpected shape never triggers a message rule. The
-//! unpushed-commit rule needs only a working directory and local Git refs.
+//! unpushed-commit rule also works without a transcript, but honors a
+//! read-only instruction when one is available.
 
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -24,7 +25,7 @@ use std::process::Command;
 /// A tracking branch is optional. Any origin branch containing HEAD counts,
 /// including when the session checked out a commit directly. Never fetch
 /// from a Stop hook, even in a partial clone.
-pub fn unpushed_line(cwd: &str) -> Option<String> {
+pub fn unpushed_line(cwd: &str, transcript: Option<&str>) -> Option<String> {
     let git = |args: &[&str]| {
         let output = Command::new("git").current_dir(cwd).env("GIT_NO_LAZY_FETCH", "1").args(args).output().ok()?;
         output.status.success().then(|| String::from_utf8_lossy(&output.stdout).trim_end().to_string())
@@ -33,7 +34,7 @@ pub fn unpushed_line(cwd: &str) -> Option<String> {
         return None;
     }
     let count = git(&["rev-list", "--count", "HEAD", "--not", "--remotes=origin"])?.parse::<u64>().ok()?;
-    if count == 0 {
+    if count == 0 || transcript.and_then(entries).is_some_and(|turn| read_only_turn(&turn)) {
         return None;
     }
     let root = git(&["rev-parse", "--show-toplevel"])?;
@@ -343,6 +344,15 @@ fn instruction(text: &str) -> bool {
         .any(|prefix| text.starts_with(prefix))
 }
 
+fn read_only_turn(entries: &[Value]) -> bool {
+    entries
+        .iter()
+        .rev()
+        .filter_map(|entry| prompt_text(entry).or_else(|| queued_text(entry)))
+        .find(|text| instruction(text))
+        .is_some_and(|latest| read_only(&latest))
+}
+
 /// True when the final message proposes a change and the turn that produced
 /// it changed nothing, outside the read-only limit of the latest instruction.
 pub fn recommends_without_acting(message: &str, transcript: &str) -> bool {
@@ -355,13 +365,7 @@ pub fn recommends_without_acting(message: &str, transcript: &str) -> bool {
     let Some(start) = entries.iter().rposition(|entry| prompt_text(entry).is_some()) else {
         return false;
     };
-    let latest = entries
-        .iter()
-        .filter_map(|entry| prompt_text(entry).or_else(|| queued_text(entry)))
-        .filter(|text| instruction(text))
-        .last()
-        .unwrap_or_default();
-    if read_only(&latest) {
+    if read_only_turn(&entries) {
         return false;
     }
     let failed = failed_calls(&entries);

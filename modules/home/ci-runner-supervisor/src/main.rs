@@ -164,7 +164,6 @@ struct ListedRunner {
     name: String,
     status: String,
     busy: bool,
-    #[serde(default)]
     labels: Vec<ListedLabel>,
 }
 
@@ -210,17 +209,17 @@ impl GitHub {
         desired: impl Fn(&str) -> Vec<String>,
     ) -> Option<Registration<'a>> {
         let slot = owned_name(&self.name, &runner.name)?;
-        let listed: BTreeSet<_> = runner
-            .labels
-            .iter()
-            .map(|label| label.name.as_str())
-            .collect();
-        let wanted = desired(slot);
+        // GitHub matches and deduplicates labels without regard to case.
+        let set = |names: &mut dyn Iterator<Item = &str>| -> BTreeSet<String> {
+            names.map(str::to_ascii_lowercase).collect()
+        };
+        let listed = set(&mut runner.labels.iter().map(|label| label.name.as_str()));
+        let wanted = set(&mut desired(slot).iter().map(String::as_str));
         Some(Registration {
             id: runner.id,
             slot,
             busy: runner.busy,
-            labels_match: listed == wanted.iter().map(String::as_str).collect(),
+            labels_match: listed == wanted,
         })
     }
 
@@ -520,7 +519,15 @@ impl Supervisor {
                 Action::Delete(id) => {
                     self.backend
                         .log_action(format_args!("deleting runner {id}"));
-                    self.github.delete(id)
+                    let deleted = self.github.delete(id);
+                    if deleted.is_ok() {
+                        // A listener can outlive its deleted registration
+                        // (actions/runner#4617): list again on the next pass
+                        // so the planner stops and refills its slot then,
+                        // not after LIST_INTERVAL.
+                        *last_list = None;
+                    }
+                    deleted
                 }
                 Action::Start(slot) => self.start(&slot.to_string()),
                 Action::RemoveDir(slot) => {
@@ -600,7 +607,10 @@ fn parse_slot_labels(
         let (slot, label) = value
             .split_once('=')
             .filter(|(slot, label)| {
-                desired_slot(slot, count) && positive_integer(slot) && !label.is_empty()
+                desired_slot(slot, count)
+                    && positive_integer(slot)
+                    && !label.is_empty()
+                    && label.trim() == *label
             })
             .ok_or_else(|| {
                 format!(
@@ -608,7 +618,11 @@ fn parse_slot_labels(
                 )
             })?;
         let extra = slots.entry(slot.to_owned()).or_default();
-        if base.iter().chain(extra.iter()).any(|known| known == label) {
+        if base
+            .iter()
+            .chain(extra.iter())
+            .any(|known| known.eq_ignore_ascii_case(label))
+        {
             return Err(format!(
                 "--slot-label {value}: slot {slot} already has label {label}"
             ));
@@ -760,15 +774,19 @@ mod tests {
         .unwrap();
         assert_eq!(parsed["1"], ["heavy"]);
         assert_eq!(parsed["2"], ["heavy", "extra"]);
-        for bad in ["3=heavy", "0=heavy", "01=heavy", "1=", "heavy", "1=macOS"] {
+        for bad in [
+            "3=heavy", "0=heavy", "01=heavy", "1=", "heavy", "1=macOS", "1=MACOS", "1= heavy",
+        ] {
             assert!(
                 parse_slot_labels(&[bad.to_owned()], &base, 2).is_err(),
                 "{bad}"
             );
         }
-        assert!(parse_slot_labels(&["1=a".to_owned(), "1=a".to_owned()], &base, 2).is_err());
+        assert!(parse_slot_labels(&["1=a".to_owned(), "1=A".to_owned()], &base, 2).is_err());
     }
 
+    // GitHub compares labels without regard to case, so only a different set
+    // of names, not different casing, means the registration drifted.
     #[test]
     fn listed_labels_must_equal_the_slot_labels() {
         let github = GitHub {
@@ -780,7 +798,7 @@ mod tests {
         let page: RunnerPage = serde_json::from_str(
             r#"{"total_count":2,"runners":[
               {"id":1,"name":"mac-1-jitabcdef01","os":"macOS","status":"online","busy":false,
-               "labels":[{"id":1,"name":"self-hosted","type":"read-only"},{"id":2,"name":"macOS","type":"read-only"},{"id":3,"name":"heavy","type":"custom"}]},
+               "labels":[{"id":1,"name":"self-hosted","type":"read-only"},{"id":2,"name":"macos","type":"read-only"},{"id":3,"name":"Heavy","type":"custom"}]},
               {"id":2,"name":"mac-2-jitabcdef02","os":"macOS","status":"online","busy":false,
                "labels":[{"id":1,"name":"self-hosted","type":"read-only"},{"id":2,"name":"macOS","type":"read-only"}]}
             ]}"#,

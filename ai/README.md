@@ -429,10 +429,7 @@ Deleting that directory cannot disarm the rule.
 An explicit worker choice applies only to the role named. In T3 the default
 lead and implementation model is GPT-6.3 Astra at `xhigh`. A fresh Gemini 4
 Neon reviewer runs at `high`. Denials, usage limits or model mismatches stop
-that piece. Claude's T3 delegation hook checks the role, target and review
-brief before dispatch. It never switches providers on a quota notice.
-The brief check cannot restrict the child's filesystem access. Outside
-T3, Codex defaults to `high` with `medium` available
+that piece. Outside T3, Codex defaults to `high` with `medium` available
 for simple low-risk work, fresh Codex reviews at `high`, and an Opus handoff
 on Codex exhaustion.
 

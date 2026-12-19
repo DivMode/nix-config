@@ -97,6 +97,16 @@ fn sha(text: &str) -> Result<&str> {
     }
 }
 
+// A finished run that did not succeed. Runs are reported to the owner only
+// through this program's exit status, so these fail it; runs still going
+// wait for their own completion event.
+fn failed(conclusion: &str) -> bool {
+    matches!(
+        conclusion,
+        "failure" | "cancelled" | "timed_out" | "action_required" | "startup_failure" | "stale"
+    )
+}
+
 fn run_result(workflow: &str, branch: &str, commit: &str) -> Result<String> {
     api(&format!("repos/{APP}/actions/workflows/{workflow}.yml/runs?branch={branch}&head_sha={commit}&event=push&per_page=1"),
         ".workflow_runs[0] | if . == null then \"absent\" else .conclusion // .status end")
@@ -160,6 +170,9 @@ fn verify_release(
 fn release(root: &Path, head: &str, latest: &str, apply: bool) -> Result<()> {
     let ci = run_result("ci", "main", head)?;
     let package = run_result("release", "main", head)?;
+    if failed(&ci) || failed(&package) {
+        return Err(format!("main {head}: CI {ci}, packaging {package}"));
+    }
     if ci != "success" || package != "success" {
         eprintln!("Holding {head}: CI {ci}, packaging {package}");
         return Ok(());
@@ -220,6 +233,9 @@ fn tested_tap(published: &str, tag: &str, apply: bool) -> Result<Option<String>>
                     return Ok(Some(rev));
                 }
                 "success" => (),
+                other if failed(other) => {
+                    return Err(format!("tap checks for {tag}: {other}"));
+                }
                 other => {
                     eprintln!("Tap checks for {tag}: {other}");
                     return Ok(None);
@@ -292,18 +308,19 @@ fn follow_main(nix: &Path, branch: &str, remote: &str) -> Result<String> {
                 "{branch} merged as {merged}, which GitHub main lacks"
             ));
         }
+        // Move main first, so a layout saved on the branch carries over.
+        git(
+            nix,
+            &["fetch", "--quiet", "--no-tags", "origin", "main:main"],
+        )?;
         git(nix, &["switch", "main"])?;
     }
     git(nix, &["merge", "--ff-only", remote])?;
     Ok("main".into())
 }
 
-fn delivery_checkout(nix: &Path, branch: &str, rev: &str) -> Result<()> {
-    let retry = branch == format!("chore/baredeck-{rev}");
-    if branch != "main" && !retry {
-        return Err(format!("unexpected delivery branch {branch}"));
-    }
-    let committed = outside_delivery(nix, "HEAD")?;
+// Run before follow_main moves anything, and again after it.
+fn clean_tree(nix: &Path, retry: bool) -> Result<()> {
     let status = git(
         nix,
         &[
@@ -315,13 +332,13 @@ fn delivery_checkout(nix: &Path, branch: &str, rev: &str) -> Result<()> {
     )?;
     // A save can be staged or unstaged. Preserve partial staging, deletions
     // and type changes for manual review. Only a retry can own a dirty lock.
-    let blocking: Vec<_> = committed
+    let blocking: Vec<_> = status
         .lines()
-        .chain(status.lines().filter(|line| match line.trim_start() {
+        .filter(|line| match line.trim_start() {
             "M modules/home/baredeck.toml" | "M  modules/home/baredeck.toml" => false,
             "M flake.lock" if retry => false,
             _ => true,
-        }))
+        })
         .collect();
     if !blocking.is_empty() {
         return Err(format!(
@@ -332,8 +349,21 @@ fn delivery_checkout(nix: &Path, branch: &str, rev: &str) -> Result<()> {
     Ok(())
 }
 
+fn delivery_checkout(nix: &Path, branch: &str, rev: &str) -> Result<()> {
+    let retry = branch == format!("chore/baredeck-{rev}");
+    if branch != "main" && !retry {
+        return Err(format!("unexpected delivery branch {branch}"));
+    }
+    let committed = outside_delivery(nix, "HEAD")?;
+    if !committed.is_empty() {
+        return Err(format!("nix-config changes block delivery:\n{committed}"));
+    }
+    clean_tree(nix, retry)
+}
+
 fn deliver(nix: &Path, app: &Path, mode: &str) -> Result<()> {
-    let apply = mode == "--apply";
+    // --follow-up is --apply's own second pass after an installation.
+    let apply = mode == "--apply" || mode == "--follow-up";
     check_checkout(nix, "DivMode/nix-config")?;
     check_checkout(app, APP)?;
     if api("user", ".login")? != "DivMode" {
@@ -364,10 +394,18 @@ fn deliver(nix: &Path, app: &Path, mode: &str) -> Result<()> {
         .lines()
         .find(|t| version(&t[1..]).is_ok_and(|v| v > current))
     {
+        let commit = api(&format!("repos/{APP}/commits/{newer}"), ".sha")?;
+        let result = run_result("release", newer, sha(&commit)?)?;
+        if failed(&result) {
+            return Err(format!("release workflow for {newer}: {result}"));
+        }
         eprintln!("Waiting for publication of {newer}");
         return Ok(());
     }
     let result = run_result("release", tag, &released)?;
+    if failed(&result) {
+        return Err(format!("release workflow for {tag}: {result}"));
+    }
     if result != "success" {
         eprintln!("Holding {tag}: release {result}");
         return Ok(());
@@ -399,9 +437,18 @@ fn deliver(nix: &Path, app: &Path, mode: &str) -> Result<()> {
             "the nix-config checkout is on {branch}; switch it to main to deliver {tag}"
         ));
     }
+    if mode == "--follow-up" {
+        return Err(format!("{tag} is installed but not delivered"));
+    }
     // Fail before queuing and repeat after admission. Never run edited scripts.
+    clean_tree(nix, branch == format!("chore/baredeck-{rev}"))?;
     let branch = follow_main(nix, &branch, &remote)?;
     delivery_checkout(nix, &branch, &rev)?;
+    if git(nix, &["rev-parse", "main"])? != remote {
+        return Err(format!(
+            "main is behind GitHub's main under the unmerged {branch}"
+        ));
+    }
     if apply {
         // Admission can take minutes. Queue this immutable store program,
         // then check the release and checkout again before running any script.
@@ -413,16 +460,15 @@ fn deliver(nix: &Path, app: &Path, mode: &str) -> Result<()> {
             .arg(app)
             .status()
             .map_err(|e| e.to_string())?;
-        return status
-            .success()
-            .then_some(())
-            .ok_or_else(|| format!("installation failed ({status})"));
+        if !status.success() {
+            return Err(format!("installation failed ({status})"));
+        }
+        // No GitHub event follows an installation: tag a commit that merged
+        // to BareDeck's main meanwhile now, not at some later event.
+        return deliver(nix, app, "--follow-up");
     }
     if git(nix, &["branch", "--show-current"])? != branch {
         return Err("checkout changed before installation".into());
-    }
-    if git(nix, &["rev-parse", "main"])? != remote {
-        return Err(format!("{branch} is not based on GitHub's main"));
     }
     let status = Command::new(nix.join("scripts/update.sh"))
         .current_dir(nix)

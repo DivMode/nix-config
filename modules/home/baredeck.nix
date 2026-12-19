@@ -93,14 +93,8 @@ in
   home.packages = lib.optional (local.projects ? baredeck) (
     pkgs.runCommand "baredeck-deliver" { nativeBuildInputs = [ pkgs.makeBinaryWrapper ]; } ''
       makeWrapper ${lib.getExe delivery} $out/bin/baredeck-deliver \
-        --append-flags ${
-          lib.escapeShellArg (
-            lib.escapeShellArgs [
-              local.projects.nixconfig
-              local.projects.baredeck
-            ]
-          )
-        } \
+        --append-flag ${lib.escapeShellArg local.projects.nixconfig} \
+        --append-flag ${lib.escapeShellArg local.projects.baredeck} \
         --set PATH ${lib.escapeShellArg "/etc/profiles/per-user/${local.user}/bin:/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin:/usr/bin:/bin:/usr/sbin:/sbin"} \
         --set CONNECT_SIGNER ${lib.escapeShellArg config.programs.git.settings.gpg.ssh.program} \
         --set CONNECT_TRANSPORT ${lib.escapeShellArg config.programs.git.settings.core.sshCommand} \

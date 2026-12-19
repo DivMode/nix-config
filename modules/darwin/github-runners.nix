@@ -13,6 +13,11 @@ let
   # local.nix (githubRunners).
   cfg = local.githubRunners or null;
 
+  releaseWakeShadow = cfg != null && (cfg.releaseWakeShadow or false);
+  releaseWakeDir = "/private/var/db/release-wake";
+  releaseWakeMarker = "${releaseWakeDir}/signal";
+  releaseWakeIdentity = "0:${toString config.users.groups.${user}.gid}:660:1";
+
   # Keep all eight daemon definitions when reducing the declared slot count
   # on this Mac. Eight was the high-water mark (2026-11-20).
   capacity = lib.max cfg.count 8;
@@ -117,6 +122,13 @@ let
       '';
 in
 lib.mkIf (cfg != null) {
+  assertions = [
+    {
+      assertion = !releaseWakeShadow || cfg.repository == "example-owner/release-repository";
+      message = "githubRunners.releaseWakeShadow is only for example-owner/release-repository.";
+    }
+  ];
+
   # Keep the same nix-darwin-managed account after removing services.github-runners.
   # The owner reads the mode 0750 state and logs and publishes JIT config
   # through the group-writable slot directories.
@@ -232,6 +244,32 @@ lib.mkIf (cfg != null) {
           StandardErrorPath = log;
         };
       };
+
+      launchd.agents.release-wake-shadow = lib.mkIf releaseWakeShadow {
+        enable = true;
+        config = {
+          ProgramArguments = [
+            "/bin/sh"
+            "-c"
+            ''
+              [ ! -L "$1" ] && [ -f "$1" ] || exit 1
+              metadata=$(/usr/bin/stat -f '%u:%g:%Lp:%l:%m' "$1") || exit 1
+              case "$metadata" in
+                "$2":*) printf '%s release-wake-shadow: observed marker_unix=%s\n' \
+                  "$(/bin/date -u +%FT%TZ)" "''${metadata##*:}" ;;
+                *) exit 1 ;;
+              esac
+            ''
+            "release-wake-shadow"
+            releaseWakeMarker
+            releaseWakeIdentity
+          ];
+          WatchPaths = [ releaseWakeMarker ];
+          ThrottleInterval = 20;
+          StandardOutPath = "${config.home.homeDirectory}/Library/Logs/release-wake-shadow.log";
+          StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/release-wake-shadow.log";
+        };
+      };
     };
 
   environment.systemPackages = [
@@ -256,5 +294,20 @@ lib.mkIf (cfg != null) {
         ${install} -d -m 0770 -o ${escapeShellArg local.user} -g ${user} ${escapeShellArg slot.dir}
       '') (lib.attrValues slots)}
       ${getExe' pkgs.coreutils "rm"} -f ${root}/registration-token
+      ${lib.optionalString releaseWakeShadow ''
+        wakeFail() { printf 'Release wake marker: %s\n' "$1" >&2; exit 1; }
+        [ ! -L ${releaseWakeDir} ] || wakeFail 'refusing a linked directory'
+        if [ ! -e ${releaseWakeDir} ]; then
+          ${install} -d -m 0755 -o root -g wheel ${releaseWakeDir}
+        fi
+        [ -d ${releaseWakeDir} ] &&
+          [ "$(/usr/bin/stat -f '%u:%Lp' ${releaseWakeDir})" = "0:755" ] || wakeFail 'directory is not root:0755'
+        [ ! -L ${releaseWakeMarker} ] || wakeFail 'refusing a linked marker'
+        if [ ! -e ${releaseWakeMarker} ]; then
+          ${install} -m 0660 -o root -g ${user} /dev/null ${releaseWakeMarker}
+        fi
+        [ -f ${releaseWakeMarker} ] &&
+          [ "$(/usr/bin/stat -f '%u:%g:%Lp:%l' ${releaseWakeMarker})" = "${releaseWakeIdentity}" ] || wakeFail 'marker ownership, mode or link count is unexpected'
+      ''}
     '';
 }

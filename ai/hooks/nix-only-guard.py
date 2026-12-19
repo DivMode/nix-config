@@ -345,13 +345,25 @@ RERUN_DENIAL = ("Blocked: rerunning a GitHub Actions run or job by hand. Never r
                 "runner or network died before the tests ran.")
 
 
-def reruns_actions(prog, args):
-    """True for `gh run rerun` and `gh api` calls to the Actions rerun endpoints."""
-    if prog != "gh":
-        return False
-    if "run" in args and "rerun" in args[args.index("run") + 1:]:
-        return True
-    return "api" in args and any(RERUN_ENDPOINT_RE.search(a) for a in args)
+# gh's options that take a value, global and `gh api`'s, so that a value such
+# as `--jq` or `-f body=…` is never read as the subcommand or the endpoint.
+GH_VALUE_FLAGS = {"-R", "--repo", "--hostname", "-F", "--field", "-f", "--raw-field", "-H",
+                  "--header", "-X", "--method", "-q", "--jq", "-t", "--template", "-p",
+                  "--preview", "--cache", "--input"}
+
+
+def rerun_verdict(commands):
+    """RERUN_DENIAL for `gh run rerun` or `gh api <rerun endpoint>` anywhere in
+    the command: after `do` or `then`, behind `xargs`, inside `bash -c`."""
+    for record in commands:
+        prog, *args = record["argv"]
+        if os.path.basename(prog) != "gh":
+            continue
+        words = positionals(args, GH_VALUE_FLAGS)
+        if words[:2] == ["run", "rerun"] or (words[:1] == ["api"] and len(words) > 1
+                                             and RERUN_ENDPOINT_RE.search(words[1])):
+            return RERUN_DENIAL
+    return None
 
 
 # An unquoted heredoc body is expanded by the shell before it is written:
@@ -1800,9 +1812,6 @@ def check(segment, typed=True, heavy=True, others=True):
     if raw_github_write(prog, args, raw):
         return RAW_GITHUB_WRITE
 
-    if reruns_actions(prog, args):
-        return RERUN_DENIAL
-
     def blocked(what):
         return (f"Blocked: `{raw.strip()}`\n\n{what} changes the machine outside Nix. "
                 f"Declare it in the nix-config repo and apply with `darwin-rebuild switch`.")
@@ -2244,7 +2253,7 @@ def read_command(command, cwd, depth, seen, typed, prompts):
         runs_script_string(command, scripts, commands)
     else:
         walk_script(command, scripts, commands)
-    reason = signal_verdict(commands) or interpreter_verdict(command, commands, cwd, seen)
+    reason = signal_verdict(commands) or rerun_verdict(commands) or interpreter_verdict(command, commands, cwd, seen)
     if reason:
         return reason
     for path, kind in scripts:

@@ -16,9 +16,10 @@
 //! * uncommitted files it wrote with an edit tool, or that changed while one
 //!   of its own shell commands or sub-agents ran: shell edits (`sed -i`,
 //!   heredocs, formatters, `rm`, `mv`) leave no edit-tool record, so a change
-//!   time inside that command's window (from the transcript's timestamps, a
-//!   background one's lasting until its completion notification) is the
-//!   evidence;
+//!   time inside that command's window (from the transcript's timestamps,
+//!   ending at the latest of its result, its completion notification and the
+//!   TaskStop that stopped it) is the evidence; a sub-agent in its own
+//!   worktree adds no window;
 //! * commits no origin branch contains, and whose content has not landed on
 //!   origin's default branch, in a repository it wrote to, committed in
 //!   (`cd`, `git -C` and `env -C` followed, failed compound commands included),
@@ -235,7 +236,10 @@ fn notifications(text: &str) -> Vec<Notification> {
         .filter_map(|entry| {
             let body = match entry.get("type").and_then(Value::as_str)? {
                 "queue-operation" => entry.get("content"),
-                "attachment" => entry.get("attachment").and_then(|a| a.get("prompt")),
+                "attachment" => entry
+                    .get("attachment")
+                    .filter(|a| a.get("type").and_then(Value::as_str) == Some("queued_command"))
+                    .and_then(|a| a.get("prompt")),
                 "user" => entry.get("message").and_then(|m| m.get("content")),
                 _ => None,
             }?
@@ -249,25 +253,61 @@ fn notifications(text: &str) -> Vec<Notification> {
         .collect()
 }
 
+/// Record that a call was still running at `at`.
+fn end_at(ended: &mut HashMap<String, SystemTime>, call: &str, at: SystemTime) {
+    let end = ended.entry(call.to_string()).or_insert(at);
+    *end = (*end).max(at);
+}
+
 fn claude_session(transcript: &str, cwd: &Path) -> Option<Session> {
     let text = fs::read_to_string(transcript).ok()?;
     let entries = policy::entries_in(&text);
     let failed = policy::failed_calls(&entries);
     let mut session = Session { read_only: policy::read_only_turn(&entries), ..Session::default() };
-    // When each background call finished: its first notification.
-    let mut finished: HashMap<String, SystemTime> = HashMap::new();
+    let main: Vec<&Value> = entries.iter().filter(|entry| !policy::flag(entry, "isSidechain")).collect();
+    // When each call ended: the latest of its result, its completion
+    // notification (a background call, or a foreground one Claude Code moved
+    // to the background) and the result of the TaskStop that stopped it. A
+    // call with none of these has no window: while a background task still
+    // runs, the stop waits for it before this rule is asked.
+    let mut ended: HashMap<String, SystemTime> = HashMap::new();
+    let mut first_notice: HashMap<String, SystemTime> = HashMap::new();
     for notification in notifications(&text) {
         session.worktrees.extend(notification.worktree);
         if let (Some(call), Some(at)) = (notification.call, notification.at) {
-            let end = finished.entry(call).or_insert(at);
-            *end = (*end).min(at);
+            let first = first_notice.entry(call).or_insert(at);
+            *first = (*first).min(at);
         }
     }
-    // When each shell command or foreground sub-agent started, by call id. A
-    // background one's result comes back at once; its window runs until its
-    // notification, or until now while it has none.
-    let mut started: HashMap<&str, SystemTime> = HashMap::new();
-    for entry in entries.iter().filter(|entry| !policy::flag(entry, "isSidechain")) {
+    first_notice.iter().for_each(|(call, &at)| end_at(&mut ended, call, at));
+    let mut task_call: HashMap<&str, &str> = HashMap::new();
+    let mut stops: HashMap<&str, &str> = HashMap::new();
+    for entry in &main {
+        let at = text_of(entry.get("timestamp")).and_then(parse_utc);
+        for block in entry.get("message").and_then(|m| m.get("content")).and_then(Value::as_array).into_iter().flatten() {
+            if let (Some(call), Some(at)) = (block.get("tool_use_id").and_then(Value::as_str), at) {
+                end_at(&mut ended, call, at);
+                if let Some(task) = text_of(entry.get("toolUseResult").and_then(|r| r.get("backgroundTaskId"))) {
+                    task_call.insert(task, call);
+                }
+            }
+            if block.get("name").and_then(Value::as_str) == Some("TaskStop") {
+                let input = block.get("input");
+                if let (Some(stop), Some(task)) = (
+                    block.get("id").and_then(Value::as_str),
+                    text_of(input.and_then(|i| i.get("task_id")).or_else(|| input.and_then(|i| i.get("shell_id")))),
+                ) {
+                    stops.insert(stop, task);
+                }
+            }
+        }
+    }
+    for (stop, task) in stops {
+        if let (Some(&at), Some(call)) = (ended.get(stop), task_call.get(task)) {
+            end_at(&mut ended, call, at);
+        }
+    }
+    for entry in main {
         if let Some(path) = text_of(entry.get("toolUseResult").and_then(|r| r.get("worktreePath"))) {
             session.worktrees.push(PathBuf::from(path));
         }
@@ -276,11 +316,6 @@ fn claude_session(transcript: &str, cwd: &Path) -> Option<Session> {
             continue;
         };
         if entry.get("type").and_then(Value::as_str) == Some("user") {
-            for id in blocks.iter().filter_map(|b| b.get("tool_use_id").and_then(Value::as_str)) {
-                if let (Some(start), Some(end)) = (started.remove(id), at) {
-                    session.windows.push((start, end));
-                }
-            }
             continue;
         }
         let directory = text_of(entry.get("cwd")).map_or(cwd, Path::new);
@@ -289,12 +324,13 @@ fn claude_session(transcript: &str, cwd: &Path) -> Option<Session> {
             let input = block.get("input");
             let field = |key: &str| text_of(input.and_then(|i| i.get(key)));
             let name = block.get("name").and_then(Value::as_str).unwrap_or("");
-            if let (true, Some(at)) = (matches!(name, "Bash" | "Agent" | "Task"), at) {
-                if input.and_then(|i| i.get("run_in_background")).and_then(Value::as_bool) == Some(true) {
-                    session.windows.push((at, finished.get(id).copied().unwrap_or_else(SystemTime::now)));
-                } else {
-                    started.insert(id, at);
-                }
+            // A sub-agent in its own worktree changes only that worktree,
+            // which is checked whole; its time says nothing about this one.
+            let isolated = field("isolation") == Some("worktree");
+            if let (true, false, Some(start), Some(&end)) =
+                (matches!(name, "Bash" | "Agent" | "Task"), isolated, at, ended.get(id))
+            {
+                session.windows.push((start, end));
             }
             match name {
                 "Edit" | "Write" | "MultiEdit" if !failed.contains(id) => {

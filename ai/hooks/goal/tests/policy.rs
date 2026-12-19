@@ -326,20 +326,43 @@ fn shell_edits_commits_and_worktrees_count_as_the_sessions_own() {
     git(&["commit", "-qm", "removed"]);
     git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
 
-    // A background command's result returns at once; it runs until its
-    // completion notification, or until now while there is none.
-    let mut background = tool_id("Bash", "toolu_bg", json!({"command": "nix fmt", "run_in_background": true}));
-    background["timestamp"] = json!(iso(hour_ago));
-    let launched = json!({"type": "user", "timestamp": iso(hour_ago), "message": {"role": "user",
-                          "content": [{"type": "tool_result", "tool_use_id": "toolu_bg", "content": "started"}]}});
-    fs::write(repo.join("README"), "formatted\n").unwrap();
-    transcript(&state, &[owner("Fix it."), background.clone(), launched.clone()]);
-    let output = stop_in(&state, &repo, "claude", false, "Done.");
-    assert!(blocked_with(&output, "widget (main): 1 uncommitted file."), "still running: {output}");
-    let done = json!({"type": "queue-operation", "operation": "enqueue", "timestamp": iso(hour_ago + Duration::from_secs(5)),
+    // A command Claude Code moved to the background returns its result at
+    // once and runs until its completion notification.
+    let mut moved = tool_id("Bash", "toolu_bg", json!({"command": "nix fmt"}));
+    moved["timestamp"] = json!(iso(hour_ago));
+    let launched = json!({"type": "user", "timestamp": iso(hour_ago), "toolUseResult": {"backgroundTaskId": "b1"},
+                          "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_bg", "content": "started"}]}});
+    let done = json!({"type": "queue-operation", "operation": "enqueue", "timestamp": iso(SystemTime::now() + Duration::from_secs(1)),
                       "content": "<task-notification>\n<task-id>b1</task-id>\n<tool-use-id>toolu_bg</tool-use-id>\n<status>completed</status>\n</task-notification>"});
-    transcript(&state, &[owner("Fix it."), background, launched, done]);
-    assert_eq!(stop_in(&state, &repo, "claude", false, "Done."), "", "finished an hour ago");
+    fs::write(repo.join("README"), "formatted\n").unwrap();
+    transcript(&state, &[owner("Fix it."), moved, launched.clone(), done]);
+    let output = stop_in(&state, &repo, "claude", false, "Done.");
+    assert!(blocked_with(&output, "widget (main): 1 uncommitted file."), "until its notification: {output}");
+
+    // One stopped with TaskStop sends no notification: it ends at the stop,
+    // not at whatever time the session next stops.
+    let mut background = tool_id("Bash", "toolu_bg", json!({"command": "pnpm dev", "run_in_background": true}));
+    background["timestamp"] = json!(iso(hour_ago));
+    let stop_at = |at: SystemTime| {
+        let mut stop = tool_id("TaskStop", "toolu_stop", json!({"task_id": "b1"}));
+        stop["timestamp"] = json!(iso(at));
+        let stopped = json!({"type": "user", "timestamp": iso(at), "message": {"role": "user",
+                             "content": [{"type": "tool_result", "tool_use_id": "toolu_stop", "content": "stopped"}]}});
+        vec![owner("Fix it."), background.clone(), launched.clone(), stop, stopped]
+    };
+    transcript(&state, &stop_at(SystemTime::now() + Duration::from_secs(1)));
+    let output = stop_in(&state, &repo, "claude", false, "Done.");
+    assert!(blocked_with(&output, "widget (main): 1 uncommitted file."), "stopped just now: {output}");
+    transcript(&state, &stop_at(hour_ago + Duration::from_secs(5)));
+    assert_eq!(stop_in(&state, &repo, "claude", false, "Done."), "", "stopped an hour ago");
+
+    // A sub-agent in its own worktree says nothing about this checkout.
+    let isolated = timed_shell("toolu_6", "", hour_ago, SystemTime::now() + Duration::from_secs(1), false);
+    let mut agent = isolated[0].clone();
+    agent["message"]["content"][0]["name"] = json!("Agent");
+    agent["message"]["content"][0]["input"] = json!({"isolation": "worktree", "prompt": "Fix it."});
+    transcript(&state, &[owner("Fix it."), agent, isolated[1].clone()]);
+    assert_eq!(stop_in(&state, &repo, "claude", false, "Done."), "", "an isolated sub-agent");
 }
 
 fn codex_item(item: Value) -> Value {

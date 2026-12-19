@@ -61,8 +61,11 @@ When T3 Code's orchestrator tools are in the session, this is the mechanism. Cal
    intended base (commit or push what the child needs; for work that starts from `origin/main`,
    `git fetch` and check out `origin/main` detached in your own checkout when it is clean). Note
    that commit: Accept compares against it. Never tell the child to reset its own branch.
-2. **Dispatch.** For a review use a fresh `role: "review"` child, a read-only brief and
-   the original requirement and actual final diff. Use shared isolation for uncommitted work.
+2. **Dispatch.** For independent review follow the coordinator checks in `review.md`
+   above before starting a fresh `role: "review"` child. Use global rule 1's Neon
+   `thought_level: "high"` unless the owner explicitly overrides that review.
+   Never share the writer's checkout or dispatch without verified read-only enforcement.
+
    For a writing child use the following settings.
 
    ```
@@ -77,9 +80,9 @@ When T3 Code's orchestrator tools are in the session, this is the mechanism. Cal
    )
    ```
 
-   `runtimeMode` is omitted on purpose, as the tool asks: the child inherits this thread's mode,
+   A writing child with `runtimeMode` omitted inherits this thread's mode,
    which in a bypass-mode thread is full access. Nothing in the mode restricts it.
-3. **Thought level**, chosen per piece, lowest that fits. T3 runs it as the CLI model of that name
+3. **Implementation thought level.** Choose the lowest that fits. T3 runs the corresponding CLI model
    (`thought_level: "high"` runs `gemini-4-neon-high`), so the two routes share one scale: `medium`
    for fully specified mechanical edits, `high` (the default) for a bounded implementation, `xhigh` for subtle logic,
    concurrency or tricky types. Never `low` for implementation. Say the level and its reason in

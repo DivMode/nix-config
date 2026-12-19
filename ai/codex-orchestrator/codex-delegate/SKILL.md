@@ -20,13 +20,18 @@ Call `orchestrator_capabilities` before the first `delegate_task` in the thread.
 provider, model and selected options. Use global rule 1's worker target (GPT-6.3 Astra
 `xhigh`, standard speed) unless the owner overrides it. Report any guard denial, usage
 limit or mismatch and stop that piece. Never fall back or bypass a guard.
-Use [assignment.md](assignment.md) for the brief, including the repository rules,
+Use [assignment.md](assignment.md) for writing assignments, including the repository rules,
 scope, checks and prohibition on commits or deploys.
 T3 creates a writing child's worktree with `isolation: "worktree"` from the parent commit.
-Uncommitted edits stay out. Use the Gemini 4 Neon review target in global rule 1 unless
-the owner names another reviewer. For each independent review start a new `delegate_task` with
-`role: "review"`, a read-only brief and the original requirement and actual final diff, including
-untracked files. Use shared isolation to inspect the original working tree when needed.
+Uncommitted edits stay out.
+
+For independent review follow the coordinator checks and brief in
+`~/.config/nix-config/ai/t3-references/review.md`. Never share the writer's checkout
+or dispatch without verified read-only enforcement. Use a fresh `delegate_task` with
+`role: "review"` and global rule 1's Gemini 4 Neon high target unless the owner
+explicitly overrides that review. Use a fresh GPT-6.3 Astra high standard reviewer
+only when the owner already authorized that choice for this case.
+
 Follow T3's returned `next` and verify the worktree, scope, HEAD, diff and checks yourself.
 The CLI guard and journal below apply only to the CLI route. Do not launch a CLI worker in T3.
 

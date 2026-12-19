@@ -2,9 +2,12 @@
 // origin and real child processes. Every signal these tests cause goes to a
 // process the test's own server instance started.
 
-use release_socket::{read_frame, serve, write_frame, ServeConfig, EXIT, EX_TEMPFAIL, EX_USAGE, OUTPUT};
-use std::fs::{self, OpenOptions};
+use release_socket::{
+    read_frame, serve, write_frame, ServeConfig, EXIT, EX_TEMPFAIL, EX_USAGE, OUTPUT,
+};
+use std::fs;
 use std::io::{Read, Write};
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -20,7 +23,11 @@ impl Temp {
     fn new() -> Self {
         // Short, because a Unix socket path must fit in 104 bytes on macOS.
         let base = std::env::temp_dir();
-        let base = if base.as_os_str().len() > 60 { PathBuf::from("/tmp") } else { base };
+        let base = if base.as_os_str().len() > 60 {
+            PathBuf::from("/tmp")
+        } else {
+            base
+        };
         let path = base.join(format!(
             "rs-{}-{}",
             std::process::id(),
@@ -41,8 +48,18 @@ fn git(directory: &Path, args: &[&str]) -> String {
     let output = Command::new("git")
         .arg("-C")
         .arg(directory)
-        .args(["-c", "user.name=test", "-c", "user.email=test@example.invalid"])
-        .args(["-c", "init.defaultBranch=main", "-c", "commit.gpgsign=false"])
+        .args([
+            "-c",
+            "user.name=test",
+            "-c",
+            "user.email=test@example.invalid",
+        ])
+        .args([
+            "-c",
+            "init.defaultBranch=main",
+            "-c",
+            "commit.gpgsign=false",
+        ])
         .args(args)
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
@@ -80,7 +97,12 @@ fn fixture(entry: &str) -> Fixture {
     git(&origin, &["commit", "--quiet", "-m", "entry"]);
     git(
         &temp.0,
-        &["clone", "--quiet", &origin.to_string_lossy(), &repository.to_string_lossy()],
+        &[
+            "clone",
+            "--quiet",
+            &origin.to_string_lossy(),
+            &repository.to_string_lossy(),
+        ],
     );
     let config = ServeConfig {
         worktree: temp.0.join("worktree"),
@@ -97,7 +119,8 @@ fn fixture(entry: &str) -> Fixture {
     }
 }
 
-const RECORDING_ENTRY: &str = "echo \"at $(git rev-parse HEAD) for $1\"\necho to-stderr >&2\n: > MARKER\nexit 3\n";
+const RECORDING_ENTRY: &str =
+    "echo \"at $(git rev-parse HEAD) for $1\"\necho to-stderr >&2\n: > MARKER\nexit 3\n";
 
 /// Starts the server on one end of a socket pair and returns the other end
 /// with the thread that yields the server's exit status.
@@ -136,7 +159,10 @@ fn main_sha_runs_in_the_worktree_and_reports_the_exit_status() {
     let (output, code) = collect(&mut client);
     assert_eq!(code, 3);
     assert_eq!(server.join().unwrap(), 3);
-    assert!(output.contains(&format!("at {sha} for {sha}\n")), "{output}");
+    assert!(
+        output.contains(&format!("at {sha} for {sha}\n")),
+        "{output}"
+    );
     assert!(output.contains("to-stderr\n"), "{output}");
     assert!(fixture.marker.exists());
     let logged = fs::read_to_string(log).unwrap();
@@ -157,7 +183,10 @@ fn a_commit_that_is_not_on_the_branch_is_refused_before_running_anything() {
     let (output, code) = collect(&mut client);
     assert_eq!(code, 1);
     assert_eq!(server.join().unwrap(), 1);
-    assert!(output.contains("is not on origin/main; refused"), "{output}");
+    assert!(
+        output.contains("is not on origin/main; refused"),
+        "{output}"
+    );
     assert!(!fixture.marker.exists());
     assert!(!fixture.temp.0.join("worktree").exists());
 }
@@ -183,30 +212,127 @@ fn a_request_that_is_not_a_sha_is_refused() {
 }
 
 #[test]
-fn a_second_release_is_refused_while_one_holds_the_lock() {
+fn a_second_release_is_refused_while_the_first_runs_and_the_lock_frees_after() {
+    let fixture = fixture(": > MARKER\nwhile [ ! -e MARKER.go ]; do sleep 0.05; done\nexit 3\n");
+    let go = PathBuf::from(format!("{}.go", fixture.marker.display()));
+    let sha = head(&fixture.config.repository);
+    let (mut first, first_server) = connect(fixture.config.clone());
+    first.write_all(format!("{sha}\n").as_bytes()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !fixture.marker.exists() {
+        assert!(Instant::now() < deadline, "the first release never started");
+        thread::sleep(Duration::from_millis(20));
+    }
+
+    let (mut second, second_server) = connect(fixture.config.clone());
+    // A second release that got the lock would wait for `go` too: fail, not hang.
+    second
+        .set_read_timeout(Some(Duration::from_secs(20)))
+        .unwrap();
+    second.write_all(format!("{sha}\n").as_bytes()).unwrap();
+    let (output, code) = collect(&mut second);
+    assert_eq!(code, EX_TEMPFAIL);
+    assert_eq!(second_server.join().unwrap(), EX_TEMPFAIL);
+    assert!(output.contains("refused, not queued"), "{output}");
+
+    fs::write(&go, "").unwrap();
+    assert_eq!(collect(&mut first).1, 3);
+    assert_eq!(first_server.join().unwrap(), 3);
+
+    let (mut third, third_server) = connect(fixture.config);
+    third.write_all(format!("{sha}\n").as_bytes()).unwrap();
+    assert_eq!(collect(&mut third).1, 3);
+    assert_eq!(third_server.join().unwrap(), 3);
+}
+
+#[test]
+fn a_commit_pushed_after_the_last_release_is_fetched_and_checked_out() {
+    let fixture = fixture(RECORDING_ENTRY);
+    let first = head(&fixture.config.repository);
+    let (mut client, server) = connect(fixture.config.clone());
+    client.write_all(format!("{first}\n").as_bytes()).unwrap();
+    assert_eq!(collect(&mut client).1, 3);
+    server.join().unwrap();
+
+    let origin = fixture.temp.0.join("origin");
+    fs::write(origin.join("next"), "").unwrap();
+    git(&origin, &["add", "next"]);
+    git(&origin, &["commit", "--quiet", "-m", "next"]);
+    let next = git(&origin, &["rev-parse", "HEAD"]);
+    assert_ne!(next, first);
+    let (mut client, server) = connect(fixture.config.clone());
+    client.write_all(format!("{next}\n").as_bytes()).unwrap();
+    let (output, code) = collect(&mut client);
+    assert_eq!(code, 3, "{output}");
+    server.join().unwrap();
+    assert!(
+        output.contains(&format!("at {next} for {next}\n")),
+        "{output}"
+    );
+}
+
+#[test]
+fn a_worktree_with_local_changes_is_refused() {
     let fixture = fixture(RECORDING_ENTRY);
     let sha = head(&fixture.config.repository);
-    let held = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(&fixture.config.lock)
-        .unwrap();
-    held.lock().unwrap();
-    let (mut client, server) = connect(fixture.config);
+    let (mut client, server) = connect(fixture.config.clone());
+    client.write_all(format!("{sha}\n").as_bytes()).unwrap();
+    assert_eq!(collect(&mut client).1, 3);
+    server.join().unwrap();
+    fs::remove_file(&fixture.marker).unwrap();
+
+    fs::write(fixture.config.worktree.join("stray"), "").unwrap();
+    let (mut client, server) = connect(fixture.config.clone());
     client.write_all(format!("{sha}\n").as_bytes()).unwrap();
     let (output, code) = collect(&mut client);
-    assert_eq!(code, EX_TEMPFAIL);
-    assert_eq!(server.join().unwrap(), EX_TEMPFAIL);
-    assert!(output.contains("refused, not queued"), "{output}");
+    assert_eq!(code, 1);
+    server.join().unwrap();
+    assert!(output.contains("has local changes"), "{output}");
     assert!(!fixture.marker.exists());
 }
 
 #[test]
+fn a_client_gone_before_the_release_starts_never_starts_it() {
+    let fixture = fixture(RECORDING_ENTRY);
+    let sha = head(&fixture.config.repository);
+    let log = fixture.config.log.clone();
+    // Holds the worktree checkout, the last step before the release, until
+    // the client has gone: a job cancelled while the service prepares.
+    let preparing = fixture.temp.0.join("preparing");
+    let go = fixture.temp.0.join("go");
+    let hook = fixture.config.repository.join(".git/hooks/post-checkout");
+    fs::write(
+        &hook,
+        format!(
+            "#!/bin/sh\n: > '{}'\nwhile [ ! -e '{}' ]; do sleep 0.05; done\n",
+            preparing.display(),
+            go.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    let (mut client, server) = connect(fixture.config);
+    client.write_all(format!("{sha}\n").as_bytes()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !preparing.exists() {
+        assert!(
+            Instant::now() < deadline,
+            "the service never reached the checkout"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    drop(client);
+    fs::write(&go, "").unwrap();
+    assert_eq!(server.join().unwrap(), 1);
+    assert!(!fixture.marker.exists());
+    let logged = fs::read_to_string(log).unwrap();
+    assert!(logged.contains("not starting it"), "{logged}");
+}
+
+#[test]
 fn a_client_that_goes_away_stops_the_release_with_sigterm() {
-    let fixture = fixture(
-        "trap ': > MARKER.term; exit 143' TERM\n: > MARKER\nwhile :; do sleep 0.1; done\n",
-    );
+    let fixture =
+        fixture("trap ': > MARKER.term; exit 143' TERM\n: > MARKER\nwhile :; do sleep 0.1; done\n");
     let terminated = PathBuf::from(format!("{}.term", fixture.marker.display()));
     let sha = head(&fixture.config.repository);
     let (mut client, server) = connect(fixture.config);

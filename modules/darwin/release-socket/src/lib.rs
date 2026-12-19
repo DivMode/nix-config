@@ -17,6 +17,7 @@
 use std::ffi::OsString;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{self, Read, Write};
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::ExitStatusExt;
@@ -47,7 +48,10 @@ const CHUNK: usize = 64 * 1024;
 const DRAIN_AFTER_EXIT: Duration = Duration::from_secs(10);
 
 pub fn valid_sha(sha: &[u8]) -> bool {
-    sha.len() == 40 && sha.iter().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+    sha.len() == 40
+        && sha
+            .iter()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 pub fn write_frame(writer: &mut impl Write, kind: u8, payload: &[u8]) -> io::Result<()> {
@@ -76,7 +80,10 @@ pub fn read_frame(reader: &mut impl Read) -> io::Result<Option<(u8, Vec<u8>)>> {
     }
     let length = u32::from_be_bytes([header[1], header[2], header[3], header[4]]) as usize;
     if length > FRAME_LIMIT {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "frame too large"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "frame too large",
+        ));
     }
     let mut payload = vec![0u8; length];
     reader.read_exact(&mut payload)?;
@@ -107,7 +114,11 @@ pub fn request(socket: &Path, sha: &str, output: &mut impl Write) -> i32 {
     loop {
         match read_frame(&mut connection) {
             Ok(Some((OUTPUT, payload))) => {
-                if output.write_all(&payload).and_then(|()| output.flush()).is_err() {
+                if output
+                    .write_all(&payload)
+                    .and_then(|()| output.flush())
+                    .is_err()
+                {
                     return 1;
                 }
             }
@@ -123,7 +134,9 @@ pub fn request(socket: &Path, sha: &str, output: &mut impl Write) -> i32 {
                 return 1;
             }
             Ok(None) => {
-                eprintln!("release-socket: the service closed the connection without an exit status");
+                eprintln!(
+                    "release-socket: the service closed the connection without an exit status"
+                );
                 return 1;
             }
             Err(error) => {
@@ -134,6 +147,7 @@ pub fn request(socket: &Path, sha: &str, output: &mut impl Write) -> i32 {
     }
 }
 
+#[derive(Clone)]
 pub struct ServeConfig {
     pub repository: PathBuf,
     pub worktree: PathBuf,
@@ -234,10 +248,32 @@ pub fn serve(config: &ServeConfig, connection: UnixStream) -> i32 {
         session.say(&message);
         return session.finish(1);
     }
-    session.say(&format!("{} is at {sha}; running the release", config.worktree.display()));
+    if session.client.is_none() || client_gone(&connection) {
+        session.log_line("client went away before the release started; not starting it");
+        return session.finish(1);
+    }
+    session.say(&format!(
+        "{} is at {sha}; running the release",
+        config.worktree.display()
+    ));
     let code = run(config, &sha, connection, &mut session);
     drop(lock);
     session.finish(code)
+}
+
+/// True once the client has closed its end or the connection failed. Never
+/// blocks and consumes nothing.
+fn client_gone(connection: &UnixStream) -> bool {
+    let mut byte = 0u8;
+    let read = unsafe {
+        libc::recv(
+            connection.as_raw_fd(),
+            (&mut byte as *mut u8).cast(),
+            1,
+            libc::MSG_PEEK | libc::MSG_DONTWAIT,
+        )
+    };
+    read == 0 || (read < 0 && io::Error::last_os_error().kind() != io::ErrorKind::WouldBlock)
 }
 
 fn read_request(connection: &UnixStream) -> Result<String, String> {
@@ -295,7 +331,10 @@ fn prepare(config: &ServeConfig, sha: &str) -> Result<(), String> {
     if Path::new(&root) != repository {
         return Err(format!("{} is not a Git root", repository.display()));
     }
-    let common = git(repository, &["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
+    let common = git(
+        repository,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    )?;
     // An explicit destination, so a narrowed remote.origin.fetch cannot leave
     // the ref stale.
     let target = format!("refs/remotes/origin/{}", config.branch);
@@ -308,8 +347,11 @@ fn prepare(config: &ServeConfig, sha: &str) -> Result<(), String> {
             &format!("+refs/heads/{}:{target}", config.branch),
         ],
     )?;
-    git(repository, &["cat-file", "-e", &format!("{sha}^{{commit}}")])
-        .map_err(|_| format!("{sha} is not a commit in {}", repository.display()))?;
+    git(
+        repository,
+        &["cat-file", "-e", &format!("{sha}^{{commit}}")],
+    )
+    .map_err(|_| format!("{sha} is not a commit in {}", repository.display()))?;
     let ancestry = Command::new("git")
         .arg("-C")
         .arg(repository)
@@ -322,7 +364,12 @@ fn prepare(config: &ServeConfig, sha: &str) -> Result<(), String> {
     match ancestry.code() {
         Some(0) => {}
         Some(1) => return Err(format!("{sha} is not on origin/{}; refused", config.branch)),
-        _ => return Err(format!("cannot check whether {sha} is on origin/{}", config.branch)),
+        _ => {
+            return Err(format!(
+                "cannot check whether {sha} is on origin/{}",
+                config.branch
+            ))
+        }
     }
 
     if !worktree.exists() {
@@ -344,8 +391,10 @@ fn prepare(config: &ServeConfig, sha: &str) -> Result<(), String> {
     if Path::new(&root) != worktree {
         return Err(format!("{} is not a Git root", worktree.display()));
     }
-    let worktree_common =
-        git(worktree, &["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
+    let worktree_common = git(
+        worktree,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    )?;
     if worktree_common != common {
         return Err(format!(
             "{} is not a worktree of {}",
@@ -353,13 +402,28 @@ fn prepare(config: &ServeConfig, sha: &str) -> Result<(), String> {
             repository.display()
         ));
     }
-    let changes = git(worktree, &["status", "--porcelain", "--untracked-files=all"])?;
+    let changes = git(
+        worktree,
+        &["status", "--porcelain", "--untracked-files=all"],
+    )?;
     if !changes.is_empty() {
-        return Err(format!("{} has local changes:\n{changes}", worktree.display()));
+        return Err(format!(
+            "{} has local changes:\n{changes}",
+            worktree.display()
+        ));
     }
     // Ignored files are not in that status; never let a newly tracked path
     // replace one.
-    git(worktree, &["checkout", "--quiet", "--no-overwrite-ignore", "--detach", sha])?;
+    git(
+        worktree,
+        &[
+            "checkout",
+            "--quiet",
+            "--no-overwrite-ignore",
+            "--detach",
+            sha,
+        ],
+    )?;
     let head = git(worktree, &["rev-parse", "HEAD"])?;
     if head != sha {
         return Err(format!("{} is at {head}, not {sha}", worktree.display()));
@@ -409,7 +473,10 @@ fn run(config: &ServeConfig, sha: &str, connection: UnixStream, session: &mut Se
     let mut child = match spawned {
         Ok(child) => child,
         Err(error) => {
-            session.say(&format!("cannot start {}: {error}", program.to_string_lossy()));
+            session.say(&format!(
+                "cannot start {}: {error}",
+                program.to_string_lossy()
+            ));
             return 1;
         }
     };
@@ -426,7 +493,10 @@ fn run(config: &ServeConfig, sha: &str, connection: UnixStream, session: &mut Se
             match reader.read(&mut buffer) {
                 Ok(0) => break,
                 Ok(read) => {
-                    if output_events.send(Event::Output(buffer[..read].to_vec())).is_err() {
+                    if output_events
+                        .send(Event::Output(buffer[..read].to_vec()))
+                        .is_err()
+                    {
                         return;
                     }
                 }
@@ -443,13 +513,21 @@ fn run(config: &ServeConfig, sha: &str, connection: UnixStream, session: &mut Se
         // Wait without reaping (WNOWAIT): the status stays for child.wait().
         let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
         loop {
-            let result =
-                unsafe { libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, libc::WEXITED | libc::WNOWAIT) };
+            let result = unsafe {
+                libc::waitid(
+                    libc::P_PID,
+                    pid as libc::id_t,
+                    &mut info,
+                    libc::WEXITED | libc::WNOWAIT,
+                )
+            };
             if result == 0 || io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
                 break;
             }
         }
-        *exit_running.lock().unwrap_or_else(|poison| poison.into_inner()) = false;
+        *exit_running
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner()) = false;
         let _ = exit_events.send(Event::Exited);
     });
 
@@ -467,7 +545,9 @@ fn run(config: &ServeConfig, sha: &str, connection: UnixStream, session: &mut Se
                 Err(_) => break,
             }
         }
-        let running = watcher_running.lock().unwrap_or_else(|poison| poison.into_inner());
+        let running = watcher_running
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
         if *running {
             // Only the positive pid of the child this process started.
             unsafe {
@@ -483,7 +563,12 @@ fn run(config: &ServeConfig, sha: &str, connection: UnixStream, session: &mut Se
     while !(output_closed && exited_at.is_some()) {
         let event = match exited_at {
             None => received.recv().map_err(|_| RecvTimeoutError::Disconnected),
-            Some(at) => received.recv_timeout(DRAIN_AFTER_EXIT.saturating_sub(at.elapsed())),
+            // Checked before each receive: a receive with no time left still
+            // returns output that keeps arriving.
+            Some(at) => match DRAIN_AFTER_EXIT.checked_sub(at.elapsed()) {
+                Some(left) if !left.is_zero() => received.recv_timeout(left),
+                _ => Err(RecvTimeoutError::Timeout),
+            },
         };
         match event {
             Ok(Event::Output(bytes)) => session.output(&bytes),

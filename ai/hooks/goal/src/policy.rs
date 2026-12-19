@@ -461,6 +461,11 @@ fn selected_model(words: &[String]) -> Option<&'static str> {
             _ => continue,
         };
         let lead = &words[at.saturating_sub(3)..at];
+        // "We have Neon" reports availability, even in "we have Neon workers".
+        // Keep the imperative "Have Neon build it" and "Can you have Neon review it?".
+        if matches!(lead, [.., subject, verb] if verb == "have" && matches!(subject.as_str(), "we" | "i" | "they")) {
+            continue;
+        }
         let before = lead.iter().any(|w| SELECT_BEFORE.contains(&w.as_str()))
             || (lead.last().is_some_and(|w| w == "on") && lead.iter().any(|w| w == "run"));
         // Require a worker noun directly after the name. A reference to

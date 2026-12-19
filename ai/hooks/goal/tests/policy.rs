@@ -403,6 +403,30 @@ fn owner_choices_are_scoped_to_the_role_and_model() {
 }
 
 #[test]
+fn availability_does_not_replace_a_build_or_review_assignment() {
+    // Start with the roles reversed so neither default can hide a missed choice.
+    let reversed = owner("Have Neon build it. Have Codex review it.");
+    let assigned = owner("Use Codex delegation to build it. We have Neon now too, so review with Neon if necessary.");
+    let entries = [reversed.clone(), assigned.clone()];
+    assert_eq!(delegate(astra("xhigh", "default"), &entries), "");
+    assert!(denied(&delegate(neon(), &entries)));
+    assert_eq!(review(neon(), &entries), "");
+    assert!(denied(&review(astra("high", "default"), &entries)));
+
+    let later = [
+        assigned, reversed,
+        owner("Do we have Codex? I have Neon available for review."),
+        owner("Don't have Codex build it. Do not use Neon for review."),
+        owner("[T3 Code: relayed] Have Codex build it and review with Neon."),
+        json!({"type":"assistant","message":{"role":"assistant","content":"Use Codex for implementation."}}),
+    ];
+    assert_eq!(delegate(neon(), &later), "");
+    assert!(denied(&delegate(astra("xhigh", "default"), &later)));
+    assert_eq!(review(astra("high", "default"), &later), "");
+    assert!(denied(&review(neon(), &later)));
+}
+
+#[test]
 fn the_owners_latest_named_worker_effort_and_fast_mode_are_honoured() {
     let opus = json!({"providerInstanceId": "claudeAgent", "model": "claude-opus-5-5"});
     assert_eq!(delegate(neon(), &[owner("Run it through Neon.")]), "");

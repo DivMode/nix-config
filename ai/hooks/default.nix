@@ -281,10 +281,13 @@ let
         }
       ];
     }
-    # The session goal (`/pursue`), Claude Code's /goal under this policy: the
-    # one Stop handler the contract admits. With or without a goal it checks
-    # for unpushed commits, offers of work and changes proposed but never
-    # made (goal/src/policy.rs). Git reads local refs only.
+    # The session goal (`/pursue`), Claude Code's /goal under this policy:
+    # Claude's one Stop handler. With or without a goal it checks for offers
+    # of work, changes proposed but never made (goal/src/policy.rs), and, on
+    # every stop, work the session would leave only on this Mac: files it
+    # wrote but did not commit, commits it made but did not push, and its
+    # sub-agents' worktrees (goal/src/local_work.rs; the owner's rule of
+    # 2026-12-19). Git reads local refs only and never fetches.
     {
       name = "session-goal";
       client = "claude";
@@ -303,6 +306,28 @@ let
         { HOME = "/nonexistent/agent-hook-contract/home"; }
       ];
     }
+    # The same rule for Codex, its one Stop handler. On 2026-12-19, after the
+    # Claude-only rule went live, a Codex thread ended "The commit remains
+    # local." Codex's Stop input and output were read from the schema its
+    # 0.179 binary embeds (`stop.command.input`, `stop.command.output`):
+    # `cwd`, `transcript_path` (its rollout), `stop_hook_active` and
+    # `last_assistant_message` in; `{"decision":"block","reason"}` out, as for
+    # Claude.
+    {
+      name = "local-work-codex";
+      client = "codex";
+      event = "Stop";
+      matcher = "";
+      kind = "continue";
+      timeout = 5;
+      argv = [
+        (lib.getExe' pkgs.coreutils "env")
+        "PATH=${lib.makeBinPath [ pkgs.git ]}"
+        (lib.getExe goal)
+        "hook"
+        "codex"
+      ];
+    }
     {
       name = "codex-guard";
       client = "codex";
@@ -315,14 +340,31 @@ let
         { }
         { CODEX_ORCHESTRATOR_DELEGATED = "1"; }
       ];
+      # A delegated worker pushes its own branch (owner, 2026-12-19), never
+      # the default branch; the owner's own sessions are not gated at all.
       probes = [
         {
-          command = "git push";
+          command = "git push -u origin HEAD:agent/fix";
+          environment.CODEX_ORCHESTRATOR_DELEGATED = "1";
+          deny = false;
+        }
+        {
+          command = "git -C repo push origin HEAD:main";
           environment.CODEX_ORCHESTRATOR_DELEGATED = "1";
           deny = true;
         }
         {
-          command = "git push";
+          command = "git push origin +main";
+          environment.CODEX_ORCHESTRATOR_DELEGATED = "1";
+          deny = true;
+        }
+        {
+          command = "gh pr create --fill";
+          environment.CODEX_ORCHESTRATOR_DELEGATED = "1";
+          deny = true;
+        }
+        {
+          command = "git push origin main";
           deny = false;
         }
       ];

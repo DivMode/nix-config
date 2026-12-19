@@ -2,23 +2,27 @@
 # Packaged by ai/hooks with writeShellApplication (strict mode, shellcheck, jq on PATH),
 # so this file has no shebang.
 #
-# Delegated jobs run without a sandbox. This hook rejects committing, pushing, shipping, and
-# deploying before the command runs. Those are Claude's job after review. Machine-managed
-# requirements load it for every session; only delegated launches set the environment gate.
+# Delegated jobs run without a sandbox. A worker commits and pushes its own named branch, so its
+# work is on GitHub (owner, 2026-12-19). This hook rejects pushing the default branch, rewriting
+# history, pull request writes, shipping, and deploying before the command runs: those are the
+# coordinator's job after review. Machine-managed requirements load it for every session; only
+# delegated launches set the environment gate.
 #
 # Each command is split into simple commands. Quotes, brackets, backticks, and redirections become
 # spaces, so `bash -c '...'`, `$(...)`, `env X=1 ...`, and `cmd>/dev/null` expose their words. For
 # each known tool the hook then reads the real subcommand, skipping options and their values.
-# `git stash push`, `git log --grep push`, and `gh pr view` stay allowed, while `git -C dir push`
-# and `just --justfile f ship` are refused. A segment whose command is `rg` or `grep` is a text
-# search and is skipped. Known limits: a mention such as `echo "git push"` is refused (harmless),
+# `git stash push`, `git push -u origin HEAD:agent/x`, and `gh pr view` stay allowed, while
+# `git -C dir push origin main` and `just --justfile f ship` are refused. A segment whose command is
+# `rg` or `grep` is a text search and is skipped. Known limits: a mention such as
+# `echo "git rebase"` is refused (harmless), a bare `git push` from a checked-out default branch
+# gets through (the hook sees no branch),
 # and an interpreter one-liner or a script that runs these internally gets through. This guards
 # against mistakes, not a determined bypass.
 
 [[ "${CODEX_ORCHESTRATOR_DELEGATED:-}" == "1" ]] || exit 0
 
 deny() {
-  jq -n --arg r "delegated Codex job: $1. Leave changes uncommitted; Claude commits and ships after review" \
+  jq -n --arg r "delegated Codex job: $1. Commit and push your own named branch; the coordinator reviews it, opens the pull request and merges" \
     '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $r}}'
   exit 0
 }
@@ -67,8 +71,21 @@ while IFS= read -r seg; do
       codex-guard-canary) deny "canary" ;;
       git)
         case "$(subcommand $((n + 1)) "-C -c --git-dir --work-tree --namespace --config-env")" in
-          commit | push | merge | rebase | cherry-pick | revert | am | commit-tree | update-ref)
-            deny "no git commits or pushes"
+          merge | rebase | cherry-pick | revert | am | commit-tree | update-ref)
+            deny "no history rewrites"
+            ;;
+          push)
+            # Workers push their own branch (owner, 2026-12-19); the default
+            # branch and every-ref pushes stay the coordinator's.
+            k=$((n + 1))
+            while [[ ${w[k]} != push ]]; do k=$((k + 1)); done
+            for ((k = k + 1; k < ${#w[@]}; k++)); do
+              case "${w[k]}" in
+                --all | --mirror | --branches | main | master | +main | +master | *:main | *:master | *refs/heads/main | *refs/heads/master)
+                  deny "no pushes to the default branch"
+                  ;;
+              esac
+            done
             ;;
         esac
         ;;

@@ -112,7 +112,8 @@ acceptance criteria in every remote brief, including reviews. A link alone is in
 
 11. **Checkpoint durably.** Read the relevant issue, PR and latest comments before acting.
     Keep writes in scope. Only for authorized changes, record outcomes there and commit and push completed work.
-    Delegated workers leave changes uncommitted for the coordinator to review, commit and push.
+    Never stop with work only on this Mac (owner, 2026-12-19). Workers push a named branch, no PR;
+    the coordinator reviews, opens the PR and merges.
     Preserve unrelated worktrees and files. Never commit secrets or private local state.
 
 12. **This machine is declarative.** Environment, settings, and configuration

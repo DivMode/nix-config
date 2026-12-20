@@ -110,7 +110,8 @@ fn block(root: &Path, detail: &str) -> String {
     let name = root.file_name().unwrap_or_default().to_string_lossy();
     for limit in [180, 80, 32, 12, 4] {
         let reason = format!(
-            "{} ({}). Commit changes and push to a named branch (never the default).",
+            "{} ({}). If authorized, commit and push to a named branch (never the default). \
+             Respect holds. If blocked, preserve the work and report why.",
             clip(&name, limit), clip(detail, limit)
         );
         let line = json!({"decision":"block","reason":reason}).to_string();

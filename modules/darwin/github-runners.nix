@@ -139,7 +139,7 @@ let
     cd -P ${root}
     [[ $PWD == ${root} ]] || { echo "Expected physical mount at ${root}" >&2; exit 1; }
     for name in "$@"; do
-      for dir in _work "$name" "_work/$name" "$name/tmp" "_work/$name/_tool" "_work/$name/_temp"; do
+      for dir in _work "$name" "_work/$name" "_work/$name/_tool" "_work/$name/_temp"; do
         if [[ ! -e $dir ]]; then
           /bin/mkdir -m 0750 "$dir"
         fi
@@ -317,9 +317,9 @@ lib.mkIf (cfg != null) {
         environment = rec {
           HOME = slot.runnerRoot;
           RUNNER_ROOT = slot.runnerRoot;
-          TMPDIR = "${slot.runnerRoot}/tmp";
-          TEMP = TMPDIR;
-          TMP = TMPDIR;
+          # No TMPDIR: jobs keep the internal /private/tmp. Test PostgreSQL
+          # data under TMPDIR on the image took 3.6-4.2 s to set up instead of
+          # 1.5-2.3 s, and every database lane timed out (2026-12-20).
           RUNNER_TEMP = "${slot.workDir}/_temp";
           RUNNER_TOOL_CACHE = "${slot.workDir}/_tool";
           AGENT_TOOLSDIRECTORY = RUNNER_TOOL_CACHE;

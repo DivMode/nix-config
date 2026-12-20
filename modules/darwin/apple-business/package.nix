@@ -21,24 +21,12 @@ let
   # init -plugin-dir, disabling registry discovery.
   tofu = pkgs.opentofu.withPlugins (_: [ provider ]);
   scope = "business.api";
-  userTarget = studio && cfg.studioTarget == "user";
   targets = {
     serial = toString (if studio then cfg.studioSerial else cfg.travelSerial);
     peer_serial = toString (if studio then cfg.travelSerial else cfg.studioSerial);
-  }
-  // lib.optionalAttrs studio {
-    target = cfg.studioTarget;
-    account = if userTarget then toString cfg.studioManagedAppleAccount else "";
   };
-  recipient = if userTarget then targets.account else targets.serial;
   targetFile = pkgs.writeText "targets.auto.tfvars.json" (builtins.toJSON targets);
-  targetSetting =
-    if userTarget then
-      "studioManagedAppleAccount"
-    else if studio then
-      "studioSerial"
-    else
-      "travelSerial";
+  targetSetting = if studio then "studioSerial" else "travelSerial";
   main = import ./configuration.nix {
     inherit
       lib
@@ -146,7 +134,7 @@ shell.writeShellApplication {
     AB_READER = toString (reader item);
     AB_BLUEPRINT = if studio then "Studio" else "travel";
     AB_TARGETS = toString targetFile;
-    AB_UNASSIGNED = if recipient == "" then targetSetting else "";
+    AB_UNASSIGNED = if targets.serial == "" then targetSetting else "";
     AB_SCOPE = scope;
     AB_MAIN = toString main;
   }

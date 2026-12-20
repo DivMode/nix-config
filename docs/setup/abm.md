@@ -34,7 +34,7 @@ existing account, applications and data. Leave the Studio intact.
 **The owner's only step** is to open **System Settings → General → Device
 Management → Sign In to Work or School Account** and sign in with the business
 Managed Apple Account. The [operator](../operations/apple-business.md#studio-enrollment)
-checks the enrollment method, selects the Studio recipient and rebuilds.
+checks the enrollment method, sets the Studio's serial and rebuilds.
 Apple Business delivers the Studio's privacy profile separately from the
 mini's software and enrollment settings.
 

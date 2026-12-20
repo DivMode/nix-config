@@ -2,8 +2,6 @@
 variables {
   serial      = "STUDIO"
   peer_serial = "MINI"
-  target      = "device"
-  account     = ""
   profile     = "main.tf.json"
 }
 
@@ -20,24 +18,10 @@ mock_provider "axm" {
     }
   }
   mock_data "axm_blueprint" {
-    defaults = { device_ids = ["MINI"], user_ids = [] }
+    defaults = { device_ids = ["MINI"] }
   }
   mock_data "axm_organization_device" {
     defaults = { serial_number = "STUDIO", released_from_org_date_time = null }
-  }
-  mock_data "axm_users" {
-    defaults = {
-      users = [{
-        id = "owner", managed_apple_account = "managed", email = "contact",
-        type = "", status = "", first_name = "", middle_name = "", last_name = "",
-        department = "", division = "", cost_center = "", job_title = "", employee_number = "",
-        created_date_time = "", updated_date_time = "", start_date_time = "",
-        is_external_user = false, phone_numbers = [], role_ou_list = []
-      }]
-    }
-  }
-  mock_data "axm_apple_device_management_devices" {
-    defaults = { devices = [] }
   }
 }
 
@@ -53,40 +37,13 @@ run "studio_device" {
   }
 }
 
-run "studio_account" {
-  command = plan
-  variables {
-    target  = "user"
-    account = "managed"
-  }
-  assert {
-    condition = (
-      axm_blueprint.mac.user_ids == toset(["owner"]) &&
-      length(axm_blueprint.mac.device_ids) == 0 && length(data.axm_organization_device.mac) == 0
-    )
-    error_message = "The user target must resolve the Managed Apple Account and ignore device assignment."
-  }
-}
-
 run "studio_before_enrollment" {
   command = plan
-  variables {
-    serial  = ""
-    account = "managed"
-  }
+  variables { serial = "" }
   assert {
-    condition     = length(axm_blueprint.mac.device_ids) == 0 && length(axm_blueprint.mac.user_ids) == 0 && length(data.axm_blueprint.peer) == 0
-    error_message = "An unset serial must never fall back to account assignment."
+    condition     = length(axm_blueprint.mac.device_ids) == 0 && length(data.axm_organization_device.mac) == 0 && length(data.axm_blueprint.peer) == 0
+    error_message = "An unset serial must leave the Studio unassigned without device or peer lookups."
   }
-}
-
-run "unknown_account" {
-  command = plan
-  variables {
-    target  = "user"
-    account = "contact"
-  }
-  expect_failures = [axm_blueprint.mac]
 }
 
 run "same_declared_serial" {
@@ -99,7 +56,7 @@ run "studio_already_in_travel_blueprint" {
   command = plan
   override_data {
     target = data.axm_blueprint.peer
-    values = { device_ids = ["STUDIO"], user_ids = [] }
+    values = { device_ids = ["STUDIO"] }
   }
   expect_failures = [axm_blueprint.mac]
 }
@@ -115,24 +72,6 @@ run "travel_serial_changed_before_travel_sync" {
   override_data {
     target = data.axm_organization_device.mac
     values = { serial_number = "MINI", released_from_org_date_time = null }
-  }
-  expect_failures = [axm_blueprint.mac]
-}
-
-run "mini_enrolled_with_studio_account" {
-  command = plan
-  variables {
-    target  = "user"
-    account = "managed"
-  }
-  override_data {
-    target = data.axm_apple_device_management_devices.mini
-    values = {
-      devices = [{
-        id = "enrollment", serial_number = "MINI", enrolled_user_id = "owner", type = "",
-        device_capacity = "", device_name = "", installed_app_count = 0, model = "", product_family = ""
-      }]
-    }
   }
   expect_failures = [axm_blueprint.mac]
 }

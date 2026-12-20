@@ -103,11 +103,8 @@
   # Optional Apple Business API item (no field suffix). Omit or set to null
   # to leave the integration dormant even on a host that enables it.
   # onePassword.appleBusinessApiReference = "op://ExampleVault/Apple Business API";
-  # Only the selected Studio target receives the privacy blueprint.
-  # Omit its identifier to prepare the blueprint before enrollment.
-  # appleBusiness.studioTarget = "device"; # or "user"
+  # Omit the Studio serial to prepare its privacy blueprint before enrollment.
   # appleBusiness.studioSerial = "EXAMPLESTUDIO";
-  # appleBusiness.studioManagedAppleAccount = "managed@example.invalid";
   # Studio only. Item references without a field suffix, never the credentials.
   # onePassword.installerSigningReference = "op://ExampleVault/Installer signing";
   # onePassword.travelBootstrapReference = "op://ExampleVault/Travel enrollment";

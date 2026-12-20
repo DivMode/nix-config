@@ -17,23 +17,17 @@ the API reference. The travel sync also requires the signed package digest.
 2. **The owner's only step** is to [sign in](https://support.apple.com/guide/deployment/dep4d9e9cd26/web)
    with the business Managed Apple Account under **System Settings →
    General → Device Management → Sign In to Work or School Account**.
-3. Once the Studio appears in Apple Business, the operator selects its
-   target in the Studio's ignored `local.nix` and runs `./scripts/rebuild.sh`.
+3. Once the Studio appears in Apple Business, the operator sets
+   `appleBusiness.studioSerial` in the Studio's ignored `local.nix` to the
+   serial in the organization device list and runs `./scripts/rebuild.sh`.
    This takes the Studio's own `/private/var/lib/nix-agent/signing/privacy.mobileconfig`
    from launcher activation and syncs it to the `nix-config mac-studio`
    blueprint. It carries no packages, apps or travel enrollment settings.
 
-| `appleBusiness.studioTarget` | Recipient |
-| --- | --- |
-| `"device"` (default) | Set `appleBusiness.studioSerial` to the serial in the organization device list. This path requires a matching, unreleased device. |
-| `"user"` | Set `appleBusiness.studioManagedAppleAccount` to the exact Managed Apple Account. The [users lookup](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/docs/data-sources/users.md) must find exactly one matching `managed_apple_account`. |
-
-Apple documents user or group assignment for this enrollment method.
-Confirm device targeting on the enrolled Studio before relying on it.
-If device targeting is unavailable, explicitly select `"user"` and rebuild.
-An omitted identifier for the selected target produces a warning and an
-unassigned blueprint. The other target is never substituted. Keep a Managed
-Apple Account used for this policy off the mini.
+Without a serial, sync warns and leaves the Studio blueprint unassigned.
+A configured serial must match an unreleased organization device.
+After account-driven enrollment, verify device assignment and report any
+rejection by Apple without attempting a workaround.
 
 Verify delivery on the Studio with `sudo -n /usr/bin/profiles show -type configuration`.
 Look for `org.nix-config.agent-launcher.privacy`, the launcher requirement
@@ -44,17 +38,11 @@ workflow before leaving the Studio headless.
 
 For **each** blueprint ID, page through
 [`GET /v1/blueprints/{id}/relationships/orgDevices`](https://developer.apple.com/documentation/applebusinessapi/get-all-orgdevice-ids-for-a-blueprint).
-Check that the mini appears only in travel and a device-targeted Studio
-only in its own blueprint. For user targeting, also check the Studio's
-[user IDs](https://developer.apple.com/documentation/applebusinessapi/get-all-user-ids-for-a-blueprint)
-against the [enrolled device list](https://developer.apple.com/documentation/applebusinessapi/get-apple-mdm-enrolled-devices)
-using `serialNumber` and `enrolledUserId`. Direct device relationships
-alone cannot establish delivery via a user. Before assigning a recipient,
-each plan looks up the other blueprint by its fixed name and checks its
-current recipients, even if a serial change has yet to sync. Both plans
-reject matching serials or overlapping recipients. When the mini's serial
-and a Studio user are known, they also check the mini's enrolled user.
-These are plan-time checks. Recheck after enrollment or reassignment.
+Check that each Mac appears only in its own blueprint. Before assigning a
+device, each plan looks up the other blueprint by its fixed name and checks
+its current devices, even if a serial change has yet to sync. Both plans
+reject matching serials or overlapping devices. Recheck after enrollment
+or reassignment.
 
 ## Host and API setup
 
@@ -226,9 +214,8 @@ about 20 GETs per minute and 10 POSTs per hour. Budget at least eight GETs
 for an assigned device, its assignment, the services and service details,
 and inventories of apps, packages, configurations and blueprints.
 Reading an existing peer blueprint adds seven GETs for its metadata and
-relationships. The user and enrollment lookups, pagination, imports and
-refreshing resources add more requests. Space runs
-at least an hour apart. A `Retry-After` over 60 seconds aborts the operation.
+relationships. Pagination, imports and resource refreshes add more requests.
+Space runs at least an hour apart. A `Retry-After` over 60 seconds aborts the operation.
 
 ## Completion and retirement
 
@@ -305,6 +292,9 @@ manual plan and verify the IDs before applying. A successful manual apply
 clears the marker.
 
 If state alone is missing, the next sync runs even when the digest matches.
+Only this code creates objects with these fixed names, so it can recover
+them by name after state loss, and the first manual `apply` reports what it
+created or imported (automatic `sync` suppresses this output).
 The Studio plan matches `nix-config mac-studio`. Travel looks for the exact
 base name `nix-config travel-mac` and the active `bootstrap`, `warp`, `services`
 and `notifications` suffixes in the

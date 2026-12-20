@@ -74,23 +74,10 @@ in
   options.appleBusiness = {
     enable = lib.mkEnableOption "delivery of the Studio and travel blueprints through Apple Business";
     manageOrganizationDefaults = lib.mkEnableOption "ownership of the organization's Mac assignment on this host alone";
-    studioTarget = lib.mkOption {
-      type = lib.types.enum [
-        "device"
-        "user"
-      ];
-      default = "device";
-      description = "Select a Studio recipient explicitly. An unset target identity leaves the blueprint unassigned.";
-    };
     studioSerial = lib.mkOption {
       type = lib.types.nullOr (lib.types.strMatching "[A-Za-z0-9]+");
       default = null;
       description = "Serial of the Studio's organization device.";
-    };
-    studioManagedAppleAccount = lib.mkOption {
-      type = lib.types.nullOr (lib.types.strMatching "[^[:space:]@]+@[^[:space:]@]+");
-      default = null;
-      description = "Managed Apple Account to look up when studioTarget is user.";
     };
     travelSerial = lib.mkOption {
       type = lib.types.nullOr (lib.types.strMatching "[A-Za-z0-9]+");

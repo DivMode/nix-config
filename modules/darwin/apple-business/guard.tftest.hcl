@@ -85,7 +85,7 @@ run "mini_already_in_studio_blueprint" {
   }
   override_data {
     target = data.axm_blueprint.peer
-    values = { device_ids = ["FIXTURE"], user_ids = [] }
+    values = { device_ids = ["FIXTURE"] }
   }
   expect_failures = [axm_blueprint.mac]
 }

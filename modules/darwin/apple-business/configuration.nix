@@ -50,28 +50,17 @@ let
       configurations = matches "configurations";
       blueprints = matches "blueprints";
       peer_devices = "\${flatten([for bp in data.axm_blueprint.peer : tolist(bp.device_ids)])}";
-      peer_users = "\${flatten([for bp in data.axm_blueprint.peer : tolist(bp.user_ids)])}";
       # Organization devices are keyed by serial. Compare the returned ID as
       # well, including when the other state still has an older assignment.
       own_devices = "\${concat(compact([var.serial]), data.axm_organization_device.mac[*].id)}";
-      mini_serial = if studio then "\${var.peer_serial}" else "\${var.serial}";
-      studio_users = if studio then "\${local.users}" else "\${local.peer_users}";
     };
     data.axm_configurations.all = { };
     data.axm_blueprints.all = { };
     # The list endpoint omits recipients. A detail lookup costs seven GETs
     # (blueprint/data_source.go), so skip it when assigning nobody.
     data.axm_blueprint.peer = {
-      for_each = "\${toset([for b in data.axm_blueprints.all.blueprints : b.id if b.name == local.peer_name && (var.serial != \"\" || length(local.users) > 0)])}";
+      for_each = "\${toset([for b in data.axm_blueprints.all.blueprints : b.id if b.name == local.peer_name && var.serial != \"\"])}";
       id = "\${each.key}";
-    };
-    data.axm_apple_device_management_devices.mini = {
-      count = "\${local.mini_serial != \"\" && length(local.studio_users) > 0 ? 1 : 0}";
-      serial_number = "\${local.mini_serial}";
-      fields = [
-        "serialNumber"
-        "enrolledUserId"
-      ];
     };
     import = [
       (adopt "configurations" "axm_configuration.privacy")
@@ -85,7 +74,7 @@ let
     # docs/data-sources/organization_device.md uses the serial as the GET
     # key. Check the returned identity before assigning this blueprint.
     data.axm_organization_device.mac = {
-      count = "\${local.use_device && var.serial != \"\" ? 1 : 0}";
+      count = "\${var.serial != \"\" ? 1 : 0}";
       id = "\${var.serial}";
       lifecycle.postcondition = [
         {
@@ -110,6 +99,8 @@ let
       };
       axm_blueprint.mac = {
         name = "\${local.name}";
+        # Explicit empty sets clear user and group assignments on import.
+        user_ids = [ ];
         user_group_ids = [ ];
         lifecycle.precondition = [
           (unique "blueprints")
@@ -118,55 +109,32 @@ let
             error_message = "The Studio and travel Mac cannot share a serial number.";
           }
           {
-            condition = "\${length(setintersection(local.own_devices, local.peer_devices)) == 0 && length(setintersection(local.users, local.peer_users)) == 0}";
-            error_message = "A recipient of \${local.name} already belongs to \${local.peer_name}. Remove the overlap before applying.";
-          }
-          {
-            condition = "\${alltrue([for d in flatten(data.axm_apple_device_management_devices.mini[*].devices) : !contains(local.studio_users, d.enrolled_user_id)])}";
-            error_message = "The travel Mac is enrolled with the Studio blueprint's Managed Apple Account.";
+            condition = "\${length(setintersection(local.own_devices, local.peer_devices)) == 0}";
+            error_message = "A device of \${local.name} already belongs to \${local.peer_name}. Remove the overlap before applying.";
           }
         ]
-        ++ (
-          if studio then
-            [
-              {
-                condition = "\${!local.use_account || length(local.users) == 1}";
-                error_message = "Expected exactly one matching Managed Apple Account for the Studio.";
-              }
-            ]
-          else
-            [
-              {
-                condition = "\${length(local.invalid_packages) == 0}";
-                error_message = "Missing or duplicate Apple Business packages: \${join(\", \", local.invalid_packages)}.";
-              }
-              {
-                condition = "\${length(local.mismatched_packages) == 0}";
-                error_message = "Registered package URL, SHA-256 or bundle IDs do not match: \${join(\", \", local.mismatched_packages)}.";
-              }
-              {
-                condition = "\${length(local.xcode) == 1}";
-                error_message = "Expected one licensed Xcode app in Apple Business Apps and Books.";
-              }
-            ]
-        );
+        ++ lib.optionals (!studio) [
+          {
+            condition = "\${length(local.invalid_packages) == 0}";
+            error_message = "Missing or duplicate Apple Business packages: \${join(\", \", local.invalid_packages)}.";
+          }
+          {
+            condition = "\${length(local.mismatched_packages) == 0}";
+            error_message = "Registered package URL, SHA-256 or bundle IDs do not match: \${join(\", \", local.mismatched_packages)}.";
+          }
+          {
+            condition = "\${length(local.xcode) == 1}";
+            error_message = "Expected one licensed Xcode app in Apple Business Apps and Books.";
+          }
+        ];
       };
     };
   };
   studioPlan = {
-    variable.target.type = "string";
-    variable.account.type = "string";
-    locals = {
-      use_device = "\${var.target == \"device\"}";
-      use_account = "\${var.target == \"user\" && var.account != \"\"}";
-      users = "\${[for u in flatten(data.axm_users.studio[*].users) : u.id if u.managed_apple_account == var.account]}";
-    };
-    data.axm_users.studio.count = "\${local.use_account ? 1 : 0}";
     # These Optional + Computed sets must be cleared explicitly on import.
     resource.axm_blueprint.mac = {
       configuration_ids = [ "\${axm_configuration.privacy.id}" ];
       device_ids = "\${data.axm_organization_device.mac[*].id}";
-      user_ids = "\${local.users}";
       app_ids = [ ];
       package_ids = [ ];
     };
@@ -175,8 +143,6 @@ let
     variable.bootstrap.type = "string";
     variable.warp.type = "string";
     locals = {
-      use_device = true;
-      users = [ ];
       expected = {
         ${bootstrap.name} = {
           inherit (bootstrap) url identifier;
@@ -237,7 +203,6 @@ let
         configuration_ids = "\${concat([axm_configuration.privacy.id], values(axm_configuration.travel)[*].id)}";
         package_ids = "\${flatten([for matches in values(local.packages) : matches[*].id])}";
         device_ids = "\${data.axm_organization_device_assigned_server_information.mac[*].device_id}";
-        user_ids = [ ];
       };
     };
   };

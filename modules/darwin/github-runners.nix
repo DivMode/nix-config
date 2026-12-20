@@ -56,7 +56,10 @@ let
     set -euo pipefail
     refuse() { echo "GitHub runner storage: $*" >&2; exit 1; }
     mounts=$(/sbin/mount)
-    [[ $mounts =~ (^|$'\n')/dev/disk[0-9s]+" on ${volume} (apfs," ]] || refuse "${volume} is not mounted"
+    [[ $mounts =~ (^|$'\n')(/dev/disk[0-9s]+)" on ${volume} (apfs," ]] || refuse "${volume} is not mounted"
+    internal=$(/usr/sbin/diskutil info -plist "''${BASH_REMATCH[2]}" | /usr/bin/plutil -extract Internal raw -) ||
+      refuse "cannot identify the disk at ${volume}"
+    [[ $internal == false ]] || refuse "${volume} must be external"
   '';
 
   # Match the mounted APFS device to the exact image, even on a restart.
@@ -210,7 +213,6 @@ let
   startSlot = shell.writeShellScript "start-github-runner-slot" ''
     set -eu
     ${slotStorage} "''${RUNNER_ROOT##*/}"
-    cd "$RUNNER_ROOT"
     exec ${getExe supervisor} slot "$1" ${startListener}
   '';
   startSupervisor = shell.writeShellScript "start-github-runner-supervisor" ''

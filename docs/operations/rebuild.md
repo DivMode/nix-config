@@ -119,8 +119,9 @@ late. Only activation creates the image. See
 
 The login agent and slot daemons only check storage. They cannot mount
 it or request administrator authorization. The slots get no additional
-access to the rest of Data. Activation and startup require both mounts
-and check the image backing the job volume. If storage is unavailable,
+access to the rest of Data. Activation and startup require an external
+APFS mount at `/Volumes/Data` and check the image backing the job volume.
+If storage is unavailable,
 launchd retries on its own.
 
 Under that mount, `mac-<slot>` is both `HOME` and `RUNNER_ROOT`, with

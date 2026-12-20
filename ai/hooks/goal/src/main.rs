@@ -421,10 +421,12 @@ fn permission() -> Option<String> {
 /// full access only (2026-12-19). A launch that names no mode, or `inherit`,
 /// takes the calling thread's mode: on 2026-12-19 that thread, still in
 /// auto-accept-edits, started a review child in it after the named-mode rule
-/// was live. So such a launch is refused while the caller, as T3's own CLI
-/// reports it, runs below full access. The tool's server name differs between
-/// clients (`t3-code` for Claude, `t3_code_direct` for Codex), so only the
-/// tool's own name is compared.
+/// was live. So inside a T3 thread such a launch passes only when T3's own CLI
+/// confirms the caller runs in full access. The same tools reach an agent
+/// under several names (`mcp__t3-code__delegate_task` for Claude,
+/// `mcp__t3_code_direct__delegate_task` and, through Codex's ChatGPT apps,
+/// `mcp__codex_apps__t3code_t3_thread_launch`), so the tool's own name is
+/// compared by its ending.
 fn t3_runtime_mode() -> Option<String> {
     let mut input = Vec::new();
     std::io::stdin().read_to_end(&mut input).ok()?;
@@ -433,16 +435,14 @@ fn t3_runtime_mode() -> Option<String> {
     if event.get("hook_event_name")?.as_str()? != "PreToolUse" || !tool.starts_with("mcp__") {
         return None;
     }
+    let name = tool.rsplit("__").next()?;
     let arguments = event.get("tool_input")?;
-    let launches: Vec<Option<&Value>> = match tool.rsplit("__").next()? {
-        "delegate_task" | "t3_thread_launch" => vec![arguments.get("runtimeMode")],
-        "create_threads" => arguments
-            .get("threads")?
-            .as_array()?
-            .iter()
-            .map(|thread| thread.get("runtimeMode"))
-            .collect(),
-        _ => return None,
+    let launches: Vec<Option<&Value>> = if name.ends_with("delegate_task") || name.ends_with("t3_thread_launch") {
+        vec![arguments.get("runtimeMode")]
+    } else if name.ends_with("create_threads") {
+        arguments.get("threads")?.as_array()?.iter().map(|thread| thread.get("runtimeMode")).collect()
+    } else {
+        return None;
     };
     let reason = if let Some(lowered) =
         launches.iter().flatten().find(|mode| !matches!(mode.as_str(), Some("full-access" | "inherit")))
@@ -453,16 +453,20 @@ fn t3_runtime_mode() -> Option<String> {
             clip(&lowered.to_string(), 40)
         )
     } else if launches.iter().any(|mode| mode.is_none_or(|mode| mode == "inherit")) {
-        let caller = caller_runtime_mode()?;
-        if caller == "full-access" {
-            return None;
+        match caller_runtime_mode() {
+            Caller::Outside => return None,
+            Caller::Mode(mode) if mode == "full-access" => return None,
+            Caller::Mode(mode) => format!(
+                "T3 threads run only in full access (owner, 2026-12-19). This thread runs in {}, \
+                 and a launch that names no mode inherits it, so it is refused. The owner switches \
+                 this thread to Full access in T3's permission picker.",
+                clip(&mode, 40)
+            ),
+            Caller::Unknown => "T3 threads run only in full access (owner, 2026-12-19). A launch \
+                                that names no mode inherits this thread's mode, and T3 could not \
+                                confirm that mode is full access, so it is refused."
+                .to_string(),
         }
-        format!(
-            "T3 threads run only in full access (owner, 2026-12-19). This thread runs in {}, \
-             and a launch that names no mode inherits it, so it is refused. The owner switches \
-             this thread to Full access in T3's permission picker.",
-            clip(&caller, 40)
-        )
     } else {
         return None;
     };
@@ -472,23 +476,50 @@ fn t3_runtime_mode() -> Option<String> {
         .to_string())
 }
 
-/// The calling T3 thread's runtime mode, from T3's own CLI, or None outside a
-/// T3 thread or when T3 cannot answer. T3 sets both variables for the agents
-/// it runs.
-fn caller_runtime_mode() -> Option<String> {
-    let thread = std::env::var("T3CODE_THREAD_ID").ok()?;
-    let home = std::env::var_os("T3CODE_HOME")?;
-    let output = std::process::Command::new(Path::new(&home).join("bin/t3"))
-        .args(["thread", "show", &thread, "--json"])
-        .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let shown: Value = serde_json::from_slice(&output.stdout).ok()?;
-    Some(shown.get("thread")?.get("runtimeMode")?.as_str()?.to_string())
+enum Caller {
+    /// Not a T3 thread: T3 gives a launch from outside its threads its locked
+    /// default, full access.
+    Outside,
+    Mode(String),
+    /// A T3 thread whose mode T3's CLI did not report in time.
+    Unknown,
+}
+
+/// The calling T3 thread's runtime mode, from T3's own CLI. T3 sets
+/// T3CODE_THREAD_ID for the agents it runs; its CLI lives under T3CODE_HOME,
+/// which defaults to ~/.t3 as in T3's own CLI wrapper. The lookup took a
+/// quarter second when measured (2026-12-19); it is bounded well inside the
+/// supervisor's four seconds, and the supervisor reaps a CLI still running.
+fn caller_runtime_mode() -> Caller {
+    let Ok(thread) = std::env::var("T3CODE_THREAD_ID") else {
+        return Caller::Outside;
+    };
+    let home = match std::env::var_os("T3CODE_HOME") {
+        Some(home) => PathBuf::from(home),
+        None => match std::env::var_os("HOME") {
+            Some(home) => Path::new(&home).join(".t3"),
+            None => return Caller::Unknown,
+        },
+    };
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let output = std::process::Command::new(home.join("bin/t3"))
+            .args(["thread", "show", &thread, "--json"])
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output();
+        let _ = send.send(output);
+    });
+    let Ok(Ok(output)) = receive.recv_timeout(Duration::from_millis(2500)) else {
+        return Caller::Unknown;
+    };
+    let mode = output
+        .status
+        .success()
+        .then(|| serde_json::from_slice::<Value>(&output.stdout).ok())
+        .flatten()
+        .and_then(|shown| Some(shown.get("thread")?.get("runtimeMode")?.as_str()?.to_string()));
+    mode.map_or(Caller::Unknown, Caller::Mode)
 }
 
 /// The armed goal's block, or None.

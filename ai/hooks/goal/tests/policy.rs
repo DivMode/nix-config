@@ -556,9 +556,9 @@ fn permission_requests_are_approved_except_questions_and_plan_review() {
     assert_eq!(run(&["permission"], &stop, &scratch()), "");
 }
 
-/// Run `t3-runtime-mode` inside a T3 thread whose mode T3's CLI reports as
-/// `caller`. The stand-in CLI answers only for this thread.
-fn launch_from(caller: &str, input: Value) -> String {
+/// Run `t3-runtime-mode` inside T3 thread `thread`, where T3's CLI reports
+/// `caller` as the mode of thread-1 and fails for any other thread.
+fn launch_from(thread: &str, caller: &str, input: Value) -> String {
     use std::os::unix::fs::PermissionsExt;
     let home = scratch();
     fs::create_dir_all(home.join("bin")).unwrap();
@@ -579,7 +579,7 @@ fn launch_from(caller: &str, input: Value) -> String {
         .env_clear()
         .env("PATH", std::env::var_os("PATH").unwrap())
         .env("T3CODE_HOME", &home)
-        .env("T3CODE_THREAD_ID", "thread-1")
+        .env("T3CODE_THREAD_ID", thread)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -592,14 +592,16 @@ fn launch_from(caller: &str, input: Value) -> String {
 
 // A launch that names no mode inherits the caller's: on 2026-12-19 a thread
 // still in auto-accept-edits started a review child in it after the rule
-// against naming a lower mode was live. A full-access caller is let through.
+// against naming a lower mode was live. A full-access caller is let through;
+// a caller whose mode T3's CLI does not report is not.
 #[test]
 fn a_launch_that_inherits_a_lower_mode_is_refused() {
     let denied = |output: String| {
         serde_json::from_str::<Value>(output.trim()).unwrap()["hookSpecificOutput"]["permissionDecision"] == "deny"
     };
-    assert!(denied(launch_from("auto-accept-edits", json!({"task": "review"}))));
-    assert!(denied(launch_from("approval-required", json!({"task": "review", "runtimeMode": "inherit"}))));
-    assert_eq!(launch_from("full-access", json!({"task": "review"})), "");
-    assert_eq!(launch_from("full-access", json!({"task": "review", "runtimeMode": "inherit"})), "");
+    assert!(denied(launch_from("thread-1", "auto-accept-edits", json!({"task": "review"}))));
+    assert!(denied(launch_from("thread-1", "approval-required", json!({"task": "review", "runtimeMode": "inherit"}))));
+    assert_eq!(launch_from("thread-1", "full-access", json!({"task": "review"})), "");
+    assert_eq!(launch_from("thread-1", "full-access", json!({"task": "review", "runtimeMode": "inherit"})), "");
+    assert!(denied(launch_from("thread-2", "full-access", json!({"task": "review"}))));
 }

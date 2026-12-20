@@ -77,9 +77,10 @@ let
           model = "gpt-6.3-astra";
         }
       ];
-      # Every thread T3 starts on its own (the composer, schedules, workflows,
-      # an MCP launch that names no mode) runs with full access: the owner
-      # never answers approval prompts. T3's own default is already
+      # Every thread T3 starts on its own (the composer, schedules, workflows)
+      # runs with full access: the owner never answers approval prompts. An
+      # MCP launch that names no mode instead inherits its caller's mode,
+      # which the hooks below check. T3's own default is already
       # full-access; locking it keeps Settings and per-project overrides from
       # lowering it. T3 has no floor for a mode a launcher names explicitly:
       # `limits.maxRuntimeMode` (v0.1.17, packages/contracts/src/

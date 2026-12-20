@@ -126,12 +126,14 @@ let
   # tools that start a thread are refused here when they name a lower mode,
   # or inherit one from a calling thread below full access (asked of T3's own
   # CLI; tested in goal/tests/policy.rs, since no T3 runs in this contract).
-  # Both clients name an MCP tool `mcp__<server>__<tool>`.
+  # Both clients name an MCP tool `mcp__<server>__<tool>`; Codex's ChatGPT
+  # apps connector prefixes the tool itself (`mcp__codex_apps__t3code_
+  # t3_thread_launch`), so the matcher and the hook compare the name's end.
   t3RuntimeMode = client: {
     name = "t3-runtime-mode" + lib.optionalString (client == "codex") "-codex";
     inherit client;
     event = "PreToolUse";
-    matcher = "mcp__.*__(delegate_task|t3_thread_launch|create_threads)";
+    matcher = "mcp__.*(delegate_task|t3_thread_launch|create_threads)";
     kind = "deny";
     timeout = 5;
     argv = [
@@ -161,6 +163,15 @@ let
           tool_input = {
             title = "probe";
             runtimeMode = "auto-accept-edits";
+          };
+          deny = true;
+        }
+        {
+          label = "a thread launched through Codex's apps connector in auto";
+          tool_name = "mcp__codex_apps__t3code_t3_thread_launch";
+          tool_input = {
+            title = "probe";
+            runtimeMode = "auto";
           };
           deny = true;
         }

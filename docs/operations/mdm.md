@@ -119,8 +119,10 @@ restarts ghostunnel once to load it.
 Check `profiles status -type enrollment` for user-approved MDM. Check
 Device Management for **Local application privacy permissions** and test
 the actual jobs. An enqueue receipt alone does not confirm installation.
-The rotated logs are `/var/log/nix-mdm-server.log`,
-`/var/log/nix-mdm-tls.log` and `/var/log/nix-mdm-sync.log`. Match a reported
+The rotated logs are `/var/log/nix-mdm/server.log`,
+`/var/log/nix-mdm/tls.log` and `/var/log/nix-mdm-sync.log`. The service
+user owns `/var/log/nix-mdm`, because launchd opens a job's log as that
+user. Match a reported
 `Error` to the command UUID in the sync log. Activation also reports sync
 failures on stderr. Preparation failures stop activation.
 

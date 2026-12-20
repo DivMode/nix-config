@@ -16,6 +16,10 @@ let
   tls = "${host}:9443";
   webhookPort = "9441";
   syncLog = "/var/log/nix-mdm-sync.log";
+  # launchd opens a job's log as its UserName, which cannot create files in
+  # /var/log ("Unable to open stdout path ... Permission denied" in launchd's
+  # log, 2026-12-19). The service user owns this directory instead.
+  serviceLogs = "/var/log/nix-mdm";
 
   tools = pkgs.callPackage ./mdm/tools.nix { };
   mdm = lib.getExe (pkgs.callPackage ./mdm/package.nix { });
@@ -53,8 +57,8 @@ let
       Umask = 63;
       KeepAlive = true;
       ProgramArguments = waitForStore args;
-      StandardErrorPath = "/var/log/nix-mdm-${name}.log";
-      StandardOutPath = "/var/log/nix-mdm-${name}.log";
+      StandardErrorPath = "${serviceLogs}/${name}.log";
+      StandardOutPath = "${serviceLogs}/${name}.log";
     };
   };
 in
@@ -83,6 +87,7 @@ in
       /bin/chmod +a "group:${account} allow search" ${state}
       ${install} -d -o ${account} -g ${account} -m 0700 ${state}/data
       ${install} -d -o root -g wheel -m 0755 ${public}
+      ${install} -d -o ${account} -g ${account} -m 0700 ${serviceLogs}
       cd ${state}
       PATH=${path} ${mdm} prepare ${public} ${lib.escapeShellArg inbox} \
         ${lib.escapeShellArg local.user} ${account} \
@@ -148,6 +153,6 @@ in
         /bin/launchctl kickstart -k system/org.nixos.nix-mdm-tls && /bin/rm server.renewed
       fi
       PATH=${path} ${mdm} sync ${http} ${tls} ${privacy}
-    ) || echo "warning: nix-mdm sync failed, see /var/log/nix-mdm-*.log" >&2
+    ) || echo "warning: nix-mdm sync failed, see ${syncLog} and ${serviceLogs}" >&2
   '';
 }

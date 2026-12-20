@@ -56,7 +56,7 @@ The first row enables Studio delivery. The remaining rows prepare the mini.
 | Setting | Required value or Connect item fields |
 | --- | --- |
 | `onePassword.appleBusinessApiReference` | `client_id`, `key_id`, `private_key` |
-| `onePassword.installerSigningReference` | `identity`, a PEM containing the Developer ID Installer certificate and unencrypted PKCS#8 key, for signing only |
+| `onePassword.installerSigningReference` | `certificate` (the Developer ID Installer certificate) and `private_key` (its unencrypted PKCS#8 key), each in PEM format, for signing only. The signer checks that they match |
 | `onePassword.travelBootstrapReference` | `ConnectHost` (the unchanged `onePassword.connectHost`), `BootstrapToken`, `VaultID` and `ItemID` for the mini token item |
 | `onePassword.connectFallbackHost` | HTTPS origin of the Connect replica behind Cloudflare Access |
 | `onePassword.connectFallbackClientIdReference` | Full Connect field reference for the Access client ID |

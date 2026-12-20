@@ -5,8 +5,9 @@ This Mac manages only itself. Review the
 It grants 19 services, including Full Disk Access, Accessibility and access
 to personal data, to the signed launch agent parent, the T3 launcher,
 Raycast, ChatGPT, its computer-use service, Fluid, BareDeck and Chrome.
-All members of `staff` can run jobs under the signed parent and read the
-enrollment identity. Keep untrusted accounts out of that group.
+All members of `staff` can run jobs under the signed parent. Keep untrusted
+accounts out of that group. Only the login user can read the enrollment
+identity.
 
 ## First enrollment
 
@@ -57,9 +58,11 @@ Sync queues the exact bytes of
 `InstallProfile`. It records their SHA-256 after enqueue succeeds, then
 requests a push. A push failure leaves the command queued. Repeated
 activations and token updates do not queue another copy. An `Error`
-report for that command, a device checkout, or the first token update of
-a new enrollment clears the record, so the next activation or token update
-queues the profile again.
+report for the current profile, a device checkout, or the first token
+update of a new enrollment clears the record, so the next activation or
+token update queues the profile again. A device can postpone a command
+(`NotNow`) and install it after a newer one. When it reports installing
+a profile that is no longer current, sync queues the current one again.
 
 Both Apple certificates expire yearly. **Renewal is optional.** The plan
 for this Mac is to let push expire. Installed grants stay in place and

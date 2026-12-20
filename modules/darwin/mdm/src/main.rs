@@ -67,6 +67,14 @@ fn save(path: &str, contents: &[u8]) -> Result<()> {
     publish(path, contents, 0o600, None)
 }
 
+fn uuid_shaped(text: &str) -> bool {
+    text.len() == 36
+        && text.bytes().enumerate().all(|(i, b)| match i {
+            8 | 13 | 18 | 23 => b == b'-',
+            _ => b.is_ascii_hexdigit(),
+        })
+}
+
 fn lock() -> io::Result<File> {
     let file = File::options()
         .create(true)

@@ -106,12 +106,15 @@ pub fn serve(args: &[String]) -> Result<()> {
     match event["topic"].as_str() {
         Some("mdm.TokenUpdate") => sync::sync(args, Some(&event["checkin_event"]))?,
         Some("mdm.CheckOut") => sync::checkout(&event["checkin_event"])?,
-        Some("mdm.Connect") if event["acknowledge_event"]["status"] == "Error" => {
-            eprintln!(
-                "nix-mdm: Error reported for command {}",
-                event["acknowledge_event"]["command_uuid"]
-            );
-            sync::failed(&event["acknowledge_event"])?;
+        Some("mdm.Connect") => {
+            let report = &event["acknowledge_event"];
+            if report["status"] == "Error" {
+                eprintln!(
+                    "nix-mdm: Error reported for command {}",
+                    report["command_uuid"]
+                );
+            }
+            sync::report(args, report)?;
         }
         _ => (),
     }

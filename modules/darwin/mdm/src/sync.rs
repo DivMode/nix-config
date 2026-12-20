@@ -1,4 +1,4 @@
-use crate::{Result, digest, lock, matches, prepare, profiles, run, save};
+use crate::{Result, digest, lock, matches, prepare, profiles, run, save, uuid_shaped};
 use serde_json::Value;
 use std::fs;
 use std::net::{SocketAddr, TcpStream};
@@ -12,11 +12,15 @@ fn udid() -> Result<String> {
         &["SPHardwareDataType", "-json"],
         &[],
     )?)?;
-    let id = hardware["SPHardwareDataType"][0]["provisioning_UDID"]
+    // macOS reports the hardware UUID as its MDM UDID and the provisioning
+    // UDID separately: on this Mac `mdmclient QueryDeviceInformation` UDID
+    // equals platform_UUID and ProvisioningUDID equals provisioning_UDID
+    // (compared 2026-12-19). NanoMDM keys the device channel by UDID.
+    let id = hardware["SPHardwareDataType"][0]["platform_UUID"]
         .as_str()
-        .ok_or("missing provisioning UDID")?;
-    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
-        return Err("invalid provisioning UDID".into());
+        .ok_or("missing hardware UUID")?;
+    if !uuid_shaped(id) {
+        return Err("invalid hardware UUID".into());
     }
     Ok(id.to_owned())
 }
@@ -102,9 +106,21 @@ fn this_device(checkin: &Value, id: &str) -> bool {
     checkin["udid"] == id && checkin["ids"]["type"] == "Device"
 }
 
+// `delivered.sha256` is the profile most recently queued; `sent/<uuid>`
+// holds the profile hash of each queued InstallProfile until it reports.
 fn forget() -> Result<()> {
     if Path::new("delivered.sha256").try_exists()? {
         fs::remove_file("delivered.sha256")?;
+    }
+    Ok(())
+}
+
+// A new enrollment has no profiles from us and NanoMDM's Authenticate has
+// cleared its queue, so neither record describes the device any more.
+fn reset() -> Result<()> {
+    forget()?;
+    if Path::new("sent").try_exists()? {
+        fs::remove_dir_all("sent")?;
     }
     Ok(())
 }
@@ -114,22 +130,43 @@ fn forget() -> Result<()> {
 pub fn checkout(checkin: &Value) -> Result<()> {
     let _lock = lock()?;
     if this_device(checkin, &udid()?) {
-        forget()?;
+        reset()?;
     }
     Ok(())
 }
 
-// NanoMDM storage/kv/queue.go drops a command on any terminal response, so
-// an Error for the recorded InstallProfile must allow the next activation or
-// token update to queue it again. Pending and NotNow commands stay queued.
-pub fn failed(report: &Value) -> Result<()> {
-    let _lock = lock()?;
-    let command = report["command_uuid"].as_str().unwrap_or_default();
-    if !command.is_empty()
-        && matches("delivered.command", command.as_bytes())?
-        && this_device(report, &udid()?)
-    {
-        forget()?;
+// NanoMDM storage/kv/queue.go drops a command on Acknowledged or Error but
+// keeps NotNow, and service/nanomdm/service.go offers a skipped NotNow
+// command again after later ones. So an older profile can install after a
+// newer one. When an installed profile is not the current one, queue the
+// current one again. A failed current profile waits for the next
+// activation or token update rather than retrying in a loop.
+pub fn report(args: &[String], report: &Value) -> Result<()> {
+    let [_, _, privacy] = args else {
+        return Err("expected local HTTP and TLS addresses and privacy profile".into());
+    };
+    let resync = {
+        let _lock = lock()?;
+        let command = report["command_uuid"].as_str().unwrap_or_default();
+        let status = report["status"].as_str().unwrap_or_default();
+        let record = Path::new("sent").join(command);
+        if !matches!(status, "Acknowledged" | "Error")
+            || !uuid_shaped(command)
+            || !record.try_exists()?
+            || !this_device(report, &udid()?)
+        {
+            return Ok(());
+        }
+        let installed = fs::read(&record)?;
+        fs::remove_file(&record)?;
+        let current = installed == digest(&fs::read(privacy)?)?;
+        if status == "Error" && current || status == "Acknowledged" && !current {
+            forget()?;
+        }
+        status == "Acknowledged" && !current
+    };
+    if resync {
+        sync(args, None)?;
     }
     Ok(())
 }
@@ -154,7 +191,7 @@ pub fn sync(args: &[String], checkin: Option<&Value>) -> Result<()> {
     // NanoMDM resets the tally and clears the queue on Authenticate, so tally
     // 1 is a new enrollment with no profile from us even if CheckOut was lost.
     if checkin.is_some_and(|c| c["token_update_tally"] == 1) {
-        forget()?;
+        reset()?;
     }
     wait_for_service(http, address)?;
     upload_if_changed(address, &fs::read("push.pem")?)?;
@@ -169,6 +206,11 @@ pub fn sync(args: &[String], checkin: Option<&Value>) -> Result<()> {
     let uuid = String::from_utf8(run("/usr/bin/uuidgen", &[], &[])?)?;
     let uuid = uuid.trim();
     let command = profiles::install(uuid, bytes)?;
+    // Drop the old receipt first: if this run stops after enqueue, the next
+    // one queues the current profile again instead of trusting a stale hash.
+    forget()?;
+    fs::create_dir_all("sent")?;
+    save(&format!("sent/{uuid}"), &hash)?;
     // NanoMDM api/api.go returns 500 for a push failure even if enqueue
     // succeeded. Separate the calls so an expired certificate or a timeout
     // can never turn a notification failure into duplicate commands.
@@ -176,7 +218,6 @@ pub fn sync(args: &[String], checkin: Option<&Value>) -> Result<()> {
     if !queued(&response, &id, uuid) {
         return Err("NanoMDM did not confirm enqueue".into());
     }
-    save("delivered.command", uuid.as_bytes())?;
     save("delivered.sha256", &hash)?;
     eprintln!("nix-mdm: enqueued InstallProfile {uuid}");
     let push = api(address, &format!("push/{id}"), None);

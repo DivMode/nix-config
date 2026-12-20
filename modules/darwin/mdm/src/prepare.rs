@@ -1,4 +1,4 @@
-use crate::{Result, digest, matches, openssl, profiles, publish, run, save};
+use crate::{Result, digest, matches, openssl, profiles, publish, run, save, uuid_shaped};
 use std::fs::{self, File};
 use std::io::{ErrorKind, Read};
 use std::os::unix::fs::OpenOptionsExt;
@@ -208,12 +208,7 @@ pub fn topic(pem: &[u8]) -> Result<String> {
     let uuid = topic
         .strip_prefix("com.apple.mgmt.External.")
         .ok_or("unexpected APNs topic")?;
-    if uuid.len() != 36
-        || !uuid.bytes().enumerate().all(|(i, b)| match i {
-            8 | 13 | 18 | 23 => b == b'-',
-            _ => b.is_ascii_hexdigit(),
-        })
-    {
+    if !uuid_shaped(uuid) {
         return Err("invalid APNs topic UUID".into());
     }
     Ok(topic.to_owned())

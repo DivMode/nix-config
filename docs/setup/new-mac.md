@@ -218,12 +218,16 @@ unwritable configuration directory, which produce identical symptoms.
 
 ### Launch agents on an unattended Mac
 
-Before sending the Mac off site, run the jobs that need protected resources.
-For **nix-agent-launcher**, allow access to removable volumes for external
-checkouts and network volumes for mounted shares when prompted. If a job
-needs the microphone or camera, approve each manually before the Mac goes
-headless. The [Apple PPPC payload](https://github.com/apple/device-management/blob/release/mdm/profiles/com.apple.TCC.configuration-profile-policy.yaml)
-can deny those two permissions but cannot grant them.
+Before sending the Mac off site, [set up local MDM](../operations/mdm.md)
+and run the jobs that need protected resources. The owner approves enrollment
+in System Settings. The local server then delivers the privacy profile
+automatically. Without enrollment, approve access to removable and network
+volumes for **nix-agent-launcher** when prompted.
+
+Exercise camera, microphone, screen recording, input monitoring and
+Automation workflows while someone can still respond to prompts. The
+[PPPC payload](https://github.com/apple/device-management/blob/release/mdm/profiles/com.apple.TCC.configuration-profile-policy.yaml)
+cannot grant the first four outright. Automation needs a specific receiver.
 
 Home Manager jobs that start Nix store programs share this parent and its
 permissions, including on-demand releases. The grants are one-time per
@@ -235,9 +239,35 @@ Activation keeps the machine-local signing key in
 `/private/var/lib/nix-agent/signing/identity.pem`. Keep that file private
 and in place. Losing it changes the identity and requires new approvals.
 
-For managed file access, activation generates the unsigned
-`/private/var/lib/nix-agent/signing/privacy.mobileconfig`. It grants **Full
-Disk Access**, **Removable Volumes** and **Network Volumes** to this machine's
-launcher. Review the scope for all the jobs it runs. Deliver only the profile
-through the Mac's user-approved MDM enrollment. Manual installation is
-unsupported. Nix neither enrolls the Mac nor installs the profile.
+Activation writes the signed launcher's requirement into
+`/private/var/lib/nix-agent/signing/privacy.mobileconfig`. Review the
+[clients and permissions](../../modules/darwin/mdm/privacy.nix) before
+enrolling. They include **Full Disk Access** and **Accessibility** for the
+launcher and seven other clients. Only open the enrollment profile in
+System Settings. macOS requires MDM delivery for the privacy profile.
+
+The local MDM is limited in two ways.
+
+- **Rights.** The enrollment profile's `AccessRights` is `3`: inspect (1)
+  and install or remove (2) configuration profiles, per Apple's
+  [MDM payload reference](https://developer.apple.com/documentation/devicemanagement/mdm).
+  It excludes device lock and passcode removal (4), erase (8), and every
+  query. Rights cannot be added by updating the payload, only by enrolling
+  again with a new profile.
+- **Reach.** NanoMDM (9440), its TLS terminator (9443) and the webhook
+  (9441) listen only on `127.0.0.1`. Nothing is reachable from the LAN or
+  the internet. The Mac checks in at `https://127.0.0.1:9443/mdm`, and the
+  enrollment profile anchors the local CA, which is name-constrained to
+  `127.0.0.1` and `localhost`. The only outbound traffic is the push to
+  Apple's push service.
+
+The push certificate and the MDM CSR signing certificate both expire after
+a year. To renew, sign in to the
+[Apple Push Certificates Portal](https://identity.apple.com/pushcert) with
+the **same Apple Account** that created the certificate and choose
+**Renew** on it, using a fresh `PushCertificateRequest.b64`, as described in
+[local MDM](../operations/mdm.md). Renew keeps the push topic, so the Mac
+stays enrolled. **Create a Certificate** gives a new topic and needs a new
+enrollment. If the certificate lapses, installed grants stay; changes stay
+pending until the Mac next checks in, expected at restart. Apple documents
+push as what starts a check-in and does not guarantee one at restart.

@@ -55,13 +55,27 @@ in
   # until it restarts, and compressing would delete that copy and lose those
   # lines.
   environment.etc."newsyslog.d/nix-config.conf".text =
-    lib.concatMapStrings (log: "${log}  ${local.user}:staff  644  3  1024  *  N\n")
-      (
+    lib.concatMapStrings (log: "${log}  ${local.user}:staff  644  3  1024  *  N\n") (
+      [
+        herdrLauncherLog
+        baredeckLog
+      ]
+      ++ ciRunnerLogs
+      ++ releaseSocketLogs
+    )
+    +
+      lib.concatMapStrings
+        (
+          name:
+          let
+            job = config.launchd.daemons.${name}.serviceConfig;
+            owner = if job.UserName == null then "root:wheel" else "${job.UserName}:${job.GroupName}";
+          in
+          "${job.StandardErrorPath}  ${owner}  600  3  1024  *  N\n"
+        )
         [
-          herdrLauncherLog
-          baredeckLog
-        ]
-        ++ ciRunnerLogs
-        ++ releaseSocketLogs
-      );
+          "nix-mdm-server"
+          "nix-mdm-tls"
+          "nix-mdm-sync"
+        ];
 }

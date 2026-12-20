@@ -1,0 +1,131 @@
+# Local MDM enrollment and privacy permissions
+
+This Mac manages only itself. Review the
+[privacy policy](../../modules/darwin/mdm/privacy.nix) before enrolling.
+It grants 19 services, including Full Disk Access, Accessibility and access
+to personal data, to the signed launch agent parent, the T3 launcher,
+Raycast, ChatGPT, its computer-use service, Fluid, BareDeck and Chrome.
+All members of `staff` can run jobs under the signed parent. Keep untrusted
+accounts out of that group. Only the login user can read the enrollment
+identity.
+
+## First enrollment
+
+The first [rebuild](rebuild.md) creates the local keys and the public CSR.
+Run the agent commands from the clean, pushed checkout as the login user.
+Use the actual download paths in place of the two example paths below.
+Each inbox entry must be a regular file with no symlinks in its path.
+
+1. **Owner** — As Account Holder, [request the MDM Vendor CSR Signing Certificate](https://developer.apple.com/contact/).
+2. **Owner** — At [Certificates](https://developer.apple.com/account/resources/certificates/add), choose **MDM CSR**, upload `/private/var/lib/nix-mdm-public/mdmcsr.csr` and download `mdm.cer`.
+3. **Agent** — Move the certificate into the inbox and rebuild to sign the push request.
+
+   ```sh
+   inbox="$HOME/.local/state/nix-mdm/inbox"
+   mkdir -p -m 700 "$inbox"
+   mv "$HOME/Downloads/mdm.cer" "$inbox/mdm.cer"
+   ./scripts/rebuild.sh
+   ```
+
+4. **Owner** — At the [Push Certificates Portal](https://identity.apple.com/pushcert/), choose **Create a Certificate**, upload `/private/var/lib/nix-mdm-public/PushCertificateRequest.b64` and download the PEM certificate.
+5. **Agent** — Move the downloaded PEM into the inbox and rebuild to prepare enrollment and load the certificate into NanoMDM.
+
+   ```sh
+   mv "$HOME/Downloads/downloaded.pem" "$HOME/.local/state/nix-mdm/inbox/push.pem"
+   ./scripts/rebuild.sh
+   ```
+
+6. **Owner** — Run `open /private/var/lib/nix-mdm-public/enroll.mobileconfig` and approve the downloaded profile in **System Settings → General → Device Management**.
+
+The unsigned enrollment profile contains the local TLS root, the device
+PKCS#12 identity and its password, and the MDM settings. Keep it on this
+Mac. Its access rights are 3: inspect, install and remove profiles. It cannot
+lock the Mac, remove its passcode, erase it, or query it.
+The privacy profile is sent separately by MDM after enrollment.
+
+## Delivery and expiry
+
+Activation runs `nix-mdm prepare` before launchd loads the daemons. It
+checks the public key of each downloaded certificate against the matching
+local private key. It takes the push topic from the certificate UID. After
+launchd loads, `nix-mdm sync` uploads a changed push identity and checks
+`profiles status -type enrollment`. A signed `mdm.TokenUpdate` webhook
+for this Mac's device channel also triggers sync, so initial enrollment
+needs no further rebuild.
+
+Sync sends `/private/var/lib/nix-agent/signing/privacy.mobileconfig` with
+`InstallProfile`, its PayloadUUID replaced by one derived from the file's
+SHA-256. macOS's own installed-profile list (`profiles show`) is the
+delivery record: when it shows that UUID and no other version was queued
+last, sync does nothing. A version queued last that differs, for example
+after a policy is reverted before the Mac checks in, could still replace
+the installed one, so sync queues the current version behind it. Otherwise it
+queues the profile once per profile version and boot, then requests a
+push; a push failure leaves the command queued for the next check-in. An
+`Error` for that command, a device checkout, or the first token update of
+a new enrollment allows the next activation or token update to queue it
+again. Every acknowledgement re-runs sync, so a postponed (`NotNow`) or
+superseded command that installs after a newer or reverted policy is
+replaced. That correction is limited to one extra copy per profile
+version and boot. A root job also runs sync once at each boot, so a
+restart queues anything still missing. Without push, a command queued
+after the Mac's boot check-in waits for its next check-in. NanoMDM is
+patched (`modules/darwin/mdm/nanomdm-queue.patch`) because its queue
+otherwise replays an acknowledged command after a `NotNow`, loses
+pending commands on a repeated or late report, and can lose a command
+enqueued while the device reports or one whose storage failed.
+
+Both Apple certificates expire yearly. **Renewal is optional.** The plan
+for this Mac is to let push expire. Installed grants stay in place and
+changes wait for the next device check-in, expected at restart, instead
+of arriving immediately. If immediate delivery is needed again, obtain
+a valid MDM CSR signing certificate and repeat the agent steps above.
+Use **Renew** on the existing push certificate with the same portal
+account. **Create a Certificate** changes the topic and requires a new
+enrollment.
+
+## Services and private files
+
+All listeners bind to `127.0.0.1`. Only the push provider needs outbound
+access to `api.push.apple.com`. There is no inbound network listener
+on an external interface and no scheduled sync; sync runs on activation,
+at boot and on webhook events.
+
+| Port | Service | Function |
+| --- | --- | --- |
+| 9443 | ghostunnel | Terminates TLS and forwards to 9440. The device uses `https://127.0.0.1:9443/mdm`. |
+| 9440 | NanoMDM | Verifies signed MDM requests against the device certificate and protects its API with a random key. |
+| 9441 | launchd | Starts a root `nix-mdm webhook` for one connection and verifies the webhook HMAC before acting. |
+
+The root directory `/private/var/lib/nix-mdm` is mode `0700`. A search-only
+ACL lets the dedicated service group traverse it. NanoMDM and ghostunnel
+run as `_nix-mdm`. Protect these files and directories together.
+
+- Root owns `ca.key`, `device.key`, `password`, `device.p12`, `mdmcsr.key` and
+  `push.key`. The temporary API upload body can also contain the push key.
+- The service group can read `api-key`, `webhook-key`, `server.key` and the
+  server and device certificates. The service owns `data/`, which contains
+  NanoMDM's filekv database, push credentials, device tokens and commands.
+- In `/private/var/lib/nix-mdm-public`, only the two upload requests are
+  public. The enrollment profile contains the device identity and its
+  password, so it belongs to the login user, mode `0400`.
+
+The local TLS CA limits names to localhost and 127.0.0.1. Activation renews
+the 825-day server certificate when fewer than 60 days remain and then
+restarts ghostunnel once to load it.
+
+## Verification and remaining prompts
+
+Check `profiles status -type enrollment` for user-approved MDM. Check
+Device Management for **Local application privacy permissions** and test
+the actual jobs. An enqueue receipt alone does not confirm installation.
+The rotated logs are `/var/log/nix-mdm-server.log`,
+`/var/log/nix-mdm-tls.log` and `/var/log/nix-mdm-sync.log`. Match a reported
+`Error` to the command UUID in the sync log. Activation also reports sync
+failures on stderr. Preparation failures stop activation.
+
+Camera and microphone permissions can only be denied by this payload.
+Screen recording and input monitoring still need interactive approval.
+Automation grants need a specific receiving application. Playwright's
+ad-hoc signed headless browser has no stable requirement or protected
+installation path. Test any of these workflows before remote operation.

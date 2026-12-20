@@ -1,4 +1,5 @@
 //! Runs only at activation, in the root-only signing directory with umask 077.
+use std::collections::BTreeSet;
 use std::env;
 use std::fs::{self, Permissions};
 use std::io;
@@ -141,8 +142,26 @@ fn main() -> io::Result<()> {
     run("plutil", &["-lint", "privacy.new"])?;
     fs::rename("privacy.new", "privacy.mobileconfig")?;
 
+    // Homebrew or Home Manager may fail before replacing the loaded plists.
+    // Keep every still-live generation across retries. Only a successful
+    // postActivation can retire commands (see ../../agent-launcher.nix).
     let manifest = Path::new(launcher).with_file_name("commands.json");
-    fs::copy(commands, "commands.new")?;
+    let desired = fs::read(commands)?;
+    let mut staged: BTreeSet<Vec<String>> = serde_json::from_slice(&desired)?;
+    let count = staged.len();
+    if manifest.try_exists()? {
+        let previous = fs::read(&manifest)?;
+        if previous == desired {
+            return Ok(());
+        }
+        staged.extend(serde_json::from_slice::<Vec<Vec<String>>>(&previous)?);
+    }
+    let next = if staged.len() == count {
+        desired
+    } else {
+        serde_json::to_vec(&staged)?
+    };
+    fs::write("commands.new", next)?;
     fs::set_permissions("commands.new", Permissions::from_mode(0o644))?;
     fs::rename("commands.new", manifest)?;
     Ok(())

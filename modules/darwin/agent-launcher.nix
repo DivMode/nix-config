@@ -99,4 +99,28 @@ in
         ${package}/bin/install-agent ${lib.getExe package} ${launcher} ${identifier} ${commands} ${profile}
     )
   '';
+
+  # Home Manager runs in postActivation at normal priority. Its launchd
+  # module can warn and continue on bootstrap errors, so check launchd
+  # itself before retiring the previous commands from the root-owned file.
+  system.activationScripts.postActivation.text = lib.mkAfter ''
+    if ! cmp -s ${commands} ${directory}/commands.json; then
+      (
+        cd ${directory}
+        domain="gui/$(id -u ${lib.escapeShellArg local.user})"
+        for label in ${lib.escapeShellArgs (lib.mapAttrsToList (_: agent: agent.config.Label) jobs)}; do
+          plist="${
+            config.home-manager.users.${local.user}.home.activationPackage
+          }/LaunchAgents/$label.plist"
+          expected=$(/usr/bin/plutil -extract ProgramArguments.2 raw "$plist")
+          if ! /bin/launchctl print "$domain/$label" | ${pkgs.gnugrep}/bin/grep -F -- "$expected" >/dev/null; then
+            echo "error: $label has not loaded its declared command; keeping previous commands" >&2
+            exit 1
+          fi
+        done
+        ${pkgs.coreutils}/bin/install -m 0644 ${commands} signing/commands.new
+        mv -f signing/commands.new commands.json
+      )
+    fi
+  '';
 }

@@ -49,6 +49,14 @@ verify_data() {
   fi
 }
 
+# A plain directory resolves to the volume that holds it, so an exact
+# MountPoint rejects a stale folder; Internal rejects a boot-disk volume.
+verify_external() {
+  [[ $(plutil -extract MountPoint raw -o - "$1") == /Volumes/Data &&
+     $(plutil -extract Internal raw -o - "$1") == false ]] \
+    || fail "Waiting for the external Data drive at /Volumes/Data."
+}
+
 # DataVolume internal: an APFS volume on the boot container, created once.
 # DataVolume external: a drive the owner attaches; never created here.
 prepare_data() {
@@ -56,6 +64,9 @@ prepare_data() {
   if [[ $1 == external ]]; then
     [[ ! -L /Volumes/Data ]] || fail "Refusing symlink at /Volumes/Data."
     [[ -d /Volumes/Data ]] || fail "Waiting for the external Data drive at /Volumes/Data."
+    diskutil info -plist /Volumes/Data > "$work/data.plist" \
+      || fail "Waiting for the external Data drive at /Volumes/Data."
+    verify_external "$work/data.plist"
   else
     container=$(diskutil info -plist / | plutil -extract APFSContainerReference raw -expect string -o - -) \
       || fail "Cannot read the boot APFS container."
@@ -258,9 +269,10 @@ unattended() {
     as_user sudo -n -k /usr/bin/true
     as_user /bin/bash "$package/bootstrap.sh" --repository "$repository" --prepare
     # The flake decides which hosts exist; a Host it lacks never switches.
-    [[ $(as_user nix --extra-experimental-features 'nix-command flakes' eval --raw \
-      "git+file://$TARGET#darwinConfigurations" --apply "c: if c ? \"$host\" then \"yes\" else \"no\"") == yes ]] \
-      || fail "The repository has no darwinConfigurations.$host."
+    present=$(as_user nix --extra-experimental-features 'nix-command flakes' eval --raw \
+      "git+file://$TARGET#darwinConfigurations" --apply "c: if c ? \"$host\" then \"yes\" else \"no\"") \
+      || fail "Cannot evaluate the repository's hosts yet."
+    [[ $present == yes ]] || fail "The repository has no darwinConfigurations.$host."
     step "Managed enrollment settings"
     enroll
     [[ $(stat -f %Su /dev/console) == "$account" ]] || fail "Console user changed."

@@ -63,6 +63,14 @@ rec {
           plutil -replace DataVolume -string shared managed
           if (managed_data_volume managed); then exit 1; fi
           echo "PASS: verify boot container, volume identity, item, vault and field"
+          echo '{"MountPoint":"/Volumes/Data","Internal":false}' > external
+          verify_external external
+          plutil -replace MountPoint -string /System/Volumes/Data external
+          if (verify_external external); then exit 1; fi
+          plutil -replace MountPoint -string /Volumes/Data external
+          plutil -replace Internal -bool true external
+          if (verify_external external); then exit 1; fi
+          echo "PASS: an external Data rule refuses a stale folder and a boot-disk volume"
           echo "PASS: accept only a safe managed Host and a known DataVolume rule"
           echo "PASS: wait for login and never duplicate an unmounted Data volume"
         )

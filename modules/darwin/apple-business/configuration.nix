@@ -111,8 +111,8 @@ let
             error_message = "Registered package URL, SHA-256 or bundle IDs do not match: \${join(\", \", local.mismatched_packages)}.";
           }
           {
-            condition = "\${length(local.xcode) == 1}";
-            error_message = "Expected one licensed Xcode app in Apple Business Apps and Books.";
+            condition = "\${length(local.xcode) <= 1}";
+            error_message = "Multiple licensed Xcode apps in Apple Business Apps and Books.";
           }
         ];
         configuration_profile = "\${file(var.profile)}";
@@ -180,6 +180,16 @@ let
       xcode = "\${[for app in data.axm_apps.all.apps : app.id if app.name == \"Xcode\" && !app.is_custom_app]}";
     };
     data.axm_apps.all = { };
+    # Apps and Books licenses even free apps only after the organization's tax
+    # status is approved (support.apple.com/guide/business/axmb43b66449). A
+    # failed check warns without stopping the plan, so the mini enrolls with
+    # the Command Line Tools and the first sync after licensing adds Xcode.
+    check.xcode_license."assert" = [
+      {
+        condition = "\${length(local.xcode) == 1}";
+        error_message = "No licensed Xcode in Apple Business Apps and Books. The travel blueprint applies without it.";
+      }
+    ];
     data.axm_packages.all = { };
     # docs/data-sources/organization_device_assigned_server_information.md
     # reports the ADE assignment, which exists before enrollment.
@@ -211,7 +221,7 @@ let
       # docs/resources/blueprint.md, internal/resources/blueprint/crud.go.
       axm_blueprint.mac = {
         lifecycle.postcondition = {
-          condition = "\${self.app_license_deficient == false}";
+          condition = "\${self.app_license_deficient != true}";
           error_message = "Apple Business reports insufficient Xcode licenses for this blueprint.";
         };
         app_ids = "\${local.xcode}";

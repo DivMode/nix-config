@@ -159,12 +159,18 @@ digest in `appleBusiness.bootstrapSha256`. The plan uses a single
 bundle ID set against [the release metadata](../../bootstrap/metadata.nix).
 The protected sync log names missing, ambiguous or mismatched packages.
 
-Acquire an Xcode device license through Apps and Books before syncing.
-The plan looks up Xcode in `axm_apps` and assigns its ID to the blueprint's
-`app_ids`. A missing or ambiguous app stops the plan. The provider exposes
-no free-license count, so sync also checks the resulting blueprint's
-`app_license_deficient` flag. The mini never runs `mas` for Xcode. Setup
-waits up to 30 minutes per attempt for delivery and retries if necessary.
+Xcode comes through Apps and Books, which licenses even free apps only after
+the organization's [tax status](https://support.apple.com/guide/business/axmb43b66449/web)
+is approved (**Settings → Organization → Apps and Books → Edit**). The plan
+looks up Xcode in `axm_apps` and assigns its ID to the blueprint's `app_ids`.
+Two matches stop the plan. With none, a `check` warns in a manual `plan` and
+the blueprint applies without apps. Licensing changes no sync input, so
+after Apps and Books licenses Xcode run the travel wrapper's manual `apply`
+once (see [Manual operations](#manual-operations)); it adds Xcode. The
+provider exposes no free-license count, so sync also checks the resulting
+blueprint's `app_license_deficient` flag. The mini never runs `mas` for
+Xcode. Until delivery it keeps the Command Line Tools, and the first
+activation after delivery selects Xcode and runs its first-launch tasks.
 
 The WARP client
 uses the [managed deployment](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/deployment/mdm-deployment/)

@@ -73,6 +73,10 @@ fn has_marker_line(message: &str, marker: &str) -> bool {
     })
 }
 
+pub fn reports_block(message: &str) -> bool {
+    has_marker_line(message, "blocked:")
+}
+
 /// The last two sentences of the last paragraph: how the message ends.
 fn closing(message: &str) -> String {
     let text = normalize(message);
@@ -85,7 +89,7 @@ fn closing(message: &str) -> String {
 /// True when the message ends by offering work, asking the owner to choose,
 /// or deferring work to the owner's say-so, instead of doing it.
 pub fn asks_owner(message: &str) -> bool {
-    if has_marker_line(message, "blocked:") {
+    if reports_block(message) {
         return false;
     }
     let end = closing(message);
@@ -274,7 +278,7 @@ pub struct Turn {
 
 impl Turn {
     pub fn for_message(message: &str) -> Option<Self> {
-        (!has_marker_line(message, "no action:") && !has_marker_line(message, "blocked:") && proposes_change(message))
+        (!has_marker_line(message, "no action:") && !reports_block(message) && proposes_change(message))
             .then(Self::default)
     }
 

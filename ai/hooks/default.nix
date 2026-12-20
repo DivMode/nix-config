@@ -453,8 +453,9 @@ let
     }
     # The session goal (`/pursue`), Claude Code's /goal under this policy:
     # Claude's one Stop handler. With or without a goal it checks for offers
-    # of work, changes proposed but never made (goal/src/policy.rs), and, on
-    # every stop, new changes in the Stop cwd and Agent result worktrees.
+    # of work and changes proposed but never made (goal/src/policy.rs).
+    # It checks the Stop cwd and Agent result worktrees for local work on
+    # every Stop except a continuation reporting a `Blocked:` line.
     # Only session commits outside remote-tracking refs need a GitHub PR
     # lookup. Git never fetches objects.
     {

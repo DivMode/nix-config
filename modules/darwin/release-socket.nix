@@ -46,21 +46,24 @@ let
   directory = name: "${root}/${name}";
   log = name: "${local.homeDirectory}/Library/Logs/release-socket-${name}.log";
 
-  # Keep Apple's /bin/zsh as the responsible process throughout the request.
-  # On 2026-12-19 tccd attributed removable-volume access to the store binary
-  # that replaced the agent with exec. A store Bash wrapper also changes
-  # identity on rebuild. `codesign -d -r- /bin/zsh` gives com.apple.zsh with
-  # anchor apple. The explicit exit prevents zsh from exec'ing its last child.
-  # Pass argv verbatim and inherit the connection on stdin (Wait = false).
+  # On 2026-12-19 tccd logged responsible_path=/nix/store/…/bin/release-socket
+  # even with /bin/zsh waiting for it. The signed parent in ./agent-launcher.nix
+  # now owns the request. This child only loads the release environment, then
+  # becomes the server with the accepted socket still on stdin (Wait = false).
+  home = config.home-manager.users.${local.user};
+  shell = import ../../lib/shell.nix { inherit pkgs; };
+  serve = shell.writeShellScript "serve-release" ''
+    set -e
+    . ${config.system.build.setEnvironment}
+    . ${home.home.sessionVariablesPackage}/etc/profile.d/hm-session-vars.sh
+    export PATH="$PATH:/opt/homebrew/bin:${home.xdg.dataHome}/mise/shims"
+    exec ${lib.getExe package} serve "$@"
+  '';
+
   serveArgs =
     name: service:
     [
-      "/bin/zsh"
-      "-c"
-      ''"$@"; exit $?''
-      "release-socket-${name}"
-      "/run/current-system/sw/bin/release-socket"
-      "serve"
+      "${serve}"
       "--repository"
       service.repository
       "--worktree"
@@ -118,11 +121,6 @@ lib.mkIf (services != { }) {
     # the external data volume, which privacy protection refuses a background
     # daemon (see ./github-runners.nix). The runners' JIT registrations come
     # from a login agent too, so no release could be asked for without it.
-    #
-    # launchd starts the agent with a bare environment. A non-interactive zsh
-    # reads /etc/zshenv (nix-darwin's PATH) and ~/.zshenv (Home Manager's
-    # session variables and the mise shims), the environment an agent's own
-    # shell runs the same commands in.
     launchd.agents = lib.mapAttrs' (
       name: service:
       lib.nameValuePair "release-socket-${name}" {

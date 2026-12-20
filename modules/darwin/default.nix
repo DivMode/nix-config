@@ -8,6 +8,7 @@ in
     ./activation-guard.nix
     ./adobe-updates.nix
     ./agent-hooks.nix
+    ./agent-launcher.nix
     ./askpass.nix
     ./chrome.nix
     ./dock.nix

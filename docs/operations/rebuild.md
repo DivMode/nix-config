@@ -46,6 +46,16 @@ clean checkout, a pushed commit and current main.
 Routine rebuilding never uses the `op` CLI, a service account or the desktop
 application. Activation checks that the Connect environment
 (`~/.config/op/connect.env`, mode 600) exists and fails loudly when it does not.
+Home Manager launches store programs through
+`/private/var/lib/nix-agent/nix-agent-launcher`. A rebuild keeps the
+machine's signing identity and replaces the launcher only when its input
+changes or the installed signature fails verification. Check the identity
+with `codesign -d -r- /private/var/lib/nix-agent/nix-agent-launcher`.
+The certificate leaf must stay the same. See the
+[unattended Mac checklist](../setup/new-mac.md#launch-agents-on-an-unattended-mac)
+for approvals and MDM delivery. Releases start only on a socket request
+from the runner. There is no release timer.
+
 After a successful activation the script saves `local.nix` to 1Password through
 Connect, as the Secure Note `nix-config local.nix` in the vault
 named by `onePassword.vault`: created when missing, updated when it differs,

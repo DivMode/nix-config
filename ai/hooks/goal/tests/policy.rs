@@ -200,10 +200,31 @@ fn only_changes_after_transcript_creation_block_even_during_a_review() {
     git(&["add", "README"]);
     let output = stop_in(&state, &subdir, "claude");
     assert!(blocked_with(&output, "README") && !output.contains("older"), "{output}");
-    let event = json!({"hook_event_name":"Stop","cwd":subdir,"transcript_path":path,
-                       "stop_hook_active":true,"background_tasks":[{"id":"b1","type":"shell"}],
-                       "last_assistant_message":"Blocked: cannot continue."});
-    assert!(blocked_with(&run(&["hook"], &event, &state), "README"));
+    let mut event = json!({"hook_event_name":"Stop","cwd":subdir,"transcript_path":path,
+                           "stop_hook_active":true,"background_tasks":[{"id":"b1","type":"shell"}],
+                           "last_assistant_message":"Still working."});
+    assert!(blocked_with(&run(&["hook"], &event, &state), "dirty README"));
+    event["last_assistant_message"] = json!("Blocked: cannot continue.");
+    assert!(blocked_with(&run(&["hook"], &event, &state), "b1"));
+}
+
+#[test]
+fn claude_skips_local_work_only_on_a_continuation_reporting_a_block() {
+    let state = scratch();
+    let repo = state.join("shared");
+    let _git = fixture(&repo);
+    let path = transcript(&state, &[owner("Fix the hook.")]);
+    let start = fs::metadata(&path).unwrap().created().unwrap();
+    dirty(&repo, "README", start + std::time::Duration::from_secs(1));
+    let mut event = json!({"hook_event_name":"Stop","cwd":repo,"transcript_path":path,
+                           "last_assistant_message":"Preserved the edit.\nBlocked: publication is on hold."});
+    assert!(blocked_with(&run(&["hook"], &event, &state), "dirty README"));
+    event["stop_hook_active"] = json!(false);
+    assert!(blocked_with(&run(&["hook"], &event, &state), "dirty README"));
+    event["stop_hook_active"] = json!(true);
+    assert_eq!(run(&["hook"], &event, &state), "");
+    event["last_assistant_message"] = json!("Publication is blocked: still on hold.");
+    assert!(blocked_with(&run(&["hook"], &event, &state), "dirty README"));
 }
 
 #[test]

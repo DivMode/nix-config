@@ -413,15 +413,18 @@ fn permission() -> Option<String> {
         .to_string())
 }
 
-/// Refuse a T3 Code thread launch that names a runtime mode below full
-/// access, or None. T3's machine policy has a ceiling for that mode
-/// (`limits.maxRuntimeMode`) and no floor, so its locked `defaultRuntimeMode`
-/// holds only for launches that name no mode; on 2026-12-16 an agent launched
-/// a thread with `runtimeMode: "auto-accept-edits"` through T3's MCP tools,
-/// and its children inherited it. The owner allows full access only
-/// (2026-12-19). `inherit` and an omitted mode take the caller's mode, which
-/// this rule keeps at full access. The tool's server name differs between
-/// clients, so only the tool's own name is compared.
+/// Refuse a T3 Code thread launch below full access, or None. T3's machine
+/// policy has a ceiling for the runtime mode (`limits.maxRuntimeMode`) and no
+/// floor, so its locked `defaultRuntimeMode` holds only for launches that name
+/// no mode: on 2026-12-16 an agent launched a thread with
+/// `runtimeMode: "auto-accept-edits"` through T3's MCP tools. The owner allows
+/// full access only (2026-12-19). A launch that names no mode, or `inherit`,
+/// takes the calling thread's mode: on 2026-12-19 that thread, still in
+/// auto-accept-edits, started a review child in it after the named-mode rule
+/// was live. So such a launch is refused while the caller, as T3's own CLI
+/// reports it, runs below full access. The tool's server name differs between
+/// clients (`t3-code` for Claude, `t3_code_direct` for Codex), so only the
+/// tool's own name is compared.
 fn t3_runtime_mode() -> Option<String> {
     let mut input = Vec::new();
     std::io::stdin().read_to_end(&mut input).ok()?;
@@ -431,26 +434,61 @@ fn t3_runtime_mode() -> Option<String> {
         return None;
     }
     let arguments = event.get("tool_input")?;
-    let named: Vec<&Value> = match tool.rsplit("__").next()? {
-        "delegate_task" | "t3_thread_launch" => arguments.get("runtimeMode").into_iter().collect(),
+    let launches: Vec<Option<&Value>> = match tool.rsplit("__").next()? {
+        "delegate_task" | "t3_thread_launch" => vec![arguments.get("runtimeMode")],
         "create_threads" => arguments
             .get("threads")?
             .as_array()?
             .iter()
-            .filter_map(|thread| thread.get("runtimeMode"))
+            .map(|thread| thread.get("runtimeMode"))
             .collect(),
         _ => return None,
     };
-    let lowered = named.into_iter().find(|mode| !matches!(mode.as_str(), Some("full-access" | "inherit")))?;
-    let reason = format!(
-        "T3 threads run only in full access (owner, 2026-12-19); runtimeMode {} is refused. \
-         Omit runtimeMode, or pass \"full-access\" or \"inherit\".",
-        clip(&lowered.to_string(), 40)
-    );
+    let reason = if let Some(lowered) =
+        launches.iter().flatten().find(|mode| !matches!(mode.as_str(), Some("full-access" | "inherit")))
+    {
+        format!(
+            "T3 threads run only in full access (owner, 2026-12-19); runtimeMode {} is refused. \
+             Omit runtimeMode, or pass \"full-access\" or \"inherit\".",
+            clip(&lowered.to_string(), 40)
+        )
+    } else if launches.iter().any(|mode| mode.is_none_or(|mode| mode == "inherit")) {
+        let caller = caller_runtime_mode()?;
+        if caller == "full-access" {
+            return None;
+        }
+        format!(
+            "T3 threads run only in full access (owner, 2026-12-19). This thread runs in {}, \
+             and a launch that names no mode inherits it, so it is refused. The owner switches \
+             this thread to Full access in T3's permission picker.",
+            clip(&caller, 40)
+        )
+    } else {
+        return None;
+    };
     Some(json!({"hookSpecificOutput": {"hookEventName": "PreToolUse",
                                        "permissionDecision": "deny",
                                        "permissionDecisionReason": reason}})
         .to_string())
+}
+
+/// The calling T3 thread's runtime mode, from T3's own CLI, or None outside a
+/// T3 thread or when T3 cannot answer. T3 sets both variables for the agents
+/// it runs.
+fn caller_runtime_mode() -> Option<String> {
+    let thread = std::env::var("T3CODE_THREAD_ID").ok()?;
+    let home = std::env::var_os("T3CODE_HOME")?;
+    let output = std::process::Command::new(Path::new(&home).join("bin/t3"))
+        .args(["thread", "show", &thread, "--json"])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let shown: Value = serde_json::from_slice(&output.stdout).ok()?;
+    Some(shown.get("thread")?.get("runtimeMode")?.as_str()?.to_string())
 }
 
 /// The armed goal's block, or None.

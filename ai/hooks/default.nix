@@ -122,9 +122,11 @@ let
   scratch = "/nonexistent/agent-hook-contract";
 
   # T3 Code threads run only in full access (owner, 2026-12-19). T3's machine
-  # policy caps a launch's runtime mode but sets no floor, so a launch that
-  # names a lower mode is refused here, for the three MCP tools that start a
-  # thread. Both clients name an MCP tool `mcp__<server>__<tool>`.
+  # policy caps a launch's runtime mode but sets no floor, so the three MCP
+  # tools that start a thread are refused here when they name a lower mode,
+  # or inherit one from a calling thread below full access (asked of T3's own
+  # CLI; tested in goal/tests/policy.rs, since no T3 runs in this contract).
+  # Both clients name an MCP tool `mcp__<server>__<tool>`.
   t3RuntimeMode = client: {
     name = "t3-runtime-mode" + lib.optionalString (client == "codex") "-codex";
     inherit client;

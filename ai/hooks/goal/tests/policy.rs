@@ -555,3 +555,51 @@ fn permission_requests_are_approved_except_questions_and_plan_review() {
     let stop = json!({"hook_event_name": "Stop", "session_id": "policy-test", "cwd": "/", "tool_name": "Bash"});
     assert_eq!(run(&["permission"], &stop, &scratch()), "");
 }
+
+/// Run `t3-runtime-mode` inside a T3 thread whose mode T3's CLI reports as
+/// `caller`. The stand-in CLI answers only for this thread.
+fn launch_from(caller: &str, input: Value) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let home = scratch();
+    fs::create_dir_all(home.join("bin")).unwrap();
+    let cli = home.join("bin/t3");
+    fs::write(
+        &cli,
+        format!(
+            "#!/bin/sh\n[ \"$*\" = 'thread show thread-1 --json' ] || exit 1\n\
+             echo '{{\"thread\":{{\"runtimeMode\":\"{caller}\"}}}}'\n"
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&cli, fs::Permissions::from_mode(0o755)).unwrap();
+    let event = json!({"hook_event_name": "PreToolUse", "tool_name": "mcp__t3-code__delegate_task",
+                       "tool_input": input});
+    let mut child = Command::new(BIN)
+        .arg("t3-runtime-mode")
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap())
+        .env("T3CODE_HOME", &home)
+        .env("T3CODE_THREAD_ID", "thread-1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(event.to_string().as_bytes()).unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success());
+    String::from_utf8(output.stdout).unwrap()
+}
+
+// A launch that names no mode inherits the caller's: on 2026-12-19 a thread
+// still in auto-accept-edits started a review child in it after the rule
+// against naming a lower mode was live. A full-access caller is let through.
+#[test]
+fn a_launch_that_inherits_a_lower_mode_is_refused() {
+    let denied = |output: String| {
+        serde_json::from_str::<Value>(output.trim()).unwrap()["hookSpecificOutput"]["permissionDecision"] == "deny"
+    };
+    assert!(denied(launch_from("auto-accept-edits", json!({"task": "review"}))));
+    assert!(denied(launch_from("approval-required", json!({"task": "review", "runtimeMode": "inherit"}))));
+    assert_eq!(launch_from("full-access", json!({"task": "review"})), "");
+    assert_eq!(launch_from("full-access", json!({"task": "review", "runtimeMode": "inherit"})), "");
+}

@@ -86,7 +86,8 @@ let
       # managedPolicy.ts) is only a ceiling, and full-access is the top mode.
       # So the managed `t3-runtime-mode` PreToolUse hooks for Claude and Codex
       # (ai/hooks/default.nix) refuse an MCP launch or delegation that names a
-      # lower mode (owner, 2026-12-19: full access only). As a backstop for a
+      # lower mode, or inherits one from a caller below full access (owner,
+      # 2026-12-19: full access only). As a backstop for a
       # thread already below full access, Claude threads also carry allow
       # rules (modules/home/ai/default.nix), Claude and Codex threads approve
       # every permission request through the managed PermissionRequest hooks,

@@ -116,7 +116,8 @@ rec {
           exit 1
         }
         # The key was generated and stored first; the public certificate is
-        # added beside it once issued, so the key never leaves Connect.
+        # added beside it once issued. Both reach disk only in the private
+        # temporary directory, removed on exit.
         for field in certificate private_key; do
           ${pkgs.python3}/bin/python3 -I ${../scripts}/onepassword-connect-read.py \
             "$HOME/.config/op/connect.env" "$reference/$field" > "$tmp/$field.pem"

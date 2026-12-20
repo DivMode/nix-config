@@ -1,6 +1,7 @@
 #!/bin/bash
 # `sfltool`, `profiles` and `open` for every shell an agent client starts,
-# Antigravity's included, which has no command hook (see ../../../modules/home/ai/default.nix).
+# Antigravity's included, whose command hook is not connected to the guard
+# yet (issue #477).
 # The kill guard puts this directory first on PATH (../kill-guard.sh).
 #
 # Unprivileged sfltool asked the owner for an administrator password four

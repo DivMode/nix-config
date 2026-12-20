@@ -33,12 +33,12 @@ acceptance criteria in every remote brief, including reviews. A link alone is in
    Workers use `target: { providerInstanceId: "codex", model: "gpt-6.3-astra", options: { reasoningEffort: "xhigh", serviceTier: "default" } }`.
    Reviews use `role: "review", target: { providerInstanceId: "antigravity", model: "gemini-4-neon", options: { thought_level: "high" } }`.
    Use `serviceTier: "priority"` only in Fast mode. Never use Sol, bypass guards or evade a quota in T3.
-   Check T3's returned target and reported `executedModel`. For Claude Code's CLI outside T3, use
+   Check T3's returned target and reported `executedModel`; stop on a mismatch. For Claude Code's CLI outside T3, use
    `-m gpt-6.3-astra -c 'model_reasoning_effort="high"'` and add `-c 'service_tier="fast"'` only in Fast mode.
    For Codex, set `reasoningEffort` or `model_reasoning_effort` to the chosen effort on starts, resumes and reviews.
    **Out of usage never stops work** (owner, 2026-12-19): a usage limit or unavailable provider sends the
    same brief at once to the next with usage, named choice included. Reviews: Neon, Astra `high`, Opus.
-   Workers: Astra, Opus. Wrap once, skipping failures. Report guard denials; never bypass them.
+   Workers: Astra, Opus. Start at the chosen one; wrap once, skipping failures.
 
 2. **List, then reuse, then create.** List existing sessions first and reattach to the one
    that owns the task. Name new workers for their task or issue and use the correct project directory.

@@ -206,10 +206,12 @@ let
           deny = false;
         }
         {
-          label = "a task scheduled from outside a T3 thread";
+          # A Codex hook never knows its T3 thread (goal/src/main.rs), so it
+          # refuses a schedule; Claude, outside T3 here, lets it through.
+          label = "a task scheduled with no known T3 thread";
           tool_name = "mcp__t3-code__schedule_task";
           tool_input.prompt = "probe";
-          deny = false;
+          deny = client == "codex";
         }
         {
           label = "a fork of a thread whose mode T3 cannot report";
@@ -238,7 +240,8 @@ let
       argv = [
         (lib.getExe goal)
         "t3-runtime-mode"
-      ];
+      ]
+      ++ lib.optional (client == "codex") "codex";
     };
 
   localWorkCommand =

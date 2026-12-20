@@ -139,6 +139,7 @@ pkgs.writeText "agent-privacy.plist" (
           (rule "TeamIdentifier" "HUAQ24HBR6" "OrbStack and its privileged helper")
           (rule "TeamIdentifier" "C5686NKYJ7" "LinearMouse")
           (rule "TeamIdentifier" "2Y683PRQWN" "Shottr")
+          (rule "TeamIdentifier" "2BUA8C4S2C" "1Password browser helper and launcher")
           (rule "BundleIdentifier" "io.github.divmode.baredeck" "BareDeck")
         ];
       }

@@ -218,12 +218,16 @@ unwritable configuration directory, which produce identical symptoms.
 
 ### Launch agents on an unattended Mac
 
-Before sending the Mac off site, run the jobs that need protected resources.
-For **nix-agent-launcher**, allow access to removable volumes for external
-checkouts and network volumes for mounted shares when prompted. If a job
-needs the microphone or camera, approve each manually before the Mac goes
-headless. The [Apple PPPC payload](https://github.com/apple/device-management/blob/release/mdm/profiles/com.apple.TCC.configuration-profile-policy.yaml)
-can deny those two permissions but cannot grant them.
+Before sending the Mac off site, [set up local MDM](../operations/mdm.md)
+and run the jobs that need protected resources. The owner approves enrollment
+in System Settings. The local server then delivers the privacy profile
+automatically. Without enrollment, approve access to removable and network
+volumes for **nix-agent-launcher** when prompted.
+
+Exercise camera, microphone, screen recording, input monitoring and
+Automation workflows while someone can still respond to prompts. The
+[PPPC payload](https://github.com/apple/device-management/blob/release/mdm/profiles/com.apple.TCC.configuration-profile-policy.yaml)
+cannot grant the first four outright. Automation needs a specific receiver.
 
 Home Manager jobs that start Nix store programs share this parent and its
 permissions, including on-demand releases. The grants are one-time per
@@ -235,9 +239,9 @@ Activation keeps the machine-local signing key in
 `/private/var/lib/nix-agent/signing/identity.pem`. Keep that file private
 and in place. Losing it changes the identity and requires new approvals.
 
-For managed file access, activation generates the unsigned
-`/private/var/lib/nix-agent/signing/privacy.mobileconfig`. It grants **Full
-Disk Access**, **Removable Volumes** and **Network Volumes** to this machine's
-launcher. Review the scope for all the jobs it runs. Deliver only the profile
-through the Mac's user-approved MDM enrollment. Manual installation is
-unsupported. Nix neither enrolls the Mac nor installs the profile.
+Activation writes the signed launcher's requirement into
+`/private/var/lib/nix-agent/signing/privacy.mobileconfig`. Review the
+[clients and permissions](../../modules/darwin/mdm/privacy.nix) before
+enrolling. They include **Full Disk Access** and **Accessibility** for the
+launcher and seven other clients. Only open the enrollment profile in
+System Settings. macOS requires MDM delivery for the privacy profile.

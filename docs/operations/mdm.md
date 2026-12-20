@@ -56,8 +56,10 @@ Sync queues the exact bytes of
 `/private/var/lib/nix-agent/signing/privacy.mobileconfig` with
 `InstallProfile`. It records their SHA-256 after enqueue succeeds, then
 requests a push. A push failure leaves the command queued. Repeated
-activations and token updates do not queue another copy. A device
-checkout clears the record for the next enrollment.
+activations and token updates do not queue another copy. An `Error`
+report for that command, a device checkout, or the first token update of
+a new enrollment clears the record, so the next activation or token update
+queues the profile again.
 
 Both Apple certificates expire yearly. **Renewal is optional.** The plan
 for this Mac is to let push expire. Installed grants stay in place and
@@ -90,11 +92,12 @@ run as `_nix-mdm`. Protect these files and directories together.
   server and device certificates. The service owns `data/`, which contains
   NanoMDM's filekv database, push credentials, device tokens and commands.
 - In `/private/var/lib/nix-mdm-public`, only the two upload requests are
-  public. The enrollment profile is `root:staff`, mode `0640`.
+  public. The enrollment profile contains the device identity and its
+  password, so it belongs to the login user, mode `0400`.
 
 The local TLS CA limits names to localhost and 127.0.0.1. Activation renews
-the 825-day server certificate when fewer than 60 days remain. Ghostunnel
-reloads changed material within five minutes.
+the 825-day server certificate when fewer than 60 days remain and then
+restarts ghostunnel once to load it.
 
 ## Verification and remaining prompts
 

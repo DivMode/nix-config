@@ -42,20 +42,24 @@ fn matches(path: &str, value: &[u8]) -> io::Result<bool> {
 
 // Only the lock holder writes. Stage in the private directory, including for
 // publication, so readers never see incomplete files or permissive modes.
-fn publish(path: &str, contents: &[u8], mode: u32, group: Option<&str>) -> Result<()> {
-    if matches(path, contents)? {
-        return Ok(());
+// Ownership and mode are reconciled even when the contents already match.
+fn publish(path: &str, contents: &[u8], mode: u32, owner: Option<&str>) -> Result<()> {
+    let target = if matches(path, contents)? {
+        path
+    } else {
+        if Path::new("pending").try_exists()? {
+            fs::remove_file("pending")?;
+        }
+        File::create_new("pending")?.write_all(contents)?;
+        "pending"
+    };
+    if let Some(owner) = owner {
+        run("/usr/sbin/chown", &[owner, target], &[])?;
     }
-    if Path::new("pending").try_exists()? {
-        fs::remove_file("pending")?;
+    fs::set_permissions(target, Permissions::from_mode(mode))?;
+    if target != path {
+        fs::rename(target, path)?;
     }
-    let mut temp = File::create_new("pending")?;
-    temp.write_all(contents)?;
-    if let Some(group) = group {
-        run("/usr/bin/chgrp", &[group, "pending"], &[])?;
-    }
-    temp.set_permissions(Permissions::from_mode(mode))?;
-    fs::rename("pending", path)?;
     Ok(())
 }
 

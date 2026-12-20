@@ -111,6 +111,7 @@ pub fn serve(args: &[String]) -> Result<()> {
                 "nix-mdm: Error reported for command {}",
                 event["acknowledge_event"]["command_uuid"]
             );
+            sync::failed(&event["acknowledge_event"])?;
         }
         _ => (),
     }

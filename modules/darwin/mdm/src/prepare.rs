@@ -44,8 +44,9 @@ fn tls(group: &str) -> Result<()> {
         save("ca.pem", &ca)?;
     }
     key("server.key", Some(group))?;
-    // Keep the same private key so a timed reload can never see a mismatched pair.
-    if missing("server.pem")?
+    // Keep the same private key, so only the certificate changes on renewal.
+    let renewing = !missing("server.pem")?;
+    if !renewing
         || !Command::new("openssl")
             .args([
                 "x509",
@@ -82,6 +83,11 @@ fn tls(group: &str) -> Result<()> {
             "subjectAltName=IP:127.0.0.1,DNS:localhost",
         ])?;
         publish("server.pem", &leaf, 0o440, Some(group))?;
+        // Ghostunnel reads its certificate at start. Post-activation restarts
+        // it once for a renewal; a first certificate precedes its first start.
+        if renewing {
+            save("server.renewed", b"")?;
+        }
     }
     Ok(())
 }
@@ -247,11 +253,13 @@ fn push_request(public: &str, intermediate: &str, root: &str) -> Result<()> {
 }
 
 pub fn prepare(args: &[String]) -> Result<()> {
-    let [public, inbox, group, server, intermediate, root] = args else {
+    let [public, inbox, user, group, server, intermediate, root] = args else {
         return Err(
-            "expected public directory, inbox, service group, server URL and Apple chain".into(),
+            "expected public directory, inbox, login user, service group, server URL and Apple chain"
+                .into(),
         );
     };
+    let group = &format!(":{group}");
     tls(group)?;
     identity(group)?;
     csr("mdmcsr", "/CN=nix-config MDM CSR")?;
@@ -283,11 +291,13 @@ pub fn prepare(args: &[String]) -> Result<()> {
         fs::read("device.p12")?,
         fs::read_to_string("password")?.trim(),
     )?;
+    // It carries the device identity and its password. Only the login user
+    // who approves enrollment may read it.
     publish(
         &format!("{public}/enroll.mobileconfig"),
         &profile,
-        0o640,
-        Some("staff"),
+        0o400,
+        Some(user),
     )?;
     Ok(())
 }

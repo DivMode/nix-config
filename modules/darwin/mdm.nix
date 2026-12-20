@@ -84,7 +84,8 @@ in
       ${install} -d -o ${account} -g ${account} -m 0700 ${state}/data
       ${install} -d -o root -g wheel -m 0755 ${public}
       cd ${state}
-      PATH=${path} ${mdm} prepare ${public} ${lib.escapeShellArg inbox} ${account} \
+      PATH=${path} ${mdm} prepare ${public} ${lib.escapeShellArg inbox} \
+        ${lib.escapeShellArg local.user} ${account} \
         https://${tls}/mdm ${tools.intermediate} ${tools.root}
     )
   '';
@@ -103,8 +104,6 @@ in
       "--key"
       "server.key"
       "--disable-authentication"
-      "--timed-reload"
-      "5m"
     ];
     nix-mdm-sync.serviceConfig = {
       WorkingDirectory = state;
@@ -128,6 +127,10 @@ in
     (
       umask 077
       cd ${state} || exit 1
+      # Ghostunnel loads its certificate at start; restart it only after renewal.
+      if [ -e server.renewed ]; then
+        /bin/launchctl kickstart -k system/org.nixos.nix-mdm-tls && /bin/rm server.renewed
+      fi
       PATH=${path} ${mdm} sync ${http} ${tls} ${privacy}
     ) || echo "warning: nix-mdm sync failed, see /var/log/nix-mdm-*.log" >&2
   '';

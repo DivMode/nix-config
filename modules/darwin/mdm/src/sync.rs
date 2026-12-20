@@ -102,12 +102,34 @@ fn this_device(checkin: &Value, id: &str) -> bool {
     checkin["udid"] == id && checkin["ids"]["type"] == "Device"
 }
 
+fn forget() -> Result<()> {
+    if Path::new("delivered.sha256").try_exists()? {
+        fs::remove_file("delivered.sha256")?;
+    }
+    Ok(())
+}
+
 // Removing enrollment removes its managed profiles. An identical profile
 // still needs to be installed once if the owner enrolls the Mac again.
 pub fn checkout(checkin: &Value) -> Result<()> {
     let _lock = lock()?;
-    if Path::new("delivered.sha256").try_exists()? && this_device(checkin, &udid()?) {
-        fs::remove_file("delivered.sha256")?;
+    if this_device(checkin, &udid()?) {
+        forget()?;
+    }
+    Ok(())
+}
+
+// NanoMDM storage/kv/queue.go drops a command on any terminal response, so
+// an Error for the recorded InstallProfile must allow the next activation or
+// token update to queue it again. Pending and NotNow commands stay queued.
+pub fn failed(report: &Value) -> Result<()> {
+    let _lock = lock()?;
+    let command = report["command_uuid"].as_str().unwrap_or_default();
+    if !command.is_empty()
+        && matches("delivered.command", command.as_bytes())?
+        && this_device(report, &udid()?)
+    {
+        forget()?;
     }
     Ok(())
 }
@@ -129,6 +151,11 @@ pub fn sync(args: &[String], checkin: Option<&Value>) -> Result<()> {
     if checkin.is_some_and(|c| !this_device(c, &id)) {
         return Ok(());
     }
+    // NanoMDM resets the tally and clears the queue on Authenticate, so tally
+    // 1 is a new enrollment with no profile from us even if CheckOut was lost.
+    if checkin.is_some_and(|c| c["token_update_tally"] == 1) {
+        forget()?;
+    }
     wait_for_service(http, address)?;
     upload_if_changed(address, &fs::read("push.pem")?)?;
     if checkin.is_none() && !enrolled()? {
@@ -149,6 +176,7 @@ pub fn sync(args: &[String], checkin: Option<&Value>) -> Result<()> {
     if !queued(&response, &id, uuid) {
         return Err("NanoMDM did not confirm enqueue".into());
     }
+    save("delivered.command", uuid.as_bytes())?;
     save("delivered.sha256", &hash)?;
     eprintln!("nix-mdm: enqueued InstallProfile {uuid}");
     let push = api(address, &format!("push/{id}"), None);

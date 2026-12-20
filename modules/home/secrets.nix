@@ -1,5 +1,6 @@
 {
   config,
+  isStudio,
   lib,
   local,
   pkgs,
@@ -79,12 +80,22 @@ let
   # scripts/connect-rotate.py; it never deletes the previous token.
   connectRotate = shell.writeShellApplication {
     name = "nix-config-connect-rotate";
-    text = ''
-      exec ${pkgs.python3}/bin/python3 ${../../scripts}/connect-rotate.py \
-        ${escapeShellArg cfg.connect.envPath} ${escapeShellArg local.onePassword.connectHost} \
-        ${escapeShellArg (local.onePassword.connectServer or "")} \
-        ${getExe connectSetToken} ${getExe connectStoreToken} "$@"
-    '';
+    # Rotation reissues with bare vault IDs, which inherit the server's
+    # permissions; the travel host's token is scoped per vault on the Studio
+    # (`nix-config-op-owner connect token create`), so never rotate it here.
+    text =
+      if isStudio then
+        ''
+          exec ${pkgs.python3}/bin/python3 ${../../scripts}/connect-rotate.py \
+            ${escapeShellArg cfg.connect.envPath} ${escapeShellArg local.onePassword.connectHost} \
+            ${escapeShellArg (local.onePassword.connectServer or "")} \
+            ${getExe connectSetToken} ${getExe connectStoreToken} "$@"
+        ''
+      else
+        ''
+          echo "nix-config-connect-rotate runs only on the Studio. Issue this host's token there with nix-config-op-owner connect token create." >&2
+          exit 1
+        '';
   };
 
   # AWS reads credentials by EXECUTING this and parsing its stdout

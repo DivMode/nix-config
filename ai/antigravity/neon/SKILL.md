@@ -18,7 +18,8 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/agy-run.sh" ask --model <model-id> "<prompt>
   `gemini-4-neon-high` by default, `gemini-4-neon-xhigh` for hard reviews and debugging,
   `gemini-4-neon-medium` for quick questions. Never omit `--model`: agy would fall back to
   whatever its TUI last selected. An unlisted id fails with exit 1 and a model list rather than
-  substituting another model; report that, do not swap models.
+  substituting another model; report that and never silently pick another agy model. Moving the
+  brief to another provider when Neon is out of usage follows global rule 1.
 - Sign-in is the owner's Google account (keychain), not an API key. Never set `GEMINI_API_KEY`,
   `AGY_ADC_AUTH` or Cloud credentials for these calls; that would move usage onto metered billing.
 - Always add `--output-format json --print-timeout <limit>`. The result is one JSON object:
@@ -60,7 +61,11 @@ For a bounded implementation or investigation Neon should carry out itself:
 
 1. Create a git worktree on its own branch for the task; never point Neon at the main checkout.
 2. Brief it like a peer: goal, acceptance criteria, files in scope, checks to run, and that it
-   must not commit or push.
+   must not commit or push: agy runs without the push and signing guards. This replaces the
+   shared assignment's commit-and-push step; the coordinator commits Neon's worktree on its
+   branch and pushes it as soon as Neon returns, so the work never stays only on this Mac. In the
+   handoff, Neon names its local branch and the HEAD it started from in place of the pushed
+   branch and head SHA.
 3. Run without the review settings, in agy's default mode (edits inside the workspace,
    sandboxed commands), with a longer limit:
 
@@ -71,4 +76,4 @@ For a bounded implementation or investigation Neon should carry out itself:
 
 4. Verify the work yourself: read the real diff in the worktree, run the checks, compare against
    the acceptance criteria. Before integrating, apply global rule 9 to the final diff. Use a
-   fresh Codex reviewer unless the user names another reviewer (Opus when Codex is out of usage).
+   fresh Codex reviewer unless the user names another reviewer (out of usage: global rule 1's order).

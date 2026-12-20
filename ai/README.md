@@ -428,10 +428,11 @@ Deleting that directory cannot disarm the rule.
 
 An explicit worker choice applies only to the role named. In T3 the default
 lead and implementation model is GPT-6.3 Astra at `xhigh`. A fresh Gemini 4
-Neon reviewer runs at `high`. Denials, usage limits or model mismatches stop
-that piece. Outside T3, Codex defaults to `high` with `medium` available
-for simple low-risk work, fresh Codex reviews at `high`, and an Opus handoff
-on Codex exhaustion.
+Neon reviewer runs at `high`. Guard denials and model mismatches stop that
+piece; a usage limit or an unavailable provider, effort or tier moves the same
+brief to the next provider (global rule 1), in T3 and elsewhere. Outside T3, Codex defaults to `high` with `medium` available
+for simple low-risk work, fresh Codex reviews at `high`, moving on per
+global rule 1 on Codex exhaustion.
 
 T3 Code uses `delegate_task` with provider `codex`, the selected `reasoningEffort`
 and `serviceTier: "default"`. An explicit Fast request selects `"priority"`

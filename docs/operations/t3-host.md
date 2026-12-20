@@ -31,9 +31,10 @@ Two `local.nix` switches, both off unless a host sets them:
 `restartAfterFreeze` stays on for every host. `restartAfterPowerFailure` stays
 on where `startOnPowerConnect` is off. With it on, the module leaves it
 undeclared: setting Always cleared `autorestart` when tried (Mac Studio,
-macOS 27.0.1, 2026-12-12), and Always covers power failures anyway. A Mac
-that travels keeps both switches off: activation then enforces
-`autorestartatconnect 0` wherever pmset supports it.
+macOS 27.0.1, 2026-12-12), and Always covers power failures anyway.
+If `pmset -g cap` lacks `autorestartatconnect`, activation enables
+`autorestart` instead. Each host controls its own opt-in. Opting out
+disables Always where supported.
 
 ## Recovery after an outage
 

@@ -273,6 +273,28 @@
         else
           rawLocal;
       localConfigured = localPath != "";
+      identity = import ./lib/host-identity.nix;
+      mkDarwin =
+        host: settings:
+        let
+          local = identity.check host settings;
+        in
+        builtins.seq local (
+          nix-darwin.lib.darwinSystem {
+            inherit (local) system;
+            specialArgs = {
+              inherit
+                inputs
+                local
+                localConfigured
+                ai
+                host
+                ;
+            };
+            modules = [ ./hosts/mac.nix ];
+          }
+        );
+      exampleStudio = mkDarwin "example-mac" (import ./local.example.nix);
       ai = import ./ai;
       agentHooks =
         system:
@@ -287,22 +309,11 @@
         };
     in
     {
-      darwinConfigurations = nixpkgs.lib.genAttrs [ "example-mac" "travel-mac" ] (
-        host:
-        nix-darwin.lib.darwinSystem {
-          inherit (local) system;
-          specialArgs = {
-            inherit
-              inputs
-              local
-              localConfigured
-              ai
-              host
-              ;
-          };
-          modules = [ ./hosts/mac.nix ];
-        }
-      );
+      darwinConfigurations = {
+        example-mac = mkDarwin "example-mac" local;
+        # Only adapt the public template. A supplied file must match as written.
+        travel-mac = mkDarwin "travel-mac" (if localConfigured then local else identity.forTravel local);
+      };
 
       checks =
         nixpkgs.lib.genAttrs
@@ -368,13 +379,13 @@
                 # nix-darwin and Home Manager generate their activation scripts
                 # with nixpkgs' Bash, so activation text uses no here-document:
                 # a payload over 512 bytes could block on its own pipe there.
-                exampleConfig = inputs.self.darwinConfigurations.example-mac.config;
+                hostConfig = inputs.self.darwinConfigurations.${local.host or "example-mac"}.config;
                 activationText = pkgs.writeText "activation-text" (
                   builtins.unsafeDiscardStringContext (
                     pkgs.lib.concatStringsSep "\n" (
-                      pkgs.lib.mapAttrsToList (_: script: script.text or script) exampleConfig.system.activationScripts
+                      pkgs.lib.mapAttrsToList (_: script: script.text or script) hostConfig.system.activationScripts
                       ++ pkgs.lib.concatMap (user: map (entry: entry.data) (pkgs.lib.attrValues user.home.activation)) (
-                        pkgs.lib.attrValues exampleConfig.home-manager.users
+                        pkgs.lib.attrValues hostConfig.home-manager.users
                       )
                     )
                   )
@@ -402,10 +413,22 @@
                 fi
                 ${checkPipe} > "$out"
               '';
+            host-identity =
+              let
+                studio = import ./local.example.nix;
+                travel = identity.forTravel studio;
+                accepts = host: settings: (builtins.tryEval (mkDarwin host settings)).success;
+              in
+              assert accepts "example-mac" studio;
+              assert accepts "travel-mac" travel;
+              assert !accepts "travel-mac" (travel // { host = "example-mac"; });
+              assert !accepts "travel-mac" (travel // { githubRunners = { }; });
+              nixpkgs.legacyPackages.${system}.writeText "host-identity" "Host identity checks passed\n";
             # Evaluate the two launchd job sets without building a Darwin system.
             travel-mac =
               let
-                inherit (inputs.self.darwinConfigurations.travel-mac) config;
+                travel = if (local.host or "example-mac") == "travel-mac" then local else identity.forTravel local;
+                inherit (mkDarwin "travel-mac" travel) config;
                 jobs =
                   builtins.attrNames config.launchd.daemons
                   ++ builtins.attrNames config.home-manager.users.${local.user}.launchd.agents;
@@ -423,10 +446,7 @@
                 pkgs = nixpkgs.legacyPackages.${system};
                 inherit (pkgs) lib;
                 # Exercise the example slots even during an impure check on a host without runners.
-                example = inputs.self.darwinConfigurations.example-mac.extendModules {
-                  specialArgs.local = import ./local.example.nix;
-                };
-                daemons = example.config.environment.launchDaemons;
+                daemons = exampleStudio.config.environment.launchDaemons;
                 slots = builtins.attrNames (
                   lib.filterAttrs (name: _: lib.hasPrefix "org.nixos.github-runner-mac-" name) daemons
                 );
@@ -461,8 +481,7 @@
                 };
                 plist = label: job: lib.generators.toPlist { escape = true; } (job // { Label = label; });
                 plistSource = label: job: builtins.toFile "${label}.plist" (plist label job);
-                example = inputs.self.darwinConfigurations.example-mac.extendModules {
-                  specialArgs.local = local;
+                example = exampleStudio.extendModules {
                   modules = [
                     {
                       environment.launchDaemons."fixture-disabled.plist" = {

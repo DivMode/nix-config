@@ -65,14 +65,16 @@ The certificate leaf must stay the same. See the
 for approvals and MDM delivery. Releases start only on a socket request
 from the runner. There is no release timer.
 
-After a successful activation on the Studio, the script saves `local.nix`
-through Connect to the Secure Note `nix-config local.nix` in the vault named
-by `onePassword.vault`. It creates the note when missing, updates it when it
+After activation, the script saves `local.nix` through Connect in the vault
+named by `onePassword.vault`. The Studio keeps the Secure Note
+`nix-config local.nix`. The mini writes `nix-config local.nix (travel-mac)`.
+The flake rejects a file for a different host. A file without `host`
+belongs to `example-mac`.
+
+The script creates the note when missing, updates it when it
 differs and reads it back to verify the exact text, waiting up to 60 seconds
 for Connect to catch up. Connect cannot write Document items. A failure says
 that activation succeeded but the backup is not current, and exits non-zero.
-
-The travel Mac restores this note during setup and leaves it unchanged on rebuild.
 
 On the Studio, if `local.nix` declares `githubRunners`, the script runs
 `nix-config-github-runners-check` for the native macOS slots. If it declares

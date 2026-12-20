@@ -1,0 +1,68 @@
+# shellcheck shell=bash
+# Sourced by setup-mac.sh. The wizard supplies the detected Mac and connect_note.
+
+# Check the selected flake host before installing a file or saving a new note.
+# Nix diagnostics can include lines from the private file.
+adopt_local() (
+  cd "$REPO_ROOT"
+  export MAC_USER MAC_SYSTEM MAC_HOME
+  NIX_CONFIG_LOCAL="$1" SETUP_HOST="$host" STUDIO_LOCAL="${2:-}" \
+    NIX_CONFIG="extra-experimental-features = nix-command flakes" \
+    "$NIX_BIN" eval --impure --expr '
+      let
+        local = import (builtins.toPath (builtins.getEnv "NIX_CONFIG_LOCAL"));
+        studio = builtins.getEnv "STUDIO_LOCAL";
+        flake = builtins.getFlake "git+file://${toString ./.}";
+      in
+      assert local.user == builtins.getEnv "MAC_USER";
+      assert local.system == builtins.getEnv "MAC_SYSTEM";
+      assert local.homeDirectory == builtins.getEnv "MAC_HOME";
+      assert studio == "" || local == (import ./lib/host-identity.nix).forTravel (import (builtins.toPath studio));
+      builtins.seq flake.darwinConfigurations.${builtins.getEnv "SETUP_HOST"} true
+    ' >/dev/null 2>&1 || {
+      echo "error: cannot validate local.nix for $host. Check the host, account, home, architecture and identity fields." >&2
+      exit 1
+    }
+)
+
+restore_local() (
+  cd "$REPO_ROOT"
+  umask 077
+  restore_dir=$(mktemp -d "$REPO_ROOT/.local.nix.restore.XXXXXX")
+  trap 'rm -rf "$restore_dir"' EXIT
+  restored="$restore_dir/local.nix"
+  title=$(nix_config_note_title "$host")
+  source_title=$title
+  notes=$(connect_note list "$title") || exit 1
+  # Only a successful, empty lookup can trigger first-time derivation.
+  if [[ -z "$notes" && "$host" == travel-mac ]]; then
+    source_title=$(nix_config_note_title example-mac)
+    notes=$(connect_note list "$source_title") || exit 1
+  fi
+  if [[ -z "$notes" || "$notes" == *$'\n'* ]]; then
+    echo "error: expected exactly one '$source_title' Secure Note visible to Connect." >&2
+    exit 1
+  fi
+  vault=${notes%%$'\t'*}
+  if [[ "$source_title" == "$title" ]]; then
+    connect_note get "$vault" "$title" "$restored" || exit 1
+    adopt_local "$restored" || exit 1
+  else
+    studio="$restore_dir/studio.nix"
+    connect_note get "$vault" "$source_title" "$studio" || exit 1
+    NIX_CONFIG_LOCAL="$studio" NIX_CONFIG="extra-experimental-features = nix-command flakes" \
+      "$NIX_BIN" eval --impure --raw --expr '
+        let
+          inherit ((builtins.getFlake "git+file://${toString ./.}").inputs.nixpkgs) lib;
+          studio = import (builtins.toPath (builtins.getEnv "NIX_CONFIG_LOCAL"));
+          travel = (import ./lib/host-identity.nix).forTravel studio;
+        in lib.generators.toPretty {} travel + "\n"
+      ' >"$restored" 2>/dev/null || {
+        echo "error: could not derive travel-mac local.nix from the Studio note." >&2
+        exit 1
+      }
+    adopt_local "$restored" "$studio" || exit 1
+    connect_note save "$vault" "$title" "$restored" >/dev/null || exit 1
+  fi
+  mv "$restored" "$LOCAL_FILE"
+)

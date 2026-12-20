@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Use the wizard's restore path with real Nix and a file-backed stand-in for Connect.
+set -euo pipefail
+
+REPO_ROOT=$(cd "$(dirname "$0")/.." && pwd)
+. "$REPO_ROOT/scripts/host.sh"
+. "$REPO_ROOT/scripts/restore-local.sh"
+work_dir=$(mktemp -d)
+trap 'rm -rf "$work_dir"' EXIT
+NIX_BIN=$(command -v nix)
+MAC_USER=replace-me
+MAC_HOME=/Users/replace-me
+MAC_SYSTEM=aarch64-darwin
+host=travel-mac
+LOCAL_FILE="$work_dir/local.nix"
+studio_note='nix-config local.nix'
+travel_note='nix-config local.nix (travel-mac)'
+printf 'import %s/local.example.nix // { ciRunnerVms = {}; power.startOnPowerConnect = true; }\n' \
+  "$REPO_ROOT" >"$work_dir/$studio_note"
+
+connect_note() {
+  case "$1" in
+    list)
+      if [[ -f "$work_dir/$2" ]]; then printf 'fixture\t%s\n' "$2"; fi ;;
+    get)
+      [[ "$2" == fixture ]] || return 1
+      cp "$work_dir/$3" "$4" ;;
+    save)
+      [[ "$2" == fixture && "$3" == "$travel_note" && ! -e "$work_dir/$3" ]] || return 1
+      [[ "$(/usr/bin/stat -f %Lp "$4")" == 600 ]] || return 1
+      cp "$4" "$work_dir/$3" ;;
+    *) return 1 ;;
+  esac
+}
+
+restore_local
+cmp "$LOCAL_FILE" "$work_dir/$travel_note"
+NIX_CONFIG_LOCAL="$LOCAL_FILE" "$NIX_BIN" eval --impure --expr '
+  let local = import (builtins.toPath (builtins.getEnv "NIX_CONFIG_LOCAL")); in
+  assert local.host == "travel-mac";
+  assert !(local ? githubRunners || local ? ciRunnerVms || local ? releaseSockets);
+  assert local.power.startOnPowerConnect;
+  true
+' >/dev/null
+echo "PASS: missing travel note derives a private copy with the mini identity and shared power settings"
+
+# A hand-edited travel note must survive byte for byte, even without a Studio note.
+printf '# preserved edit\n' >>"$work_dir/$travel_note"
+mv "$work_dir/$studio_note" "$work_dir/original"
+restore_local
+cmp "$LOCAL_FILE" "$work_dir/$travel_note"
+echo "PASS: existing travel note restored unchanged"
+
+mv "$work_dir/original" "$work_dir/$travel_note"
+if restore_local 2>"$work_dir/error"; then
+  echo "accepted a Studio identity under the travel title" >&2
+  exit 1
+fi
+grep -q 'cannot validate local.nix for travel-mac' "$work_dir/error"
+echo "PASS: wrong identity refused before installation"

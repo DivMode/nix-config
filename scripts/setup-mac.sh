@@ -308,53 +308,21 @@ else
 fi
 
 stage "Restore local.nix from 1Password" 1
-# local.nix lives in 1Password as the one Secure Note "nix-config local.nix",
-# saved by the Studio. Found by its exact title in whichever vault holds it.
+# shellcheck source=scripts/restore-local.sh
+. "$REPO_ROOT/scripts/restore-local.sh"
+connect_note() {
+  "${CONNECT_NOTE[@]}" "$CONNECT_ENV" "$@"
+}
 local_is_complete() {
   [[ -s "$LOCAL_FILE" ]] \
     && read_local_optional_attr "git.signingKeyReference" 2>/dev/null | grep -q '^op://' \
     && ! read_local_attr git.signingKey 2>/dev/null | grep -q 'AAAAAAAAAAAAAAAA'
 }
-local_attr_of() {
-  SETUP_LOCAL="$1" NIX_CONFIG="extra-experimental-features = nix-command flakes" \
-    "$NIX_BIN" eval --impure --raw --expr \
-    "(import (builtins.toPath (builtins.getEnv \"SETUP_LOCAL\"))).$2" 2>/dev/null
-}
-# Account, home and architecture must match this Mac. The computer's name is
-# not configuration (macOS owns it). Applies to a restored and an existing file.
-adopt_local() {
-  local file="$1" attr expected actual
-  for attr_and_expected in "user|$MAC_USER" "system|$MAC_SYSTEM" "homeDirectory|$MAC_HOME"; do
-    attr=${attr_and_expected%%|*}
-    expected=${attr_and_expected#*|}
-    if ! actual=$(local_attr_of "$file" "$attr") || [[ "$actual" != "$expected" ]]; then
-      warn "ERROR: local.nix expects $attr = '${actual:-?}', but this Mac has '$expected'."
-      [[ "$attr" == user ]] && say "Create the macOS account with short name '$actual' (Setup Assistant), sign in to it, and rerun."
-      return 1
-    fi
-  done
-}
 if local_is_complete; then
-  adopt_local "$LOCAL_FILE" || exit 1
+  adopt_local "$LOCAL_FILE"
   say "local.nix is complete and matches this Mac; keeping it."
 else
-  notes=$("${CONNECT_NOTE[@]}" "$CONNECT_ENV" list "nix-config local.nix") \
-    || { warn "ERROR: could not search 1Password through Connect (see above)."; exit 1; }
-  count=$(printf '%s' "$notes" | grep -c . || true)
-  [[ "$count" -eq 1 ]] || { warn "ERROR: expected exactly one 'nix-config local.nix' Secure Note visible to the Connect token; found $count."; exit 1; }
-  choice="$notes"
-  note_vault=$(printf '%s' "$choice" | cut -f1)
-  note_title=$(printf '%s' "$choice" | cut -f2)
-  restore_dir=$(mktemp -d "$REPO_ROOT/.local.nix.restore.XXXXXX")
-  trap 'rm -rf "$restore_dir"' EXIT
-  restored="$restore_dir/local.nix"
-  "${CONNECT_NOTE[@]}" "$CONNECT_ENV" get "$note_vault" "$note_title" "$restored" \
-    || { warn "ERROR: could not read '$note_title' through Connect (see above)."; exit 1; }
-  adopt_local "$restored" || exit 1
-  chmod 600 "$restored"
-  mv "$restored" "$LOCAL_FILE"
-  rm -rf "$restore_dir"
-  trap - EXIT
+  restore_local
   say "Restored local.nix from 1Password."
 fi
 

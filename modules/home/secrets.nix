@@ -177,7 +177,7 @@ in
 
     (mkIf cfg.connect.enable {
       # The local.nix backup in 1Password (a Secure Note, written and read
-      # through Connect): scripts/rebuild.sh saves it on the Studio.
+      # through Connect): scripts/rebuild.sh saves each host's own note.
       # A declared command, so nothing outside it handles the Connect path.
       home.packages = [
         (shell.writeShellApplication {

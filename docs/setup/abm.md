@@ -33,10 +33,9 @@ For the trip, the mini enrolls in Apple Business's own
 [built-in device management](https://support.apple.com/guide/business/enrollment-methods-axma9a72e8a5/web)
 through Automated Device Enrollment. It is supervised and its management
 cannot be removed once the provisional period below ends. If it is lost or
-stolen, it can be locked or erased from Apple Business. The Mac Studio stays as
-it is: it is not erased and not enrolled there yet. Apple Business already
-assigns new Macs to built-in device management by default, so no assignment
-step is needed. **Only the owner erases a Mac. Agents never do.**
+stolen, it can be locked or erased from Apple Business. Leave the Mac Studio
+as it is, without erasing or enrolling it. **Only the owner erases a Mac.
+Agents never do.**
 
 You need an iPhone with iOS 16 or later and
 [Apple Configurator](https://support.apple.com/guide/business/axm200a54d59/web),
@@ -48,10 +47,11 @@ signed in with your Apple Business login.
 2. When the mini restarts, choose the language in Setup Assistant.
    **Stop at Select Your Country or Region.** If you go past it, restart the
    mini.
-3. Connect the iPhone to Wi-Fi. In Configurator, choose **Share Wi-Fi** and
-   bring the iPhone close to the mini to scan the pairing image. Configurator
-   shares the Wi-Fi settings and adds the mini to Apple Business. When it is
-   done, click **Shut Down** on the mini.
+3. Connect the iPhone to Wi-Fi. In Apple Configurator on the iPhone, choose
+   **Share Wi-Fi** and set automatic assignment to **Default**. Apple Business
+   already uses built-in device management as the Mac default. **None** would
+   leave the mini unassigned. Bring the iPhone close to the mini and scan the
+   pairing image. When Configurator finishes, click **Shut Down** on the mini.
 4. In Apple Business, open the mini under **Devices**. Wait until it shows
    that it is assigned to built-in device management. Do not start the mini
    before then.
@@ -66,10 +66,12 @@ General → Device Management**. An agent checks them with
 `sudo -n /usr/bin/profiles show -type configuration`, so you are not asked
 to do it.
 
-For the first 30 days after enrollment, an administrator on the mini can still
-release it from Apple Business and remove its management (see
-[The first 30 days](#the-first-30-days)). After that, its management cannot
-be removed, and the mini enrolls again after a wipe.
+Apple supervises Macs added through Configurator when they enroll. Built-in
+device management has no separate **Mandatory** or **Prevent unenrollment**
+setting. Apple's [30-day provisional period](https://support.apple.com/guide/deployment/depb5ae24c4a/web)
+still applies after assignment and enrollment. During that window, an
+administrator on the mini can release it from Apple Business and remove
+management. Afterward the mini stays managed and enrolls again after a wipe.
 
 ## Add each Mac
 

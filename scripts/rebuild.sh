@@ -138,26 +138,23 @@ else
 fi
 
 # ── Keep the 1Password copy of local.nix current, through Connect ───────────
-# Both Macs restore one Secure Note. Only the Studio saves it so an older
-# copy on the travel Mac cannot overwrite newer settings after a trip.
-if [[ "$host" == example-mac ]]; then
-  vault=$(nix eval --impure --raw --expr \
-    '(import (builtins.toPath (builtins.getEnv "NIX_CONFIG_LOCAL"))).onePassword.vault or ""')
-  if [[ -z "$vault" ]]; then
-    echo "error: local.nix sets no onePassword.vault, so the local.nix backup has nowhere to go." >&2
-    exit 1
-  fi
-  note_bin="/etc/profiles/per-user/$(id -un)/bin/nix-config-connect-note"
-  if [[ -n "${BAREDECK_TESTED_REV:-}" ]] && ! cmp -s "$NIX_CONFIG_LOCAL" "$local_file"; then
-    echo "Host settings changed during activation, leaving the backup untouched" >&2
-    exit 1
-  fi
-  if ! outcome=$("$note_bin" save "$vault" "nix-config local.nix" "$NIX_CONFIG_LOCAL"); then
-    echo "ERROR: activation succeeded, but the local.nix backup in 1Password could not be saved through Connect (see above)." >&2
-    exit 1
-  fi
-  echo "==> local.nix backup in 1Password: $outcome and verified"
+title=$(nix_config_note_title "$host")
+vault=$(nix eval --impure --raw --expr \
+  '(import (builtins.toPath (builtins.getEnv "NIX_CONFIG_LOCAL"))).onePassword.vault or ""')
+if [[ -z "$vault" ]]; then
+  echo "error: local.nix sets no onePassword.vault, so the local.nix backup has nowhere to go." >&2
+  exit 1
 fi
+note_bin="/etc/profiles/per-user/$(id -un)/bin/nix-config-connect-note"
+if [[ -n "${BAREDECK_TESTED_REV:-}" ]] && ! cmp -s "$NIX_CONFIG_LOCAL" "$local_file"; then
+  echo "Host settings changed during activation, leaving the backup untouched" >&2
+  exit 1
+fi
+if ! outcome=$("$note_bin" save "$vault" "$title" "$NIX_CONFIG_LOCAL"); then
+  echo "ERROR: activation succeeded, but the local.nix backup in 1Password could not be saved through Connect (see above)." >&2
+  exit 1
+fi
+echo "==> local.nix backup in 1Password: $outcome and verified"
 
 # ── Check the macOS CI runners ─────────────────────────────────────────────
 # Present on the Studio when local.nix declares githubRunners. The launchd supervisor

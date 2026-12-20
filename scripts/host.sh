@@ -21,3 +21,12 @@ nix_config_host() {
     *) echo "error: expected example-mac or travel-mac as the nix-darwin host" >&2; return 2 ;;
   esac
 }
+
+# Existing Studio backups keep their original title.
+nix_config_note_title() {
+  case "$1" in
+    example-mac) printf '%s\n' 'nix-config local.nix' ;;
+    travel-mac) printf 'nix-config local.nix (%s)\n' "$1" ;;
+    *) return 2 ;;
+  esac
+}

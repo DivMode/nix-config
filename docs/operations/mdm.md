@@ -69,8 +69,10 @@ without `-n` or by another route. `scripts/rebuild.sh` checks
 `modules/darwin/sudo.nix`, so a broken entry is caught at the next rebuild.
 The repository's own callers, `nix-mdm sync`'s `profiles status` and
 `profiles show`, run as root without sudo. A failure exits non-zero and is
-logged to `/var/log/nix-mdm-sync.log`, and the rebuild prints a warning naming
-that log. Profiles are installed and removed only by the MDM.
+logged to `/var/log/nix-mdm-sync.log`. During a rebuild, activation records the
+failure and carries on; `scripts/rebuild.sh` finishes its other steps, then
+exits non-zero with an error naming that log. Profiles are installed and
+removed only by the MDM.
 
 ## Delivery and expiry
 

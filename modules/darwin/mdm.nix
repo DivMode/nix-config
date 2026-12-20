@@ -20,6 +20,8 @@ let
   # /var/log ("Unable to open stdout path ... Permission denied" in launchd's
   # log, 2026-12-19). The service user owns this directory instead.
   serviceLogs = "/var/log/nix-mdm";
+  # World-readable, so the unprivileged rebuild.sh can check it last.
+  syncFailed = "${public}/sync-failed";
 
   tools = pkgs.callPackage ./mdm/tools.nix { };
   mdm = lib.getExe (pkgs.callPackage ./mdm/package.nix { });
@@ -31,6 +33,16 @@ let
   }:/usr/bin:/bin";
   install = lib.getExe' pkgs.coreutils "install";
   shell = import ../../lib/shell.nix { inherit pkgs; };
+  syncGate = shell.writeShellScript "nix-mdm-sync-gate" (builtins.readFile ./mdm/sync-gate.sh);
+  syncRun = shell.writeShellScript "nix-mdm-activation-sync" ''
+    umask 077
+    cd ${state} || exit 1
+    # Ghostunnel loads its certificate at start; restart it only after renewal.
+    if [ -e server.renewed ]; then
+      /bin/launchctl kickstart -k system/org.nixos.nix-mdm-tls && /bin/rm server.renewed
+    fi
+    PATH=${path} exec ${mdm} sync ${http} ${tls} ${privacy}
+  '';
   inherit (import ../../lib/launchd.nix) waitForStore;
 
   # inetd compatibility can attach all three standard descriptors to the
@@ -142,17 +154,15 @@ in
     };
   };
 
-  # Both daemons and the launcher's final profile now exist. Failure here
-  # leaves the delivery pending for the next activation or TokenUpdate.
+  # Both daemons and the launcher's final profile now exist. A failure leaves
+  # the delivery pending for the next activation or TokenUpdate. The gate
+  # records it, and rebuild.sh fails once its other steps are done.
   system.activationScripts.postActivation.text = ''
-    (
-      umask 077
-      cd ${state} || exit 1
-      # Ghostunnel loads its certificate at start; restart it only after renewal.
-      if [ -e server.renewed ]; then
-        /bin/launchctl kickstart -k system/org.nixos.nix-mdm-tls && /bin/rm server.renewed
-      fi
-      PATH=${path} ${mdm} sync ${http} ${tls} ${privacy}
-    ) || echo "warning: nix-mdm sync failed, see ${syncLog} and ${serviceLogs}" >&2
+    ${syncGate} record ${syncFailed} ${syncLog} ${syncRun}
   '';
+  environment.systemPackages = [
+    (shell.writeShellScriptBin "nix-config-mdm-sync-check" ''
+      exec ${syncGate} check ${syncFailed} ${syncLog}
+    '')
+  ];
 }

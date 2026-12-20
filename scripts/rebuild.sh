@@ -188,3 +188,12 @@ fi
 if ! "/etc/profiles/per-user/$(id -un)/bin/nix-config-connect-store-token" ids >/dev/null; then
   echo "warning: the stored Connect token copy is not the token in use; run: nix-config-connect-store-token store" >&2
 fi
+
+# ── Fail, last, when the MDM sync failed during activation ─────────────────
+# Present only on the Mac that runs the MDM server. The steps above still ran;
+# a failed sync now fails the rebuild instead of only warning (owner,
+# 2026-12-19), so whoever runs it sees and reports the failure.
+mdm_check_bin=/run/current-system/sw/bin/nix-config-mdm-sync-check
+if [[ -x "$mdm_check_bin" ]]; then
+  "$mdm_check_bin"
+fi

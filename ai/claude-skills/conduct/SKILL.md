@@ -28,9 +28,10 @@ which playbook steps never apply here.
   Waiting section covers launched threads' best-effort `notifyOnCompletion`
   and the one bounded fallback an armed goal needs.
 - Call `orchestrator_capabilities` before the first dispatch in the thread.
-  Set the role explicitly and use the targets in global rule 1. Report a
-  denial and stop that piece, as for unavailable settings, usage limits or a
-  model mismatch. Never bypass the guard, lower the effort or switch workers.
+  Set the role explicitly and use the targets in global rule 1. A usage limit,
+  quota or unavailable provider moves the same brief at once to the next one in
+  global rule 1's order; never stop the piece for it. Report a guard denial and
+  never bypass the guard or lower the effort.
 - Include the extra safeguards from `neon-delegate` in every Neon brief, including
   reviews. Neon lacks the push, heavy-command and `op` hooks. Follow
   `opus-delegate` for named Claude work. Global T3 rules govern both skills.

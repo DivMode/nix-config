@@ -7,9 +7,9 @@ description: Delegate implementation, debugging, review or research to Claude wo
 
 Use the active client's native tools. In T3 Code use its provider tools for Claude.
 Outside T3, use the Agent tool and `SendMessage` as described below. Follow global Roles for
-worker selection. A named model takes precedence over the Claude routing table. Report an
-unavailable selection and stop that piece without substituting a different worker. Outside T3 only, when Codex is
-out of usage, this skill is the worker and the reviewer for every piece Codex would have taken.
+worker selection. A named model takes precedence over the Claude routing table. When the
+selected provider is out of usage or unavailable, the same brief goes at once to the next one in
+global rule 1's order; this skill takes every piece Astra would have taken when Codex is out of usage.
 
 ## Delegate or do it yourself
 

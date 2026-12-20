@@ -101,8 +101,9 @@ A correction resumes the same conversation with `--conversation <conversation_id
 
 ## When Neon cannot run
 
-Surface the provider's error verbatim with its kind and stop that piece; never retry blindly or
-swap models. Seen so far:
+Surface the provider's error verbatim with its kind and never retry Neon blindly. Out of usage or
+unavailable, send the same brief at once to the next provider in global rule 1's order (a review
+goes to Astra `high`); never stop the piece waiting for Neon. Seen so far:
 
 - **Account eligibility** (2026-12-07): every call, through T3 and the CLI, failed with "Your
   current account is not eligible for Antigravity. Verify your account to continue", plus a Google

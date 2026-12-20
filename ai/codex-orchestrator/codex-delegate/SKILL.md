@@ -8,8 +8,8 @@ description: Delegate to Codex through T3 Code or the guarded CLI. Follow global
 Use Codex for delegated implementation, including generic requests for "sub-agents".
 Follow the user's latest choice for the work they name. For Claude workers use `opus-delegate`,
 for Gemini 4 Neon use `neon-delegate`. A named implementation worker does not select the reviewer.
-Use the active client's own tools. If the selected provider, model, effort or tier is unavailable,
-report the failure and stop that piece. Never switch routes.
+Use the active client's own tools. If the selected provider is out of usage or unavailable, send the
+same brief at once to the next one in global rule 1's order; never stop the piece for it.
 Start at standard speed. Only an explicit Fast request enables Fast for the rest of this
 session until the user turns it off. Apply the current choice to every launch, resume and review.
 Leave interactive preferences alone.
@@ -18,8 +18,8 @@ Leave interactive preferences alone.
 
 Call `orchestrator_capabilities` before the first `delegate_task` in the thread. Confirm the
 provider, model and selected options. Use global rule 1's worker target (GPT-6.3 Astra
-`xhigh`, standard speed) unless the owner overrides it. Report any guard denial, usage
-limit or mismatch and stop that piece. Never fall back or bypass a guard.
+`xhigh`, standard speed) unless the owner overrides it. A usage limit moves the brief on as
+above. Report a guard denial and never bypass a guard; dispatch again on a model mismatch.
 Use [assignment.md](assignment.md) for the brief, including the repository rules,
 scope, checks, the pushed branch it must leave, and the prohibition on pull requests, merges or deploys.
 T3 creates a writing child's worktree with `isolation: "worktree"` from the parent commit.

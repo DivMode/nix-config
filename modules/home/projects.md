@@ -9,7 +9,7 @@ completion over the same names.
 Project names are machine identity, not configuration. They live in the
 git-ignored `local.nix` for the same reason the Git identity and the 1Password
 item IDs do: this repository is public. `scripts/rebuild.sh` syncs `local.nix`
-to 1Password after each successful activation, so the list survives a wiped
+to 1Password after each successful Studio activation, so the list survives a wiped
 machine.
 
 These are paths, not secrets, and they are written into the world-readable Nix

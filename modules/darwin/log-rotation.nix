@@ -73,9 +73,11 @@ in
           in
           "${job.StandardErrorPath}  ${owner}  600  3  1024  *  N\n"
         )
-        [
-          "nix-mdm-server"
-          "nix-mdm-tls"
-          "nix-mdm-sync"
-        ];
+        (
+          lib.optionals (config.launchd.daemons ? nix-mdm-server) [
+            "nix-mdm-server"
+            "nix-mdm-tls"
+            "nix-mdm-sync"
+          ]
+        );
 }

@@ -22,10 +22,12 @@ if [[ $# -gt 1 || "${1:-}" == -* ]]; then
   printf 'Usage: %s [--replace-live] [host]\n' "${0##*/}" >&2
   exit 2
 fi
-host="${1:-example-mac}"
 
 # shellcheck source=scripts/rebuild-lock.sh
 . "$repository/scripts/rebuild-lock.sh"
+# shellcheck source=scripts/host.sh
+. "$repository/scripts/host.sh"
+host=$(nix_config_host "${1:-}")
 
 # local.nix is ignored, so a linked worktree has none of its own: use the main
 # checkout's, the same machine's same file (as check-private-names.sh does).
@@ -136,31 +138,29 @@ else
 fi
 
 # ── Keep the 1Password copy of local.nix current, through Connect ───────────
-# The host's local.nix (Connect host, item IDs, AWS profiles: everything a new
-# Mac needs) is stored as the Secure Note "nix-config local.nix"
-# in the vault named by local.nix's onePassword.vault. It is created or updated
-# after every successful activation and read back to verify the exact text.
-# Connect cannot write Document items, hence a Secure Note. A failure is loud:
-# activation has already succeeded, but the backup is not current.
-vault=$(nix eval --impure --raw --expr \
-  '(import (builtins.toPath (builtins.getEnv "NIX_CONFIG_LOCAL"))).onePassword.vault or ""')
-if [[ -z "$vault" ]]; then
-  echo "error: local.nix sets no onePassword.vault, so the local.nix backup has nowhere to go." >&2
-  exit 1
+# Both Macs restore one Secure Note. Only the Studio saves it so an older
+# copy on the travel Mac cannot overwrite newer settings after a trip.
+if [[ "$host" == example-mac ]]; then
+  vault=$(nix eval --impure --raw --expr \
+    '(import (builtins.toPath (builtins.getEnv "NIX_CONFIG_LOCAL"))).onePassword.vault or ""')
+  if [[ -z "$vault" ]]; then
+    echo "error: local.nix sets no onePassword.vault, so the local.nix backup has nowhere to go." >&2
+    exit 1
+  fi
+  note_bin="/etc/profiles/per-user/$(id -un)/bin/nix-config-connect-note"
+  if [[ -n "${BAREDECK_TESTED_REV:-}" ]] && ! cmp -s "$NIX_CONFIG_LOCAL" "$local_file"; then
+    echo "Host settings changed during activation, leaving the backup untouched" >&2
+    exit 1
+  fi
+  if ! outcome=$("$note_bin" save "$vault" "nix-config local.nix" "$NIX_CONFIG_LOCAL"); then
+    echo "ERROR: activation succeeded, but the local.nix backup in 1Password could not be saved through Connect (see above)." >&2
+    exit 1
+  fi
+  echo "==> local.nix backup in 1Password: $outcome and verified"
 fi
-note_bin="/etc/profiles/per-user/$(id -un)/bin/nix-config-connect-note"
-if [[ -n "${BAREDECK_TESTED_REV:-}" ]] && ! cmp -s "$NIX_CONFIG_LOCAL" "$local_file"; then
-  echo "Host settings changed during activation, leaving the backup untouched" >&2
-  exit 1
-fi
-if ! outcome=$("$note_bin" save "$vault" "nix-config local.nix" "$NIX_CONFIG_LOCAL"); then
-  echo "ERROR: activation succeeded, but the local.nix backup in 1Password could not be saved through Connect (see above)." >&2
-  exit 1
-fi
-echo "==> local.nix backup in 1Password: $outcome and verified"
 
 # ── Check the macOS CI runners ─────────────────────────────────────────────
-# Present only when local.nix declares githubRunners. The launchd supervisor
+# Present on the Studio when local.nix declares githubRunners. The launchd supervisor
 # keeps the declared count of single-job runners.
 mac_check_bin=/run/current-system/sw/bin/nix-config-github-runners-check
 if [[ -x "$mac_check_bin" ]]; then
@@ -171,7 +171,7 @@ if [[ -x "$mac_check_bin" ]]; then
 fi
 
 # ── Check the Linux CI runners ─────────────────────────────────────────────
-# Present only when local.nix declares ciRunnerVms. The launchd supervisors
+# Present on the Studio when local.nix declares ciRunnerVms. The launchd supervisors
 # keep each VM's declared count of single-job runners.
 vm_check_bin="/etc/profiles/per-user/$(id -un)/bin/nix-config-ci-runner-vm-check"
 if [[ -x "$vm_check_bin" ]]; then

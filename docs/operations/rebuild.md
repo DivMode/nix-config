@@ -2,6 +2,14 @@
 
 ## Routine change
 
+`scripts/rebuild.sh` and `nixup` read the active flake host from
+`/etc/nix-config/host`. If the file is absent, they default to `example-mac`
+for older Studio generations. An explicit host in
+`./scripts/rebuild.sh [--replace-live] [host]` or `HOST` for `nixup` takes
+precedence over the file. A successful switch writes the selected host for
+future runs. Use `travel-mac` in place of `example-mac` in the manual Nix
+commands on the mini.
+
 From the repository root with `NIX_CONFIG_LOCAL` set to the absolute ignored
 `local.nix` path:
 
@@ -57,14 +65,16 @@ The certificate leaf must stay the same. See the
 for approvals and MDM delivery. Releases start only on a socket request
 from the runner. There is no release timer.
 
-After a successful activation the script saves `local.nix` to 1Password through
-Connect, as the Secure Note `nix-config local.nix` in the vault
-named by `onePassword.vault`: created when missing, updated when it differs,
-then read back (waiting up to 60 s for Connect to catch up) to verify the exact
-text. Connect cannot write Document items, hence a Secure Note. A failure says
+After a successful activation on the Studio, the script saves `local.nix`
+through Connect to the Secure Note `nix-config local.nix` in the vault named
+by `onePassword.vault`. It creates the note when missing, updates it when it
+differs and reads it back to verify the exact text, waiting up to 60 seconds
+for Connect to catch up. Connect cannot write Document items. A failure says
 that activation succeeded but the backup is not current, and exits non-zero.
 
-If `local.nix` declares `githubRunners`, the script runs
+The travel Mac restores this note during setup and leaves it unchanged on rebuild.
+
+On the Studio, if `local.nix` declares `githubRunners`, the script runs
 `nix-config-github-runners-check` for the native macOS slots. If it declares
 `ciRunnerVms`, the script also runs `nix-config-ci-runner-vm-check` for the
 Linux slots. The checks wait up to five minutes per supervisor for each
@@ -178,11 +188,8 @@ activation lock or a changed target. The script invokes it as follows.
 /usr/bin/sudo -A \
   --preserve-env=NIX_CONFIG_LOCAL,NIX_CONFIG_REVISION,SUDO_ASKPASS \
   /run/current-system/sw/bin/darwin-rebuild --expect-live "$live_system" switch --impure \
-  --flake "path:${switchSource}#example-mac" 9>&-
+  --flake "path:${switchSource}#${host}" 9>&-
 ```
-
-Activation changes the running Mac; the subsequent backup updates only its
-configured recovery document.
 
 ## After activating
 
@@ -203,7 +210,7 @@ Two failure modes have already cost hours here, both in `modules/home/mouse.nix`
 
 ## BareDeck delivery
 
-The development Mac runs `baredeck-deliver --apply` once for each GitHub
+The Studio runs `baredeck-deliver --apply` once for each GitHub
 event that can move a release forward, never on a timer. DivMode/baredeck and
 DivMode/homebrew-tap send their `workflow_run` webhooks to the
 "BareDeck delivery" T3 Code webhook automation. It keeps completed runs

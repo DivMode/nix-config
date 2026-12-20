@@ -15,18 +15,15 @@ in
     ./firewall.nix
     ./fonts.nix
     ./fseventsd-guard.nix
-    ./github-runners.nix
     ./github-ssh.nix
     ./homebrew.nix
     ./launchd-store.nix
     ./log-rotation.nix
     ./membrake.nix
     ./macos-defaults.nix
-    ./mdm.nix
     ./nix.nix
     ./periodic-jobs.nix
     ./power.nix
-    ./release-socket.nix
     ./spotlight.nix
     ./sysv-shm.nix
     ./sudo.nix

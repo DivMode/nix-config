@@ -5,6 +5,8 @@ contains no personal or machine identity.
 
 ## One command
 
+For the Mac mini, use the [travel Mac command](#travel-mac-mini) in step 3.
+
 1. In Setup Assistant, create the macOS account with the same short name as
    the Mac it replaces (the stored `local.nix` names it). Any computer name is fine; the configuration never sets or uses it.
 2. Plug in the external `Data` drive and join the network the 1Password Connect
@@ -30,6 +32,30 @@ finds the Secure Note `nix-config local.nix` through Connect, checks that its ac
 everything declared, seeds the network-share password from Connect, and runs
 `scripts/rebuild.sh`. The computer's name is not part of the configuration: macOS owns it. Nothing uses the 1Password desktop application, the
 `op` CLI or a service account, and any failure stops with the reason.
+
+## Travel Mac mini
+
+Use the same macOS account short name as on the Studio. The wizard checks it,
+the home directory and the architecture against the shared `local.nix`.
+In step 3, pass the host through to `scripts/setup-mac.sh --host travel-mac`.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/DivMode/nix-config/main/scripts/bootstrap.sh | bash -s -- --host travel-mac
+```
+
+Both Macs use the same application settings. The Studio alone runs the MDM
+server, the macOS and Linux GitHub runners, the release sockets and BareDeck
+release automation. A second runner supervisor could delete the Studio's
+registrations, and two release jobs could try to publish the same tag.
+Only the Studio saves the shared `local.nix` backup, so an older copy on the
+mini cannot overwrite it.
+
+If `power.startOnPowerConnect` is enabled, the mini must support
+`autorestartatconnect` or [activation stops](../../modules/darwin/power.nix).
+
+Skip local MDM setup on the mini. Enrollment through the Studio and delivery
+of the mini's privacy profile will follow once Apple enables the MDM CSR
+signing certificate. Until then, complete the manual permission checks below.
 
 ## Manual fallback
 
@@ -90,7 +116,7 @@ public signing key.
 Older host inputs and restored backups must have `git.signingKeyReference`
 added before rebuilding. Preserve every existing field; do not replace the
 host input with bootstrap placeholders. The reference contains only item
-metadata, never the token or private key. Every rebuild saves it to the
+metadata, never the token or private key. Each Studio rebuild saves it to the
 1Password Secure Note automatically.
 
 GitHub SSH fetches and pushes use the same key, read from Connect, through the
@@ -158,7 +184,7 @@ a service account. Every read goes through the Connect server, and its token's
 vault scope decides what this Mac can reach. Give the Connect token read access
 to the vault holding the Git signing key and the vault holding the AWS profiles,
 and **read and write** access to the infrastructure vault: it holds the network-share
-password and the `local.nix` Secure Note that every rebuild creates or updates.
+password and the `local.nix` Secure Note that the Studio creates or updates.
 
 To enable a secondary Connect endpoint, set `onePassword.connectFallbackHost`
 in `local.nix` to the HTTPS origin of a replica that accepts the same Connect
@@ -222,11 +248,11 @@ unwritable configuration directory, which produce identical symptoms.
 
 ### Launch agents on an unattended Mac
 
-Before sending the Mac off site, [set up local MDM](../operations/mdm.md)
-and run the jobs that need protected resources. The owner approves enrollment
-in System Settings. The local server then delivers the privacy profile
-automatically. Without enrollment, approve access to removable and network
-volumes for **nix-agent-launcher** when prompted.
+On the Studio, [set up local MDM](../operations/mdm.md). The owner approves
+enrollment in System Settings. The local server then delivers the privacy
+profile automatically. On either Mac, run the jobs that need protected
+resources before leaving it unattended. Without enrollment, approve access
+to removable and network volumes for **nix-agent-launcher** when prompted.
 
 Exercise camera, microphone, screen recording, input monitoring and
 Automation workflows while someone can still respond to prompts. The

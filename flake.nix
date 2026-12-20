@@ -287,18 +287,22 @@
         };
     in
     {
-      darwinConfigurations.example-mac = nix-darwin.lib.darwinSystem {
-        inherit (local) system;
-        specialArgs = {
-          inherit
-            inputs
-            local
-            localConfigured
-            ai
-            ;
-        };
-        modules = [ ./hosts/example-mac ];
-      };
+      darwinConfigurations = nixpkgs.lib.genAttrs [ "example-mac" "travel-mac" ] (
+        host:
+        nix-darwin.lib.darwinSystem {
+          inherit (local) system;
+          specialArgs = {
+            inherit
+              inputs
+              local
+              localConfigured
+              ai
+              host
+              ;
+          };
+          modules = [ ./hosts/mac.nix ];
+        }
+      );
 
       checks =
         nixpkgs.lib.genAttrs
@@ -398,6 +402,22 @@
                 fi
                 ${checkPipe} > "$out"
               '';
+            # Evaluate the two launchd job sets without building a Darwin system.
+            travel-mac =
+              let
+                inherit (inputs.self.darwinConfigurations.travel-mac) config;
+                jobs =
+                  builtins.attrNames config.launchd.daemons
+                  ++ builtins.attrNames config.home-manager.users.${local.user}.launchd.agents;
+                studioJob = name: builtins.match "(nix-mdm|github-runner|ci-runner|release-socket)-.*" name != null;
+                host = config.environment.etc."nix-config/host".text;
+              in
+              if builtins.any studioJob jobs then
+                throw "travel-mac must not run the Studio's MDM, CI or release jobs"
+              else if host != "travel-mac\n" then
+                throw "travel-mac must select itself on the next rebuild"
+              else
+                nixpkgs.legacyPackages.${system}.writeText "travel-mac" host;
             github-runner-slot-plists =
               let
                 pkgs = nixpkgs.legacyPackages.${system};

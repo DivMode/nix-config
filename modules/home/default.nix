@@ -66,7 +66,6 @@ in
     ./herdr
     ./karabiner.nix
     ./launchers.nix
-    ./ci-runner-vm.nix
     ./login-apps.nix
     ./media.nix
     ./menu-bar.nix

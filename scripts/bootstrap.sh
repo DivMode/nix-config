@@ -83,4 +83,4 @@ fi
 
 step "Setup wizard"
 # stdin is this piped script; the wizard needs the terminal for its prompts.
-exec "$TARGET/scripts/setup-mac.sh" </dev/tty
+exec "$TARGET/scripts/setup-mac.sh" "$@" </dev/tty

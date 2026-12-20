@@ -194,6 +194,13 @@ TOTAL_STAGES=6
 TOTAL_MINUTES=16
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+if [[ $# -ne 0 && ( $# -ne 2 || "$1" != --host || -z "$2" ) ]]; then
+  printf 'Usage: %s [--host example-mac|travel-mac]\n' "${0##*/}" >&2
+  exit 2
+fi
+# shellcheck source=scripts/host.sh
+. "$REPO_ROOT/scripts/host.sh"
+host=$(nix_config_host "${2:-}")
 ENV_FILE="$REPO_ROOT/.setup-mac.env"
 LOCAL_FILE="$REPO_ROOT/local.nix"
 NIX_BIN=$(command -v nix || true)
@@ -206,7 +213,7 @@ NIX_BIN=$(command -v nix || true)
 "$REPO_ROOT/scripts/install-hooks.sh"
 
 run_switch() {
-  local flake="path:$1#example-mac"
+  local flake="path:$1#$host"
   export NIX_CONFIG_LOCAL="$LOCAL_FILE"
   if [[ -x /run/current-system/sw/bin/darwin-rebuild ]]; then
     local -a switch_args=(switch --impure --flake "$flake")
@@ -302,7 +309,7 @@ fi
 
 stage "Restore local.nix from 1Password" 1
 # local.nix lives in 1Password as the one Secure Note "nix-config local.nix",
-# saved by every rebuild. Found by its exact title in whichever vault holds it.
+# saved by the Studio. Found by its exact title in whichever vault holds it.
 local_is_complete() {
   [[ -s "$LOCAL_FILE" ]] \
     && read_local_optional_attr "git.signingKeyReference" 2>/dev/null | grep -q '^op://' \
@@ -361,7 +368,7 @@ export NIX_CONFIG_REVISION
 source_path=$(run_nix flake prefetch --json "git+file://$REPO_ROOT?rev=$NIX_CONFIG_REVISION" |
   /usr/bin/plutil -extract storePath raw -o - -)
 run_nix flake check --impure "path:$source_path"
-run_nix build --no-link --impure "path:$source_path#darwinConfigurations.example-mac.system"
+run_nix build --no-link --impure "path:$source_path#darwinConfigurations.${host}.system"
 checked_revision=$("$source_path/scripts/require-pushed.sh" "$REPO_ROOT")
 [[ "$checked_revision" == "$NIX_CONFIG_REVISION" ]] || { warn "Checkout changed during build. Rerun setup."; exit 1; }
 run_switch "$source_path"
@@ -384,9 +391,7 @@ else
 fi
 
 stage "Apply the final configuration" 3
-# The routine rebuild: final switch, then the local.nix backup saved to
-# 1Password through Connect.
-"$REPO_ROOT/scripts/rebuild.sh"
+"$REPO_ROOT/scripts/rebuild.sh" "$host"
 # GitHub pushes go through the declared Connect-backed SSH transport.
 git -C "$REPO_ROOT" remote set-url origin git@github.com:DivMode/nix-config.git
 

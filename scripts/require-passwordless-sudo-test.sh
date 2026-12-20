@@ -8,7 +8,7 @@ trap 'rm -rf "$work_dir"' EXIT
 
 # Stand-in sudo: accepts only the exact noninteractive probe.
 fake() {
-  printf '#!/usr/bin/env bash\n[[ "$*" == "-n /usr/bin/true" ]] || { echo "unexpected: $*" >&2; exit 3; }\n%s\n' "$2" >"$work_dir/$1"
+  printf '#!/usr/bin/env bash\n[[ "$*" == "-n -k /usr/bin/true" ]] || { echo "unexpected: $*" >&2; exit 3; }\n%s\n' "$2" >"$work_dir/$1"
   chmod +x "$work_dir/$1"
 }
 fake refusing 'echo "sudo: a password is required" >&2; exit 1'

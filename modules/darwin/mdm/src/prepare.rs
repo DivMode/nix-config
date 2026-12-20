@@ -159,6 +159,23 @@ fn csr(name: &str, subject: &str) -> Result<()> {
     Ok(())
 }
 
+// Apple Business's "Connect external device management" takes a public key
+// certificate and encrypts the server token to it, renewals included, so the
+// key is made once and kept. It does not depend on the MDM CSR certificate.
+fn ade_key(public: &str) -> Result<()> {
+    key("dep.key", None)?;
+    if missing("dep.pem")? {
+        save(
+            "dep.pem",
+            &openssl(&[
+                "req", "-new", "-x509", "-key", "dep.key", "-days", "3650", "-subj",
+                "/CN=nix-config ADE",
+            ])?,
+        )?;
+    }
+    publish(&format!("{public}/dep.pem"), &fs::read("dep.pem")?, 0o644, None)
+}
+
 // Darwin sys/fcntl.h. O_NOFOLLOW_ANY covers every component, including the
 // owner-controlled parent directories. Nonblocking open also handles FIFOs.
 fn inbox_cert(inbox: &str, name: &str, key: &str) -> Result<Option<Vec<u8>>> {
@@ -291,6 +308,8 @@ pub fn prepare(args: &[String]) -> Result<()> {
         0o644,
         None,
     )?;
+
+    ade_key(public)?;
 
     if let Some(cert) = inbox_cert(inbox, "mdm.cer", "mdmcsr.key")? {
         save("mdm.pem", &cert)?;

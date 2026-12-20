@@ -25,7 +25,19 @@ travel Mac mini first and the Mac Studio later.
 Apple must approve the company within **60 days of sign-up**. Review can take
 up to five business days, longer at busy times.
 
-The MDM server token instructions will arrive with the ADE change.
+## Connect the MDM server
+
+Every [rebuild](../operations/rebuild.md) of the Mac running the MDM server
+publishes its ADE public key certificate at
+`/private/var/lib/nix-mdm-public/dep.pem`. It is made once and kept, so the
+upload is not repeated at the yearly token renewal.
+
+1. In Apple Business, open **Devices → Management Services → Set Up** and
+   choose **Connect external device management**.
+2. Name the service NanoMDM. Leave **Allow this service to release devices**
+   off, so the server can never release a Mac from Apple Business.
+3. Upload `dep.pem` and download the service token. An agent stores the token
+   through Connect. The NanoDEP change that reads it is still to come.
 
 ## Add each Mac
 

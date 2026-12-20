@@ -245,3 +245,28 @@ Activation writes the signed launcher's requirement into
 enrolling. They include **Full Disk Access** and **Accessibility** for the
 launcher and seven other clients. Only open the enrollment profile in
 System Settings. macOS requires MDM delivery for the privacy profile.
+
+The local MDM is limited in two ways.
+
+- **Rights.** The enrollment profile's `AccessRights` is `3`: inspect (1)
+  and install or remove (2) configuration profiles, per Apple's
+  [MDM payload reference](https://developer.apple.com/documentation/devicemanagement/mdm).
+  It excludes device lock and passcode removal (4), erase (8), and every
+  query. Rights cannot be added by updating the payload, only by enrolling
+  again with a new profile.
+- **Reach.** NanoMDM (9440), its TLS terminator (9443) and the webhook
+  (9441) listen only on `127.0.0.1`. Nothing is reachable from the LAN or
+  the internet. The Mac checks in at `https://127.0.0.1:9443/mdm`, and the
+  enrollment profile anchors the local CA, which is name-constrained to
+  `127.0.0.1` and `localhost`. The only outbound traffic is the push to
+  Apple's push service.
+
+The push certificate and the MDM CSR signing certificate both expire after
+a year. To renew, sign in to the
+[Apple Push Certificates Portal](https://identity.apple.com/pushcert) with
+the **same Apple Account** that created the certificate and choose
+**Renew** on it, using a fresh `PushCertificateRequest.b64`, as described in
+[local MDM](../operations/mdm.md). Renew keeps the push topic, so the Mac
+stays enrolled. **Create a Certificate** gives a new topic and needs a new
+enrollment. If the certificate lapses, installed grants stay; changes then
+arrive when the Mac restarts.

@@ -48,8 +48,13 @@ pub fn enrollment(
         ("IdentityCertificateUUID".into(), DEVICE.into()),
         ("SignMessage".into(), true.into()),
         ("CheckOutWhenRemoved".into(), true.into()),
-        // Inspect and manage profiles, query device and security information.
-        ("AccessRights".into(), (1 | 2 | 16 | 1024).into()),
+        // Apple's MDM payload reference (AccessRights, checked 2026-12-19):
+        // 1 inspect installed profiles, 2 install and remove profiles; 1 is
+        // required with 2. The server's only command is InstallProfile and
+        // enrollment status is read locally with `profiles status`, so it
+        // needs no device (16) or security (1024) queries. Never 4 (lock and
+        // passcode removal) or 8 (erase). Rights cannot be added by update.
+        ("AccessRights".into(), (1 | 2).into()),
     ]);
     let mut profile = payload(
         "Configuration",
@@ -130,7 +135,7 @@ mod tests {
         let mdm = by_type("com.apple.mdm");
         assert_eq!(mdm["IdentityCertificateUUID"], device["PayloadUUID"]);
         assert_eq!(mdm["ServerURL"].as_string(), Some(url));
-        assert_eq!(mdm["AccessRights"].as_unsigned_integer(), Some(1043));
+        assert_eq!(mdm["AccessRights"].as_unsigned_integer(), Some(3));
         assert_eq!(mdm["SignMessage"].as_boolean(), Some(true));
         assert!(!mdm.contains_key("ServerCapabilities"));
         assert!(!mdm.contains_key("CheckInURL"));

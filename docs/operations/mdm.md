@@ -39,8 +39,8 @@ Each inbox entry must be a regular file with no symlinks in its path.
 
 The unsigned enrollment profile contains the local TLS root, the device
 PKCS#12 identity and its password, and the MDM settings. Keep it on this
-Mac. Its rights cover inspection and management of profiles and queries
-for device and security information (1043). It cannot lock or erase the Mac.
+Mac. Its access rights are 3: inspect, install and remove profiles. It cannot
+lock the Mac, remove its passcode, erase it, or query it.
 The privacy profile is sent separately by MDM after enrollment.
 
 ## Delivery and expiry

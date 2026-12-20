@@ -59,10 +59,13 @@ let
     [[ $mounts =~ (^|$'\n')/dev/(disk[0-9s]+)" on ${volume} (apfs," ]] || refuse "${volume} is not mounted"
     # Look up the APFS volume under its physical device without opening
     # a Disk Management authorization session from each listener.
-    /usr/sbin/ioreg -arl -c IOBlockStorageDevice | /usr/bin/plutil -convert json -o - - |
-      ${getExe pkgs.jq} -e --arg disk "''${BASH_REMATCH[2]}" '
-        any(.[] | select(."Protocol Characteristics"."Physical Interconnect Location" == "External")
-          | .. | objects; ."BSD Name" == $disk)' >/dev/null || refuse "${volume} must be external"
+    # Keep the native XML: attached images add binary data to this plist.
+    disk=''${BASH_REMATCH[2]}
+    external=$(/usr/sbin/ioreg -arl -c IOBlockStorageDevice |
+      /usr/bin/xmllint --xpath "boolean(/plist/array/dict[
+        dict/key[.='Physical Interconnect Location']/following-sibling::*[1]='External'
+      ]//key[.='BSD Name']/following-sibling::*[1]='$disk')" -)
+    [[ $external == true ]] || refuse "${volume} must be external"
   '';
 
   # Match the mounted APFS device to the exact image, even on a restart.
@@ -103,10 +106,7 @@ let
         /bin/mkdir ${root}
       fi
       if [[ $1 == provision && ! -e ${image} ]]; then
-        # hdiutil can set the filesystem's initial owner. Root never
-        # needs to follow paths on either volume to change ownership.
-        /usr/bin/hdiutil create -type SPARSE -size 256g -fs APFS -volname RunnerJobs \
-          -uid ${uid} -gid ${gid} -mode 0750 ${image}
+        /usr/bin/hdiutil create -type SPARSE -size 256g -fs APFS -volname RunnerJobs ${image}
       fi
       [[ -f ${image} && -r ${image} && -w ${image} ]] || refuse "missing or inaccessible ${image}"
       # A GPT image has both a physical store and a synthesized disk.
@@ -117,7 +117,15 @@ let
       [[ $device =~ ^/dev/disk[0-9]+s[0-9]+$ ]] || refuse "expected one APFS volume in ${image}"
       /sbin/mount -t apfs -o owners,nosuid,nodev,nobrowse,nofollow "$device" ${root}
     fi
-    exec ${checkStorage}
+    cd -P ${root}
+    ${checkStorage}
+    [[ $PWD == ${root} && . -ef ${root} ]] || refuse "lost mount at ${root}"
+    # APFS did not honor hdiutil create's uid/gid options. Only change
+    # the pinned filesystem root, never a path inside a runner directory.
+    if [[ $1 == provision && $(/usr/bin/stat -f %u:%g:%Lp .) != ${uid}:${gid}:750 ]]; then
+      /usr/sbin/chown ${uid}:${gid} .
+      /bin/chmod 0750 .
+    fi
   '';
 
   # Only the service account creates directories on the job volume. Check

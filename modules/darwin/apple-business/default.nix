@@ -90,7 +90,7 @@ in
       description = "Anonymous HTTPS URL of the signed bootstrap release asset.";
     };
     bootstrapRepository = lib.mkOption {
-      type = lib.types.nullOr (lib.types.strMatching "https://[A-Za-z0-9./_-]+");
+      type = lib.types.nullOr (lib.types.strMatching "https://[A-Za-z0-9.-]+/[A-Za-z0-9./_-]+");
       default = null;
       description = "HTTPS clone URL the mini's bootstrap reads from its managed enrollment settings, so the signed package names no repository.";
     };

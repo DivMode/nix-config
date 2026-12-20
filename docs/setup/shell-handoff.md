@@ -47,7 +47,7 @@ curl -fsSL https://raw.githubusercontent.com/DivMode/nix-config/main/scripts/boo
 ```
 
 After the first switch the Mac remembers its host. If setup stopped before
-that, add `-s -- --host example-mac` (or `travel-mac` on the Mac mini): a Mac
+that, append `--host example-mac` (or `travel-mac` on the Mac mini): a Mac
 with no nix-darwin system yet must name its host.
 
 The external Data drive must be mounted and the Connect server reachable.

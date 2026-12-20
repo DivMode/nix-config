@@ -71,7 +71,7 @@ rec {
         if grep -E '\.py$' files; then exit 1; fi
         # The signature names the signing organization, so the package must
         # name no repository; the mini reads it from managed settings.
-        if grep -r -I -i -E 'githubusercontent|github\.com/[A-Za-z0-9_.-]+/' expanded; then
+        if grep -r -I -i -E 'githubusercontent|github\.com[:/][A-Za-z0-9_.-]+/' expanded; then
           echo "The package names a repository" >&2
           exit 1
         fi

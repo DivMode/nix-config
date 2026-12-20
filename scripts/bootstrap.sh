@@ -82,7 +82,7 @@ managed() {
 }
 
 valid_repository() {
-  [[ $1 =~ ^https://[A-Za-z0-9./_-]+$ ]]
+  [[ $1 =~ ^https://[A-Za-z0-9.-]+/[A-Za-z0-9./_-]+$ ]]
 }
 
 managed_repository() {

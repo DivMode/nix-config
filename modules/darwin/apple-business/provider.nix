@@ -20,6 +20,11 @@
     # Keep oauth2.ReuseTokenSource and the in-memory assertion, but remove
     # all four disk-cache calls. No EXIT trap can run after a power loss.
     postPatch = ''
+      # v1.16.0 decodes enrolled_user_id but omits it from the field
+      # allowlist. Request it to check user scope against the mini's enrollment.
+      # https://developer.apple.com/documentation/applebusinessapi/get-apple-mdm-enrolled-devices
+      substituteInPlace internal/resources/apple_device_management_devices/data_source.go \
+        --replace-fail '"installedAppCount",' '"installedAppCount", "enrolledUserId",'
       substituteInPlace internal/client/client.go \
         --replace-fail 'initialToken := ts.loadCachedOAuthToken()' "" \
         --replace-fail 'oauth2.ReuseTokenSource(initialToken, ts)' 'oauth2.ReuseTokenSource(nil, ts)'

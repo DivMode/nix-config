@@ -1,6 +1,7 @@
 # Exercise the generated plan without credentials or an Apple API connection.
 variables {
   serial        = "FIXTURE"
+  peer_serial   = "STUDIO"
   profile       = "main.tf.json"
   bootstrap     = "main.tf.json"
   warp          = "main.tf.json"
@@ -69,6 +70,24 @@ run "no_device_yet" {
     condition     = length(axm_blueprint.mac.device_ids) == 0 && length(data.axm_organization_device.mac) == 0
     error_message = "An unset serial must leave the blueprint unassigned."
   }
+}
+
+run "mini_already_in_studio_blueprint" {
+  command = plan
+  override_data {
+    target = data.axm_blueprints.all
+    values = {
+      blueprints = [{
+        id = "studio", name = "nix-config mac-studio", type = "", status = "",
+        description = "", app_license_deficient = false, created_date_time = "", updated_date_time = ""
+      }]
+    }
+  }
+  override_data {
+    target = data.axm_blueprint.peer
+    values = { device_ids = ["FIXTURE"], user_ids = [] }
+  }
+  expect_failures = [axm_blueprint.mac]
 }
 
 run "drop_enrollment" {

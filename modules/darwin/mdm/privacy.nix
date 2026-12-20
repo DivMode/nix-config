@@ -17,19 +17,21 @@ let
     "certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = ${team}";
   signed =
     id: team: bundle id ''identifier "${id}" and anchor apple generic and ${developerID team}'';
+  t3 =
+    client "path" "${local.homeDirectory}/.t3/runtime/launcher/t3"
+      "identifier t3 and anchor apple generic and ${developerID "ARK85ZXQ4Z"}";
+  computerUse = signed "com.openai.sky.CUAService" ''"2DC432GLL2"'';
 
   # Match the team ID quoting from codesign -d -r- (2026-12-19). install-agent
   # fills in the one machine-local requirement outside the Nix store.
   clients = [
     (client "path" launcher "@REQUIREMENT@")
-    (client "path" "${local.homeDirectory}/.t3/runtime/launcher/t3"
-      "identifier t3 and anchor apple generic and ${developerID "ARK85ZXQ4Z"}"
-    )
+    t3
     (signed "com.t3tools.t3code" "ARK85ZXQ4Z")
     (signed "com.mitchellh.ghostty" ''"24VZTF6M5V"'')
     (bundle "com.raycast.macos" ''anchor apple generic and identifier "com.raycast.macos" and (certificate leaf[field.1.2.840.113635.100.6.1.9] /* exists */ or ${developerID "SY64MV22J9"})'')
     (signed "com.openai.codex" ''"2DC432GLL2"'')
-    (signed "com.openai.sky.CUAService" ''"2DC432GLL2"'')
+    computerUse
     (signed "com.FluidApp.app" "V4J43B279J")
     (bundle "io.github.divmode.baredeck" ''identifier "io.github.divmode.baredeck" and certificate root = H"a61be629062b9e8792895297391d234a3d21e95c"'')
     (bundle "com.google.Chrome" ''(identifier "com.google.Chrome" or identifier "com.google.Chrome.beta" or identifier "com.google.Chrome.dev" or identifier "com.google.Chrome.canary") and anchor apple generic and ${developerID "EQHXZ8M8AV"}'')
@@ -45,7 +47,9 @@ let
   ];
   # Camera and Microphone are deny-only.
   # ScreenCapture and ListenEvent allow denial or standard-user approval only.
-  # AppleEvents needs an identified receiver. None is known.
+  # apple/device-management release 27.3, mdm/profiles/com.apple.TCC.configuration-profile-policy.yaml
+  # marks only Accessibility, BluetoothAlways, Camera, Microphone and
+  # SpeechRecognition deprecated in macOS 27. AppleEvents and SystemPolicyAllFiles remain.
   services = [
     "SystemPolicyAllFiles"
     "SystemPolicyAppBundles"
@@ -88,9 +92,26 @@ pkgs.writeText "agent-privacy.plist" (
         PayloadUUID = "E1A81DF5-88D4-4532-B3F7-105699A970B4";
         PayloadIdentifier = "${identifier}.privacy.files";
         PayloadDisplayName = displayName;
-        Services = lib.genAttrs services (
-          service: clients ++ lib.optionals (service == "Accessibility") accessibilityOnly
-        );
+        Services =
+          lib.genAttrs services (
+            service: clients ++ lib.optionals (service == "Accessibility") accessibilityOnly
+          )
+          // {
+            # tccd TCCAccessRequestIndirect, 2026-12-20 00:50:58 HST: the T3
+            # launcher was denied Apple Events to SkyComputerUseService.
+            # https://developer.apple.com/documentation/devicemanagement/privacypreferencespolicycontrol/services-data.dictionary
+            # https://developer.apple.com/documentation/devicemanagement/privacypreferencespolicycontrol/services-data.dictionary/identity
+            AppleEvents = [
+              (
+                t3
+                // {
+                  AEReceiverIdentifier = computerUse.Identifier;
+                  AEReceiverIdentifierType = computerUse.IdentifierType;
+                  AEReceiverCodeRequirement = computerUse.CodeRequirement;
+                }
+              )
+            ];
+          };
       }
       {
         PayloadType = "com.apple.applicationaccess";

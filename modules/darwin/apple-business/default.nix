@@ -7,11 +7,12 @@
 }:
 let
   cfg = config.appleBusiness;
+  travel = cfg.bootstrapSha256 != null;
   item = local.onePassword.appleBusinessApiReference or null;
   bootstrapItem = local.onePassword.travelBootstrapReference or null;
   warpItem = local.onePassword.travelWarpReference or null;
   launcherItem = local.onePassword.travelLauncherReference or null;
-  enrollment = lib.optionalAttrs (!cfg.dropBootstrap) {
+  enrollment = lib.optionalAttrs (travel && !cfg.dropBootstrap) {
     connectHost = local.onePassword.connectHost;
     connectFallbackHost = local.onePassword.connectFallbackHost or null;
     connectFallbackClientIdReference = local.onePassword.connectFallbackClientIdReference or null;
@@ -20,48 +21,77 @@ let
   };
   references = {
     appleBusinessApiReference = item;
+  }
+  // lib.optionalAttrs travel {
     travelLauncherReference = launcherItem;
     travelWarpReference = warpItem;
   }
-  // lib.optionalAttrs (!cfg.dropBootstrap) { travelBootstrapReference = bootstrapItem; };
-  missing =
-    lib.optional (cfg.bootstrapSha256 == null) "appleBusiness.bootstrapSha256"
-    ++ map (name: "onePassword.${name}") (
-      builtins.attrNames (lib.filterAttrs (_: value: value == null) (references // enrollment))
-    );
-  command = import ./package.nix {
-    inherit
-      lib
-      pkgs
-      item
-      log
-      missing
-      bootstrapItem
-      enrollment
-      warpItem
-      launcherItem
-      ;
-    inherit (cfg)
-      manageOrganizationDefaults
-      travelSerial
-      bootstrapSha256
-      dropBootstrap
-      ;
-    inherit (config.system.build) travelPrivacy;
-    connectEnv = config.home-manager.users.${local.user}.nixConfig.secrets.onePassword.connect.envPath;
-  };
-  log = "/var/log/nix-apple-business.log";
-  gate = import ../sync-gate.nix {
-    inherit pkgs log;
-    name = "apple-business";
-    stamp = "/var/run/nix-apple-business-sync-succeeded";
-    command = "${lib.getExe command} sync";
-  };
+  // lib.optionalAttrs (travel && !cfg.dropBootstrap) { travelBootstrapReference = bootstrapItem; };
+  missing = map (name: "onePassword.${name}") (
+    builtins.attrNames (lib.filterAttrs (_: value: value == null) (references // enrollment))
+  );
+  # Preserve the travel command, addresses and backend across the split.
+  channel =
+    studio:
+    let
+      name = if studio then "apple-business-studio" else "apple-business";
+      log = "/var/log/nix-${name}.log";
+      command = import ./package.nix {
+        inherit
+          lib
+          pkgs
+          item
+          log
+          name
+          studio
+          cfg
+          missing
+          bootstrapItem
+          enrollment
+          warpItem
+          launcherItem
+          ;
+        inherit (config.system.build) agentPrivacy;
+        connectEnv = config.home-manager.users.${local.user}.nixConfig.secrets.onePassword.connect.envPath;
+      };
+      gate = import ../sync-gate.nix {
+        inherit pkgs log name;
+        stamp = "/var/run/nix-${name}-sync-succeeded";
+        command = "${lib.getExe command} sync";
+      };
+    in
+    {
+      system.activationScripts.postActivation.text = gate.record;
+      system.build.${name} = command;
+      environment.systemPackages = [
+        command
+        gate.check
+      ];
+      environment.etc."newsyslog.d/nix-config.conf".text = "${log}  root:wheel  600  3  1024  *  N\n";
+    };
 in
 {
   options.appleBusiness = {
-    enable = lib.mkEnableOption "delivery of the travel Mac blueprint through Apple Business";
+    enable = lib.mkEnableOption "delivery of the Studio and travel blueprints through Apple Business";
     manageOrganizationDefaults = lib.mkEnableOption "ownership of the organization's Mac assignment on this host alone";
+    studioTarget = lib.mkOption {
+      type = lib.types.enum [
+        "device"
+        "user"
+      ];
+      default = "device";
+      description = "Select a Studio recipient explicitly. An unset target identity leaves the blueprint unassigned.";
+    };
+    studioSerial = lib.mkOption {
+      type = lib.types.nullOr (lib.types.strMatching "[A-Za-z0-9]+");
+      default = null;
+      description = "Serial of the Studio's organization device.";
+    };
+    studioManagedAppleAccount = lib.mkOption {
+      type = lib.types.nullOr (lib.types.strMatching "[^[:space:]@]+@[^[:space:]@]+");
+      default = null;
+      description = "Managed Apple Account to look up when studioTarget is user.";
+    };
     travelSerial = lib.mkOption {
       type = lib.types.nullOr (lib.types.strMatching "[A-Za-z0-9]+");
       default = null;
@@ -75,19 +105,18 @@ in
     dropBootstrap = lib.mkEnableOption "removing the enrollment profile after setup";
   };
 
-  config = lib.mkIf (cfg.enable && item != null) {
-    assertions = lib.mapAttrsToList (name: reference: {
-      assertion =
-        reference == null
-        || (builtins.isString reference && builtins.match "op://[^/]+/[^/]+" reference != null);
-      message = "onePassword.${name} must be a Connect item reference.";
-    }) references;
-    system.activationScripts.postActivation.text = gate.record;
-    system.build.apple-business = command;
-    environment.systemPackages = [
-      command
-      gate.check
-    ];
-    environment.etc."newsyslog.d/nix-config.conf".text = "${log}  root:wheel  600  3  1024  *  N\n";
-  };
+  config = lib.mkIf (cfg.enable && item != null) (
+    lib.mkMerge [
+      (channel true)
+      (lib.mkIf travel (channel false))
+      {
+        assertions = lib.mapAttrsToList (name: reference: {
+          assertion =
+            reference == null
+            || (builtins.isString reference && builtins.match "op://[^/]+/[^/]+" reference != null);
+          message = "onePassword.${name} must be a Connect item reference.";
+        }) references;
+      }
+    ]
+  );
 }

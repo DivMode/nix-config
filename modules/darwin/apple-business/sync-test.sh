@@ -10,10 +10,9 @@ check() {
   bash "$gate" check stamp log "$since"
 }
 
-echo 'first @REQUIREMENT@' > profile
 echo fixture-bootstrap > token
 echo fixture-network > warp-token
-AB_MISSING=onePassword.travelWarpReference AB_SERIAL= record 2>incomplete
+AB_MISSING=onePassword.travelWarpReference AB_UNASSIGNED=travelSerial record 2>incomplete
 grep -Fq "travelSerial is unset" incomplete
 grep -Fq "onePassword.travelWarpReference" incomplete
 [[ ! -e calls ]]
@@ -35,7 +34,7 @@ record
 check
 [[ $(<calls) == $'init\napply' ]]
 
-echo 'changed @REQUIREMENT@' > profile
+echo >> profile
 touch fail
 record 2>error
 [[ ! -e applied.sha256 ]]
@@ -79,7 +78,7 @@ check
 echo 'PASS: WARP rotation re-applies even after dropping the bootstrap profile'
 
 # A read may fail after the API already accepted the create.
-echo 'changed-again @REQUIREMENT@' > profile
+echo >> profile
 touch create-error
 record 2>error
 before=$(<calls)
@@ -96,7 +95,7 @@ echo 'PASS: a failed create blocks automatic retries until manual reconciliation
 
 # A failed backup can leave an incomplete file and the only complete
 # recovery copy on stderr. Keep it intact for recovery, outside the log.
-echo 'another change @REQUIREMENT@' > profile
+echo >> profile
 touch write-error
 chmod 0644 log
 record 2>error

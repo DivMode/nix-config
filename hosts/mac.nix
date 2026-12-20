@@ -33,11 +33,9 @@ in
 
   # The flake output name is independent of the computer name managed by macOS.
   environment.etc."nix-config/host".text = "${host}\n";
-  # Enrollment must be ready before the mini has a system to activate. The
-  # Studio starts syncing once the signed bootstrap package's hash is declared,
-  # the last prerequisite to exist; from then on a missing setting fails loudly.
+  # The Studio owns both blueprints. Only the travel sync needs a signed package.
   appleBusiness = (local.appleBusiness or { }) // {
-    enable = isStudio && (local.appleBusiness.bootstrapSha256 or null) != null;
+    enable = isStudio;
     manageOrganizationDefaults = isStudio;
   };
   nixpkgs.hostPlatform = local.system;

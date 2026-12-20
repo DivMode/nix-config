@@ -52,7 +52,10 @@ in
 {
   # The same template and identifier, but the mini's certificate must be
   # known before enrollment. The Studio never shares its local signing key.
-  system.build.travelPrivacy = { inherit profile identifier; };
+  system.build.agentPrivacy = {
+    inherit profile identifier;
+    installed = "${directory}/signing/privacy.mobileconfig";
+  };
   environment.systemPackages = lib.optional (host == "example-mac") (
     shell.writeShellApplication {
       name = "nix-config-issue-travel-launcher";

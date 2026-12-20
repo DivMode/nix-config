@@ -157,34 +157,45 @@ fn main() -> Result<()> {
         cmd
     };
     let mut run = command();
-    let serial = var("AB_SERIAL")?;
-    let mut secrets = Vec::new();
-    let bootstrap = render(
-        "BOOTSTRAP",
-        &[
-            "ConnectHost",
-            "VaultID",
-            "ItemID",
-            "BootstrapToken",
-            "ConnectFallbackClientId",
-            "ConnectFallbackClientSecret",
-        ],
-        &mut secrets,
-    )?;
-    let warp = render(
-        "WARP",
-        &["organization", "auth_client_id", "auth_client_secret"],
-        &mut secrets,
-    )?;
-    let enrollment = if bootstrap.is_empty() {
-        ""
-    } else {
-        "bootstrap.mobileconfig"
+    let targets = fs::read(var("AB_TARGETS")?)?;
+    let travel = match var("AB_BLUEPRINT")?.as_str() {
+        "travel" => true,
+        "Studio" => false,
+        _ => return Err("unknown Apple Business blueprint".into()),
     };
-    run.env("TF_VAR_profile", &profile)
-        .env("TF_VAR_bootstrap", enrollment)
-        .env("TF_VAR_warp", "warp.mobileconfig")
-        .env("TF_VAR_serial", &serial);
+    let mut secrets = Vec::new();
+    run.env("TF_VAR_profile", &profile);
+    let (bootstrap, warp) = if travel {
+        let bootstrap = render(
+            "BOOTSTRAP",
+            &[
+                "ConnectHost",
+                "VaultID",
+                "ItemID",
+                "BootstrapToken",
+                "ConnectFallbackClientId",
+                "ConnectFallbackClientSecret",
+            ],
+            &mut secrets,
+        )?;
+        let warp = render(
+            "WARP",
+            &["organization", "auth_client_id", "auth_client_secret"],
+            &mut secrets,
+        )?;
+        run.env(
+            "TF_VAR_bootstrap",
+            if bootstrap.is_empty() {
+                ""
+            } else {
+                "bootstrap.mobileconfig"
+            },
+        )
+        .env("TF_VAR_warp", "warp.mobileconfig");
+        (bootstrap, warp)
+    } else {
+        (String::new(), String::new())
+    };
 
     let receipt = Path::new("applied.sha256");
     let mut digest = None;
@@ -194,7 +205,7 @@ fn main() -> Result<()> {
         hash.update(fs::read(&profile).map_err(|error| {
             format!("cannot read the generated privacy profile at {profile}: {error}")
         })?);
-        hash.update(serial);
+        hash.update(&targets);
         hash.update(&bootstrap);
         hash.update(&warp);
         hash.update(&tofu);
@@ -216,10 +227,13 @@ fn main() -> Result<()> {
         fs::remove_file(receipt)?;
     }
 
-    if !enrollment.is_empty() {
-        fs::write(Path::new(&tmp).join(enrollment), bootstrap)?;
+    fs::write(Path::new(&tmp).join("targets.auto.tfvars.json"), targets)?;
+    if !bootstrap.is_empty() {
+        fs::write(Path::new(&tmp).join("bootstrap.mobileconfig"), bootstrap)?;
     }
-    fs::write(Path::new(&tmp).join("warp.mobileconfig"), warp)?;
+    if travel {
+        fs::write(Path::new(&tmp).join("warp.mobileconfig"), warp)?;
+    }
     fs::copy(config, Path::new(&tmp).join("main.tf.json"))?;
     let backend = format!("-backend-config=path={}", state.display());
     let init = command()

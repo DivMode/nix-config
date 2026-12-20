@@ -303,9 +303,9 @@ unwritable configuration directory, which produce identical symptoms.
 
 ### Launch agents on an unattended Mac
 
-On the Studio, [set up local MDM](../operations/mdm.md). The owner approves
-enrollment in System Settings. The local server then delivers the privacy
-profile automatically. On either Mac, run the jobs that need protected
+On the Studio, [enroll through Apple Business](abm.md#mac-studio). The owner
+signs in through Device Management and a rebuild delivers the privacy
+profile. On either Mac, run the jobs that need protected
 resources before leaving it unattended. Without enrollment, approve access
 to removable and network volumes for **nix-agent-launcher** when prompted.
 
@@ -331,10 +331,9 @@ Activation writes the signed launcher's requirement into
 `/private/var/lib/nix-agent/signing/privacy.mobileconfig`. Review the
 [clients and permissions](../../modules/darwin/mdm/privacy.nix) before
 enrolling. They include **Full Disk Access** and **Accessibility** for the
-launcher and nine other clients. Only open the enrollment profile in
-System Settings. macOS requires MDM delivery for the privacy profile.
+launcher and nine other clients. macOS requires MDM delivery for the privacy profile.
 
-Before approving enrollment, check what the local MDM can do.
+The following applies only to the [local NanoMDM fallback](../operations/mdm.md).
 
 - **Rights.** The owner chose full rights on 2026-12-19. The enrollment
   profile's `AccessRights` is `8191`, every right in Apple's

@@ -73,7 +73,7 @@ cut](../operations/t3-host.md#recovery-after-an-outage). It denies all SSH
 logins after boot.
 
 If the mini's note is missing, setup reads the Studio note once, removes
-`githubRunners`, `ciRunnerVms`, `releaseSockets` and `cloudflareTunnel`, and sets
+`githubRunners`, `ciRunnerVms` and `releaseSockets`, and sets
 `host = "travel-mac";`. It sets the mini's `onePassword.connectReference`
 from the enrollment profile or the exported reference. It reimports the
 private file, checks that every other value survived and saves the mini's

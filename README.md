@@ -83,8 +83,8 @@ The manual short path is:
    account, architecture, and home-directory placeholders; leave the
    public Git/1Password bootstrap placeholders until Nix installs 1Password.
    On the Mac mini also set `host = "travel-mac";` and leave out the
-   Studio-only fields (`githubRunners`, `ciRunnerVms`, `releaseSockets`,
-   `cloudflareTunnel`):
+   Studio-only fields (`githubRunners`, `ciRunnerVms`,
+   `releaseSockets`):
 
    ```sh
    cp local.example.nix local.nix

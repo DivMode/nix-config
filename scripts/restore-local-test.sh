@@ -15,7 +15,7 @@ host=travel-mac
 LOCAL_FILE="$work_dir/local.nix"
 studio_note='nix-config local.nix'
 travel_note='nix-config local.nix (travel-mac)'
-printf 'import %s/local.example.nix // { ciRunnerVms = {}; cloudflareTunnel.tokenReference = "op://ExampleVault/ffffffffffffffffffffffffff/token"; power.startOnPowerConnect = true; }\n' \
+printf 'import %s/local.example.nix // { ciRunnerVms = {}; power.startOnPowerConnect = true; }\n' \
   "$REPO_ROOT" >"$work_dir/$studio_note"
 
 connect_note() {
@@ -43,7 +43,7 @@ for mode in 0 1; do
   [[ ! -e "$work_dir/$travel_note" && ! -e "$LOCAL_FILE" ]]
 done
 echo "PASS: manual and unattended restore require the preissued launcher before the first switch"
-printf 'let example = import %s/local.example.nix; in example // { ciRunnerVms = {}; cloudflareTunnel.tokenReference = "op://ExampleVault/ffffffffffffffffffffffffff/token"; power.startOnPowerConnect = true; onePassword = example.onePassword // { travelLauncherReference = "op://ExampleVault/Launcher"; }; }\n' \
+printf 'let example = import %s/local.example.nix; in example // { ciRunnerVms = {}; power.startOnPowerConnect = true; onePassword = example.onePassword // { travelLauncherReference = "op://ExampleVault/Launcher"; }; }\n' \
   "$REPO_ROOT" > "$work_dir/$studio_note"
 studio_reference=$("$NIX_BIN" eval --raw --file "$REPO_ROOT/local.example.nix" onePassword.connectReference)
 for reference in "" "$studio_reference" "op://aaaaaaaaaaaaaaaaaaaaaaaaaa/${studio_reference#op://*/}"; do
@@ -59,7 +59,7 @@ cmp "$LOCAL_FILE" "$work_dir/$travel_note"
 NIX_CONFIG_LOCAL="$LOCAL_FILE" "$NIX_BIN" eval --impure --expr '
   let local = import (builtins.toPath (builtins.getEnv "NIX_CONFIG_LOCAL")); in
   assert local.host == "travel-mac";
-  assert !(local ? githubRunners || local ? ciRunnerVms || local ? releaseSockets || local ? cloudflareTunnel);
+  assert !(local ? githubRunners || local ? ciRunnerVms || local ? releaseSockets);
   assert local.power.startOnPowerConnect;
   assert local.onePassword.connectReference == builtins.getEnv "SETUP_CONNECT_REFERENCE";
   true

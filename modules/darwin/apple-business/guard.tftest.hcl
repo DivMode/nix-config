@@ -1,0 +1,112 @@
+# Exercise the generated plan without credentials or an Apple API connection.
+variables {
+  serial  = "FIXTURE"
+  profile = "main.tf.json"
+}
+
+mock_provider "axm" {
+  mock_data "axm_organization_device" {
+    defaults = { serial_number = "FIXTURE", status = "ASSIGNED", released_from_org_date_time = null }
+  }
+  mock_data "axm_device_management_services" {
+    defaults = {
+      servers = [{
+        id                = "builtin"
+        server_type       = "APPLE_MDM"
+        type              = "mdmServers"
+        server_name       = "built in"
+        created_date_time = ""
+        updated_date_time = ""
+      }]
+    }
+  }
+  mock_data "axm_organization_device_assigned_server_information" {
+    defaults = { server_name = "built in", server_id = "builtin", server_type = "APPLE_MDM" }
+  }
+  mock_data "axm_device_management_service" {
+    defaults = { default_product_families = ["MAC"] }
+  }
+  mock_data "axm_configurations" {
+    defaults = { configurations = [] }
+  }
+  mock_data "axm_blueprints" {
+    defaults = { blueprints = [] }
+  }
+}
+
+run "assigned_before_enrollment" {
+  command = plan
+  assert {
+    condition = (
+      axm_blueprint.mac.device_ids == toset(["FIXTURE"]) &&
+      length(axm_blueprint.mac.user_ids) == 0 &&
+      length(axm_blueprint.mac.user_group_ids) == 0
+    )
+    error_message = "The blueprint must target this Mac alone, without users or groups."
+  }
+}
+
+run "unassigned" {
+  command = plan
+  override_data {
+    target = data.axm_organization_device.mac
+    values = { serial_number = "FIXTURE", status = "UNASSIGNED", released_from_org_date_time = null }
+  }
+  expect_failures = [data.axm_organization_device.mac]
+}
+
+run "other_service" {
+  command = plan
+  override_data {
+    target = data.axm_organization_device_assigned_server_information.mac
+    values = { server_name = "other", server_id = "other", server_type = "MDM" }
+  }
+  expect_failures = [data.axm_organization_device_assigned_server_information.mac]
+}
+
+run "wrong_id" {
+  command = plan
+  override_data {
+    target = data.axm_organization_device_assigned_server_information.mac
+    values = { server_name = "other", server_id = "other", server_type = "APPLE_MDM" }
+  }
+  expect_failures = [data.axm_organization_device_assigned_server_information.mac]
+}
+
+run "duplicate_configurations" {
+  command = plan
+  override_data {
+    target = data.axm_configurations.all
+    values = {
+      configurations = [for id in ["one", "two"] : {
+        id                       = id
+        name                     = "nix-config FIXTURE"
+        type                     = ""
+        configuration_type       = "CUSTOM_SETTING"
+        configured_for_platforms = ["PLATFORM_MACOS"]
+        created_date_time        = ""
+        updated_date_time        = ""
+      }]
+    }
+  }
+  expect_failures = [axm_configuration.privacy]
+}
+
+run "duplicate_blueprints" {
+  command = plan
+  override_data {
+    target = data.axm_blueprints.all
+    values = {
+      blueprints = [for id in ["one", "two"] : {
+        id                    = id
+        name                  = "nix-config FIXTURE"
+        status                = ""
+        description           = ""
+        app_license_deficient = false
+        created_date_time     = ""
+        updated_date_time     = ""
+      }]
+    }
+  }
+  expect_failures = [axm_blueprint.mac]
+}

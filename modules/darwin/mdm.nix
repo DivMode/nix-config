@@ -34,7 +34,13 @@ let
   }:/usr/bin:/bin";
   install = lib.getExe' pkgs.coreutils "install";
   shell = import ../../lib/shell.nix { inherit pkgs; };
-  syncGate = shell.writeShellScript "nix-mdm-sync-gate" (builtins.readFile ./mdm/sync-gate.sh);
+  syncGate = import ./sync-gate.nix {
+    inherit pkgs;
+    name = "mdm";
+    stamp = syncDone;
+    log = syncLog;
+    command = syncRun;
+  };
   syncRun = shell.writeShellScript "nix-mdm-activation-sync" ''
     umask 077
     cd ${state} || exit 1
@@ -159,12 +165,6 @@ in
   # the delivery pending for the next activation or TokenUpdate. Only a
   # success is recorded; rebuild.sh fails without it once its other steps
   # are done.
-  system.activationScripts.postActivation.text = ''
-    ${syncGate} record ${syncDone} ${syncLog} ${syncRun}
-  '';
-  environment.systemPackages = [
-    (shell.writeShellScriptBin "nix-config-mdm-sync-check" ''
-      exec ${syncGate} check ${syncDone} ${syncLog} "$@"
-    '')
-  ];
+  system.activationScripts.postActivation.text = syncGate.record;
+  environment.systemPackages = [ syncGate.check ];
 }

@@ -335,14 +335,17 @@ fn prepare(config: &ServeConfig, sha: &str) -> Result<(), String> {
         repository,
         &["rev-parse", "--path-format=absolute", "--git-common-dir"],
     )?;
-    // An explicit destination, so a narrowed remote.origin.fetch cannot leave
-    // the ref stale.
-    let target = format!("refs/remotes/origin/{}", config.branch);
+    // Without --refmap= Git also applies remote.origin.fetch, so even an
+    // explicit destination can race an ordinary fetch updating origin/<branch>.
+    let target = format!("refs/release-socket/origin/{}", config.branch);
     git(
         repository,
         &[
             "fetch",
             "--quiet",
+            "--refmap=",
+            "--no-write-fetch-head",
+            "--no-tags",
             "origin",
             &format!("+refs/heads/{}:{target}", config.branch),
         ],

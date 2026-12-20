@@ -33,6 +33,21 @@ in
 
   # The flake output name is independent of the computer name managed by macOS.
   environment.etc."nix-config/host".text = "${host}\n";
+
+  # Remote Login is only for FileVault unlock over SSH after a power cut.
+  # The home network repo limits access to its WARP route and firewall rule
+  # (ADR 0004, amended 2026-12-20). Deny all logins after boot, including
+  # passwords. Preboot should be unaffected because the Data volume holding
+  # /etc is still locked. Confirm with the owner's reboot test.
+  services.openssh = lib.mkIf isStudio {
+    enable = true;
+    extraConfig = ''
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      DenyUsers *
+    '';
+  };
+
   # Enrollment must be ready before the mini has a system to activate. The
   # Studio starts syncing once the signed bootstrap package's hash is declared,
   # the last prerequisite to exist; from then on a missing setting fails loudly.

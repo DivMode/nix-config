@@ -446,6 +446,8 @@
               in
               if builtins.any studioJob jobs then
                 throw "travel-mac must not run the Studio's MDM, CI or release jobs"
+              else if config.services.openssh.enable == true then
+                throw "travel-mac must not enable Remote Login"
               else if host != "travel-mac\n" then
                 throw "travel-mac must select itself on the next rebuild"
               else

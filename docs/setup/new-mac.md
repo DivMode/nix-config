@@ -68,6 +68,9 @@ Both Macs use the same application settings. The Studio alone runs the MDM
 server, the macOS and Linux GitHub runners, the release sockets and BareDeck
 release automation. A second runner supervisor could delete the Studio's
 registrations, and two release jobs could try to publish the same tag.
+Only the Studio enables Remote Login for [FileVault unlock after a power
+cut](../operations/t3-host.md#recovery-after-an-outage). It denies all SSH
+logins after boot.
 
 If the mini's note is missing, setup reads the Studio note once, removes
 `githubRunners`, `ciRunnerVms`, `releaseSockets` and `cloudflareTunnel`, and sets

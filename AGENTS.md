@@ -84,7 +84,8 @@ today and is intentionally structured to add NixOS servers later.
   wrapped by `programs.claude-code` with the plugin directories.
 - Karabiner-Elements exclusively owns keyboard remapping; Raycast's native Hyper
   Key stays disabled and LinearMouse exclusively owns mouse behavior. Home
-  Manager owns LinearMouse's documented JSON; never automate TCC approval.
+  Manager owns LinearMouse's documented JSON. Its Accessibility grant comes
+  only from the MDM privacy profile; never automate TCC approval any other way.
   Manage the complete Karabiner config directory, never only a
   `karabiner.json` symlink.
 

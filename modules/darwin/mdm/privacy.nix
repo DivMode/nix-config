@@ -35,6 +35,12 @@ let
     (bundle "com.google.Chrome" ''(identifier "com.google.Chrome" or identifier "com.google.Chrome.beta" or identifier "com.google.Chrome.dev" or identifier "com.google.Chrome.canary") and anchor apple generic and ${developerID "EQHXZ8M8AV"}'')
     # Playwright's ad-hoc chrome-headless-shell has only a cdhash and a versioned, user-writable cache path.
   ];
+  # Remapping and mouse helpers ask only for Accessibility. Their Input
+  # Monitoring (ListenEvent) cannot be granted by a profile.
+  accessibilityOnly = [
+    (signed "org.pqrs.Karabiner-Core-Service" "G43BCU2T37")
+    (bundle "com.lujjjh.LinearMouse" ''anchor apple generic and identifier "com.lujjjh.LinearMouse" and (certificate leaf[field.1.2.840.113635.100.6.1.9] /* exists */ or ${developerID "C5686NKYJ7"})'')
+  ];
   # Camera and Microphone are deny-only.
   # ScreenCapture and ListenEvent allow denial or standard-user approval only.
   # AppleEvents needs an identified receiver. None is known.
@@ -80,7 +86,9 @@ pkgs.writeText "agent-privacy.plist" (
         PayloadUUID = "E1A81DF5-88D4-4532-B3F7-105699A970B4";
         PayloadIdentifier = "${identifier}.privacy.files";
         PayloadDisplayName = displayName;
-        Services = lib.genAttrs services (_: clients);
+        Services = lib.genAttrs services (
+          service: clients ++ lib.optionals (service == "Accessibility") accessibilityOnly
+        );
       }
       {
         PayloadType = "com.apple.applicationaccess";

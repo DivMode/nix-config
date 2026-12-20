@@ -5,7 +5,8 @@ This Mac manages only itself. Review the
 It grants 19 services, including Full Disk Access, Accessibility and access
 to personal data, to the signed launch agent parent, the T3 launcher,
 T3 Code, Ghostty, Raycast, ChatGPT, its computer-use service, Fluid,
-BareDeck and Chrome.
+BareDeck and Chrome. Karabiner's core service and LinearMouse get
+Accessibility only.
 All members of `staff` can run jobs under the signed parent. Keep untrusted
 accounts out of that group. Only the login user can read the enrollment
 identity.
@@ -88,11 +89,13 @@ certificate from `mdmcsr.csr` and save it in the inbox as `mdm.cer`.
 For push, choose **Renew** on the existing push certificate with the same
 portal account, upload `PushCertificateRequest.b64`, and save the result
 in the inbox as `push.pem`. **Create a Certificate** changes the topic
-and requires a new enrollment. The next rebuild re-signs the push
-request, installs the certificate and uploads it to NanoMDM. If a
-certificate lapses, installed grants stay in place, and changes wait for
-the next device check-in, expected at restart, instead of arriving
-immediately.
+and requires a new enrollment. The vendor certificate only signs the push request: renew it first and
+rebuild, which re-signs `PushCertificateRequest.b64`, then renew push
+with that request. A rebuild with a new `push.pem` installs it and
+uploads it to NanoMDM. An expired vendor certificate does not affect
+delivery while push is valid. If push lapses, installed grants stay in
+place, and changes wait for the next device check-in, expected at
+restart, instead of arriving immediately.
 
 ## Services and private files
 

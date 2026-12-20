@@ -272,9 +272,10 @@ Before approving enrollment, check what the local MDM can do.
   Business Manager: the local enrollment already supervises, and Apple's
   [Add devices using Apple Configurator](https://support.apple.com/guide/business/axm200a54d59/web)
   says, “Before you can add a Mac that’s already been set up, you need to
-  first erase all content and settings.” Only Macs purchased through the
-  organization's linked Apple business account
-  [appear automatically](https://support.apple.com/guide/business/axm6a88f692e/web).
+  first erase all content and settings.” Macs appear automatically only when bought
+  from Apple or a participating reseller or carrier linked to the
+  organization's account
+  [in Apple Business Manager](https://support.apple.com/guide/business/axm6a88f692e/web).
 
 The push certificate and the MDM CSR signing certificate both expire after
 a year. Every rebuild in the last 30 days prints a warning with the

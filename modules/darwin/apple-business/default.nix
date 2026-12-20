@@ -84,6 +84,11 @@ in
       default = null;
       description = "Serial of the mini to assign, or null to create no travel blueprint yet.";
     };
+    bootstrapUrl = lib.mkOption {
+      type = lib.types.nullOr (lib.types.strMatching "https://[^[:space:]]+");
+      default = null;
+      description = "Anonymous HTTPS URL of the signed bootstrap release asset.";
+    };
     bootstrapSha256 = lib.mkOption {
       type = lib.types.nullOr (lib.types.strMatching "[a-fA-F0-9]{64}");
       default = null;
@@ -97,7 +102,13 @@ in
       (channel true)
       (lib.mkIf travel (channel false))
       {
-        assertions = lib.mapAttrsToList (name: reference: {
+        assertions = [
+          {
+            assertion = (cfg.bootstrapUrl == null) == (cfg.bootstrapSha256 == null);
+            message = "appleBusiness.bootstrapUrl and appleBusiness.bootstrapSha256 must be set together.";
+          }
+        ]
+        ++ lib.mapAttrsToList (name: reference: {
           assertion =
             reference == null
             || (builtins.isString reference && builtins.match "op://[^/]+/[^/]+" reference != null);

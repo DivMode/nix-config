@@ -37,7 +37,7 @@ let
       profiles
       ;
     assigned = targets.serial != "";
-    inherit (cfg) manageOrganizationDefaults bootstrapSha256;
+    inherit (cfg) manageOrganizationDefaults bootstrapUrl bootstrapSha256;
   };
   runner = pkgs.rustPlatform.buildRustPackage {
     pname = "apple-business-sync";

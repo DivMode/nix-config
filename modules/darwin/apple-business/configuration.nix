@@ -6,6 +6,7 @@
   studio,
   assigned,
   manageOrganizationDefaults,
+  bootstrapUrl,
   bootstrapSha256,
   profiles,
 }:
@@ -160,7 +161,8 @@ let
     locals = {
       expected = {
         ${bootstrap.name} = {
-          inherit (bootstrap) url identifier;
+          inherit (bootstrap) identifier;
+          url = if bootstrapUrl == null then "" else bootstrapUrl;
           hash = if bootstrapSha256 == null then "" else lib.toLower bootstrapSha256;
         };
         ${bootstrap.warp.name} = { inherit (bootstrap.warp) url identifier hash; };

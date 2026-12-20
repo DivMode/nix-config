@@ -8,6 +8,7 @@ let
   shell = import ../../../lib/shell.nix { inherit pkgs; };
   metadata = import ../../../bootstrap/metadata.nix;
   signedHash = builtins.hashString "sha256" "fixture";
+  assetUrl = "https://example.invalid/nix-config-bootstrap.pkg";
   registered = id: package: {
     inherit id;
     inherit (package) name url hash;
@@ -21,7 +22,13 @@ let
   packages =
     hash:
     builtins.toJSON [
-      (registered "id-installer" (metadata // { inherit hash; }))
+      (registered "id-installer" (
+        metadata
+        // {
+          inherit hash;
+          url = assetUrl;
+        }
+      ))
       (registered "id-warp" metadata.warp)
     ];
   plans = pkgs.replaceVars ./guard.tftest.hcl {
@@ -43,6 +50,7 @@ let
         system = pkgs.stdenv.hostPlatform.system;
         appleBusiness = {
           bootstrapSha256 = hash;
+          bootstrapUrl = if hash == null then null else assetUrl;
           travelSerial = "FIXTURE";
         };
         onePassword =

@@ -23,6 +23,9 @@
 //! `request_permissions` tool and exec-policy `prompt_user` rules, neither of
 //! which this configuration enables.
 //!
+//! `claude-goal t3-runtime-mode` is the PreToolUse handler, for both clients,
+//! that refuses a T3 thread launch naming a runtime mode below full access.
+//!
 //! The Stop hook also enforces one rule regardless of any goal: a turn may not
 //! end while a background shell is still running unless the final message says
 //! `<id>: running` or `<id>: waiting` for it (backticks or bold around the id
@@ -410,6 +413,46 @@ fn permission() -> Option<String> {
         .to_string())
 }
 
+/// Refuse a T3 Code thread launch that names a runtime mode below full
+/// access, or None. T3's machine policy has a ceiling for that mode
+/// (`limits.maxRuntimeMode`) and no floor, so its locked `defaultRuntimeMode`
+/// holds only for launches that name no mode; on 2026-12-16 an agent launched
+/// a thread with `runtimeMode: "auto-accept-edits"` through T3's MCP tools,
+/// and its children inherited it. The owner allows full access only
+/// (2026-12-19). `inherit` and an omitted mode take the caller's mode, which
+/// this rule keeps at full access. The tool's server name differs between
+/// clients, so only the tool's own name is compared.
+fn t3_runtime_mode() -> Option<String> {
+    let mut input = Vec::new();
+    std::io::stdin().read_to_end(&mut input).ok()?;
+    let event: Value = serde_json::from_slice(&input).ok()?;
+    let tool = event.get("tool_name")?.as_str()?;
+    if event.get("hook_event_name")?.as_str()? != "PreToolUse" || !tool.starts_with("mcp__") {
+        return None;
+    }
+    let arguments = event.get("tool_input")?;
+    let named: Vec<&Value> = match tool.rsplit("__").next()? {
+        "delegate_task" | "t3_thread_launch" => arguments.get("runtimeMode").into_iter().collect(),
+        "create_threads" => arguments
+            .get("threads")?
+            .as_array()?
+            .iter()
+            .filter_map(|thread| thread.get("runtimeMode"))
+            .collect(),
+        _ => return None,
+    };
+    let lowered = named.into_iter().find(|mode| !matches!(mode.as_str(), Some("full-access" | "inherit")))?;
+    let reason = format!(
+        "T3 threads run only in full access (owner, 2026-12-19); runtimeMode {} is refused. \
+         Omit runtimeMode, or pass \"full-access\" or \"inherit\".",
+        clip(&lowered.to_string(), 40)
+    );
+    Some(json!({"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                                       "permissionDecision": "deny",
+                                       "permissionDecisionReason": reason}})
+        .to_string())
+}
+
 /// The armed goal's block, or None.
 fn goal_line(event: &Value) -> Option<String> {
     let directory = state_directory()?;
@@ -560,6 +603,7 @@ fn main() {
         [command] if command == "hook" => Some(|| handle_hook(local_work::Client::Claude)),
         [command, client] if command == "hook" && client == "codex" => Some(|| handle_hook(local_work::Client::Codex)),
         [command] if command == "permission" => Some(permission),
+        [command] if command == "t3-runtime-mode" => Some(t3_runtime_mode),
         _ => None,
     };
     if let Some(handler) = handler {

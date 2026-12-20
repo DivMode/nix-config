@@ -121,6 +121,89 @@ let
   ];
   scratch = "/nonexistent/agent-hook-contract";
 
+  # T3 Code threads run only in full access (owner, 2026-12-19). T3's machine
+  # policy caps a launch's runtime mode but sets no floor, so a launch that
+  # names a lower mode is refused here, for the three MCP tools that start a
+  # thread. Both clients name an MCP tool `mcp__<server>__<tool>`.
+  t3RuntimeMode = client: {
+    name = "t3-runtime-mode" + lib.optionalString (client == "codex") "-codex";
+    inherit client;
+    event = "PreToolUse";
+    matcher = "mcp__.*__(delegate_task|t3_thread_launch|create_threads)";
+    kind = "deny";
+    timeout = 5;
+    argv = [
+      (lib.getExe goal)
+      "t3-runtime-mode"
+    ];
+    probes =
+      map
+        (runtimeMode: {
+          label = "a delegated task in ${runtimeMode}";
+          tool_name = "mcp__t3-code__delegate_task";
+          tool_input = {
+            task = "review";
+            inherit runtimeMode;
+          };
+          deny = true;
+        })
+        [
+          "auto-accept-edits"
+          "auto"
+          "approval-required"
+        ]
+      ++ [
+        {
+          label = "a launched thread in auto-accept-edits";
+          tool_name = "mcp__t3-code__t3_thread_launch";
+          tool_input = {
+            title = "probe";
+            runtimeMode = "auto-accept-edits";
+          };
+          deny = true;
+        }
+        {
+          label = "one of several new threads in approval-required";
+          tool_name = "mcp__t3-code__create_threads";
+          tool_input.threads = [
+            { runtimeMode = "full-access"; }
+            { runtimeMode = "approval-required"; }
+          ];
+          deny = true;
+        }
+        {
+          label = "a delegated task in full access";
+          tool_name = "mcp__t3-code__delegate_task";
+          tool_input = {
+            task = "review";
+            runtimeMode = "full-access";
+          };
+          deny = false;
+        }
+        {
+          label = "a delegated task that inherits its mode";
+          tool_name = "mcp__t3-code__delegate_task";
+          tool_input = {
+            task = "review";
+            runtimeMode = "inherit";
+          };
+          deny = false;
+        }
+        {
+          label = "a launched thread that names no mode";
+          tool_name = "mcp__t3-code__t3_thread_launch";
+          tool_input.title = "probe";
+          deny = false;
+        }
+        {
+          label = "new threads that name no mode";
+          tool_name = "mcp__t3-code__create_threads";
+          tool_input.threads = [ { prompt = "probe"; } ];
+          deny = false;
+        }
+      ];
+  };
+
   localWorkCommand =
     client:
     [
@@ -137,6 +220,8 @@ let
     ++ lib.optional (client == "codex") "codex";
 
   declarations = [
+    (t3RuntimeMode "claude")
+    (t3RuntimeMode "codex")
     {
       name = "nix-only-guard";
       client = "claude";

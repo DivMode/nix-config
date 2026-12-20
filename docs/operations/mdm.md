@@ -66,6 +66,14 @@ stand-ins first on PATH (`ai/shell-guard/bin/agent-privileged`). The allowed for
 names the tool by path and never reaches them, so they refuse every
 `sfltool` and `profiles` call they see, and opening a `.mobileconfig`.
 
+One gap remains, and only Antigravity has it. Antigravity has no command
+hook, so a call by full path that skips sudo, such as `/usr/bin/sfltool
+dumpbtm`, never reaches a stand-in and can still prompt. Nothing narrower
+than a system-wide change closes it. authd's log shows that sfltool asks for
+`system.privilege.admin` (2026-12-19), the general administrator right
+installers also use. Changing that right would be the blanket admin change
+this policy rules out. No caller in this repository makes that call.
+
 A failure of this path is loud, never silent (owner, 2026-12-19). If
 `sudo -n` fails, with "a password is required" or any other error, the agent
 stops, reports the exact error to its lead and the owner, and never retries

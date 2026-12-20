@@ -349,10 +349,14 @@ fn handle_hook(client: local_work::Client) -> Option<String> {
     claude_goal::stop_decision(move |progress| stop(client, progress))
 }
 
-/// Both clients enforce the same local-work check before any Stop exception.
+/// Codex has a single Stop rule. Its block becomes a new model request
+/// within the same turn. Never let that request recursively block itself.
 fn stop(client: local_work::Client, progress: &Sender<Option<String>>) -> Option<String> {
     let event: Value = serde_json::from_reader(std::io::stdin().lock()).ok()?;
     if event.get("hook_event_name")? != "Stop" {
+        return None;
+    }
+    if client == local_work::Client::Codex && event["stop_hook_active"] == true {
         return None;
     }
     let message = event["last_assistant_message"].as_str().unwrap_or_default();

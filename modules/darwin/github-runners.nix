@@ -58,6 +58,10 @@ let
     }
   );
   slotNames = lib.concatMapStringsSep " " (slot: slot.name) (lib.attrValues slots);
+  # The supervisor starts only the declared slots, so only they must be ready.
+  activeSlotNames = lib.concatMapStringsSep " " (index: "mac-${toString index}") (
+    lib.range 1 cfg.count
+  );
 
   # Every runner shares this service account. Jobs cannot read the owner's
   # home directory, where the agent clients' state, the Connect environment
@@ -105,7 +109,7 @@ let
   '';
   checkStorage = shell.writeShellScript "check-github-runner-storage" ''
     set -e
-    for name in ${slotNames}; do
+    for name in ${activeSlotNames}; do
       ${checkSlot} "$name"
     done
   '';
@@ -169,9 +173,20 @@ let
     fi
     [[ -d ${workRoot} && $(/usr/bin/stat -f %u:%g:%Lp ${workRoot}) == 0:0:755 ]] ||
       refuse "${workRoot} must be a root-owned directory with mode 0755"
+    # One slot's failure must not leave the later slots unmounted. Bash
+    # ignores errexit in a subshell tested by || or if, so test its status.
+    failed=0
     for name in ${slotNames}; do
-      mountImage "${storage}/work-$name.sparseimage" "${workRoot}/$name" "work-$name" 64g
+      set +e
+      (
+        set -e
+        mountImage "${storage}/work-$name.sparseimage" "${workRoot}/$name" "work-$name" 64g
+      )
+      status=$?
+      set -e
+      (( status == 0 )) || failed=1
     done
+    exit "$failed"
   '';
 
   # Only the service account creates directories on the job volumes. Check
@@ -404,6 +419,9 @@ lib.mkIf (cfg != null) {
         ];
         RunAtLoad = true;
         StartOnMount = true;
+        # Retry only after a failed attach; a successful run stays stopped.
+        KeepAlive.SuccessfulExit = false;
+        ThrottleInterval = 60;
         StandardErrorPath = "${logRoot}/storage.log";
       };
     };

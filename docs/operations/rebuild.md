@@ -132,8 +132,10 @@ The login agent and slot daemons only check storage. They cannot mount
 it or request administrator authorization. The slots get no additional
 access to the rest of Data. Activation and startup require an external
 APFS mount at `/Volumes/Data` and check the image backing each job volume.
-If storage is unavailable,
-launchd retries on its own.
+The storage job attaches the images when Data mounts. If an attach fails,
+launchd runs it again a minute later until every slot is mounted. One slot's failure does not stop
+the others from mounting, and the supervisor needs only the declared
+slots. Until then, launchd retries the runners on its own.
 
 `/Volumes/RunnerSlots/mac-<slot>` is the slot's `HOME`, its `RUNNER_ROOT` and
 the physical work folder its JIT config names, with the runner's `_temp` and

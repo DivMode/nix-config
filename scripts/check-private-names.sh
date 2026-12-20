@@ -170,7 +170,7 @@ if ! LOCAL_PATH="$local_file" REPO_PATH="$guard_repository" CANONICAL_REPO_PATH=
     # script. Write around it. Measured the hard way on 2026-08-21.
     #
     # The denylist is derived, which is what keeps it current — but derivation
-    # cannot tell a generic name like Homelab from the name of a company; both
+    # cannot tell a generic vault name from the name of a company; both
     # arrive through onePassword.vault. With no way to say which is which, a
     # generic vault name gets guarded as if it were secret, leaving only two
     # ways forward: hard-code nothing, so a wiped Mac must be told its vault by

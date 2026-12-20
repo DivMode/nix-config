@@ -112,6 +112,7 @@
   # Required on the Studio for delivery and on the mini before its first switch.
   # onePassword.travelLauncherReference = "op://ExampleVault/Travel launcher";
   # appleBusiness.travelSerial = "EXAMPLE";
+  # appleBusiness.bootstrapUrl = "https://example.invalid/nix-config-bootstrap-1.0.0.pkg";
   # appleBusiness.bootstrapSha256 = "0000000000000000000000000000000000000000000000000000000000000000";
   # appleBusiness.dropBootstrap = true; # after successful setup only
 

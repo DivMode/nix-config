@@ -64,6 +64,7 @@ The first row enables Studio delivery. The remaining rows prepare the mini.
 | `onePassword.travelWarpReference` | `organization`, `auth_client_id`, `auth_client_secret` for device enrollment |
 | `onePassword.travelLauncherReference` | Dedicated mini launcher `certificate` and `private_key` in PEM format |
 | `appleBusiness.travelSerial` | Mini serial once Configurator has added it. Omit or use null until then; no travel blueprint exists without it |
+| `appleBusiness.bootstrapUrl` | Anonymous HTTPS URL of the signed release asset. Set together with the digest |
 | `appleBusiness.bootstrapSha256` | SHA-256 printed when signing the versioned bootstrap package. With the API reference set, this enables travel sync. Incomplete travel settings then fail its gate. |
 
 Before the wipe, use the Studio's owner session for both tokens. The
@@ -141,22 +142,25 @@ The signer uses nixpkgs `rcodesign`, Connect and a private temporary
 directory. It prints the signed package's SHA-256 and checks the signature
 with `pkgutil`. It has no upload step. Verify Developer ID Installer trust
 before publishing. Attach **only the signed package** to a versioned public
-GitHub release in this repository. Keep each URL immutable and anonymously
-downloadable. Bump [the version](../../bootstrap/metadata.nix) for a new asset.
+release outside this repository: the signature names the signing
+organization, which this public repository must not. Keep each URL immutable
+and anonymously downloadable, and set it in `appleBusiness.bootstrapUrl`.
+Bump [the version](../../bootstrap/metadata.nix) for a new asset.
 
 The API lists packages. Register both in the portal before sync using these
 exact names, HTTPS URLs, SHA-256 values and bundle IDs.
 
 | Name | URL | SHA-256 | Bundle ID |
 | --- | --- | --- | --- |
-| `nix-config bootstrap 1.0.0` | `https://github.com/DivMode/nix-config/releases/download/bootstrap-v1.0.0/nix-config-bootstrap-1.0.0.pkg` | Signed file's printed digest | `org.nix-config.bootstrap` |
+| `nix-config bootstrap 1.0.0` | `appleBusiness.bootstrapUrl` | Signed file's printed digest | `org.nix-config.bootstrap` |
 | `Cloudflare One 2026.9.3927.0` | `https://downloads.cloudflareclient.com/v1/download/macos/version/2026.9.3927.0` | `6e5a3b00be447d5cf64c44ca967fcc522638e07405f38d86814c39eb0056e02d` | `com.cloudflare.1dot1dot1dot1.macos` |
 
 Use the package **receipt identifier** `org.nix-config.bootstrap` for the
 bootstrap bundle ID. The package installs no app bundle. Set the signed
 digest in `appleBusiness.bootstrapSha256`. The plan uses a single
 `axm_packages` inventory and checks each unique name, URL, SHA-256 and
-bundle ID set against [the release metadata](../../bootstrap/metadata.nix).
+bundle ID set against [the release metadata](../../bootstrap/metadata.nix)
+and the two local settings.
 The protected sync log names missing, ambiguous or mismatched packages.
 
 Xcode comes through Apps and Books, which licenses even free apps only after

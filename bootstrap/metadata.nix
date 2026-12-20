@@ -2,7 +2,8 @@ rec {
   identifier = "org.nix-config.bootstrap";
   version = "1.0.0";
   name = "nix-config bootstrap ${version}";
-  url = "https://github.com/DivMode/nix-config/releases/download/bootstrap-v${version}/nix-config-bootstrap-${version}.pkg";
+  # The signed asset is published outside this repository; its URL and
+  # digest are appleBusiness.bootstrapUrl and bootstrapSha256 in local.nix.
   warp = rec {
     version = "2026.9.3927.0";
     name = "Cloudflare One ${version}";

@@ -23,8 +23,9 @@ in
   # the new last item pointing at it (after a NotNow an acknowledged command
   # is served again and later ones become unreachable); a repeated report,
   # or a late one after a clear, rewrites the queue's ends; and an enqueue
-  # racing a report can lose its head (upstream issue 312). Each test in
-  # the patch fails without its fix (reproduced 2026-12-19).
+  # racing a report can lose its head (upstream issue 312), as can a
+  # command linked before its bytes were stored. Each test in the patch
+  # fails without its fix (reproduced 2026-12-19).
   nanomdm =
     (tool "nanomdm" "0.9.0" "54b9eaf13b03e5f5b64965469964717347660fa5"
       "sha256-XngjhSX8GW9Qx4ggsQVLREfDyA2D2rIUqiPI8NqUfj0="

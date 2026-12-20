@@ -1,13 +1,14 @@
 diff --git a/storage/inmem/queue_race_test.go b/storage/inmem/queue_race_test.go
 new file mode 100644
-index 0000000..6607d80
+index 0000000..ce2d9f9
 --- /dev/null
 +++ b/storage/inmem/queue_race_test.go
-@@ -0,0 +1,71 @@
+@@ -0,0 +1,127 @@
 +package inmem
 +
 +import (
 +	"context"
++	"errors"
 +	"strings"
 +	"testing"
 +	"time"
@@ -75,6 +76,61 @@ index 0000000..6607d80
 +		t.Fatalf("next command: have %v, want B", cmd)
 +	}
 +}
++
++// failingCommit makes the next transaction's commit fail.
++type failingCommit struct {
++	kv.TxnCRUDBucket
++	fail bool
++}
++
++type failedTxn struct{ kv.CRUDBucketTxnCompleter }
++
++// Commit discards the staged writes, as a failed write would, and reports it.
++func (t failedTxn) Commit(ctx context.Context) error {
++	if err := t.Rollback(ctx); err != nil {
++		return err
++	}
++	return errors.New("commit failed")
++}
++
++func (b *failingCommit) BeginCRUDBucketTxn(ctx context.Context) (kv.CRUDBucketTxnCompleter, error) {
++	txn, err := b.TxnCRUDBucket.BeginCRUDBucketTxn(ctx)
++	if b.fail && err == nil {
++		b.fail = false
++		return failedTxn{txn}, nil
++	}
++	return txn, err
++}
++
++// A command whose storage fails must not be linked into the queue, or every
++// later retrieval fails on its missing bytes.
++func TestFailedEnqueueLeavesQueueUsable(t *testing.T) {
++	ctx := context.Background()
++	bucket := func() *kvtxn.KVTxn { return kvtxn.New(kvmap.New()) }
++	queue := &failingCommit{TxnCRUDBucket: bucket(), fail: true}
++	s := nanokv.New(bucket(), bucket(), queue, bucket(), bucket(), bucket())
++	r := mdm.NewRequestWithContext(ctx, nil)
++	r.EnrollID = &mdm.EnrollID{ID: "device", Type: mdm.Device}
++	enqueue := func(uuid string) error {
++		cmd := &mdm.Command{CommandUUID: uuid}
++		cmd.Command.RequestType = "Test"
++		_, err := s.EnqueueCommand(ctx, []string{"device"}, cmd)
++		return err
++	}
++	if enqueue("A") == nil {
++		t.Fatal("enqueue A: expected the failed commit to be reported")
++	}
++	if err := enqueue("B"); err != nil {
++		t.Fatal(err)
++	}
++	cmd, err := s.RetrieveNextCommand(r, false)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if cmd == nil || cmd.CommandUUID != "B" {
++		t.Fatalf("next command: have %v, want B", cmd)
++	}
++}
 diff --git a/storage/kv/kv.go b/storage/kv/kv.go
 index 26b8947..07e0156 100644
 --- a/storage/kv/kv.go
@@ -100,7 +156,7 @@ index 26b8947..07e0156 100644
  
  // New creates a new NanoMDM storage backend that uses key-value stores.
 diff --git a/storage/kv/queue.go b/storage/kv/queue.go
-index a3f93a6..c88966a 100644
+index a3f93a6..e1f4d71 100644
 --- a/storage/kv/queue.go
 +++ b/storage/kv/queue.go
 @@ -20,6 +20,8 @@ const (
@@ -139,6 +195,36 @@ index a3f93a6..c88966a 100644
  	if has, err := s.queue.Has(ctx, join(cmd.CommandUUID, keyQueueRaw)); err != nil {
  		return nil, err
  	} else if has {
+@@ -123,16 +131,19 @@ func (s *KV) EnqueueCommand(ctx context.Context, ids []string, cmd *mdm.Command)
+ 		if err != nil {
+ 			return fmt.Errorf("writing command %s: %w", cmd.CommandUUID, err)
+ 		}
+-
+-		// add to queue for each id
+-		for _, id := range ids {
+-			q := newQueue(s.queue, id, primaryQueue)
+-			if err := q.enqueue(ctx, cmd.CommandUUID); err != nil {
+-				errs[cmd.CommandUUID] = fmt.Errorf("enqueue for %s: %w", cmd.CommandUUID, err)
+-			}
+-		}
+-
+ 		return nil
+ 	})
+-	return errs, err
++	if err != nil {
++		return errs, err
++	}
++
++	// add to queue for each id, only once the command is stored, so the
++	// queue never names a command whose bytes are missing.
++	for _, id := range ids {
++		q := newQueue(s.queue, id, primaryQueue)
++		if err := q.enqueue(ctx, cmd.CommandUUID); err != nil {
++			errs[cmd.CommandUUID] = fmt.Errorf("enqueue for %s: %w", cmd.CommandUUID, err)
++		}
++	}
++	return errs, nil
+ }
 diff --git a/storage/kv/queue_ll.go b/storage/kv/queue_ll.go
 index 32b6c1b..9d77282 100644
 --- a/storage/kv/queue_ll.go

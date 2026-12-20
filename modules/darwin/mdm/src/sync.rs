@@ -196,6 +196,25 @@ pub fn report(args: &[String], report: &Value) -> Result<()> {
     Ok(())
 }
 
+// Which attempt to queue for `profile`, or None to queue nothing.
+fn plan(
+    installed: bool,
+    previous: Option<&Queued>,
+    profile: &str,
+    boot: &str,
+    requeue: bool,
+) -> Option<u8> {
+    match previous {
+        // The last queued command carries another version. It may still be
+        // pending and would replace this one, even if this one is installed
+        // (a policy reverted before check-in), so queue this one behind it.
+        Some(q) if q.profile != profile => Some(1),
+        _ if installed => None,
+        Some(q) if q.boot == boot => (requeue && q.attempt < 2).then_some(q.attempt + 1),
+        _ => Some(1),
+    }
+}
+
 pub fn sync(args: &[String], checkin: Option<&Value>) -> Result<()> {
     sync_with(args, checkin, false)
 }
@@ -228,16 +247,19 @@ fn sync_with(args: &[String], checkin: Option<&Value>, requeue: bool) -> Result<
         return Ok(());
     }
     let (profile_uuid, profile) = profiles::versioned(&fs::read(privacy)?)?;
-    if installed(&profile_uuid)? {
+    let installed = installed(&profile_uuid)?;
+    let boot = boot()?;
+    let plan = plan(
+        installed,
+        read_queued()?.as_ref(),
+        &profile_uuid,
+        &boot,
+        requeue,
+    );
+    if plan.is_none() && installed {
         return Ok(());
     }
-    let boot = boot()?;
-    let previous = read_queued()?;
-    let current = previous
-        .as_ref()
-        .filter(|q| q.profile == profile_uuid && q.boot == boot);
-    if current.is_none_or(|q| requeue && q.attempt < 2) {
-        let attempt = current.map_or(1, |q| q.attempt + 1);
+    if let Some(attempt) = plan {
         let uuid = String::from_utf8(run("/usr/bin/uuidgen", &[], &[])?)?;
         let uuid = uuid.trim();
         let command = profiles::install(uuid, profile)?;
@@ -282,5 +304,38 @@ mod tests {
         assert!(!queued(&response, "mac", "other"));
         response["status"]["mac"]["command_error"] = json!("unknown device");
         assert!(!queued(&response, "mac", "a"));
+    }
+
+    #[test]
+    fn plan_queues_each_version_once_per_boot_and_follows_rollbacks() {
+        let queued = |profile: &str, boot: &str, attempt| Queued {
+            profile: profile.into(),
+            boot: boot.into(),
+            command: "C".into(),
+            attempt,
+        };
+        let a = queued("A", "boot", 1);
+        // Installed and nothing else queued: done.
+        assert_eq!(plan(true, None, "A", "boot", false), None);
+        assert_eq!(plan(true, Some(&a), "A", "boot", true), None);
+        // A installed, B queued, policy reverted to A before check-in:
+        // B would replace A, so A is queued behind it.
+        assert_eq!(
+            plan(true, Some(&queued("B", "boot", 1)), "A", "boot", false),
+            Some(1)
+        );
+        // Missing: queue once per boot, one extra after an acknowledgement.
+        assert_eq!(plan(false, None, "A", "boot", false), Some(1));
+        assert_eq!(plan(false, Some(&a), "A", "boot", false), None);
+        assert_eq!(plan(false, Some(&a), "A", "boot", true), Some(2));
+        assert_eq!(
+            plan(false, Some(&queued("A", "boot", 2)), "A", "boot", true),
+            None
+        );
+        // A restart allows another copy.
+        assert_eq!(
+            plan(false, Some(&queued("A", "old", 2)), "A", "boot", false),
+            Some(1)
+        );
     }
 }

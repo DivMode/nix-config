@@ -56,7 +56,10 @@ needs no further rebuild.
 Sync sends `/private/var/lib/nix-agent/signing/privacy.mobileconfig` with
 `InstallProfile`, its PayloadUUID replaced by one derived from the file's
 SHA-256. macOS's own installed-profile list (`profiles show`) is the
-delivery record: when it shows that UUID, sync does nothing. Otherwise it
+delivery record: when it shows that UUID and no other version was queued
+last, sync does nothing. A version queued last that differs, for example
+after a policy is reverted before the Mac checks in, could still replace
+the installed one, so sync queues the current version behind it. Otherwise it
 queues the profile once per profile version and boot, then requests a
 push; a push failure leaves the command queued for the next check-in. An
 `Error` for that command, a device checkout, or the first token update of
@@ -70,7 +73,7 @@ after the Mac's boot check-in waits for its next check-in. NanoMDM is
 patched (`modules/darwin/mdm/nanomdm-queue.patch`) because its queue
 otherwise replays an acknowledged command after a `NotNow`, loses
 pending commands on a repeated or late report, and can lose a command
-enqueued while the device reports.
+enqueued while the device reports or one whose storage failed.
 
 Both Apple certificates expire yearly. **Renewal is optional.** The plan
 for this Mac is to let push expire. Installed grants stay in place and

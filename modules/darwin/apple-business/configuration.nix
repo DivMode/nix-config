@@ -221,7 +221,7 @@ let
       # docs/resources/blueprint.md, internal/resources/blueprint/crud.go.
       axm_blueprint.mac = {
         lifecycle.postcondition = {
-          condition = "\${self.app_license_deficient == false}";
+          condition = "\${self.app_license_deficient != true}";
           error_message = "Apple Business reports insufficient Xcode licenses for this blueprint.";
         };
         app_ids = "\${local.xcode}";

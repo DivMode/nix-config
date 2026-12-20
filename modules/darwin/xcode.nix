@@ -82,7 +82,7 @@ in
         ''
     }
 
-    if [ -d ${xcode} ]; then
+    if [ -x ${developer}/usr/bin/xcodebuild ]; then
       if [ "$(/usr/bin/xcode-select --print-path 2>/dev/null)" != ${developer} ]; then
         echo >&2 "selecting ${xcode}..."
         /usr/bin/xcode-select --switch ${developer}

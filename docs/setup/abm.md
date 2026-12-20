@@ -50,7 +50,8 @@ The mini enrolls through Automated Device Enrollment (ADE). **Only the owner era
 Before the wipe, the owner approves one Touch ID request **on the Studio**
 to issue the mini's token and the seven-day enrollment token. A service
 account cannot issue Connect tokens. The operator prepares the signed
-package, Xcode device license, network access, profiles and default assignment.
+package, network access, profiles and default assignment. Xcode follows
+once Apps and Books can license it.
 
 The owner has three steps on the mini.
 

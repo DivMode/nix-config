@@ -163,8 +163,10 @@ Xcode comes through Apps and Books, which licenses even free apps only after
 the organization's [tax status](https://support.apple.com/guide/business/axmb43b66449/web)
 is approved (**Settings → Organization → Apps and Books → Edit**). The plan
 looks up Xcode in `axm_apps` and assigns its ID to the blueprint's `app_ids`.
-Two matches stop the plan. With none, a `check` warns and the blueprint
-applies without apps; the first sync after licensing adds Xcode. The
+Two matches stop the plan. With none, a `check` warns in a manual `plan` and
+the blueprint applies without apps. Licensing changes no sync input, so
+after Apps and Books licenses Xcode run the travel wrapper's manual `apply`
+once (see [Manual operations](#manual-operations)); it adds Xcode. The
 provider exposes no free-license count, so sync also checks the resulting
 blueprint's `app_license_deficient` flag. The mini never runs `mas` for
 Xcode. Until delivery it keeps the Command Line Tools, and the first

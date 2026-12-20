@@ -119,6 +119,22 @@ in
       inetdCompatibility.Wait = false;
       StandardErrorPath = syncLog;
     };
+    # Without push, the Mac fetches queued commands when it checks in at
+    # boot. Queue anything missing as early as possible in each boot.
+    nix-mdm-boot.serviceConfig = {
+      WorkingDirectory = state;
+      Umask = 63;
+      EnvironmentVariables.PATH = path;
+      ProgramArguments = waitForStore [
+        mdm
+        "sync"
+        http
+        tls
+        privacy
+      ];
+      RunAtLoad = true;
+      StandardErrorPath = syncLog;
+    };
   };
 
   # Both daemons and the launcher's final profile now exist. Failure here

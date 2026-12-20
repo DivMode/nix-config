@@ -64,10 +64,13 @@ a new enrollment allows the next activation or token update to queue it
 again. Every acknowledgement re-runs sync, so a postponed (`NotNow`) or
 superseded command that installs after a newer or reverted policy is
 replaced. That correction is limited to one extra copy per profile
-version and boot; beyond it, the next restart or policy change queues the
-profile again. NanoMDM is patched (`modules/darwin/mdm/nanomdm-queue.patch`)
-because its queue otherwise replays an acknowledged command after a
-`NotNow` and loses pending commands on a repeated report.
+version and boot. A root job also runs sync once at each boot, so a
+restart queues anything still missing. Without push, a command queued
+after the Mac's boot check-in waits for its next check-in. NanoMDM is
+patched (`modules/darwin/mdm/nanomdm-queue.patch`) because its queue
+otherwise replays an acknowledged command after a `NotNow`, loses
+pending commands on a repeated or late report, and can lose a command
+enqueued while the device reports.
 
 Both Apple certificates expire yearly. **Renewal is optional.** The plan
 for this Mac is to let push expire. Installed grants stay in place and
@@ -82,7 +85,8 @@ enrollment.
 
 All listeners bind to `127.0.0.1`. Only the push provider needs outbound
 access to `api.push.apple.com`. There is no inbound network listener
-on an external interface and no scheduled sync.
+on an external interface and no scheduled sync; sync runs on activation,
+at boot and on webhook events.
 
 | Port | Service | Function |
 | --- | --- | --- |

@@ -1,5 +1,146 @@
+diff --git a/storage/inmem/queue_race_test.go b/storage/inmem/queue_race_test.go
+new file mode 100644
+index 0000000..6607d80
+--- /dev/null
++++ b/storage/inmem/queue_race_test.go
+@@ -0,0 +1,71 @@
++package inmem
++
++import (
++	"context"
++	"strings"
++	"testing"
++	"time"
++
++	"github.com/micromdm/nanolib/storage/kv"
++	"github.com/micromdm/nanolib/storage/kv/kvmap"
++	"github.com/micromdm/nanolib/storage/kv/kvtxn"
++	"github.com/micromdm/nanomdm/mdm"
++	nanokv "github.com/micromdm/nanomdm/storage/kv"
++)
++
++// queueBucket runs pause once, right after enqueue reads the queue's tail.
++type queueBucket struct {
++	kv.TxnCRUDBucket
++	pause func()
++}
++
++func (b *queueBucket) Get(ctx context.Context, key string) ([]byte, error) {
++	value, err := b.TxnCRUDBucket.Get(ctx, key)
++	if pause := b.pause; pause != nil && strings.HasSuffix(key, ".last") {
++		b.pause = nil
++		pause()
++	}
++	return value, err
++}
++
++// The device acknowledges the only queued command while a new one is being
++// enqueued behind it. The new command must stay reachable.
++func TestEnqueueDuringReport(t *testing.T) {
++	ctx := context.Background()
++	bucket := func() *kvtxn.KVTxn { return kvtxn.New(kvmap.New()) }
++	queue := &queueBucket{TxnCRUDBucket: bucket()}
++	s := nanokv.New(bucket(), bucket(), queue, bucket(), bucket(), bucket())
++	r := mdm.NewRequestWithContext(ctx, nil)
++	r.EnrollID = &mdm.EnrollID{ID: "device", Type: mdm.Device}
++	enqueue := func(uuid string) {
++		cmd := &mdm.Command{CommandUUID: uuid}
++		cmd.Command.RequestType = "Test"
++		if _, err := s.EnqueueCommand(ctx, []string{"device"}, cmd); err != nil {
++			t.Fatal(err)
++		}
++	}
++	enqueue("A")
++	reported := make(chan error, 1)
++	queue.pause = func() {
++		go func() {
++			reported <- s.StoreCommandReport(r, &mdm.CommandResults{CommandUUID: "A", Status: "Acknowledged"})
++		}()
++		// Serialized storage holds the report until this enqueue finishes.
++		select {
++		case err := <-reported:
++			reported <- err
++		case <-time.After(200 * time.Millisecond):
++		}
++	}
++	enqueue("B")
++	if err := <-reported; err != nil {
++		t.Fatal(err)
++	}
++	cmd, err := s.RetrieveNextCommand(r, false)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if cmd == nil || cmd.CommandUUID != "B" {
++		t.Fatalf("next command: have %v, want B", cmd)
++	}
++}
+diff --git a/storage/kv/kv.go b/storage/kv/kv.go
+index 26b8947..07e0156 100644
+--- a/storage/kv/kv.go
++++ b/storage/kv/kv.go
+@@ -4,6 +4,7 @@ package kv
+ import (
+ 	"strconv"
+ 	"strings"
++	"sync"
+ 	"time"
+ 
+ 	"github.com/micromdm/nanolib/storage/kv"
+@@ -25,6 +26,11 @@ func join(s ...string) string {
+ type KV struct {
+ 	certAuth, queue, pushCert, users kv.TxnCRUDBucket
+ 	devices, enrollments             kv.TxnBucketWithCRUD
++
++	// queueMu serializes changes to the command queue linked lists. Enqueue
++	// writes outside a bucket transaction, so a concurrent report could
++	// otherwise unlink the tail an enqueue is attaching to.
++	queueMu sync.Mutex
+ }
+ 
+ // New creates a new NanoMDM storage backend that uses key-value stores.
+diff --git a/storage/kv/queue.go b/storage/kv/queue.go
+index a3f93a6..c88966a 100644
+--- a/storage/kv/queue.go
++++ b/storage/kv/queue.go
+@@ -20,6 +20,8 @@ const (
+ )
+ 
+ func (s *KV) StoreCommandReport(r *mdm.Request, report *mdm.CommandResults) error {
++	s.queueMu.Lock()
++	defer s.queueMu.Unlock()
+ 	if err := s.updateLastSeen(r, nil); err != nil {
+ 		return fmt.Errorf("updating last seen: %s", err)
+ 	}
+@@ -56,6 +58,8 @@ func (s *KV) StoreCommandReport(r *mdm.Request, report *mdm.CommandResults) erro
+ // RetrieveNextCommand walks the queue linked list to find the next command in the queue.
+ // If skipNotNow is true then commands that were previously responded to with "NotNow"
+ func (s *KV) RetrieveNextCommand(r *mdm.Request, skipNotNow bool) (*mdm.Command, error) {
++	s.queueMu.Lock()
++	defer s.queueMu.Unlock()
+ 	var b kv.CRUDBucket = s.queue
+ 
+ 	q := newQueue(b, r.ID, primaryQueue)
+@@ -101,6 +105,8 @@ func (s *KV) RetrieveNextCommand(r *mdm.Request, skipNotNow bool) (*mdm.Command,
+ 
+ // ClearQueue clears all queued commands for the enrollment ID in r.
+ func (s *KV) ClearQueue(r *mdm.Request) error {
++	s.queueMu.Lock()
++	defer s.queueMu.Unlock()
+ 	return kv.PerformCRUDBucketTxn(r.Context(), s.queue, func(ctx context.Context, b kv.CRUDBucket) error {
+ 		q := newQueue(b, r.ID, primaryQueue)
+ 		return q.clear(r.Context())
+@@ -108,6 +114,8 @@ func (s *KV) ClearQueue(r *mdm.Request) error {
+ }
+ 
+ func (s *KV) EnqueueCommand(ctx context.Context, ids []string, cmd *mdm.Command) (map[string]error, error) {
++	s.queueMu.Lock()
++	defer s.queueMu.Unlock()
+ 	if has, err := s.queue.Has(ctx, join(cmd.CommandUUID, keyQueueRaw)); err != nil {
+ 		return nil, err
+ 	} else if has {
 diff --git a/storage/kv/queue_ll.go b/storage/kv/queue_ll.go
-index 32b6c1b..b968409 100644
+index 32b6c1b..9d77282 100644
 --- a/storage/kv/queue_ll.go
 +++ b/storage/kv/queue_ll.go
 @@ -126,6 +126,15 @@ func (q *queue) unlink(ctx context.Context, id string) error {
@@ -29,8 +170,19 @@ index 32b6c1b..b968409 100644
  		} else {
  			// both a next and prev pointer exist
  			// this means we're in the middle somewhere
+@@ -238,7 +251,10 @@ func (q *queue) clear(ctx context.Context) error {
+ 		}
+ 		lastID = id
+ 	}
++	// the loop leaves the final item's links; a late report would follow them.
+ 	return kv.DeleteSlice(ctx, q.b, []string{
++		q.itemKeyName(lastID, keyQueueNext),
++		q.itemKeyName(lastID, keyQueuePrev),
+ 		q.queueKeyName(keyQueueFirst),
+ 		q.queueKeyName(keyQueueLast),
+ 	})
 diff --git a/test/e2e/queue.go b/test/e2e/queue.go
-index 97c9af3..f7c74a6 100644
+index 97c9af3..c764e84 100644
 --- a/test/e2e/queue.go
 +++ b/test/e2e/queue.go
 @@ -101,6 +101,28 @@ func queue(t *testing.T, ctx context.Context, d queueDevice, a enqueuer, s stora
@@ -62,3 +214,21 @@ index 97c9af3..f7c74a6 100644
  	t.Run("clear", func(t *testing.T) {
  		err := s.ClearQueue(d.NewMDMRequest(ctx))
  		if err != nil {
+@@ -115,5 +137,17 @@ func queue(t *testing.T, ctx context.Context, d queueDevice, a enqueuer, s stora
+ 		// expect no command (empty queue).
+ 		sendReportExpectCommandReply(t, ctx, d, "", "Idle", "")
+ 	})
++	t.Run("report-after-clear", func(t *testing.T) {
++		enqueueSimple(t, ctx, d, a, "CMD10")
++		enqueueSimple(t, ctx, d, a, "CMD11")
++		if err := s.ClearQueue(d.NewMDMRequest(ctx)); err != nil {
++			t.Fatal(err)
++		}
++		// a late report for a cleared command must not touch the new queue.
++		sendReportExpectCommandReply(t, ctx, d, "CMD11", "Acknowledged", "")
++		enqueueSimple(t, ctx, d, a, "CMD12")
++		sendReportExpectCommandReply(t, ctx, d, "", "Idle", "CMD12")
++		sendReportExpectCommandReply(t, ctx, d, "CMD12", "Acknowledged", "")
++	})
+ 
+ }

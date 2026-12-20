@@ -1,4 +1,4 @@
-use crate::Result;
+use crate::{Result, digest};
 use plist::{Dictionary, Value};
 
 fn xml(value: Value) -> Result<Vec<u8>> {
@@ -65,6 +65,29 @@ pub fn enrollment(
     xml(profile.into())
 }
 
+// Replace the top-level PayloadUUID with one derived from the profile's
+// bytes. macOS replaces a profile with the same PayloadIdentifier and lists
+// the installed PayloadUUID, so the UUID identifies the installed policy.
+pub fn versioned(bytes: &[u8]) -> Result<(String, Vec<u8>)> {
+    let hex: String = digest(bytes)?[..16]
+        .iter()
+        .map(|b| format!("{b:02X}"))
+        .collect();
+    let uuid = [
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..],
+    ]
+    .join("-");
+    let mut profile = Value::from_reader_xml(bytes)?
+        .into_dictionary()
+        .ok_or("privacy profile is not a dictionary")?;
+    profile.insert("PayloadUUID".into(), uuid.as_str().into());
+    Ok((uuid, xml(profile.into())?))
+}
+
 pub fn install(uuid: &str, profile: Vec<u8>) -> Result<Vec<u8>> {
     let command = Dictionary::from_iter([
         ("RequestType", Value::from("InstallProfile")),
@@ -124,5 +147,32 @@ mod tests {
         let command = plist["Command"].as_dictionary().unwrap();
         assert_eq!(command["RequestType"].as_string(), Some("InstallProfile"));
         assert_eq!(command["Payload"].as_data(), Some(&profile[..]));
+    }
+
+    #[test]
+    fn versioned_uuid_identifies_the_policy_contents() {
+        let profile = |service: &str| {
+            xml(Dictionary::from_iter([
+                ("PayloadIdentifier", Value::from("example.privacy")),
+                ("PayloadUUID", "E402DB46-F717-43A9-A708-94608903FF89".into()),
+                ("Service", service.into()),
+            ])
+            .into())
+            .unwrap()
+        };
+        let (uuid, bytes) = versioned(&profile("Accessibility")).unwrap();
+        let sent = Value::from_reader_xml(&bytes[..])
+            .unwrap()
+            .into_dictionary()
+            .unwrap();
+        assert!(crate::uuid_shaped(&uuid));
+        assert_eq!(sent["PayloadUUID"].as_string(), Some(uuid.as_str()));
+        assert_eq!(
+            sent["PayloadIdentifier"].as_string(),
+            Some("example.privacy")
+        );
+        assert_eq!(sent["Service"].as_string(), Some("Accessibility"));
+        assert_eq!(versioned(&profile("Accessibility")).unwrap().0, uuid);
+        assert_ne!(versioned(&profile("Calendar")).unwrap().0, uuid);
     }
 }

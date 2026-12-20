@@ -19,10 +19,23 @@ let
     };
 in
 {
+  # v0.9.0 and upstream main leave the new last queue item pointing at a
+  # removed tail. After a NotNow, the device is served an already
+  # acknowledged command again and later commands become unreachable; the
+  # patch's e2e case fails without the fix (reproduced 2026-12-19).
   nanomdm =
-    tool "nanomdm" "0.9.0" "54b9eaf13b03e5f5b64965469964717347660fa5"
+    (tool "nanomdm" "0.9.0" "54b9eaf13b03e5f5b64965469964717347660fa5"
       "sha256-XngjhSX8GW9Qx4ggsQVLREfDyA2D2rIUqiPI8NqUfj0="
-      "sha256-W49woVx8MjNZsfGHPudYReTRggnjfZ4f3VKCwgqaaV0=";
+      "sha256-W49woVx8MjNZsfGHPudYReTRggnjfZ4f3VKCwgqaaV0="
+    ).overrideAttrs
+      {
+        patches = [ ./nanomdm-queue-tail.patch ];
+        checkPhase = ''
+          runHook preCheck
+          go test ./storage/inmem ./storage/diskv
+          runHook postCheck
+        '';
+      };
   mdmutil =
     tool "mdmutil" "0.3.1" "c5d61f9cfa3f10aa3d174377a4f73e0a7a048e5f"
       "sha256-YwzyR0OUwm7Rgb1eGDMw8PrVVivfKe9cySpYWv5j1ak="

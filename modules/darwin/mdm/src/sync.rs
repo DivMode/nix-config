@@ -106,27 +106,66 @@ fn this_device(checkin: &Value, id: &str) -> bool {
     checkin["udid"] == id && checkin["ids"]["type"] == "Device"
 }
 
-// `delivered.sha256` is the profile most recently queued; `sent/<uuid>`
-// holds the profile hash of each queued InstallProfile until it reports.
-fn forget() -> Result<()> {
-    if Path::new("delivered.sha256").try_exists()? {
-        fs::remove_file("delivered.sha256")?;
-    }
-    Ok(())
+// macOS's own list of installed profiles is the record of delivery. The
+// profile's PayloadUUID is derived from its bytes (profiles::versioned), so
+// a matching profileUUID means this exact policy is installed.
+fn installed(uuid: &str) -> Result<bool> {
+    let list = String::from_utf8(run(
+        "/usr/bin/profiles",
+        &["show", "-type", "configuration"],
+        &[],
+    )?)?;
+    Ok(list.lines().any(|line| {
+        line.split_once("attribute: profileUUID: ")
+            .is_some_and(|(_, value)| value.trim().eq_ignore_ascii_case(uuid))
+    }))
 }
 
-// A new enrollment has no profiles from us and NanoMDM's Authenticate has
-// cleared its queue, so neither record describes the device any more.
+fn boot() -> Result<String> {
+    Ok(String::from_utf8(run(
+        "/usr/sbin/sysctl",
+        &["-n", "kern.bootsessionuuid"],
+        &[],
+    )?)?
+    .trim()
+    .to_owned())
+}
+
+// `queued` holds "<profile UUID> <boot session> <command UUID> <attempt>"
+// for the last InstallProfile queued. Without push, the device fetches
+// queued commands at its next check-in, at the latest the next restart, so
+// one copy per profile and boot is enough; a restart allows another.
+struct Queued {
+    profile: String,
+    boot: String,
+    command: String,
+    attempt: u8,
+}
+
+fn read_queued() -> Result<Option<Queued>> {
+    if !Path::new("queued").try_exists()? {
+        return Ok(None);
+    }
+    let text = fs::read_to_string("queued")?;
+    let mut fields = text.split(' ');
+    let mut next = || fields.next().unwrap_or_default().to_owned();
+    Ok(Some(Queued {
+        profile: next(),
+        boot: next(),
+        command: next(),
+        attempt: next().parse().unwrap_or(1),
+    }))
+}
+
 fn reset() -> Result<()> {
-    forget()?;
-    if Path::new("sent").try_exists()? {
-        fs::remove_dir_all("sent")?;
+    if Path::new("queued").try_exists()? {
+        fs::remove_file("queued")?;
     }
     Ok(())
 }
 
-// Removing enrollment removes its managed profiles. An identical profile
-// still needs to be installed once if the owner enrolls the Mac again.
+// Removing enrollment removes its managed profiles and NanoMDM's
+// Authenticate clears the queue, so nothing queued before still counts.
 pub fn checkout(checkin: &Value) -> Result<()> {
     let _lock = lock()?;
     if this_device(checkin, &udid()?) {
@@ -135,43 +174,42 @@ pub fn checkout(checkin: &Value) -> Result<()> {
     Ok(())
 }
 
-// NanoMDM storage/kv/queue.go drops a command on Acknowledged or Error but
-// keeps NotNow, and service/nanomdm/service.go offers a skipped NotNow
-// command again after later ones. So an older profile can install after a
-// newer one. When an installed profile is not the current one, queue the
-// current one again. A failed current profile waits for the next
-// activation or token update rather than retrying in a loop.
+// NanoMDM keeps a NotNow command and offers it again after later commands
+// (storage/kv/queue.go, service/nanomdm/service.go), so an older profile
+// can install over the current one. Another command's acknowledgement may
+// therefore queue the current profile once more per boot. An Error for
+// the recorded command allows the next activation or token update to
+// retry; neither path can loop.
 pub fn report(args: &[String], report: &Value) -> Result<()> {
-    let [_, _, privacy] = args else {
-        return Err("expected local HTTP and TLS addresses and privacy profile".into());
-    };
-    let resync = {
+    let status = report["status"].as_str().unwrap_or_default();
+    let command = report["command_uuid"].as_str().unwrap_or_default();
+    if !matches!(status, "Acknowledged" | "Error") || !uuid_shaped(command) {
+        return Ok(());
+    }
+    let requeue = {
         let _lock = lock()?;
-        let command = report["command_uuid"].as_str().unwrap_or_default();
-        let status = report["status"].as_str().unwrap_or_default();
-        let record = Path::new("sent").join(command);
-        if !matches!(status, "Acknowledged" | "Error")
-            || !uuid_shaped(command)
-            || !record.try_exists()?
-            || !this_device(report, &udid()?)
-        {
+        let Some(queued) = read_queued()? else {
+            return Ok(());
+        };
+        if queued.command != command && status == "Error" || !this_device(report, &udid()?) {
             return Ok(());
         }
-        let installed = fs::read(&record)?;
-        fs::remove_file(&record)?;
-        let current = installed == digest(&fs::read(privacy)?)?;
-        if status == "Error" && current || status == "Acknowledged" && !current {
-            forget()?;
+        if status == "Error" {
+            reset()?;
         }
-        status == "Acknowledged" && !current
+        status == "Acknowledged" && queued.command != command
     };
-    if resync {
-        sync(args, None)?;
+    if requeue {
+        sync_with(args, None, true)?;
     }
     Ok(())
 }
 
 pub fn sync(args: &[String], checkin: Option<&Value>) -> Result<()> {
+    sync_with(args, checkin, false)
+}
+
+fn sync_with(args: &[String], checkin: Option<&Value>, requeue: bool) -> Result<()> {
     let [http, tls, privacy] = args else {
         return Err("expected local HTTP and TLS addresses and privacy profile".into());
     };
@@ -198,28 +236,35 @@ pub fn sync(args: &[String], checkin: Option<&Value>) -> Result<()> {
     if checkin.is_none() && !enrolled()? {
         return Ok(());
     }
-    let bytes = fs::read(privacy)?;
-    let hash = digest(&bytes)?;
-    if matches("delivered.sha256", &hash)? {
+    let (profile_uuid, profile) = profiles::versioned(&fs::read(privacy)?)?;
+    if installed(&profile_uuid)? {
         return Ok(());
     }
-    let uuid = String::from_utf8(run("/usr/bin/uuidgen", &[], &[])?)?;
-    let uuid = uuid.trim();
-    let command = profiles::install(uuid, bytes)?;
-    // Drop the old receipt first: if this run stops after enqueue, the next
-    // one queues the current profile again instead of trusting a stale hash.
-    forget()?;
-    fs::create_dir_all("sent")?;
-    save(&format!("sent/{uuid}"), &hash)?;
-    // NanoMDM api/api.go returns 500 for a push failure even if enqueue
-    // succeeded. Separate the calls so an expired certificate or a timeout
-    // can never turn a notification failure into duplicate commands.
-    let response = api(address, &format!("enqueue/{id}?nopush=1"), Some(&command))?;
-    if !queued(&response, &id, uuid) {
-        return Err("NanoMDM did not confirm enqueue".into());
+    let boot = boot()?;
+    let previous = read_queued()?;
+    let current = previous
+        .as_ref()
+        .filter(|q| q.profile == profile_uuid && q.boot == boot);
+    if current.is_none_or(|q| requeue && q.attempt < 2) {
+        let attempt = current.map_or(1, |q| q.attempt + 1);
+        let uuid = String::from_utf8(run("/usr/bin/uuidgen", &[], &[])?)?;
+        let uuid = uuid.trim();
+        let command = profiles::install(uuid, profile)?;
+        // NanoMDM api/api.go returns 500 for a push failure even if enqueue
+        // succeeded. Separate the calls so an expired certificate or a
+        // timeout can never turn a notification failure into duplicates.
+        let response = api(address, &format!("enqueue/{id}?nopush=1"), Some(&command))?;
+        if !queued(&response, &id, uuid) {
+            return Err("NanoMDM did not confirm enqueue".into());
+        }
+        save(
+            "queued",
+            format!("{profile_uuid} {boot} {uuid} {attempt}").as_bytes(),
+        )?;
+        eprintln!("nix-mdm: enqueued InstallProfile {uuid}");
     }
-    save("delivered.sha256", &hash)?;
-    eprintln!("nix-mdm: enqueued InstallProfile {uuid}");
+    // Also after a push certificate renewal: wake the device for whatever
+    // is still queued.
     let push = api(address, &format!("push/{id}"), None);
     if !push.is_ok_and(|r| {
         r["push_error"].is_null()
@@ -228,9 +273,7 @@ pub fn sync(args: &[String], checkin: Option<&Value>) -> Result<()> {
                 .as_str()
                 .is_some_and(|s| !s.is_empty())
     }) {
-        eprintln!(
-            "warning: nix-mdm push failed, InstallProfile {uuid} remains queued for check-in"
-        );
+        eprintln!("warning: nix-mdm push failed, the profile stays queued for check-in");
     }
     Ok(())
 }

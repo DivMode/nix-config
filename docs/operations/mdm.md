@@ -53,16 +53,19 @@ launchd loads, `nix-mdm sync` uploads a changed push identity and checks
 for this Mac's device channel also triggers sync, so initial enrollment
 needs no further rebuild.
 
-Sync queues the exact bytes of
-`/private/var/lib/nix-agent/signing/privacy.mobileconfig` with
-`InstallProfile`. It records their SHA-256 after enqueue succeeds, then
-requests a push. A push failure leaves the command queued. Repeated
-activations and token updates do not queue another copy. An `Error`
-report for the current profile, a device checkout, or the first token
-update of a new enrollment clears the record, so the next activation or
-token update queues the profile again. A device can postpone a command
-(`NotNow`) and install it after a newer one. When it reports installing
-a profile that is no longer current, sync queues the current one again.
+Sync sends `/private/var/lib/nix-agent/signing/privacy.mobileconfig` with
+`InstallProfile`, its PayloadUUID replaced by one derived from the file's
+SHA-256. macOS's own installed-profile list (`profiles show`) is the
+delivery record: when it shows that UUID, sync does nothing. Otherwise it
+queues the profile once per profile version and boot, then requests a
+push; a push failure leaves the command queued for the next check-in. An
+`Error` for that command, a device checkout, or the first token update of
+a new enrollment allows the next activation or token update to queue it
+again. A device can postpone a command (`NotNow`) and install it after a
+newer one; when another command is acknowledged and the current profile
+is still missing, sync queues it once more. NanoMDM is patched
+(`modules/darwin/mdm/nanomdm-queue-tail.patch`) because its queue
+otherwise replays an acknowledged command after a `NotNow`.
 
 Both Apple certificates expire yearly. **Renewal is optional.** The plan
 for this Mac is to let push expire. Installed grants stay in place and

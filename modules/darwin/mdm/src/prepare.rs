@@ -82,12 +82,14 @@ fn tls(group: &str) -> Result<()> {
             "-addext",
             "subjectAltName=IP:127.0.0.1,DNS:localhost",
         ])?;
-        publish("server.pem", &leaf, 0o440, Some(group))?;
         // Ghostunnel reads its certificate at start. Post-activation restarts
         // it once for a renewal; a first certificate precedes its first start.
+        // Record the restart before replacing the certificate, so an
+        // interrupted activation cannot leave the old one served.
         if renewing {
             save("server.renewed", b"")?;
         }
+        publish("server.pem", &leaf, 0o440, Some(group))?;
     }
     Ok(())
 }

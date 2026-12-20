@@ -49,13 +49,19 @@ Its five payloads grant TCC permissions, bypass the screen capture alert,
 enable notifications for seven apps, approve managed login items and
 allow Karabiner's virtual HID system extension.
 
-Run `sfltool` without root and it asks the owner for an administrator password.
-The one form agents may use is `sudo -n /usr/bin/sfltool dumpbtm`. It reads as
-root through the passwordless sudo entry in `modules/darwin/sudo.nix`, and
-`-n` makes sudo fail instead of prompting. The agent command guard refuses
-every other form. If that read fails, stop; never retry another way.
-`launchctl print gui/<uid>` and `launchctl print system` also show running
-items without a prompt.
+Agents may run `sfltool` and `profiles` as often as needed, provided the owner
+never sees a dialog (owner, 2026-12-19). `sfltool` without root asks for an
+administrator password. `profiles install` and `remove`, and opening a
+`.mobileconfig`, ask for approval. So the agent command guard allows only read
+subcommands, and only as `sudo -n /usr/bin/<tool> <read> ...`:
+
+- `sfltool`: `dumpbtm`, `dump`, `list-info`, `csinfo`
+- `profiles`: `show`, `list`, `status`
+
+These reads run as root through the passwordless sudo entry in
+`modules/darwin/sudo.nix`. `-n` makes sudo fail instead of prompting. If a read
+fails, stop; never retry another way. Profiles are installed and removed only
+by the MDM.
 
 ## Delivery and expiry
 
@@ -137,8 +143,9 @@ restarts ghostunnel once to load it.
 
 ## Verification and remaining prompts
 
-Check `profiles status -type enrollment` for user-approved MDM. Check
-Device Management for **Local application permissions** and test
+Check `sudo -n /usr/bin/profiles status -type enrollment` for user-approved
+MDM. Check `sudo -n /usr/bin/profiles show -type configuration` for
+**Local application permissions** and test
 the actual jobs. An enqueue receipt alone does not confirm installation.
 The rotated logs are `/var/log/nix-mdm/server.log`,
 `/var/log/nix-mdm/tls.log` and `/var/log/nix-mdm-sync.log`. The service

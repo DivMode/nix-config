@@ -28,8 +28,14 @@ ALLOWED_PROGRAMS = {"darwin-rebuild", "nix", "nix-build", "nix-env", "nix-shell"
 
 # Wrappers to peel off before identifying the real program.
 WRAPPERS = {"sudo", "env", "command", "exec", "nohup", "time", "doas"}
-# The one sfltool invocation agents may run: a root read that cannot prompt.
-SFLTOOL_READ = ["sudo", "-n", "/usr/bin/sfltool", "dumpbtm"]
+# Read-only subcommands agents may run, and only as `sudo -n /usr/bin/<tool>`:
+# root through the NOPASSWD entry in modules/darwin/sudo.nix, and `-n` makes
+# sudo fail rather than prompt. Subcommand names from `strings /usr/bin/sfltool`
+# and profiles(1).
+PRIVILEGED_READS = {
+    "sfltool": {"dumpbtm", "dump", "list-info", "csinfo"},
+    "profiles": {"show", "list", "status"},
+}
 
 PROTECTED_PATH_RE = re.compile(
     r"(?:^|[\s\"'=])(?:~|\$HOME|\$\{HOME\}|" + re.escape(HOME) + r")/"
@@ -1826,14 +1832,21 @@ def check(segment, typed=True, heavy=True, others=True):
         return blocked("`defaults write/delete`")
     if prog == "tccutil":
         return blocked("`tccutil`")
-    # Unprivileged sfltool asks the owner for an administrator password (four
-    # dialogs on 2026-12-19). As root through modules/darwin/sudo.nix's NOPASSWD
-    # entry it reads without one, and `-n` makes sudo fail rather than prompt.
-    # Only that exact read is allowed.
-    if prog == "sfltool" and typed_tokens != SFLTOOL_READ:
-        return (f"Blocked: `{raw.strip()}`\n\n`sfltool` without root asks the owner for an "
-                "administrator password. The one allowed form is the noninteractive root "
-                f"read `{' '.join(SFLTOOL_READ)}`; never fall back to another form.")
+    # Unprivileged sfltool asked the owner for an administrator password four
+    # times on 2026-12-19, and profiles(1) installs and removals ask for
+    # approval. The owner allows root reads that can never draw a dialog
+    # (2026-12-19), and nothing else.
+    if prog in PRIVILEGED_READS:
+        reads = PRIVILEGED_READS[prog]
+        if not (typed_tokens[:3] == ["sudo", "-n", f"/usr/bin/{prog}"]
+                and len(typed_tokens) > 3 and typed_tokens[3] in reads):
+            return (f"Blocked: `{raw.strip()}`\n\n`{prog}` can show the owner a password or "
+                    f"approval dialog. Only its reads ({', '.join(sorted(reads))}) are allowed, "
+                    f"and only as `sudo -n /usr/bin/{prog} <read> ...`, which fails instead of "
+                    "prompting. Profiles are installed and removed only by the MDM.")
+    if prog == "open" and any(a.lower().endswith(".mobileconfig") for a in args):
+        return ("Blocked: opening a configuration profile asks the owner to approve it in "
+                "System Settings. Profiles are installed only by the MDM.")
     if prog == "launchctl" and sub in {"load", "unload", "kickstart", "bootstrap",
                                        "bootout", "enable", "disable", "start",
                                        "stop", "remove", "submit", "setenv", "unsetenv"}:

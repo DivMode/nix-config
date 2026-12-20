@@ -49,8 +49,8 @@ first).
 1. **Background items** — System Settings > General > Login Items &
    Extensions: allow both `Karabiner-Elements Privileged Daemons v3` (the root
    core service and virtual HID daemon) and `Karabiner-Elements Non-Privileged
-   Agents v3` (the console user server). Until they are allowed, `sfltool
-   dumpbtm` shows them `[enabled, disallowed]` and nothing is remapped. An
+   Agents v3` (the console user server). Until they are allowed, `sudo -n
+   /usr/bin/sfltool dumpbtm` shows them `[enabled, disallowed]` and nothing is remapped. An
    upgrade from 16.x needs this again: after the 16 → 17 upgrade on 2026-11-30
    the privileged daemons stayed disallowed and the keyboard was not remapped.
 2. **Driver Extension** — same pane > Driver Extensions.

@@ -210,7 +210,8 @@ NIX_BIN=$(command -v nix || true)
 # Install the private-name guard before anything else can be committed from
 # this clone. `.git/hooks` is per-clone and untracked, so a fresh machine has
 # no guard until this runs.
-"$REPO_ROOT/scripts/install-hooks.sh"
+# Before the first switch, Nix itself does not enable flakes yet.
+NIX_CONFIG="extra-experimental-features = nix-command flakes" "$REPO_ROOT/scripts/install-hooks.sh"
 
 run_switch() {
   local flake="path:$1#$host"

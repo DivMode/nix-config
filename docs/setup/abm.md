@@ -1,9 +1,11 @@
 # Apple Business setup
 
 [Apple Business Manager is now Apple Business](https://support.apple.com/guide/apple-business-manager/welcome/web).
-Register once. Wait for company verification and NanoMDM support for
-Automated Device Enrollment (ADE) before erasing either Mac. Enroll the
-travel Mac mini first and the Mac Studio later.
+Register once and wait for company verification. The travel Mac mini then
+enrolls in Apple Business's built-in device management
+([Travel Mac mini](#travel-mac-mini)). The Mac Studio is not erased or
+enrolled for now; [Mac Studio through NanoMDM](#mac-studio-through-nanomdm)
+is kept for a possible later move.
 
 ## Register the company
 
@@ -24,8 +26,6 @@ travel Mac mini first and the Mac Studio later.
 
 Apple must approve the company within **60 days of sign-up**. Review can take
 up to five business days, longer at busy times.
-
-The MDM server token instructions will arrive with the ADE change.
 
 ## Travel Mac mini
 
@@ -73,7 +73,11 @@ still applies after assignment and enrollment. During that window, an
 administrator on the mini can release it from Apple Business and remove
 management. Afterward the mini stays managed and enrolls again after a wipe.
 
-## Add each Mac
+## Mac Studio through NanoMDM
+
+**Not for the Mac mini, and not in use yet.** This applies only if the Studio
+later moves to Automated Device Enrollment with NanoMDM instead of built-in
+device management; nothing here needs doing now.
 
 Neither purchase was linked to the company. The current
 [profile-based enrollment](../operations/mdm.md) already
@@ -104,7 +108,7 @@ or later. Use an iPhone with iOS 16 or later and [Apple Configurator](https://su
    [Remote Management](https://support.apple.com/guide/deployment/manage-setup-assistant-depdeff4a547/web)
    and finish Setup Assistant as in [New Mac setup](new-mac.md).
 
-## The first 30 days
+## The first 30 days with NanoMDM
 
 The Mac is enrolled, supervised and usable from day one. There is no waiting
 period. Apple's [30-day provisional period](https://support.apple.com/guide/deployment/depb5ae24c4a/web)

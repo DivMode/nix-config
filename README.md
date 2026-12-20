@@ -44,7 +44,7 @@ the Nix modules themselves.
 The repeatable setup wizard handles the two-pass bootstrap:
 
 ```sh
-./scripts/setup-mac.sh
+./scripts/setup-mac.sh --host example-mac   # or --host travel-mac on the Mac mini
 ```
 
 ### New Mac

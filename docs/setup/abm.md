@@ -32,10 +32,15 @@ publishes its ADE public key certificate at
 `/private/var/lib/nix-mdm-public/dep.pem`. It is made once and kept, so the
 upload is not repeated at the yearly token renewal.
 
-1. In Apple Business, open **Devices → Management Services → Set Up** and
-   choose **Connect external device management**.
-2. Name the service NanoMDM. Leave **Allow this service to release devices**
-   off, so the server can never release a Mac from Apple Business.
+1. In Apple Business, open **Devices → Management Services** and choose
+   **Set Up** (Apple's [guide](https://support.apple.com/guide/business/axm1c1be359d/web)
+   calls it **Get Started** the first time). Choose **Connect external
+   device management**.
+2. Name the service NanoMDM. **Deselect Allow this service to release
+   devices**: Apple turns it on by default
+   ([release devices](https://support.apple.com/guide/business/release-devices-axmec4d28461/web)).
+   With it off, the server cannot release a Mac from Apple Business unless
+   an administrator turns it back on.
 3. Upload `dep.pem` and download the service token. An agent stores the token
    through Connect. The NanoDEP change that reads it is still to come.
 

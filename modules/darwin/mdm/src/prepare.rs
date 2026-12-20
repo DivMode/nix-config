@@ -162,8 +162,12 @@ fn csr(name: &str, subject: &str) -> Result<()> {
 // Apple Business's "Connect external device management" takes a public key
 // certificate and encrypts the server token to it, renewals included, so the
 // key is made once and kept. It does not depend on the MDM CSR certificate.
+// NanoDEP reads only PKCS#1 keys (cryptoutil/pem.go), and OpenSSL 3 writes
+// PKCS#8 unless told otherwise.
 fn ade_key(public: &str) -> Result<()> {
-    key("dep.key", None)?;
+    if missing("dep.key")? {
+        save("dep.key", &openssl(&["genrsa", "-traditional", "2048"])?)?;
+    }
     if missing("dep.pem")? {
         save(
             "dep.pem",

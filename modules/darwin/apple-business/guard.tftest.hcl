@@ -37,8 +37,12 @@ mock_provider "axm" {
 run "assigned_before_enrollment" {
   command = plan
   assert {
-    condition     = contains(axm_blueprint.mac.device_ids, "FIXTURE")
-    error_message = "The blueprint must target this Mac."
+    condition = (
+      axm_blueprint.mac.device_ids == toset(["FIXTURE"]) &&
+      length(axm_blueprint.mac.user_ids) == 0 &&
+      length(axm_blueprint.mac.user_group_ids) == 0
+    )
+    error_message = "The blueprint must target this Mac alone, without users or groups."
   }
 }
 

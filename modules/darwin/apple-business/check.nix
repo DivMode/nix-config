@@ -55,15 +55,17 @@ let
     [[ $AXM_PRIVATE_KEY == fixture-private_key && $AXM_SCOPE == business.api ]]
     [[ $* != *fixture-* ]]
     echo "simulated metadata" > "$TMPDIR/metadata"
-    if [[ $TF_VAR_profile == */probe ]]; then
-      [[ $(<backend) == "-backend-config=path=''${PWD%/*}/test.tfstate" && -z ''${TF_VAR_serial+x} ]]
-      [[ $1 == apply || $1 == destroy ]]
-      exit
-    fi
     [[ $(<backend) == "-backend-config=path=''${PWD%/*}/terraform.tfstate" ]]
     [[ $1 == apply && $TF_VAR_serial == FIXTURE ]]
+    if [[ -e ../create-error ]]; then
+      echo 'axm_configuration.privacy: Creating...'
+      echo 'Failed to read Configuration' >&2
+      exit 1
+    fi
     if [[ -e ../write-error ]]; then
-      echo 'unsaved changes' > errored.tfstate
+      echo 'partial' > errored.tfstate
+      echo '{"version":4,"serial":7,"resources":[]}' >&2
+      echo "Failed to save state $AXM_PRIVATE_KEY" >&2
       exit 1
     fi
     if [[ -e ../fail ]]; then
@@ -87,27 +89,25 @@ pkgs.runCommand "apple-business-check"
   }
   ''
     export HOME="$PWD" HTTP_PROXY=http://127.0.0.1:0 HTTPS_PROXY=http://127.0.0.1:0
-    for config in ${app.configs.main} ${app.configs.probe}; do
-      work=$(mktemp -d)
-      cp "$config" "$work/main.tf.json"
-      ${lib.getExe app.tofu} -chdir="$work" init -input=false -no-color
-      ${lib.getExe app.tofu} -chdir="$work" validate -no-color
-      if [[ "$config" == ${app.configs.main} ]]; then
-        cp ${./guard.tftest.hcl} "$work/guard.tftest.hcl"
-        ${lib.getExe app.tofu} -chdir="$work" test -no-color
-      fi
-      jq -e '.provider.axm == {"scope":"business.api"}' "$config"
-    done
-    jq -e '.resource | has("axm_default_device_assignment") and has("axm_blueprint")' ${app.configs.main}
-    jq -e '(.resource | keys) == ["axm_configuration"] and (has("data") | not)' ${app.configs.probe}
+    work=$(mktemp -d)
+    cp ${app.main} "$work/main.tf.json"
+    cp ${./guard.tftest.hcl} "$work/guard.tftest.hcl"
+    ${lib.getExe app.tofu} -chdir="$work" init -input=false -no-color
+    ${lib.getExe app.tofu} -chdir="$work" validate -no-color
+    ${lib.getExe app.tofu} -chdir="$work" test -no-color
+    jq -e '.provider.axm == {"scope":"business.api"}' ${app.main}
+    # The mock provider invents empty sets for omitted computed attributes.
+    # Only explicit empty sets clear recipients on import.
+    jq -e '.resource | has("axm_default_device_assignment") and
+      (.axm_blueprint.mac | .user_ids == [] and .user_group_ids == [])' ${app.main}
     if grep -qE 'FixtureItem|AXM_(CLIENT_ID|KEY_ID|PRIVATE_KEY)|BEGIN PRIVATE KEY' \
-        ${script} ${lib.getExe app} ${app.configs.main} ${app.configs.probe}; then
+        ${script} ${lib.getExe app} ${app.main}; then
       echo "Apple Business credentials must be loaded only at runtime" >&2
       exit 1
     fi
 
     export AB_TOFU=${tofu} AB_READER=${reader} AB_SCOPE=business.api
-    export AB_MAIN=${app.configs.main} AB_PROBE=${app.configs.probe} AB_PROFILE="$PWD/profile" AB_PROVIDER=provider
+    export AB_MAIN=${app.main} AB_LOG="$PWD/log" AB_PROFILE="$PWD/profile" AB_PROVIDER=provider
     export SYNC_NAME=nix-apple-business
     bash ${./sync-test.sh} ${../mdm/sync-gate.sh} ${sync}
     touch "$out"

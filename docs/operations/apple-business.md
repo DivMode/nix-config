@@ -32,6 +32,7 @@ After `install-agent` creates the final profile, root reads the serial from
 Both the [configuration](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/docs/resources/configuration.md)
 and [blueprint](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/docs/resources/blueprint.md)
 are named `nix-config <serial>`. Only that device gets the blueprint.
+The plan explicitly clears existing user and group assignments on import.
 The [plan](../../modules/darwin/apple-business/configuration.nix) requires
 an unreleased device with status `ASSIGNED`. Its [assigned server](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/docs/data-sources/organization_device_assigned_server_information.md)
 must match the ID of the only `APPLE_MDM` entry in the
@@ -69,24 +70,6 @@ blueprint and configuration. In this release it drops the default assignment
 from state without clearing it in Apple Business. The next enabled rebuild
 will recreate managed objects.
 
-To test a profile on the Studio without switching hosts, use the standalone
-package. Export the usual absolute `NIX_CONFIG_LOCAL` for the Connect path.
-Set `$item` to the item reference, with no field suffix. Keep the same
-private scratch directory for both commands.
-
-```sh
-package=$(membrake exec --label "nix-config: apple-business" -- nix build --impure --no-link --print-out-paths .#apple-business-test)
-state=$(sudo -n /usr/bin/mktemp -d /private/tmp/abm.XXXXXXXX)
-profile=/private/var/lib/nix-agent/signing/privacy.mobileconfig
-sudo -n "$package/bin/apple-business-test" apply "$profile" "$state" "$item"
-sudo -n "$package/bin/apple-business-test" destroy "$profile" "$state" "$item"
-```
-
-This tests Apple's acceptance of the five payloads in a single unassigned
-configuration. It uses separate `test.tfstate` and performs no device lookup,
-blueprint change or default assignment. Retain the profile and test state
-until destruction succeeds. Test success alone says nothing about delivery.
-
 ## Recovery and upgrades
 
 The root-only directory `/private/var/lib/nix-apple-business` (0700) holds
@@ -96,7 +79,13 @@ owns the organization singleton.
 
 ### Lost state or interrupted creation
 
-If state is missing, the next sync runs even when the digest matches.
+An interrupted apply or a failure after creation starts leaves
+`apply.pending` and blocks automatic retries. Check the root-only log for
+a failed state write first. After recovering any unsaved state, run a
+manual plan and verify the IDs before applying. A successful manual apply
+clears the marker.
+
+If state alone is missing, the next sync runs even when the digest matches.
 Each plan looks for the exact name `nix-config <serial>` in the
 [configurations](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/docs/data-sources/configurations.md)
 and [blueprints](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/docs/data-sources/blueprints.md).
@@ -120,14 +109,23 @@ The singleton has no importer in v1.16.0 and is adopted on apply as above.
 
 ### Failed state write
 
-If [OpenTofu cannot save an apply](https://github.com/opentofu/opentofu/blob/v1.11.14/internal/backend/local/backend_apply.go),
-the runner preserves `errored.tfstate` (0600) and blocks subsequent syncs.
-Fix the storage problem, back up the state directory privately and verify
-which state is current. To recover the deployment, use the pinned OpenTofu
-from the checkout with the default local backend in the state directory.
+If [OpenTofu cannot save an apply](https://github.com/opentofu/opentofu/blob/v1.11.14/internal/backend/local/backend_apply.go#L331-L365),
+the runner preserves any `errored.tfstate` (0600) and blocks subsequent
+syncs. Fix the storage problem and back up the state directory and
+`/var/log/nix-apple-business.log` privately. The log is root-owned, mode
+0600, and may contain the only complete state.
+
+If `errored.tfstate` is missing or incomplete, take the complete JSON
+object from the log just before the failed state write diagnostic.
+Preserve any partial file separately, save the recovered JSON as
+`errored.tfstate` in the state directory (root, 0600) and verify its
+lineage, serial and resource IDs. Never push a partial file.
+
+On the mini, export the usual absolute `NIX_CONFIG_LOCAL` and run
+`tofu state push` with the pinned OpenTofu and the default local backend.
 
 ```sh
-tofu=$(membrake exec --label "nix-config: apple-business" -- nix build --impure --no-link --print-out-paths .#apple-business-test.tofu)
+tofu=$(membrake exec --label "nix-config: apple-business" -- nix build --impure --no-link --print-out-paths .#darwinConfigurations.travel-mac.config.system.build.apple-business.tofu)
 state=/private/var/lib/nix-apple-business
 (
   umask 077
@@ -138,9 +136,7 @@ state=/private/var/lib/nix-apple-business
 Respect [lineage and serial checks](https://opentofu.org/docs/v1.11/cli/commands/state/push/).
 After confirming the recovered state, archive the error file securely
 outside the run directory and review a manual plan. If the log names a
-leftover `run.*/errored.tfstate`, use that path as the source instead.
-For a probe, recover `test-errored.tfstate` only into its own `test.tfstate`
-using a separate local backend initialized with that explicit path.
+leftover `run.*/errored.tfstate`, check that copy for completeness too.
 
 ### Provider migration
 

@@ -41,28 +41,42 @@ check
 [[ -s applied.sha256 && $(grep -c '^apply$' calls) == 3 ]]
 echo 'PASS: unchanged sync skips init, failed apply is retried and fails the rebuild check'
 
-# The Studio's profile test must never destroy the deployed objects or
-# invalidate the last successful deployment.
-before=$(<applied.sha256)
-echo sample > probe
-"$sync" test-apply "$PWD/probe"
-"$sync" test-destroy "$PWD/probe"
-[[ $(<applied.sha256) == "$before" && $(tail -1 calls) == destroy ]]
-echo 'PASS: the profile probe uses separate state and leaves the sync hash intact'
-
 mv terraform.tfstate lost.tfstate
 record
 check
 [[ -s terraform.tfstate && $(tail -1 calls) == apply ]]
 echo 'PASS: lost state triggers reconciliation despite a matching hash'
 
-# OpenTofu writes its only copy of the new state into the temporary working
-# directory when the local backend cannot save it.
+# A read may fail after the API already accepted the create.
+echo changed-again > profile
+touch create-error
+record 2>error
+before=$(<calls)
+mv create-error read-fixed
+record 2>error
+if check 2>refusal || [[ $(<calls) != "$before" ]]; then
+  echo "sync retried an ambiguous create" >&2
+  exit 1
+fi
+"$sync" apply
+record
+check
+echo 'PASS: a failed create blocks automatic retries until manual reconciliation'
+
+# A failed backup can leave an incomplete file and the only complete
+# recovery copy on stderr. It belongs in the protected log alone.
 echo 'another change' > profile
 touch write-error
+chmod 0644 log
 record 2>error
-grep -qx 'unsaved changes' errored.tfstate
+grep -qx 'partial' errored.tfstate
 [[ $(stat -c %a errored.tfstate) == 600 && ! -e applied.sha256 ]]
+[[ $(stat -c %a log) == 600 ]]
+grep -Fxq '{"version":4,"serial":7,"resources":[]}' log
+if grep -Eq 'fixture-' log || grep -q '"resources"' error; then
+  echo 'recovery disclosed credentials or printed state during activation' >&2
+  exit 1
+fi
 grep -Fq "$PWD/errored.tfstate" log
 grep -Fq 'tofu state push' log
 before=$(<calls)
@@ -72,4 +86,4 @@ if check 2>refusal || [[ $(<calls) != "$before" ]]; then
   echo 'sync proceeded with unresolved state' >&2
   exit 1
 fi
-echo 'PASS: unsaved state survives cleanup and blocks further syncs'
+echo 'PASS: the protected log preserves the emergency dump and unsaved state blocks syncs'

@@ -9,7 +9,12 @@ let
   cfg = config.appleBusiness;
   item = local.onePassword.appleBusinessApiReference or null;
   command = import ./package.nix {
-    inherit lib pkgs item;
+    inherit
+      lib
+      pkgs
+      item
+      log
+      ;
     inherit (cfg) manageOrganizationDefaults;
     connectEnv = config.home-manager.users.${local.user}.nixConfig.secrets.onePassword.connect.envPath;
   };

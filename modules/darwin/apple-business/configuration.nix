@@ -23,7 +23,7 @@ let
     condition = "\${length(local.${kind}) <= 1}";
     error_message = "Multiple Apple Business ${kind} named \${local.name} have IDs \${join(\", \", local.${kind})}. Resolve duplicates before applying.";
   };
-  base = {
+  mac = {
     terraform = {
       required_providers.axm = {
         source = provider.provider-source-address;
@@ -35,17 +35,6 @@ let
     };
     provider.axm = { inherit scope; };
     variable.profile.type = "string";
-
-    # docs/resources/configuration.md and internal/resources/configuration/crud.go
-    # take raw XML in customSettingsValues, not a base64 string.
-    resource.axm_configuration.privacy = {
-      name = "nix-config profile test";
-      configuration_profile = "\${file(var.profile)}";
-      filename = "nix-config.mobileconfig";
-      configured_for_platforms = [ "PLATFORM_MACOS" ];
-    };
-  };
-  mac = {
     variable.serial.type = "string";
     locals = {
       name = "nix-config \${var.serial}";
@@ -89,9 +78,14 @@ let
       };
     };
     resource = {
+      # docs/resources/configuration.md and internal/resources/configuration/crud.go
+      # take raw XML in customSettingsValues.
       axm_configuration.privacy = {
         name = "\${local.name}";
         lifecycle.precondition = unique "configurations";
+        configuration_profile = "\${file(var.profile)}";
+        filename = "nix-config.mobileconfig";
+        configured_for_platforms = [ "PLATFORM_MACOS" ];
       };
       # docs/resources/blueprint.md, internal/resources/blueprint/crud.go.
       axm_blueprint.mac = {
@@ -99,6 +93,10 @@ let
         lifecycle.precondition = unique "blueprints";
         configuration_ids = [ "\${axm_configuration.privacy.id}" ];
         device_ids = [ "\${data.axm_organization_device_assigned_server_information.mac.device_id}" ];
+        # Both are Optional + Computed (blueprint/resource.go). Clear any
+        # recipients inherited from an imported blueprint.
+        user_ids = [ ];
+        user_group_ids = [ ];
       };
     };
   };
@@ -115,9 +113,5 @@ let
       };
     };
   };
-  render = value: pkgs.writeText "main.tf.json" (builtins.toJSON value);
 in
-{
-  main = render (lib.recursiveUpdate base (lib.recursiveUpdate mac defaults));
-  probe = render base;
-}
+pkgs.writeText "main.tf.json" (builtins.toJSON (lib.recursiveUpdate mac defaults))

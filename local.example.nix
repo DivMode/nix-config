@@ -100,6 +100,10 @@
   # (http://127.0.0.1:8000/admin), so the browser extension fills the login.
   onePassword.omlxApiKeyReference = "op://ExampleVault/dddddddddddddddddddddddddd/password";
 
+  # Optional Apple Business API item (no field suffix). Omit or set to null
+  # to leave the integration dormant even on a host that enables it.
+  # onePassword.appleBusinessApiReference = "op://ExampleVault/Apple Business API";
+
   # A UniFi Network Integration API key (modules/home/baredeck.nix): read
   # through Connect at login and written, mode 0600, to the file BareDeck's
   # UniFi plugin reads (its `api_key_file`). Omit for no UniFi key file.

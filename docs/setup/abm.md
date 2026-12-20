@@ -31,7 +31,7 @@ up to five business days, longer at busy times.
 
 For the trip, the mini enrolls in Apple Business's own
 [built-in device management](https://support.apple.com/guide/business/enrollment-methods-axma9a72e8a5/web)
-through Automated Device Enrollment. It is supervised and its management
+through Automated Device Enrollment (ADE). It is supervised and its management
 cannot be removed once the provisional period below ends. If it is lost or
 stolen, it can be locked or erased from Apple Business. Leave the Mac Studio
 as it is, without erasing or enrolling it. **Only the owner erases a Mac.
@@ -60,6 +60,11 @@ signed in with your Apple Business login.
    the macOS account with the same short name as on the Studio.
 6. Set up nix-config on the mini as in
    [New Mac setup](new-mac.md#travel-mac-mini), with `--host travel-mac`.
+
+Once the Apple Business API item is configured, each rebuild keeps the
+mini's privacy profile and blueprint up to date. There is nothing to upload
+or assign by hand. [Agent operations](../operations/apple-business.md)
+cover the initial API setup and recovery.
 
 The mini then shows the profiles from its blueprint under **System Settings →
 General → Device Management**. An agent checks them with

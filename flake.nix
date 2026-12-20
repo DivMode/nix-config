@@ -450,6 +450,12 @@
                 throw "travel-mac must select itself on the next rebuild"
               else
                 nixpkgs.legacyPackages.${system}.writeText "travel-mac" host;
+            ${if nixpkgs.lib.hasSuffix "-darwin" system then "apple-business" else null} =
+              import ./modules/darwin/apple-business/check.nix
+                {
+                  pkgs = nixpkgs.legacyPackages.${system};
+                  hosts = inputs.self.darwinConfigurations;
+                };
             github-runner-slot-plists =
               let
                 pkgs = nixpkgs.legacyPackages.${system};

@@ -9,6 +9,7 @@ in
     ./adobe-updates.nix
     ./agent-hooks.nix
     ./agent-launcher.nix
+    ./apple-business
     ./askpass.nix
     ./chrome.nix
     ./dock.nix

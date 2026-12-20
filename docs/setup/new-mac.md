@@ -209,8 +209,12 @@ temporary key file afterward. Verification uses OpenSSH without credentials.
   matters.
 - Complete the [LinearMouse first run](../../modules/home/mouse.md).
 
-These are protected macOS or application controls and cannot safely be approved
-by Nix. TCC grants are per machine and need to be made again after a fresh install.
+On a Mac enrolled in the local MDM, the **Local application permissions**
+profile approves Karabiner's background items, driver extension and
+Accessibility, and LinearMouse's Accessibility, so the checklist only
+verifies. Without enrollment these are protected macOS controls that Nix
+cannot approve: grant them by hand. TCC grants are per machine and need to
+be made again after a fresh install.
 
 Do not diagnose a keyboard problem by reading logs — run
 `scripts/check-karabiner.sh`. It distinguishes a missing permission from an

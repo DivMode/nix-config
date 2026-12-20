@@ -110,13 +110,18 @@ The supervisor refills a declared slot after the listener exits. For a
 surplus slot it retires idle JIT registrations and lets busy jobs finish.
 
 Activation creates `/Volumes/Data/github-runners/jobs.sparseimage` once.
-The APFS image grows with use up to 256 GiB. The owner mounts it at
+The APFS image grows with use up to 256 GiB. Activation and the root
+daemon `org.nixos.github-runner-storage` mount it at
 `/Volumes/Data/github-runners/jobs` with ownership enabled, `nosuid` and
-`nodev`. After a reboot the owner's signed launch agent attaches the
-existing image before starting the supervisor. The slot daemons get no
-additional access to the rest of Data. Activation and startup require
-both mounts and check the image backing the job volume. If storage is
-unavailable, check the logs above. launchd retries on its own.
+`nodev`. The daemon runs at boot and on mount events, so Data can arrive
+late. Only activation creates the image. See
+`/var/log/github-runners/storage.log` for mount errors.
+
+The login agent and slot daemons only check storage. They cannot mount
+it or request administrator authorization. The slots get no additional
+access to the rest of Data. Activation and startup require both mounts
+and check the image backing the job volume. If storage is unavailable,
+launchd retries on its own.
 
 Under that mount, `mac-<slot>` is both `HOME` and `RUNNER_ROOT`, with
 process temporary files in `tmp`. Each JIT config names the physical path

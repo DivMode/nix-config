@@ -27,8 +27,10 @@ let
     condition = "\${length(local.${kind}) <= 1}";
     error_message = "Multiple Apple Business ${kind} named \${local.name} have IDs \${join(\", \", local.${kind})}. Resolve duplicates before applying.";
   };
+  # Each plan must find the other blueprint's current recipients even when
+  # its new serial has not been applied yet.
   studioName = "nix-config mac-studio";
-  travelName = serial: "nix-config \${${serial} == \"\" ? \"travel-mac\" : ${serial}}";
+  travelName = "nix-config travel-mac";
   common = {
     terraform = {
       required_providers.axm = {
@@ -43,8 +45,8 @@ let
     variable.serial.type = "string";
     variable.peer_serial.type = "string";
     locals = {
-      name = if studio then studioName else travelName "var.serial";
-      peer_name = if studio then travelName "var.peer_serial" else studioName;
+      name = if studio then studioName else travelName;
+      peer_name = if studio then travelName else studioName;
       configurations = matches "configurations";
       blueprints = matches "blueprints";
       peer_devices = "\${flatten([for bp in data.axm_blueprint.peer : tolist(bp.device_ids)])}";

@@ -158,7 +158,8 @@ fn main() -> Result<()> {
     };
     let mut run = command();
     let targets = fs::read(var("AB_TARGETS")?)?;
-    let travel = match var("AB_BLUEPRINT")?.as_str() {
+    let blueprint = var("AB_BLUEPRINT")?;
+    let travel = match blueprint.as_str() {
         "travel" => true,
         "Studio" => false,
         _ => return Err("unknown Apple Business blueprint".into()),
@@ -316,7 +317,7 @@ fn main() -> Result<()> {
     if !result.status.success() {
         if errors.contains("Unable to Read Organization Device") {
             eprintln!(
-                "Verify the travel Mac has been added to Apple Business and is visible to the API key."
+                "Verify the Mac targeted by the {blueprint} blueprint has been added to Apple Business and is visible to the API key."
             );
         }
         return Err(format!("tofu {action} failed ({})", result.status).into());

@@ -49,8 +49,10 @@ only in its own blueprint. For user targeting, also check the Studio's
 [user IDs](https://developer.apple.com/documentation/applebusinessapi/get-all-user-ids-for-a-blueprint)
 against the [enrolled device list](https://developer.apple.com/documentation/applebusinessapi/get-apple-mdm-enrolled-devices)
 using `serialNumber` and `enrolledUserId`. Direct device relationships
-alone cannot establish delivery via a user. Both plans reject matching
-serials or recipients found in the other blueprint. When the mini's serial
+alone cannot establish delivery via a user. Before assigning a recipient,
+each plan looks up the other blueprint by its fixed name and checks its
+current recipients, even if a serial change has yet to sync. Both plans
+reject matching serials or overlapping recipients. When the mini's serial
 and a Studio user are known, they also check the mini's enrolled user.
 These are plan-time checks. Recheck after enrollment or reassignment.
 
@@ -192,7 +194,7 @@ and rebuild the Studio before enrollment. The Studio looks up the mini's
 [organization device](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/docs/data-sources/organization_device.md).
 Both the [configuration](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/docs/resources/configuration.md)
 and [blueprint](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/docs/resources/blueprint.md)
-are named `nix-config <serial>`. Only that device gets the blueprint.
+are named `nix-config travel-mac`. Only that device gets the blueprint.
 The plan explicitly clears existing user and group assignments on import.
 The [plan](../../modules/darwin/apple-business/configuration.nix) requires
 an unreleased device with status `ASSIGNED`. Its [assigned server](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/docs/data-sources/organization_device_assigned_server_information.md)
@@ -282,10 +284,17 @@ will recreate managed objects.
 
 ## Recovery and upgrades
 
-The root-only directories `/private/var/lib/nix-apple-business-studio` and
-`/private/var/lib/nix-apple-business` (travel) each hold their own
-`terraform.tfstate`, backups and `applied.sha256` (0600 in a 0700 directory).
-The Studio is the sole state owner. Old backups can still contain retired credentials.
+Recover only the channel that failed. Match its rebuild check to the state
+directory and pinned OpenTofu derivation in the same row. Run recovery on
+the Studio, which owns both backends.
+
+| Blueprint | Channel | State directory | OpenTofu derivation |
+| --- | --- | --- | --- |
+| Studio | `apple-business-studio` | `/private/var/lib/nix-apple-business-studio` | `.#darwinConfigurations.example-mac.config.system.build.apple-business-studio.tofu` |
+| Travel | `apple-business` | `/private/var/lib/nix-apple-business` | `.#darwinConfigurations.example-mac.config.system.build.apple-business.tofu` |
+
+Each directory holds its own `terraform.tfstate`, backups and `applied.sha256`
+(0600 in a root-only 0700 directory). Old backups can contain retired credentials.
 
 ### Lost state or interrupted creation
 
@@ -296,7 +305,9 @@ manual plan and verify the IDs before applying. A successful manual apply
 clears the marker.
 
 If state alone is missing, the next sync runs even when the digest matches.
-The Studio plan matches `nix-config mac-studio`. Travel looks for the exact base name `nix-config <serial>` (or `nix-config travel-mac` while unassigned) and the active `bootstrap`, `warp`, `services` and `notifications` suffixes in the
+The Studio plan matches `nix-config mac-studio`. Travel looks for the exact
+base name `nix-config travel-mac` and the active `bootstrap`, `warp`, `services`
+and `notifications` suffixes in the
 [configurations](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/docs/data-sources/configurations.md)
 and [blueprints](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/docs/data-sources/blueprints.md).
 For an object missing from state, OpenTofu [imports](https://opentofu.org/docs/v1.11/language/import/)
@@ -305,26 +316,26 @@ when [creation succeeds but the following read fails](https://github.com/neilmar
 Multiple matches stop the plan. Resolve the duplicate
 names before retrying.
 
-If an object was renamed, identify it before the next rebuild. Use the
-appropriate wrapper's `tofu import` for each missing address, then review
-the plan. This example is for travel.
+If an object was renamed, identify it before the next rebuild. Set the
+shell variable `channel` from the table above. Use that wrapper's
+`tofu import` for each missing address, then review the plan.
 
 ```sh
-tool=/run/current-system/sw/bin/nix-config-apple-business
+tool="/run/current-system/sw/bin/nix-config-${channel:?Select the failed channel}"
 sudo -n "$tool" import axm_configuration.privacy "$configuration_id"
 sudo -n "$tool" import axm_blueprint.mac "$blueprint_id"
 sudo -n "$tool" plan
 ```
 
-The singleton has no importer in v1.16.0 and is adopted on apply as above.
+The travel default assignment has no importer in v1.16.0 and is adopted on apply.
 
 ### Failed state write
 
 If [OpenTofu cannot save an apply](https://github.com/opentofu/opentofu/blob/v1.11.14/internal/backend/local/backend_apply.go#L331-L365),
 the runner preserves any `errored.tfstate` and writes any emergency JSON
-from stderr separately to
-`/private/var/lib/nix-apple-business/emergency.tfstate`. Both are root-only
-0600 files and either blocks sync. The log contains redacted diagnostics.
+from stderr to `emergency.tfstate` in the failed channel's state directory.
+Both are root-only 0600 files and either blocks that channel's sync.
+The log contains redacted diagnostics.
 Fix the storage problem and back up the state directory privately.
 
 Prefer the complete emergency dump when the other file is partial. Verify
@@ -332,14 +343,16 @@ the lineage, serial and resource IDs before recovery. Never push a partial
 file. The example uses the emergency dump. Use `errored.tfstate` instead
 when that is the complete copy.
 
-On the Studio, export the usual absolute `NIX_CONFIG_LOCAL` and run
-`tofu state push` with the pinned OpenTofu and the default local backend.
+On the Studio, export the usual absolute `NIX_CONFIG_LOCAL`. Set `channel`
+to `apple-business-studio` for Studio recovery or `apple-business` for travel
+recovery. Use the same channel for the derivation and the local backend.
 
 ```sh
-tofu=$(membrake exec --label "nix-config: apple-business" -- nix build --impure --no-link --print-out-paths .#darwinConfigurations.example-mac.config.system.build.apple-business.tofu)
-state=/private/var/lib/nix-apple-business
 (
+  set -eu
   umask 077
+  state="/private/var/lib/nix-${channel:?Select the failed channel}"
+  tofu=$(membrake exec --label "nix-config: $channel" -- nix build --impure --no-link --print-out-paths ".#darwinConfigurations.example-mac.config.system.build.$channel.tofu")
   sudo -n "$tofu/bin/tofu" -chdir="$state" state push emergency.tfstate
 )
 ```

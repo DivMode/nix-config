@@ -14,7 +14,7 @@ mock_provider "axm" {
   mock_data "axm_blueprints" {
     defaults = {
       blueprints = [{
-        id = "travel", name = "nix-config MINI", type = "", status = "",
+        id = "travel", name = "nix-config travel-mac", type = "", status = "",
         description = "", app_license_deficient = false, created_date_time = "", updated_date_time = ""
       }]
     }
@@ -100,6 +100,21 @@ run "studio_already_in_travel_blueprint" {
   override_data {
     target = data.axm_blueprint.peer
     values = { device_ids = ["STUDIO"], user_ids = [] }
+  }
+  expect_failures = [axm_blueprint.mac]
+}
+
+# The Studio was previously assigned as the mini. Travel sync has not yet
+# applied the replacement serial, so the old device is still a recipient.
+run "travel_serial_changed_before_travel_sync" {
+  command = plan
+  variables {
+    serial      = "MINI"
+    peer_serial = "REPLACEMENT"
+  }
+  override_data {
+    target = data.axm_organization_device.mac
+    values = { serial_number = "MINI", released_from_org_date_time = null }
   }
   expect_failures = [axm_blueprint.mac]
 }

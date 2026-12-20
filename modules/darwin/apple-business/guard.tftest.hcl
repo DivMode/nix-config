@@ -160,7 +160,7 @@ run "duplicate_configurations" {
     values = {
       configurations = [for id in ["one", "two"] : {
         id                       = id
-        name                     = "nix-config FIXTURE"
+        name                     = "nix-config travel-mac"
         type                     = ""
         configuration_type       = "CUSTOM_SETTING"
         configured_for_platforms = ["PLATFORM_MACOS"]
@@ -179,7 +179,7 @@ run "duplicate_blueprints" {
     values = {
       blueprints = [for id in ["one", "two"] : {
         id                    = id
-        name                  = "nix-config FIXTURE"
+        name                  = "nix-config travel-mac"
         status                = ""
         description           = ""
         app_license_deficient = false

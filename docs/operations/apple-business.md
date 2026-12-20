@@ -2,17 +2,57 @@
 
 The [Darwin module](../../modules/darwin/apple-business) uses OpenTofu and
 [axm v1.16.0](https://github.com/neilmartin83/terraform-provider-axm/tree/v1.16.0)
-to manage a [custom configuration and blueprint](https://developer.apple.com/documentation/applebusinessapi).
+to manage [custom configurations and a blueprint](https://developer.apple.com/documentation/applebusinessapi).
 [Enrollment](../setup/abm.md#travel-mac-mini) is separate. The Studio keeps
 [NanoMDM](mdm.md).
 
 ## Host and API setup
 
-Only `travel-mac` sets `appleBusiness.enable` and
-`appleBusiness.manageOrganizationDefaults`. Keep the second option on
-exactly one host. In that host's ignored `local.nix`, set
-`onePassword.appleBusinessApiReference` to the item reference
-`op://VAULT/ITEM`. An absent or null reference installs nothing.
+Only the Studio (`example-mac`) owns the blueprint and the organization's
+Mac assignment. The mini never applies this state. Keep the Studio's
+NanoMDM service separate. Before switching ownership, retire any older
+mini-side sync and reconcile existing objects by exact name.
+
+Set the following in the Studio's ignored `local.nix` using the
+[template](../../local.example.nix). All `onePassword` settings below
+are item references without a field suffix. No credential values belong
+in Nix. An absent or null API reference disables the integration. With
+it set, incomplete enrollment settings fail the sync before API access.
+
+| Setting | Required value or Connect item fields |
+| --- | --- |
+| `onePassword.appleBusinessApiReference` | `client_id`, `key_id`, `private_key` |
+| `onePassword.installerSigningReference` | `identity`, a PEM containing the Developer ID Installer certificate and unencrypted PKCS#8 key, for signing only |
+| `onePassword.travelBootstrapReference` | `ConnectHost` (the unchanged `onePassword.connectHost`), `BootstrapToken`, `VaultID` and `ItemID` for the mini token item |
+| `onePassword.travelWarpReference` | `organization`, `auth_client_id`, `auth_client_secret` for device enrollment |
+| `onePassword.travelLauncherReference` | Dedicated mini launcher `certificate` and `private_key` in PEM format |
+| `appleBusiness.warpTeamIdentifier` | Developer team from the verified client signature |
+| `appleBusiness.travelSerial` | Mini serial once Configurator has added it. Omit or use null to prepare an unassigned blueprint |
+| `appleBusiness.extraPackages`, `appleBusiness.extraConfigurations` | Optional lists of additional registered package and custom configuration names |
+
+Before the wipe, issue the tokens on the Studio with one owner Touch ID.
+Keep the real mini token in the `access-token` field of the item addressed
+by the two IDs. Use a separate read-only bootstrap grant scoped to a
+dedicated vault containing only that item. The real token must be able to
+read the configuration, launcher and runtime items and maintain the mini's
+Secure Note. Keep API and signing credentials outside the bootstrap vault.
+Keep the bootstrap and WARP settings items outside it too.
+
+**Managed preferences are world-readable.** Anyone able to use the bootstrap
+token and reach Connect can fetch the mini token while the grant is live.
+Use a trusted single-user enrollment environment and a short-lived grant.
+Limit the WARP service token to enrollment. Both profiles pass through
+Apple Business. OpenTofu state and backups contain the full profile contents
+even when the plan marks them sensitive. Keep them root-only, mode 0600.
+
+Prepare the mini's own launcher identity alongside the tokens. Use a separate
+self-signed code-signing certificate and matching unencrypted PKCS#8 key
+with the same parameters as [install-agent](../../modules/darwin/agent-launcher/src/bin/install-agent.rs).
+The Studio reads the certificate to render the privacy policy in advance.
+On its first activation the mini checks the pair and installs it in its
+root-only signing directory. Never share the Studio's launcher key. Ensure
+the mini's existing Secure Note includes this reference, or let setup derive
+the note from the updated Studio backup. Both must use the same account path.
 
 Connect supplies [the runner](../../modules/darwin/apple-business/src/main.rs)
 with `client_id`, `key_id` and `private_key` (the complete PEM) at runtime.
@@ -21,14 +61,54 @@ environment, with scope
 `business.api`. See [provider authentication](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/internal/provider/provider.go#L54-L58).
 The [Nix build](../../modules/darwin/apple-business/provider.nix) disables
 all reads and writes of axm's [OAuth disk cache](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/internal/client/client_oauth.go#L338-L478).
-Assertions and tokens stay in memory. Each run gets a fresh mode-0700
+OAuth assertions and API tokens stay in memory. Each run gets a fresh mode-0700
 temporary directory for OpenTofu metadata, removed on exit unless it holds
 unsaved state.
 
+## Signing and portal registration
+
+Build from the public checkout on macOS with Apple's Command Line Tools.
+Set `NIX_CONFIG_LOCAL` to the absolute path of the Studio's ignored file
+for the real signature. The self-test uses a temporary disposable key,
+disables timestamping and checks for the expected untrusted signer.
+
+```sh
+membrake exec --label "nix-config: unsigned package" -- nix build --no-link --print-out-paths .#travel-bootstrap
+membrake exec --label "nix-config: signature test" -- nix run .#sign-travel-bootstrap -- --self-test
+membrake exec --label "nix-config: sign package" -- nix run --impure .#sign-travel-bootstrap -- nix-config-bootstrap-1.0.0.pkg
+```
+
+The signer uses nixpkgs `rcodesign`, Connect and a private temporary
+directory. It prints the signed package's SHA-256 and checks the signature
+with `pkgutil`. It has no upload step. Verify Developer ID Installer trust
+before publishing. Attach **only the signed package** to a versioned public
+GitHub release in this repository. Keep each URL immutable and anonymously
+downloadable. Bump [the version](../../bootstrap/metadata.nix) for a new asset.
+
+The API lists packages. Register both in the portal before sync using these
+exact names, HTTPS URLs, SHA-256 values and bundle IDs.
+
+| Name | URL | SHA-256 | Bundle ID |
+| --- | --- | --- | --- |
+| `nix-config bootstrap 1.0.0` | `https://github.com/DivMode/nix-config/releases/download/bootstrap-v1.0.0/nix-config-bootstrap-1.0.0.pkg` | Signed file's printed digest | `org.nix-config.bootstrap` |
+| `Cloudflare One 2026.9.3927.0` | `https://downloads.cloudflareclient.com/v1/download/macos/version/2026.9.3927.0` | `6e5a3b00be447d5cf64c44ca967fcc522638e07405f38d86814c39eb0056e02d` | `com.cloudflare.1dot1dot1dot1.macos` |
+
+A single `axm_packages` inventory resolves names to IDs. Missing or ambiguous
+names fail the plan and are listed in the protected sync log. The WARP client
+uses the [managed deployment](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/deployment/mdm-deployment/)
+settings in `com.cloudflare.warp`. The default daemon tunnel reaches Connect
+through private routing. Configure the route and enrollment policy before
+the wipe. The two static profiles allow alerts and register the signing team
+for both `com.cloudflare.1dot1dot1dot1.macos.warp.daemon` and
+`com.cloudflare.warp.updater`.
+
 ## Rebuild
 
-After `install-agent` creates the final profile, root reads the serial from
-`ioreg` and looks up the [organization device](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/docs/data-sources/organization_device.md).
+Prepare the default assignment on the Studio before Configurator runs.
+Without a serial, sync warns and assigns the blueprint to no device.
+After Configurator finishes, keep the mini powered off, set the serial
+and rebuild the Studio before enrollment. The Studio looks up the mini's
+[organization device](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/docs/data-sources/organization_device.md).
 Both the [configuration](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/docs/resources/configuration.md)
 and [blueprint](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/docs/resources/blueprint.md)
 are named `nix-config <serial>`. Only that device gets the blueprint.
@@ -40,33 +120,59 @@ must match the ID of the only `APPLE_MDM` entry in the
 If this fails, check the Mac's serial and ADE assignment in Apple Business.
 The blueprint can be ready before enrollment so Setup Assistant can deliver it.
 
-The mini also manages the organization's default for future Macs.
+The Studio also manages the organization's default for future Macs.
 [Adoption](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/docs/resources/default_device_assignment.md)
 uses the current server ID. Even on creation [axm sends the full family list](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/internal/resources/default_device_assignment/crud.go).
 The plan stops if another device family defaults to this service. Preserve
 those assignments and review ownership before any change.
 
-With state present, an unchanged SHA-256 over the generated JSON, profile,
-serial and both store paths skips Connect and OpenTofu entirely. A change runs offline
-`tofu init` from the Nix provider mirror and then `tofu apply`. Only a
+Each sync reads the public launcher certificate and active profile fields
+through Connect. With state present, an unchanged SHA-256 over the generated
+JSON (including static profile store paths), rendered profiles, serial and
+tool paths skips API credentials and OpenTofu. Rotation changes the digest.
+A change runs offline `tofu init` from the Nix provider mirror and then `tofu apply`. Only a
 successful apply records the digest. A failed sync leaves the rest of
 activation running and fails `scripts/rebuild.sh` at the end. Inspect
 `/var/log/nix-apple-business.log`. The hash gate does not detect changes
 made in the console. Use a manual plan to check drift.
 
 [Upstream estimates](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/README.md#api-rate-limit-information)
-about 20 GETs per minute and 10 POSTs per hour. Budget at least five GETs
-per plan for the device, its assignment, the services and the two object
-lists used for recovery. The default owner reads the service details too.
+about 20 GETs per minute and 10 POSTs per hour. Budget at least seven GETs
+for an assigned device, its assignment, the services and service details,
+and inventories of packages, configurations and blueprints.
 Pagination, imports and refreshing resources add more requests. Space runs
 at least an hour apart. A `Retry-After` over 60 seconds aborts the operation.
+
+## Completion and retirement
+
+The package runs at load and retries every two minutes. It waits for an
+administrator at the console, checks network access, prepares the travel
+volume and runs the [multi-user Nix installer](https://nix.dev/manual/nix/2.19/installation/installing-binary)
+as that account. A validated temporary sudoers rule for that UID expires
+after four hours even if a power failure prevents cleanup. The daemon
+removes it on exit. It reads the `org.nix-config.bootstrap` settings and uses
+the packaged repository reader to retrieve the real token. A root-written
+0600 file on stdin supplies the user setup process, which validates and
+atomically publishes the cache in the user's private directory.
+
+Check `/var/log/nix-config-bootstrap.log` (root, 0600) and
+`/private/var/db/nix-config-bootstrap/done`. Verify the activated host is
+`travel-mac`, the managed profiles are present, the network client is
+connected and the privacy profile matches the mini launcher. The daemon
+unloads after success and the marker prevents a second bootstrap.
+
+Revoke the bootstrap grant promptly. Set `appleBusiness.dropBootstrap = true`
+on the Studio and rebuild to detach and remove the bootstrap profile.
+This option defaults to false. It retains the other profiles and both
+packages. Verify removal on the mini. For another wipe, provision a fresh
+grant and restore the profile before enrollment.
 
 ## Manual operations
 
 Use `sudo -n /run/current-system/sw/bin/nix-config-apple-business plan` on
 the enabled Mac. Replace `plan` with `apply` to reconcile deliberately.
 Both bypass the hash gate. `destroy` auto-approves deletion of the managed
-blueprint and configuration. In this release it drops the default assignment
+blueprint and configurations. In this release it drops the default assignment
 from state without clearing it in Apple Business. The next enabled rebuild
 will recreate managed objects.
 
@@ -74,8 +180,7 @@ will recreate managed objects.
 
 The root-only directory `/private/var/lib/nix-apple-business` (0700) holds
 `terraform.tfstate`, backups and `applied.sha256` (0600). Keep it private.
-Local state suffices because each host owns its own objects and only one
-owns the organization singleton.
+The Studio is the sole state owner. Old backups can still contain retired credentials.
 
 ### Lost state or interrupted creation
 
@@ -86,13 +191,13 @@ manual plan and verify the IDs before applying. A successful manual apply
 clears the marker.
 
 If state alone is missing, the next sync runs even when the digest matches.
-Each plan looks for the exact name `nix-config <serial>` in the
+Each plan looks for the exact base name `nix-config <serial>` (or `nix-config travel-mac` while unassigned) and the active `bootstrap`, `warp`, `services` and `notifications` suffixes in the
 [configurations](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/docs/data-sources/configurations.md)
 and [blueprints](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/docs/data-sources/blueprints.md).
 For an object missing from state, OpenTofu [imports](https://opentofu.org/docs/v1.11/language/import/)
 a single match by ID or creates the object if none exists. This also recovers
 when [creation succeeds but the following read fails](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/internal/resources/configuration/crud.go).
-Multiple matches stop the plan and report the IDs. Resolve the duplicate
+Multiple matches stop the plan. Resolve the duplicate
 names before retrying.
 
 If an object was renamed, identify it before the next rebuild. Use the
@@ -121,11 +226,11 @@ Preserve any partial file separately, save the recovered JSON as
 `errored.tfstate` in the state directory (root, 0600) and verify its
 lineage, serial and resource IDs. Never push a partial file.
 
-On the mini, export the usual absolute `NIX_CONFIG_LOCAL` and run
+On the Studio, export the usual absolute `NIX_CONFIG_LOCAL` and run
 `tofu state push` with the pinned OpenTofu and the default local backend.
 
 ```sh
-tofu=$(membrake exec --label "nix-config: apple-business" -- nix build --impure --no-link --print-out-paths .#darwinConfigurations.travel-mac.config.system.build.apple-business.tofu)
+tofu=$(membrake exec --label "nix-config: apple-business" -- nix build --impure --no-link --print-out-paths .#darwinConfigurations.example-mac.config.system.build.apple-business.tofu)
 state=/private/var/lib/nix-apple-business
 (
   umask 077

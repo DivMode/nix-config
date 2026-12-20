@@ -5,7 +5,8 @@ contains no personal or machine identity.
 
 ## One command
 
-For the Mac mini, use the [travel Mac command](#travel-mac-mini) in step 3.
+For the Mac mini, use [managed enrollment](abm.md#travel-mac-mini).
+The [travel Mac command](#travel-mac-mini) is a recovery fallback only.
 
 1. In Setup Assistant, create the macOS account with the same short name as
    the Mac it replaces (the stored `local.nix` names it). Any computer name is fine; the configuration never sets or uses it.
@@ -43,7 +44,9 @@ A missing `host` field means `example-mac` for existing Studio files.
 
 ## Travel Mac mini
 
-Use the same macOS account short name as on the Studio. The wizard checks it,
+If managed setup is unavailable, first ensure the dedicated `Data` volume is
+mounted and the Connect network is reachable. Use the same macOS account
+short name as on the Studio. The wizard checks it,
 the home directory and the architecture against the mini's `local.nix`.
 In step 3, pass the host through to `scripts/setup-mac.sh --host travel-mac`.
 
@@ -287,7 +290,10 @@ machine because the launcher's path and signing identity stay fixed across
 rebuilds. Only root can replace the launcher. Its `root:staff` mode `0750`
 allows every member of `staff` to run commands under this identity. Keep
 untrusted accounts, including the CI runner, out of that group.
-Activation keeps the machine-local signing key in
+The Studio generates its launcher identity locally. The managed mini restores
+its own [preissued identity](../operations/apple-business.md#host-and-api-setup)
+on first activation so that the profile can pin its certificate in advance.
+Activation keeps the signing key in
 `/private/var/lib/nix-agent/signing/identity.pem`. Keep that file private
 and in place. Losing it changes the identity and requires new approvals.
 

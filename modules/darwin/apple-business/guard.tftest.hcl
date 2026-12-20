@@ -1,7 +1,10 @@
 # Exercise the generated plan without credentials or an Apple API connection.
 variables {
-  serial  = "FIXTURE"
-  profile = "main.tf.json"
+  serial        = "FIXTURE"
+  profile       = "main.tf.json"
+  bootstrap     = "main.tf.json"
+  warp          = "main.tf.json"
+  package_names = ["installer", "extra"]
 }
 
 mock_provider "axm" {
@@ -32,6 +35,14 @@ mock_provider "axm" {
   mock_data "axm_blueprints" {
     defaults = { blueprints = [] }
   }
+  mock_data "axm_packages" {
+    defaults = {
+      packages = [for name in ["installer", "extra"] : {
+        id   = "id-${name}", name = name, type = "packages", url = "", bundle_ids = [],
+        hash = "", description = "", version = "", created_date_time = "", updated_date_time = ""
+      }]
+    }
+  }
 }
 
 run "assigned_before_enrollment" {
@@ -39,11 +50,37 @@ run "assigned_before_enrollment" {
   assert {
     condition = (
       axm_blueprint.mac.device_ids == toset(["FIXTURE"]) &&
+      axm_blueprint.mac.package_ids == toset(["id-installer", "id-extra"]) &&
+      toset(keys(axm_configuration.travel)) == toset(["bootstrap", "notifications", "services", "warp"]) &&
       length(axm_blueprint.mac.user_ids) == 0 &&
       length(axm_blueprint.mac.user_group_ids) == 0
     )
     error_message = "The blueprint must target this Mac alone, without users or groups."
   }
+}
+
+run "no_device_yet" {
+  command = plan
+  variables { serial = "" }
+  assert {
+    condition     = length(axm_blueprint.mac.device_ids) == 0 && length(data.axm_organization_device.mac) == 0
+    error_message = "An unset serial must leave the blueprint unassigned."
+  }
+}
+
+run "drop_enrollment" {
+  command = plan
+  variables { bootstrap = "" }
+  assert {
+    condition     = toset(keys(axm_configuration.travel)) == toset(["notifications", "services", "warp"]) && axm_blueprint.mac.device_ids == toset(["FIXTURE"])
+    error_message = "Dropping enrollment must leave the device attached."
+  }
+}
+
+run "unregistered_package" {
+  command = plan
+  variables { package_names = ["installer", "missing"] }
+  expect_failures = [axm_blueprint.mac]
 }
 
 run "unassigned" {

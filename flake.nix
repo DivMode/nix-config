@@ -315,6 +315,14 @@
         travel-mac = mkDarwin "travel-mac" (if localConfigured then local else identity.forTravel local);
       };
 
+      packages = nixpkgs.lib.genAttrs [ "aarch64-darwin" "x86_64-darwin" ] (
+        system:
+        import ./bootstrap {
+          pkgs = nixpkgs.legacyPackages.${system};
+          inherit local;
+        }
+      );
+
       checks =
         nixpkgs.lib.genAttrs
           [

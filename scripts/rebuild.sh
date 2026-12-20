@@ -47,6 +47,10 @@ else
   export NIX_CONFIG_LOCAL="$local_file"
 fi
 export SUDO_ASKPASS="$repository/scripts/sudo-askpass.sh"
+sudo_mode=-A
+if [[ ${NIX_CONFIG_UNATTENDED:-} == 1 ]]; then
+  sudo_mode=-n
+fi
 
 if [[ -n "${NIX_CONFIG_SETUP_BOOTSTRAP:-}" ]]; then
   echo "error: install-only bootstrap is reserved for the interactive setup wizard, not routine rebuilding." >&2
@@ -86,7 +90,7 @@ fi
 echo "==> Building $host"
 nix build --no-link --impure "path:$switchSource#darwinConfigurations.${host}.system"
 
-echo "==> Activating $host (password dialog will appear)"
+echo "==> Activating $host"
 # sudo runs the system's darwin-rebuild directly. The NOPASSWD:SETENV rule
 # in modules/darwin/sudo.nix allows --preserve-env on a configured host.
 #
@@ -125,13 +129,13 @@ fi
 if [[ -e /run/current-system/etc/nix-config/activation-guard ]]; then
   # The guard checks the pre-build generation under its own lock. Close fd 9
   # so a sudo front-end that outlives its command cannot stall rebuilds (#423).
-  /usr/bin/sudo -A \
+  /usr/bin/sudo "$sudo_mode" \
     --preserve-env=NIX_CONFIG_LOCAL,NIX_CONFIG_REVISION,SUDO_ASKPASS \
     /run/current-system/sw/bin/darwin-rebuild --expect-live "$live_system" switch --impure \
     --flake "path:${switchSource}#${host}" 9>&-
 else
   # Until the guard is installed, keep fd 9 in sudo to exclude old rebuilds.
-  /usr/bin/sudo -A \
+  /usr/bin/sudo "$sudo_mode" \
     --preserve-env=NIX_CONFIG_LOCAL,NIX_CONFIG_REVISION,SUDO_ASKPASS \
     /run/current-system/sw/bin/darwin-rebuild switch --impure \
     --flake "path:${switchSource}#${host}"

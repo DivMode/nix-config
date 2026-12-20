@@ -1,5 +1,6 @@
 {
   config,
+  isStudio,
   lib,
   local,
   pkgs,
@@ -177,14 +178,16 @@ let
   connectEnv = config.nixConfig.secrets.onePassword.connect.envPath;
   setupBootstrap = config.nixConfig.secrets.onePassword.setupBootstrap;
 
-  # First-machine network-share seeding is a separate, interactive command that
+  # First-machine network-share seeding is a separate setup command that
   # reads the password from 1Password Connect only. Routine activation only
   # checks for the already-seeded Keychain item and fails loudly when missing.
   networkShareBootstrap = shell.writeShellApplication {
     name = "nix-config-bootstrap-network-share-password";
     runtimeInputs = [ pkgs.coreutils ];
     text = ''
-      if [ ! -t 0 ] || [ ! -t 1 ]; then
+      if [[ ${
+        lib.optionalString (!isStudio && setupBootstrap) "\${NIX_CONFIG_UNATTENDED:-} != 1 && "
+      } ( ! -t 0 || ! -t 1 ) ]]; then
         printf '%s\n' 'Network-share bootstrap requires an interactive human setup terminal.' >&2
         exit 1
       fi

@@ -103,6 +103,16 @@
   # Optional Apple Business API item (no field suffix). Omit or set to null
   # to leave the integration dormant even on a host that enables it.
   # onePassword.appleBusinessApiReference = "op://ExampleVault/Apple Business API";
+  # Studio only. Item references without a field suffix, never the credentials.
+  # onePassword.installerSigningReference = "op://ExampleVault/Installer signing";
+  # onePassword.travelBootstrapReference = "op://ExampleVault/Travel enrollment";
+  # onePassword.travelWarpReference = "op://ExampleVault/Travel network";
+  # onePassword.travelLauncherReference = "op://ExampleVault/Travel launcher";
+  # appleBusiness.travelSerial = "EXAMPLE";
+  # appleBusiness.warpTeamIdentifier = "XXXXXXXXXX";
+  # appleBusiness.extraConfigurations = [ "Example custom configuration" ];
+  # appleBusiness.extraPackages = [ "Example package" ];
+  # appleBusiness.dropBootstrap = true; # after successful setup only
 
   # A UniFi Network Integration API key (modules/home/baredeck.nix): read
   # through Connect at login and written, mode 0600, to the file BareDeck's

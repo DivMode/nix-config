@@ -98,9 +98,8 @@
   # this repository. The requirement that decided it, from the account's owner
   # on 2026-09-06: `nixup` must never ask for a password.
   #
-  # The FIRST switch on a wiped machine still asks once -- this entry cannot
-  # predate the system it is part of -- and that one dialog is what the askpass
-  # helper above exists for.
+  # A manual first switch can still prompt. The managed travel bootstrap
+  # provides an expiring, UID-scoped rule until this one is installed.
   security.sudo.extraConfig = ''
     ${local.user} ALL=(root) NOPASSWD:SETENV: ALL
   '';

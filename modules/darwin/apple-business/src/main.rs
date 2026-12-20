@@ -9,25 +9,8 @@ use std::process::{Command, Stdio};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
-fn serial() -> Result<String> {
-    let output = Command::new("ioreg")
-        .args(["-rd1", "-c", "IOPlatformExpertDevice"])
-        .output()?;
-    if output.status.success() {
-        for line in String::from_utf8(output.stdout)?.lines() {
-            if let Some((_, value)) = line.split_once("\"IOPlatformSerialNumber\" = ") {
-                let value = value.trim().trim_matches('"');
-                if !value.is_empty() && value.bytes().all(|b| b.is_ascii_alphanumeric()) {
-                    return Ok(value.to_owned());
-                }
-            }
-        }
-    }
-    Err("cannot read this Mac's IOPlatformSerialNumber from ioreg".into())
-}
-
-fn field(label: &str) -> Result<String> {
-    let output = Command::new(var("AB_READER")?)
+fn field(reader: &str, label: &str) -> Result<String> {
+    let output = Command::new(reader)
         .arg(label)
         .stderr(Stdio::inherit())
         .output()?;
@@ -38,6 +21,51 @@ fn field(label: &str) -> Result<String> {
         .map_err(|_| "invalid Apple Business credential encoding")?)
 }
 
+fn render(kind: &str, keys: &[&str], secrets: &mut Vec<String>) -> Result<String> {
+    let reader = var(format!("AB_{kind}_READER"))?;
+    if reader.is_empty() && kind == "BOOTSTRAP" {
+        return Ok(String::new());
+    }
+    let mut profile = fs::read_to_string(var(format!("AB_{kind}_TEMPLATE"))?)?;
+    for &key in keys {
+        let value = field(&reader, key)?;
+        // Accept only the expected wire formats. In particular no XML,
+        // placeholders or environment-file newlines can come from an item.
+        let valid = match key {
+            "ConnectHost" => value
+                .strip_prefix("https://")
+                .or_else(|| value.strip_prefix("http://"))
+                .is_some_and(|s| {
+                    let host = s.strip_suffix('/').unwrap_or(s);
+                    !host.is_empty()
+                        && host
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b".-:[]".contains(&b))
+                }),
+            "VaultID" | "ItemID" => {
+                value.len() == 26
+                    && value
+                        .bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+            }
+            _ => value
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)),
+        };
+        if !valid {
+            return Err(format!("invalid travel configuration field {key}").into());
+        }
+        profile = profile.replace(&format!("@{key}@"), &value);
+        if matches!(
+            key,
+            "BootstrapToken" | "auth_client_secret" | "auth_client_id"
+        ) {
+            secrets.push(value);
+        }
+    }
+    Ok(profile)
+}
+
 fn main() -> Result<()> {
     let args: Vec<_> = args().skip(1).collect();
     let args: Vec<_> = args.iter().map(String::as_str).collect();
@@ -45,7 +73,12 @@ fn main() -> Result<()> {
         ["sync" | "apply"] => "apply",
         ["plan"] => "plan",
         ["destroy"] => "destroy",
-        ["import", "axm_configuration.privacy" | "axm_blueprint.mac", _] => "import",
+        ["import", "axm_configuration.privacy"
+        | "axm_configuration.travel[\"bootstrap\"]"
+        | "axm_configuration.travel[\"warp\"]"
+        | "axm_configuration.travel[\"services\"]"
+        | "axm_configuration.travel[\"notifications\"]"
+        | "axm_blueprint.mac", _] => "import",
         _ => {
             return Err(
                 "usage: nix-config-apple-business plan|apply|destroy | import ADDRESS ID".into(),
@@ -91,8 +124,26 @@ fn main() -> Result<()> {
         cmd
     };
     let mut run = command();
-    let serial = serial()?;
+    let serial = var("AB_SERIAL")?;
+    let mut secrets = Vec::new();
+    let bootstrap = render(
+        "BOOTSTRAP",
+        &["ConnectHost", "VaultID", "ItemID", "BootstrapToken"],
+        &mut secrets,
+    )?;
+    let warp = render(
+        "WARP",
+        &["organization", "auth_client_id", "auth_client_secret"],
+        &mut secrets,
+    )?;
+    let enrollment = if bootstrap.is_empty() {
+        ""
+    } else {
+        "bootstrap.mobileconfig"
+    };
     run.env("TF_VAR_profile", &profile)
+        .env("TF_VAR_bootstrap", enrollment)
+        .env("TF_VAR_warp", "warp.mobileconfig")
         .env("TF_VAR_serial", &serial);
 
     let receipt = Path::new("applied.sha256");
@@ -104,6 +155,8 @@ fn main() -> Result<()> {
             format!("cannot read the generated privacy profile at {profile}: {error}")
         })?);
         hash.update(serial);
+        hash.update(&bootstrap);
+        hash.update(&warp);
         hash.update(&tofu);
         hash.update(var("AB_PROVIDER")?);
         let wanted = format!("{:x}\n", hash.finalize());
@@ -123,6 +176,10 @@ fn main() -> Result<()> {
         fs::remove_file(receipt)?;
     }
 
+    if !enrollment.is_empty() {
+        fs::write(Path::new(&tmp).join(enrollment), bootstrap)?;
+    }
+    fs::write(Path::new(&tmp).join("warp.mobileconfig"), warp)?;
     fs::copy(config, Path::new(&tmp).join("main.tf.json"))?;
     let backend = format!("-backend-config=path={}", state.display());
     let init = command()
@@ -135,10 +192,11 @@ fn main() -> Result<()> {
 
     // docs/index.md, internal/provider/provider.go:54-58. Load only after
     // the gate and offline init. Never export credentials to other commands.
+    let reader = var("AB_READER")?;
     let fields = [
-        ("AXM_CLIENT_ID", field("client_id")?),
-        ("AXM_KEY_ID", field("key_id")?),
-        ("AXM_PRIVATE_KEY", field("private_key")?),
+        ("AXM_CLIENT_ID", field(&reader, "client_id")?),
+        ("AXM_KEY_ID", field(&reader, "key_id")?),
+        ("AXM_PRIVATE_KEY", field(&reader, "private_key")?),
     ];
     run.envs(fields.iter().map(|(key, value)| (key, value)))
         .env("AXM_SCOPE", var("AB_SCOPE")?)
@@ -155,6 +213,9 @@ fn main() -> Result<()> {
     let result = run.output()?;
     let redact = |bytes: &[u8]| {
         let mut text = String::from_utf8_lossy(bytes).into_owned();
+        for secret in &secrets {
+            text = text.replace(secret, "[redacted]");
+        }
         for (_, secret) in &fields {
             for line in secret.lines().filter(|line| !line.is_empty()) {
                 text = text.replace(line, "[redacted]");
@@ -196,7 +257,7 @@ fn main() -> Result<()> {
     if !result.status.success() {
         if errors.contains("Unable to Read Organization Device") {
             eprintln!(
-                "Verify this Mac has been added to Apple Business and is visible to the API key."
+                "Verify the travel Mac has been added to Apple Business and is visible to the API key."
             );
         }
         return Err(format!("tofu {action} failed ({})", result.status).into());

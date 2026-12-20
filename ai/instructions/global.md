@@ -94,6 +94,8 @@ All ongoing source checkouts on this Mac live under
 `/Volumes/Data/Developer`. Never create or use an ongoing source checkout under
 `~/Developer` or another path on the internal system volume. If the external
 volume is unavailable, stop; do not substitute an internal checkout.
+The travel host alone uses a dedicated APFS volume on its boot disk at
+the same mount point. It still requires `/Volumes/Data/Developer`.
 
 A GitHub repository that is not yet a T3 project on this Mac is onboarded,
 never left for the owner to add by hand (nix-config

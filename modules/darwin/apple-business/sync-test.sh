@@ -10,7 +10,14 @@ check() {
   bash "$gate" check stamp log "$since"
 }
 
-echo first > profile
+echo 'first @REQUIREMENT@' > profile
+echo fixture-bootstrap > token
+echo fixture-network > warp-token
+AB_MISSING=onePassword.travelWarpReference AB_SERIAL= record 2>incomplete
+grep -Fq "travelSerial is unset" incomplete
+grep -Fq "onePassword.travelWarpReference" incomplete
+[[ ! -e calls ]]
+echo 'PASS: incomplete settings warn about the missing serial and stop before OpenTofu'
 record
 check
 [[ -s applied.sha256 ]]
@@ -20,7 +27,7 @@ record
 check
 [[ $(<calls) == $'init\napply' ]]
 
-echo changed > profile
+echo 'changed @REQUIREMENT@' > profile
 touch fail
 record 2>error
 [[ ! -e applied.sha256 ]]
@@ -47,8 +54,24 @@ check
 [[ -s terraform.tfstate && $(tail -1 calls) == apply ]]
 echo 'PASS: lost state triggers reconciliation despite a matching hash'
 
+echo fixture-rotated > token
+before=$(grep -c '^apply$' calls)
+record
+check
+[[ $(grep -c '^apply$' calls) == $((before+1)) ]]
+export AB_BOOTSTRAP_READER=
+record
+check
+[[ $(grep -c '^apply$' calls) == $((before+2)) ]]
+echo 'PASS: rotating or dropping enrollment changes the digest and re-applies'
+echo fixture-network-rotated > warp-token
+record
+check
+[[ $(grep -c '^apply$' calls) == $((before+3)) ]]
+echo 'PASS: WARP rotation re-applies even after dropping the bootstrap profile'
+
 # A read may fail after the API already accepted the create.
-echo changed-again > profile
+echo 'changed-again @REQUIREMENT@' > profile
 touch create-error
 record 2>error
 before=$(<calls)
@@ -65,7 +88,7 @@ echo 'PASS: a failed create blocks automatic retries until manual reconciliation
 
 # A failed backup can leave an incomplete file and the only complete
 # recovery copy on stderr. It belongs in the protected log alone.
-echo 'another change' > profile
+echo 'another change @REQUIREMENT@' > profile
 touch write-error
 chmod 0644 log
 record 2>error

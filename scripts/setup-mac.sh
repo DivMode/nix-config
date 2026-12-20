@@ -194,8 +194,20 @@ TOTAL_STAGES=6
 TOTAL_MINUTES=16
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+unattended=false
+sudo_mode=-A
+if [[ ${1:-} == --unattended ]]; then
+  shift
+  [[ $EUID != 0 && $# == 2 && $1 == --host && $2 == travel-mac && ! -t 0 \
+    && $(stat -f %u /dev/console) == "$EUID" && $(stat -f '%u:%Lp') == 0:600 ]] \
+    || { warn "Unattended setup needs the travel console user and a root-owned mode 0600 input."; exit 1; }
+  unattended=true
+  sudo_mode=-n
+  export NIX_CONFIG_UNATTENDED=1
+  exec 3<&0 </dev/null
+fi
 if [[ $# -ne 0 && ( $# -ne 2 || "$1" != --host || -z "$2" ) ]]; then
-  printf 'Usage: %s [--host example-mac|travel-mac]\n' "${0##*/}" >&2
+  printf 'Usage: %s [--host example-mac|travel-mac] | --unattended --host travel-mac\n' "${0##*/}" >&2
   exit 2
 fi
 # shellcheck source=scripts/host.sh
@@ -221,10 +233,10 @@ run_switch() {
     if [[ -e /run/current-system/etc/nix-config/activation-guard ]]; then
       switch_args=(--expect-live "$(readlink /run/current-system)" "${switch_args[@]}")
     fi
-    sudo -A --preserve-env=NIX_CONFIG_LOCAL,NIX_CONFIG_REVISION,NIX_CONFIG_SETUP_BOOTSTRAP \
+    sudo "$sudo_mode" --preserve-env=NIX_CONFIG_LOCAL,NIX_CONFIG_REVISION,NIX_CONFIG_SETUP_BOOTSTRAP \
       /run/current-system/sw/bin/darwin-rebuild "${switch_args[@]}"
   else
-    sudo env \
+    sudo ${NIX_CONFIG_UNATTENDED:+-n} env \
       NIX_CONFIG_LOCAL="$NIX_CONFIG_LOCAL" \
       NIX_CONFIG_REVISION="$NIX_CONFIG_REVISION" \
       NIX_CONFIG_SETUP_BOOTSTRAP=1 \
@@ -270,7 +282,7 @@ esac
 say "Detected $MAC_USER ($MAC_SYSTEM)."
 
 stage "Connect to 1Password Connect" 2
-# The one credential this Mac is given by hand. Everything that reads or writes
+# The one credential provided by the daemon or by hand. Everything that reads or writes
 # 1Password afterwards (Git signing and push, AWS, the network share, the
 # local.nix backup) goes through Connect with this token: never the `op` CLI,
 # a service account, or the desktop application, and never a fallback.
@@ -280,7 +292,18 @@ connect_accepts() {
   # An authenticated read, not just /heartbeat: a wrong or revoked token fails.
   "${CONNECT_NOTE[@]}" "$1" check
 }
-if [[ -s "$CONNECT_ENV" ]] && connect_accepts "$CONNECT_ENV" 2>/dev/null; then
+if $unattended; then
+  mkdir -p "${CONNECT_ENV%/*}"
+  chmod 0700 "${CONNECT_ENV%/*}"
+  connect_tmp=$(mktemp "$CONNECT_ENV.tmp.XXXXXX")
+  trap 'rm -f "$connect_tmp"' EXIT
+  cat <&3 > "$connect_tmp"
+  exec 3<&-
+  chmod 0600 "$connect_tmp"
+  connect_accepts "$connect_tmp"
+  mv "$connect_tmp" "$CONNECT_ENV"
+  trap - EXIT
+elif [[ -s "$CONNECT_ENV" ]] && connect_accepts "$CONNECT_ENV" 2>/dev/null; then
   say "Using the existing Connect environment at $CONNECT_ENV."
 else
   [[ -s "$CONNECT_ENV" ]] && warn "The saved Connect URL or token does not work; enter them again."
@@ -326,6 +349,10 @@ else
   restore_local
   say "Restored local.nix from 1Password."
 fi
+if $unattended && [[ -z $(read_local_optional_attr onePassword.travelLauncherReference) ]]; then
+  warn "The travel note lacks the launcher identity required by its privacy profile."
+  exit 1
+fi
 
 stage "Install the declared system" 8
 # Install-only first generation: applications and tools, credential checks deferred.
@@ -345,6 +372,9 @@ unset NIX_CONFIG_SETUP_BOOTSTRAP NIX_CONFIG_REVISION
 
 stage "Bootstrap runtime credentials" 1
 PROFILE_BIN="/etc/profiles/per-user/$MAC_USER/bin"
+# A daemon inherits no login shell. The first generation just installed
+# jq and the remaining user commands needed by the final rebuild.
+export PATH="$PROFILE_BIN:/run/current-system/sw/bin:$PATH"
 NETWORK_SHARE_BOOTSTRAP="$PROFILE_BIN/nix-config-bootstrap-network-share-password"
 NETWORK_SERVER=$(read_local_optional_attr "networkShares.server" || true)
 NETWORK_ACCOUNT=$(read_local_optional_attr "networkShares.account" || true)
@@ -367,7 +397,10 @@ git -C "$REPO_ROOT" remote set-url origin git@github.com:DivMode/nix-config.git
 stage "Restore cluster kubeconfigs" 1
 # Each kubeconfig local.nix declares is written by its owning project's recipe; a
 # project not cloned yet is reported with the command to run afterwards.
-"$REPO_ROOT/scripts/kubeconfigs.sh" --restore || warn "A kubeconfig could not be restored (see above)."
+if ! "$REPO_ROOT/scripts/kubeconfigs.sh" --restore; then
+  warn "A kubeconfig could not be restored (see above)."
+  if $unattended; then exit 1; fi
+fi
 
 finish
 note "Nothing on this Mac uses the 1Password app or CLI; Git, AWS and the network share read through Connect."

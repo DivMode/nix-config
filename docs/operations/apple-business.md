@@ -30,7 +30,7 @@ it set, incomplete enrollment settings fail the sync before API access.
 | `onePassword.travelWarpReference` | `organization`, `auth_client_id`, `auth_client_secret` for device enrollment |
 | `onePassword.travelLauncherReference` | Dedicated mini launcher `certificate` and `private_key` in PEM format |
 | `appleBusiness.travelSerial` | Mini serial once Configurator has added it. Omit or use null to prepare an unassigned blueprint |
-| `appleBusiness.bootstrapSha256` | SHA-256 printed when signing the versioned bootstrap package. The Studio syncs only once this is set; after that, any other missing setting fails the rebuild |
+| `appleBusiness.bootstrapSha256` | SHA-256 printed when signing the versioned bootstrap package. The Studio syncs only once this and `onePassword.appleBusinessApiReference` are both set; after that, any missing enrollment setting fails the rebuild |
 
 Before the wipe, use the Studio's owner session for both tokens. The
 owner approves Touch ID once on the Studio. Service accounts cannot issue

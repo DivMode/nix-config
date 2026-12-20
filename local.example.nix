@@ -1,7 +1,7 @@
 {
   # Copy this file to the ignored local.nix and replace every placeholder.
   # Omit host for example-mac. For the mini, uncomment this line and omit
-  # githubRunners, ciRunnerVms and releaseSockets entirely.
+  # githubRunners, ciRunnerVms, releaseSockets and cloudflareTunnel entirely.
   # host = "travel-mac";
   user = "replace-me";
   system = "aarch64-darwin";
@@ -116,6 +116,10 @@
   # through Connect at login and written, mode 0600, to the file BareDeck's
   # UniFi plugin reads (its `api_key_file`). Omit for no UniFi key file.
   # onePassword.unifiApiKeyReference = "op://ExampleVault/eeeeeeeeeeeeeeeeeeeeeeeeee/credential";
+
+  # Studio only. Start one remotely managed Cloudflare Tunnel at login.
+  # The agent reads the token through Connect on each start. Omit to disable.
+  # cloudflareTunnel.tokenReference = "op://ExampleVault/ffffffffffffffffffffffffff/token";
 
   # Where browser downloads land. modules/darwin/chrome.nix declares it as a
   # mandatory Chrome policy, modules/darwin/dock.nix pins it as a stack, and

@@ -65,6 +65,8 @@ revision=$("$repository/scripts/require-pushed.sh" "$repository")
 live_system="$(readlink /run/current-system)"
 NIX_CONFIG_CHECKOUT_ID="$checkout_id" "$repository/scripts/require-live-ancestor.sh" "$repository" ${replace_live:+"$replace_live"}
 "$repository/scripts/require-passwordless-sudo.sh"
+# The MDM sync check at the end accepts only a success recorded after this.
+rebuild_started=$(date +%s)
 
 if [[ "$(git rev-parse HEAD)" != "$revision" || "${NIX_CONFIG_EXPECTED_REVISION:-$revision}" != "$revision" ]]; then
   echo "Checkout changed before build. Rerun ./scripts/rebuild.sh from the pushed commit." >&2
@@ -191,9 +193,9 @@ fi
 
 # ── Fail, last, when the MDM sync failed during activation ─────────────────
 # Present only on the Mac that runs the MDM server. The steps above still ran;
-# a failed sync now fails the rebuild instead of only warning (owner,
-# 2026-12-19), so whoever runs it sees and reports the failure.
+# without a sync that succeeded during this rebuild, it now fails instead of
+# only warning (owner, 2026-12-19), so whoever runs it sees and reports it.
 mdm_check_bin=/run/current-system/sw/bin/nix-config-mdm-sync-check
 if [[ -x "$mdm_check_bin" ]]; then
-  "$mdm_check_bin"
+  "$mdm_check_bin" "$rebuild_started"
 fi

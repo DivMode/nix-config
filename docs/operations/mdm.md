@@ -5,7 +5,7 @@ This Mac manages only itself. Review the
 It grants 19 services, including Full Disk Access, Accessibility and access
 to personal data, to the signed launch agent parent, the T3 launcher,
 T3 Code, Ghostty, Raycast, ChatGPT, its computer-use service, Fluid,
-BareDeck and Chrome. Karabiner's core service and LinearMouse get
+BareDeck and Chrome. Karabiner's core service, LinearMouse and Shottr get
 Accessibility only.
 All members of `staff` can run jobs under the signed parent. Keep untrusted
 accounts out of that group. Only the login user can read the enrollment
@@ -69,9 +69,10 @@ without `-n` or by another route. `scripts/rebuild.sh` checks
 `modules/darwin/sudo.nix`, so a broken entry is caught at the next rebuild.
 The repository's own callers, `nix-mdm sync`'s `profiles status` and
 `profiles show`, run as root without sudo. A failure exits non-zero and is
-logged to `/var/log/nix-mdm-sync.log`. During a rebuild, activation records the
-failure and carries on; `scripts/rebuild.sh` finishes its other steps, then
-exits non-zero with an error naming that log. Profiles are installed and
+logged to `/var/log/nix-mdm-sync.log`. During a rebuild, activation carries on
+whatever the sync does and records only a success, with its time.
+`scripts/rebuild.sh` finishes its other steps, then exits non-zero with an
+error naming that log unless a sync succeeded during this rebuild. Profiles are installed and
 removed only by the MDM.
 
 ## Delivery and expiry

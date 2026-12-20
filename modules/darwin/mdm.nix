@@ -20,8 +20,9 @@ let
   # /var/log ("Unable to open stdout path ... Permission denied" in launchd's
   # log, 2026-12-19). The service user owns this directory instead.
   serviceLogs = "/var/log/nix-mdm";
-  # World-readable, so the unprivileged rebuild.sh can check it last.
-  syncFailed = "${public}/sync-failed";
+  # When the last activation sync succeeded. World-readable, so the
+  # unprivileged rebuild.sh can check it last.
+  syncDone = "${public}/sync-succeeded";
 
   tools = pkgs.callPackage ./mdm/tools.nix { };
   mdm = lib.getExe (pkgs.callPackage ./mdm/package.nix { });
@@ -155,14 +156,15 @@ in
   };
 
   # Both daemons and the launcher's final profile now exist. A failure leaves
-  # the delivery pending for the next activation or TokenUpdate. The gate
-  # records it, and rebuild.sh fails once its other steps are done.
+  # the delivery pending for the next activation or TokenUpdate. Only a
+  # success is recorded; rebuild.sh fails without it once its other steps
+  # are done.
   system.activationScripts.postActivation.text = ''
-    ${syncGate} record ${syncFailed} ${syncLog} ${syncRun}
+    ${syncGate} record ${syncDone} ${syncLog} ${syncRun}
   '';
   environment.systemPackages = [
     (shell.writeShellScriptBin "nix-config-mdm-sync-check" ''
-      exec ${syncGate} check ${syncFailed} ${syncLog}
+      exec ${syncGate} check ${syncDone} ${syncLog} "$@"
     '')
   ];
 }

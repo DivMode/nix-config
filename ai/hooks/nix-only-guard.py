@@ -2053,10 +2053,12 @@ def script_verdict(path, kind, cwd, depth, seen):
     if repository_script(full):
         # Its own lines pass, but not the files it runs: on 2026-11-11 the
         # typed script and the one below it were unchanged, and the edited
-        # file was the one they sourced.
-        inner, reason = [], None
-        walk_script(text, inner, None)
-        for inner_path, inner_kind in inner:
+        # file was the one they sourced. The privileged-read rule holds even
+        # here: a committed script draws the same dialog a typed command does.
+        inner, commands = [], []
+        walk_script(text, inner, commands)
+        reason = privileged_verdict(commands)
+        for inner_path, inner_kind in ([] if reason else inner):
             reason = script_verdict(inner_path, inner_kind, cwd, depth + 1, seen)
             if reason:
                 break

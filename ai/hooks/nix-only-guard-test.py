@@ -1370,6 +1370,24 @@ def main():
                 failures += 1
                 print(f"FAIL  expected {expected:<5} got {got:<5}  {name}", file=sys.stderr)
 
+        # A committed script's own lines still meet the privileged-read rule
+        # (2026-12-19): it draws the same dialog a typed command does.
+        for file, text in {"enrolled.sh": "#!/bin/bash\nif profiles status -type enrollment; then echo y; fi\n",
+                           "rootread.sh": "#!/bin/bash\nsudo -n /usr/bin/profiles status -type enrollment\n"
+                           }.items():
+            with open(os.path.join(d, file), "w") as handle:
+                handle.write(text)
+        commit(d, "enrolled.sh", "rootread.sh")
+        for name, expected, script in [
+            ("an unchanged script reading profiles without root", "DENY", "enrolled.sh"),
+            ("an unchanged script using the root read", "ALLOW", "rootread.sh"),
+        ]:
+            repository_cases += 1
+            got = verdict(f"bash {script}", cwd=d)
+            if got != expected:
+                failures += 1
+                print(f"FAIL  expected {expected:<5} got {got:<5}  {name}", file=sys.stderr)
+
         # An unchanged script that runs its edited child from inside an
         # unquoted heredoc's substitution.
         for file, text in {"report.sh": "#!/bin/bash\ncat <<EOF\n$(bash child.sh)\nEOF\n",

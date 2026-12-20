@@ -468,8 +468,8 @@ document, split in two to fit agy's 24 KB rule-file limit, as
 `~/.gemini/AGENTS.md` and `~/.gemini/GEMINI.md`, the two global rule files T3
 Code copies into its Antigravity threads' private agy home. The `agy` launcher
 sets the signal guard environment and `OP_BIOMETRIC_UNLOCK_ENABLED=false`. No
-hook stops a Neon job committing, so the coordinator's scope and reflog checks
-are that enforcement. The independent review follows global rule 9.
+hook stops a Neon job pushing the default branch or rewriting history, so the
+coordinator's scope, push and reflog checks are that enforcement. The independent review follows global rule 9.
 The brief is the same `delegation/assignment.md`, linked beside its `SKILL.md`.
 
 ### Leading a team from T3 Code (conduct)
@@ -477,8 +477,9 @@ The brief is the same `delegation/assignment.md`, linked beside its `SKILL.md`.
 `claude-skills/conduct` is for a Claude thread inside T3 Code
 (`modules/darwin/t3code.nix`). `/conduct <task>` makes that thread the lead.
 It uses the same Codex defaults and named overrides as global Roles. Children
-leave changes uncommitted. The lead verifies them, dispatches a fresh review
-with access to the actual diff, and commits the reviewed work.
+commit and push their work to a named branch, without a pull request. The lead
+verifies it, dispatches a fresh review with access to the actual diff, and
+opens and merges the pull request.
 
 ### Plugins and marketplaces are deliberately not declared
 

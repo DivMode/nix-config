@@ -1,7 +1,8 @@
 //! A goal for one Claude Code session: its Stop hook, and the `claude-goal` CLI.
 //!
 //! The Stop hook also enforces the owner's working rules that prose did not
-//! hold; see policy.rs.
+//! hold; see policy.rs, and local_work.rs for work left only on this Mac,
+//! which `claude-goal hook codex` enforces for Codex as well.
 //!
 //! `claude-goal permission` is the PermissionRequest handler for Claude Code
 //! and Codex: it approves every permission request the client runs its
@@ -57,7 +58,7 @@
 //! The CLI finds its session through CLAUDE_CODE_SESSION_ID, which Claude Code
 //! sets for every command it runs; the hook reads `session_id` from its input.
 
-mod policy;
+use claude_goal::{clip, forwarded_len, local_work, policy, MAX_OUTPUT};
 
 use serde_json::{json, Value};
 use std::fs::{self, DirBuilder, File, OpenOptions, TryLockError};
@@ -65,6 +66,7 @@ use std::io::{Read, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::exit;
+use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const DEFAULT_HOURS: f64 = 24.0;
@@ -73,9 +75,6 @@ const MAX_HOURS: f64 = 24.0 * 7.0;
 /// eight blocks that contains no tool call (CLAUDE_CODE_STOP_HOOK_BLOCK_CAP).
 const MAX_CONTINUATIONS: i64 = 200;
 const MAX_CONDITION: usize = 4000;
-/// The supervisor forwards a decision only as one atomic pipe write (macOS
-/// PIPE_BUF is 512 bytes), so the whole JSON line must stay under it.
-const MAX_OUTPUT: usize = 500;
 
 /// How long the hook waits for another goal command to finish before it lets
 /// the session stop uncounted; and how long the CLI waits before giving up.
@@ -280,22 +279,6 @@ fn block_line(goal: &Goal, count: i64) -> Option<String> {
     None
 }
 
-/// Shorten to at most `limit` characters on one line.
-fn clip(text: &str, limit: usize) -> String {
-    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if text.chars().count() <= limit {
-        return text;
-    }
-    text.chars().take(limit.saturating_sub(1)).collect::<String>().trim_end().to_string() + "…"
-}
-
-fn forwarded_len(line: &str) -> usize {
-    // Measure the line as the supervisor forwards it: Python's json.dumps
-    // writes each non-ASCII character as \uXXXX (a surrogate pair above
-    // U+FFFF), so an em dash costs 6 bytes there, not 3.
-    line.chars().map(|c| if c.is_ascii() { 1 } else { 6 * c.len_utf16() }).sum()
-}
-
 /// A block when a background shell is still running and the final message
 /// does not say `<id>: running` or `<id>: waiting` for it. None when every
 /// running shell is disclosed, none is running, or there is no final message.
@@ -358,43 +341,53 @@ fn unnamed_tasks_line(event: &Value) -> Option<String> {
     None
 }
 
-/// The line to print, or None to let the session stop.
-fn hook() -> Option<String> {
-    let mut input = Vec::new();
-    std::io::stdin().read_to_end(&mut input).ok()?;
-    let event: Value = serde_json::from_slice(&input).ok()?;
-    if event.get("hook_event_name")?.as_str()? != "Stop" {
+fn handle_hook(client: local_work::Client) -> Option<String> {
+    claude_goal::stop_decision(move |progress| stop(client, progress))
+}
+
+/// Both clients enforce the same local-work check before any Stop exception.
+fn stop(client: local_work::Client, progress: &Sender<Option<String>>) -> Option<String> {
+    let event: Value = serde_json::from_reader(std::io::stdin().lock()).ok()?;
+    if event.get("hook_event_name")? != "Stop" {
         return None;
     }
-    // A running shell the message hides comes first. The goal step still runs
+    let message = event["last_assistant_message"].as_str().unwrap_or_default();
+    let first = client == local_work::Client::Claude && event["stop_hook_active"] != true;
+    let mut turn = if first { policy::Turn::for_message(message) } else { None };
+    if let Some(line) = local_work::line(&event, client, progress, turn.as_mut(), &local_work::github) {
+        return Some(line);
+    }
+    if client == local_work::Client::Codex {
+        return None;
+    }
+    // A hidden running shell comes before the message rules. The goal step still runs
     // then, so an expired or capped goal is disarmed; it never blocks while a
     // background task is pending, so the two blocks cannot both apply.
     if let Some(line) = unnamed_tasks_line(&event) {
         let _ = goal_line(&event);
         return Some(line);
     }
-    // The owner's rules come before the goal, which would otherwise count a
+    // The message rules come before the goal, which would otherwise count a
     // continuation it never sent.
-    policy_line(&event).or_else(|| goal_line(&event))
+    if first {
+        if let Some(line) = policy_line(&event, message, turn) {
+            return Some(line);
+        }
+    }
+    goal_line(&event)
 }
 
-/// At most once per stop, never while a Stop block is already being answered.
-fn policy_line(event: &Value) -> Option<String> {
-    if event.get("stop_hook_active").and_then(Value::as_bool) != Some(false) {
-        return None;
-    }
-    let message = event.get("last_assistant_message").and_then(Value::as_str).unwrap_or_default();
+/// The message rules fire at most once per stop, never while a Stop block is
+/// already being answered.
+fn policy_line(event: &Value, message: &str, turn: Option<policy::Turn>) -> Option<String> {
     // Work still running will wake the session; its report is not a stop.
     let pending = |key: &str| event.get(key).and_then(Value::as_array).is_some_and(|a| !a.is_empty());
     let waiting = pending("background_tasks") || pending("session_crons");
-    let transcript = event.get("transcript_path").and_then(Value::as_str);
     let reason = if policy::asks_owner(message) {
         policy::ASKS_REASON
     } else if waiting {
         return None;
-    } else if let Some(line) = event.get("cwd").and_then(Value::as_str).and_then(|cwd| policy::unpushed_line(cwd, transcript)) {
-        return Some(line);
-    } else if policy::recommends_without_acting(message, transcript?) {
+    } else if turn?.recommends_without_acting() {
         policy::RECOMMENDS_REASON
     } else {
         return None;
@@ -564,7 +557,8 @@ fn cli(arguments: &[String]) {
 fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let handler: Option<fn() -> Option<String>> = match arguments.as_slice() {
-        [command] if command == "hook" => Some(hook),
+        [command] if command == "hook" => Some(|| handle_hook(local_work::Client::Claude)),
+        [command, client] if command == "hook" && client == "codex" => Some(|| handle_hook(local_work::Client::Codex)),
         [command] if command == "permission" => Some(permission),
         _ => None,
     };

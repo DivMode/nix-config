@@ -1,24 +1,26 @@
 # PreToolUse hook for Codex jobs Claude delegates through /codex-orchestrator:codex-delegate.
-# Packaged by ai/hooks with writeShellApplication (strict mode, shellcheck, jq on PATH),
+# Packaged by ai/hooks with writeShellApplication (strict mode, shellcheck, Git and jq on PATH),
 # so this file has no shebang.
 #
-# Delegated jobs run without a sandbox. This hook rejects committing, pushing, shipping, and
-# deploying before the command runs. Those are Claude's job after review. Machine-managed
-# requirements load it for every session; only delegated launches set the environment gate.
+# Delegated jobs run without a sandbox. A worker commits and pushes its own named branch, so its
+# work is on GitHub (owner, 2026-12-19). This hook rejects pushing the default branch, rewriting
+# history, pull request writes, shipping, and deploying before the command runs: those are the
+# coordinator's job after review. Machine-managed requirements load it for every session; only
+# delegated launches set the environment gate.
 #
-# Each command is split into simple commands. Quotes, brackets, backticks, and redirections become
+# Each command is split into simple commands. Quotes, parentheses, and redirections become
 # spaces, so `bash -c '...'`, `$(...)`, `env X=1 ...`, and `cmd>/dev/null` expose their words. For
 # each known tool the hook then reads the real subcommand, skipping options and their values.
-# `git stash push`, `git log --grep push`, and `gh pr view` stay allowed, while `git -C dir push`
-# and `just --justfile f ship` are refused. A segment whose command is `rg` or `grep` is a text
-# search and is skipped. Known limits: a mention such as `echo "git push"` is refused (harmless),
-# and an interpreter one-liner or a script that runs these internally gets through. This guards
-# against mistakes, not a determined bypass.
+# `git stash push`, `git push -u origin HEAD:agent/x`, and `gh pr view` stay allowed, while
+# `git -C dir push origin main` and `just --justfile f ship` are refused. A segment whose command is
+# `rg` or `grep` is a text search and is skipped. Known limits: a mention such as
+# `echo "git rebase"` is refused (harmless), and an interpreter one-liner or a script that runs
+# these internally gets through. This guards against mistakes, not a determined bypass.
 
 [[ "${CODEX_ORCHESTRATOR_DELEGATED:-}" == "1" ]] || exit 0
 
 deny() {
-  jq -n --arg r "delegated Codex job: $1. Leave changes uncommitted; Claude commits and ships after review" \
+  jq -n --arg r "delegated Codex job: $1. Commit and push your own named branch; the coordinator reviews it, opens the pull request and merges" \
     '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $r}}'
   exit 0
 }
@@ -42,6 +44,22 @@ subcommand() {
   done
 }
 
+# Resolve the remote in the checkout the push targets. A missing or
+# dangling remote HEAD cannot establish that a destination is safe.
+push_remote() {
+  local head
+  [[ -z "$remote" && "$1" =~ ^[[:alnum:]_][[:alnum:]_./-]*$ ]] || deny "use a literal named remote"
+  remote="$1"
+  git "${repo[@]}" remote get-url --push -- "$remote" >/dev/null 2>&1 || deny "unknown push remote"
+  head="$(git "${repo[@]}" symbolic-ref --quiet "refs/remotes/$remote/HEAD" 2>/dev/null)" ||
+    deny "cannot resolve the remote default branch"
+  [[ "$head" == "refs/remotes/$remote/"* ]] || deny "cannot resolve the remote default branch"
+  git "${repo[@]}" show-ref --verify --quiet "$head" || deny "cannot resolve the remote default branch"
+  default="${head#"refs/remotes/$remote/"}"
+}
+
+export GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1
+
 input="$(cat)"
 # A broken payload or dependency is not a policy denial. Only a readable,
 # specifically forbidden command may be refused, always through exit-0 JSON.
@@ -55,11 +73,20 @@ if ! cmd="$(printf '%s' "$input" | jq -r '
 fi
 [[ -n "$cmd" ]] || exit 0
 
-segments="$(printf '%s\n' "$cmd" | tr ';&|' '\n' | tr "\"'\`(){}<>" ' ')"
+# Never eval the command. Keep a marker for backtick expansion even after
+# splitting command substitutions into words.
+cwd="$(jq -r '.cwd // "."' <<<"$input")"
+workdir="$(jq -r '.tool_input.workdir // .tool_input.cwd // "."' <<<"$input")"
+dirs=(-C "$cwd" -C "$workdir")
+cmd="${cmd//\`/\$ }"
+segments="$(printf '%s\n' "$cmd" | tr ';&|' '\n' | tr "\"'()<>" ' ')"
 while IFS= read -r seg; do
   read -ra w <<<"$seg"
   ((${#w[@]})) || continue
-  case "${w[0]##*/}" in rg | grep) continue ;; esac
+  case "${w[0]##*/}" in
+    rg | grep) continue ;;
+    cd) dirs+=(-C "${w[1]:-.}") ;;
+  esac
 
   for ((n = 0; n < ${#w[@]}; n++)); do
     tool="${w[n]##*/}"
@@ -67,8 +94,58 @@ while IFS= read -r seg; do
       codex-guard-canary) deny "canary" ;;
       git)
         case "$(subcommand $((n + 1)) "-C -c --git-dir --work-tree --namespace --config-env")" in
-          commit | push | merge | rebase | cherry-pick | revert | am | commit-tree | update-ref)
-            deny "no git commits or pushes"
+          merge | rebase | cherry-pick | revert | am | commit-tree | update-ref)
+            deny "no history rewrites"
+            ;;
+          commit)
+            # Local refs cannot prove that a commit has never been pushed.
+            for ((k = n + 1; k < ${#w[@]}; k++)); do
+              [[ ${w[k]} != --amend ]] || deny "no amends"
+            done
+            ;;
+          push)
+            # Require a named destination. With no refspec Git can choose
+            # one from configuration, and HEAD alone follows the checkout
+            # at execution time (possibly after a switch in this command).
+            k=$((n + 1))
+            repo=("${dirs[@]}")
+            while [[ ${w[k]} != push ]]; do
+              case "${w[k]}" in
+                -C) k=$((k + 1)); repo+=(-C "${w[k]}") ;;
+                -C*) repo+=(-C "${w[k]#-C}") ;;
+              esac
+              k=$((k + 1))
+            done
+            remote=""
+            default=""
+            destination=false
+            for ((k = k + 1; k < ${#w[@]}; k++)); do
+              case "${w[k]}" in
+                -f* | -[^-]*f* | --force* | +*) deny "no force pushes" ;;
+                --all | --mirror | --branches | --tags | --stdin | --prune | --delete | -d)
+                  deny "name the destination branch explicitly"
+                  ;;
+                --repo=*) push_remote "${w[k]#--repo=}" ;;
+                --repo) k=$((k + 1)); push_remote "${w[k]:-}" ;;
+                -o | --push-option | --receive-pack | --exec) k=$((k + 1)) ;;
+                -*) ;;
+                *)
+                  if [[ -z "$remote" ]]; then push_remote "${w[k]}"; continue; fi
+                  branch="${w[k]##*:}"
+                  branch="${branch#refs/heads/}"
+                  case "$branch" in
+                    '' | HEAD | *'$'* | *'*'* | *'?'* | *'['* | *']'* | *'{'* | *'}'*)
+                      deny "use a literal named destination branch" ;;
+                  esac
+                  git check-ref-format "refs/heads/$branch" || deny "use a literal named destination branch"
+                  if [[ "$branch" == "$default" || "$branch" == main || "$branch" == master ]]; then
+                    deny "no pushes to the default branch"
+                  fi
+                  destination=true
+                  ;;
+              esac
+            done
+            [[ $destination == true ]] || deny "name the destination branch explicitly"
             ;;
         esac
         ;;

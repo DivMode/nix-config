@@ -8,6 +8,7 @@ in
     ./activation-guard.nix
     ./adobe-updates.nix
     ./agent-hooks.nix
+    ./agent-launcher.nix
     ./askpass.nix
     ./chrome.nix
     ./dock.nix
@@ -24,6 +25,7 @@ in
     ./nix.nix
     ./periodic-jobs.nix
     ./power.nix
+    ./release-socket.nix
     ./spotlight.nix
     ./sysv-shm.nix
     ./sudo.nix

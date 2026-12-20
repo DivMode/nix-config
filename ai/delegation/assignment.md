@@ -71,8 +71,11 @@ scripts, its broken-mapping pull request and user-skill writes do not apply to y
 - Add tests only for the requested behavior and its material failure risks.
 - Never weaken assertions, skip checks, or replace real behavior with mocks to get a pass.
 - Never change orchestration policy, sandbox, hooks, or permissions to unblock yourself.
-- Do not spawn sub-agents or arm goals (`claude-goal`, Codex goal tools). Do not commit, push, open
-  pull requests, ship, deploy, or change cluster or cloud state. Leave your changes uncommitted. Do not touch files outside ALLOWED WRITE SCOPE.
+- Do not spawn sub-agents or arm goals (`claude-goal`, Codex goal tools). Commit your work on a
+  named branch (the one you start on, or `agent/<task>`) and push that branch to origin before you
+  hand off: work only on this Mac is lost work. Never push to the default branch, open or merge
+  pull requests, ship, deploy, or change cluster or cloud state; the coordinator reviews your
+  branch and opens the pull request. Do not touch files outside ALLOWED WRITE SCOPE.
 - Never run `sh -c`, `bash -c`, `zsh -c` or `eval` with a script string, and never put `rm` inside
   heredocs or command substitutions: each puts a permission prompt in front of the owner, who must
   never see one. Write a multi-step script to a file and run it with `bash <file>`.
@@ -92,7 +95,7 @@ scripts, its broken-mapping pull request and user-skill writes do not apply to y
 
 ## HANDOFF
 End with exactly these headings: Status, Summary, Files Changed, Claims / Findings,
-Commands Reported, Caveats / Blockers. Under them give the worktree path and starting HEAD, changed
-files, acceptance evidence, checks actually run with their results, deviations from this
+Commands Reported, Caveats / Blockers. Under them give the worktree path and starting HEAD, the
+pushed branch and its head SHA, changed files, acceptance evidence, checks actually run with their results, deviations from this
 assignment, remaining gaps, and blockers.
 ```

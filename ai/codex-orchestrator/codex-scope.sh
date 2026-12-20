@@ -15,8 +15,10 @@
 #
 # Taking the baseline after the worktree is prepared and before dispatch means
 # pre-existing edits are part of the baseline and never attributed to the
-# worker. Blind spots: ignored files, anything outside the worktree, and HEAD
-# movement (compare HEAD against the recorded head separately).
+# worker. Commits count as content, so a worker that commits is still checked.
+# Blind spots: ignored files, anything outside the worktree, and whether the
+# branch reached origin or its history was rewritten (check the push and the
+# reflog separately).
 
 usage() {
   echo "usage: codex-scope snapshot <worktree>" >&2

@@ -21,7 +21,7 @@ provider, model and selected options. Use global rule 1's worker target (GPT-6.3
 `xhigh`, standard speed) unless the owner overrides it. Report any guard denial, usage
 limit or mismatch and stop that piece. Never fall back or bypass a guard.
 Use [assignment.md](assignment.md) for the brief, including the repository rules,
-scope, checks and prohibition on commits or deploys.
+scope, checks, the pushed branch it must leave, and the prohibition on pull requests, merges or deploys.
 T3 creates a writing child's worktree with `isolation: "worktree"` from the parent commit.
 Uncommitted edits stay out. Use the Gemini 4 Neon review target in global rule 1 unless
 the owner names another reviewer. For each independent review start a new `delegate_task` with
@@ -160,7 +160,8 @@ gtimeout --foreground --signal=TERM --kill-after=60s 45m \
 ```
 
 `CODEX_ORCHESTRATOR_DELEGATED=1` activates the machine-managed guard for this job. Before they run, it refuses git
-commands that commit or push (commit, push, merge, rebase, cherry-pick, revert, am),
+commands that push the default branch or rewrite history (a push naming `main` or `master`,
+`--all` or `--mirror`; merge, rebase, cherry-pick, revert, am),
 `just pr`/`just ship`, GitHub PR, release, and API writes, and deploy and cluster-write commands.
 Reads such as `gh pr view`, `git stash push`, and `rg` searches stay allowed. The guard is trusted
 through `/etc/codex/requirements.toml`; managed-only policy skips repository, user, session, and
@@ -252,7 +253,10 @@ Use parallel workers only when a large job splits into independent pieces.
    "${CLAUDE_PLUGIN_ROOT}/local/codex-scope" check "$WORKTREE" "$BASE_TREE" -- <allowed pathspecs>
    ```
 
-3. Confirm `git -C "$WORKTREE" rev-parse HEAD` still equals the recorded `head`.
+3. Confirm the work is on GitHub and its history is plain: the handoff's branch is not the default
+   branch, `git -C "$WORKTREE" ls-remote origin refs/heads/<branch>` prints
+   `git -C "$WORKTREE" rev-parse HEAD`, and `git -C "$WORKTREE" reflog` holds no `merge`, `rebase`,
+   `cherry-pick` or `reset` entry since the recorded `head`.
 4. Read the actual diff. Evaluate every acceptance criterion by observation, and run the
    verification commands yourself. Record each with the helper (`--result` is `passed`, `failed`,
    `inconclusive`, or `skipped`; repeat optional `--evidence` for files):
@@ -274,8 +278,9 @@ Use parallel workers only when a large job splits into independent pieces.
    findings and repeat the review after any correction, fix after review, or combination of
    parallel pieces. Integrate only once the review covers the final diff.
 6. Mark the task complete with `"$JOURNAL" task --run-dir "$RUN_DIR" --id task-01 --status complete`
-   and integrate through the repository's own workflow. The worker's changes are uncommitted edits
-   in the worktree, and the handoff says what it did. The worker never commits or ships.
+   and integrate through the repository's own workflow. The worker commits its work
+   on a named branch and pushes it, and the handoff names that branch and its head. The worker never
+   pushes the default branch, opens or merges a pull request, or ships.
 
 ## What actually constrains the worker
 
@@ -285,7 +290,7 @@ Use parallel workers only when a large job splits into independent pieces.
   the network. `approval_policy=never` means it is never stopped to ask. `agents.max_threads=1` caps
   sub-agents at one concurrent child; Codex 0.159.2 offers no setting verified to remove them.
 - Enforced by the machine-managed Codex PreToolUse guard (activated by
-  `CODEX_ORCHESTRATOR_DELEGATED=1`): committing and pushing git commands, ship, GitHub PR, release, and API writes, deploy, and
+  `CODEX_ORCHESTRATOR_DELEGATED=1`): pushes to the default branch, history-rewriting git commands, ship, GitHub PR, release, and API writes, deploy, and
   cluster-write commands are rejected before they run. It reads each tool's real subcommand, so it
   catches them behind `git -C`/`-c`, `bash -c '...'`, `env`, `$(...)`, redirections, and full
   paths, while reads such as `gh pr view` or `git stash push` run. It stops ordinary mistakes, not
@@ -294,8 +299,8 @@ Use parallel workers only when a large job splits into independent pieces.
   is a hypothesis, untested. A `codex-guard-canary` command is always refused, which proves the
   hook is loaded.
 - The launcher's `gtimeout` limit covers Codex itself. See the timeout rule above.
-- Detected after the run: `codex-scope` (content changes outside scope, including untracked,
-  staged, and unstaged), HEAD movement, and Claude's diff review.
+- Detected after the run: `codex-scope` (content changes outside scope, including commits, untracked,
+  staged, and unstaged), an unpushed branch or rewritten history, and Claude's diff review.
 - Prompt instructions only: everything under RULES, including no sub-agents.
 - Not covered: anything outside the worktree (other repositories, the main checkout, home
   directory files, network actions other than the blocked commands), ignored files, and temp

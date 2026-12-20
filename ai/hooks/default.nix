@@ -20,6 +20,7 @@ let
     name = "codex-guard";
     runtimeInputs = [
       pkgs.coreutils
+      pkgs.git
       pkgs.jq
     ];
     text = builtins.readFile ../codex-orchestrator/codex-guard.sh;
@@ -119,6 +120,21 @@ let
     }
   ];
   scratch = "/nonexistent/agent-hook-contract";
+
+  localWorkCommand =
+    client:
+    [
+      (lib.getExe' pkgs.coreutils "env")
+      "PATH=${
+        lib.makeBinPath [
+          pkgs.git
+          pkgs.gh
+        ]
+      }"
+      (lib.getExe goal)
+      "hook"
+    ]
+    ++ lib.optional (client == "codex") "codex";
 
   declarations = [
     {
@@ -310,10 +326,12 @@ let
         }
       ];
     }
-    # The session goal (`/pursue`), Claude Code's /goal under this policy: the
-    # one Stop handler the contract admits. With or without a goal it checks
-    # for unpushed commits, offers of work and changes proposed but never
-    # made (goal/src/policy.rs). Git reads local refs only.
+    # The session goal (`/pursue`), Claude Code's /goal under this policy:
+    # Claude's one Stop handler. With or without a goal it checks for offers
+    # of work, changes proposed but never made (goal/src/policy.rs), and, on
+    # every stop, new changes in the Stop cwd and Agent result worktrees.
+    # Only session commits outside remote-tracking refs need a GitHub PR
+    # lookup. Git never fetches objects.
     {
       name = "session-goal";
       client = "claude";
@@ -321,16 +339,27 @@ let
       matcher = "";
       kind = "continue";
       timeout = 5;
-      argv = [
-        (lib.getExe' pkgs.coreutils "env")
-        "PATH=${lib.makeBinPath [ pkgs.git ]}"
-        (lib.getExe goal)
-        "hook"
-      ];
+      argv = localWorkCommand "claude";
       environments = [
         { }
         { HOME = "/nonexistent/agent-hook-contract/home"; }
       ];
+    }
+    # The same rule for Codex, its one Stop handler. On 2026-12-19, after the
+    # Claude-only rule went live, a Codex thread ended "The commit remains
+    # local." Codex's Stop input and output were read from the schema its
+    # 0.179 binary embeds (`stop.command.input`, `stop.command.output`):
+    # `cwd`, `transcript_path` (its rollout), `stop_hook_active` and
+    # `last_assistant_message` in; `{"decision":"block","reason"}` out, as for
+    # Claude.
+    {
+      name = "local-work-codex";
+      client = "codex";
+      event = "Stop";
+      matcher = "";
+      kind = "continue";
+      timeout = 5;
+      argv = localWorkCommand "codex";
     }
     {
       name = "codex-guard";
@@ -344,17 +373,45 @@ let
         { }
         { CODEX_ORCHESTRATOR_DELEGATED = "1"; }
       ];
-      probes = [
-        {
-          command = "git push";
-          environment.CODEX_ORCHESTRATOR_DELEGATED = "1";
-          deny = true;
-        }
-        {
-          command = "git push";
-          deny = false;
-        }
-      ];
+      # A delegated worker pushes its own branch (owner, 2026-12-19), never
+      # the default branch; the owner's own sessions are not gated at all.
+      probes =
+        (map
+          (command: {
+            inherit command;
+            environment.CODEX_ORCHESTRATOR_DELEGATED = "1";
+            deny = true;
+          })
+          [
+            "git push"
+            "git push origin"
+            "git push origin HEAD"
+            "git push -u origin \"$branch\""
+            "git push origin $(git branch --show-current)"
+            "git push origin HEAD:refs/heads/*"
+            "git push --all origin"
+            "git push --mirror origin"
+            # The contract's cwd has no remote. The goal integration tests
+            # exercise permitted pushes in a real two-remote repository.
+            "git push -u origin HEAD:agent/fix"
+            "git commit --amend --no-edit"
+            "git push -f origin topic"
+            "git push -uf origin topic"
+            "git push --force origin topic"
+            "git push --force-with-lease origin topic"
+            "git push --force-with-lease=topic:abc origin topic"
+            "git push origin +topic:topic"
+            "git -C repo push origin HEAD:main"
+            "git push origin +main"
+            "gh pr create --fill"
+          ]
+        )
+        ++ [
+          {
+            command = "git push origin main";
+            deny = false;
+          }
+        ];
     }
   ];
 

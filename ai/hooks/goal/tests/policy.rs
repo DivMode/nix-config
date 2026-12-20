@@ -6,7 +6,7 @@
 use serde_json::{json, Value};
 use std::fs;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -77,50 +77,288 @@ fn stop(message: &str, transcript: Option<&str>, active: bool) -> String {
 }
 
 fn blocked_with(output: &str, words: &str) -> bool {
+    if output.is_empty() {
+        return false;
+    }
     let value: Value = serde_json::from_str(output.trim()).unwrap();
     value["decision"] == "block" && value["reason"].as_str().unwrap().contains(words)
 }
 
+/// A disposable repository and its only remote. Keep fixture operations
+/// independent of the machine's identity and global Git settings.
+fn git_in(dir: &Path) -> Command {
+    let mut git = Command::new("git");
+    git.current_dir(dir).env("HOME", dir.parent().unwrap()).env("XDG_CONFIG_HOME", dir.parent().unwrap()).args([
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=test@example.invalid",
+    ]);
+    git
+}
+
+fn fixture(dir: &Path) -> impl Fn(&[&str]) -> String + '_ {
+    fs::create_dir_all(dir).unwrap();
+    let git = move |args: &[&str]| {
+        let result = git_in(dir).args(args).output().unwrap();
+        assert!(result.status.success(), "{args:?}: {}", String::from_utf8_lossy(&result.stderr));
+        String::from_utf8(result.stdout).unwrap().trim_end().to_owned()
+    };
+    git(&["init", "-b", "main"]);
+    fs::write(dir.join("README"), "base\n").unwrap();
+    git(&["add", "README"]);
+    git(&["commit", "-m", "base"]);
+    let remote = dir.parent().unwrap().join("remote.git");
+    git(&["init", "--bare", remote.to_str().unwrap()]);
+    git(&["remote", "add", "origin", remote.to_str().unwrap()]);
+    git(&["push", "origin", "main"]);
+    git
+}
+
+fn stop_in(state: &PathBuf, cwd: &Path, client: &str) -> String {
+    let event = json!({"hook_event_name": "Stop", "session_id": "policy-test", "cwd": cwd,
+                       "transcript_path": state.join("transcript.jsonl"), "last_assistant_message": "Done."});
+    run(if client == "codex" { &["hook", "codex"] } else { &["hook"] }, &event, state)
+}
+
 #[test]
-fn unpushed_commits_block_once_on_a_branch_or_detached_head() {
+fn delegated_push_requires_a_literal_non_default_destination() {
     let state = scratch();
     let repo = state.join("widget");
-    let cwd = repo.join("src");
-    fs::create_dir_all(&cwd).unwrap();
-    let git = |args: &[&str]| {
-        let result = Command::new("git")
-            .current_dir(&repo)
-            .args(["-c", "user.name=Fixture", "-c", "user.email=test@example.invalid"])
-            .args(args)
-            .output()
+    let git = fixture(&repo);
+    git(&["update-ref", "refs/remotes/origin/stable", "HEAD"]);
+    git(&["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/stable"]);
+    git(&["remote", "add", "upstream", "../remote.git"]);
+    git(&["update-ref", "refs/remotes/upstream/trunk", "HEAD"]);
+    git(&["symbolic-ref", "refs/remotes/upstream/HEAD", "refs/remotes/upstream/trunk"]);
+    git(&["remote", "add", "unknown", "../remote.git"]);
+    let guard = option_env!("CODEX_GUARD")
+        .unwrap_or(concat!(env!("CARGO_MANIFEST_DIR"), "/../../codex-orchestrator/codex-guard.sh"));
+    for (command, denied) in [
+        ("git push -u origin \"$branch\"", true),
+        ("git push origin $(git branch --show-current)", true),
+        ("git push origin `branch`", true),
+        ("git push origin topic:refs/heads/*", true),
+        ("git push origin {stable,topic}", true),
+        ("git push origin HEAD:refs/heads/${branch}", true),
+        ("git push origin stable", true),
+        ("git -C widget push origin HEAD:refs/heads/stable", true),
+        ("git push -u origin topic", false),
+        ("git push -u origin HEAD:agent/fix", false),
+        ("git push upstream HEAD:refs/heads/trunk", true),
+        ("git push --repo=upstream trunk", true),
+        ("git push --repo upstream trunk", true),
+        ("git push \"$remote\" topic", true),
+        ("git push --repo=$remote topic", true),
+        ("git push unknown topic", true),
+        ("git push missing topic", true),
+        ("git push upstream stable", false),
+        ("git push origin main", true),
+        ("git push upstream master", true),
+    ] {
+        let cwd = if command.contains("-C widget") { &state } else { &repo };
+        let mut child = Command::new("bash")
+            .args(["-euo", "pipefail", guard])
+            .current_dir(&state)
+            .env("CODEX_ORCHESTRATOR_DELEGATED", "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
             .unwrap();
-        assert!(result.status.success(), "{args:?}: {}", String::from_utf8_lossy(&result.stderr));
-    };
-    let path = state.join("transcript.jsonl");
-    let stop_here = |active| {
-        let event = json!({"hook_event_name": "Stop", "session_id": "policy-test", "cwd": cwd,
-                           "stop_hook_active": active, "last_assistant_message": "Done.", "transcript_path": path});
-        run(&["hook"], &event, &state)
-    };
-    git(&["init", "-b", "topic"]);
-    git(&["commit", "--allow-empty", "-m", "base"]);
-    assert_eq!(stop_here(false), "", "no origin");
-    git(&["remote", "add", "origin", "missing"]);
-    git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
-    git(&["commit", "--allow-empty", "-m", "local"]);
-    let output = stop_here(false);
-    assert!(!output.is_empty(), "the local commit did not block Stop");
-    for detail in ["widget", "topic", "1 unpushed commit", "never directly to main"] {
-        assert!(blocked_with(&output, detail), "{output}");
+        let event = json!({"cwd":state,"tool_input":{"command":command,"workdir":cwd}});
+        child.stdin.take().unwrap().write_all(event.to_string().as_bytes()).unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success(), "{command}");
+        if denied {
+            let decision = serde_json::from_slice::<Value>(&output.stdout).ok();
+            assert!(decision.is_some_and(|d| d["hookSpecificOutput"]["permissionDecision"] == "deny"), "{command}");
+        } else {
+            assert!(output.stdout.is_empty(), "{command}");
+        }
     }
-    assert_eq!(stop_here(true), "", "already answering a block");
-    transcript(&state, &[owner("Independent read-only review. Do not edit files.")]);
-    assert_eq!(stop_here(false), "", "a reviewer must not push the author's commit");
-    transcript(&state, &[owner("Read-only review."), owner("Now implement the fix.")]);
-    git(&["switch", "--detach"]);
-    assert!(blocked_with(&stop_here(false), "detached HEAD"));
-    git(&["update-ref", "refs/remotes/origin/other", "HEAD"]);
-    assert_eq!(stop_here(false), "", "already on another origin branch");
+}
+
+/// Set times explicitly so a filesystem clock tick cannot decide ownership.
+fn dirty(repo: &Path, name: &str, when: std::time::SystemTime) {
+    let mut file = fs::File::create(repo.join(name)).unwrap();
+    file.write_all(b"modified\n").unwrap();
+    file.set_modified(when).unwrap();
+}
+
+#[test]
+fn only_changes_after_transcript_creation_block_even_during_a_review() {
+    let state = scratch();
+    let repo = state.join("shared");
+    let git = fixture(&repo);
+    dirty(&repo, "older", std::time::UNIX_EPOCH);
+    let path = transcript(&state, &[owner("Review and fix the hook. Do not edit unrelated files.")]);
+    let start = fs::metadata(&path).unwrap().created().unwrap();
+    let subdir = repo.join("src");
+    fs::create_dir(&subdir).unwrap();
+    assert_eq!(stop_in(&state, &subdir, "claude"), "");
+    dirty(&repo, "README", start + std::time::Duration::from_secs(1));
+    git(&["add", "README"]);
+    let output = stop_in(&state, &subdir, "claude");
+    assert!(blocked_with(&output, "README") && !output.contains("older"), "{output}");
+    let event = json!({"hook_event_name":"Stop","cwd":subdir,"transcript_path":path,
+                       "stop_hook_active":true,"background_tasks":[{"id":"b1","type":"shell"}],
+                       "last_assistant_message":"Blocked: cannot continue."});
+    assert!(blocked_with(&run(&["hook"], &event, &state), "README"));
+}
+
+#[test]
+fn a_reviewer_in_an_already_dirty_checkout_can_stop() {
+    let state = scratch();
+    let repo = state.join("shared");
+    let _git = fixture(&repo);
+    dirty(&repo, "README", std::time::UNIX_EPOCH);
+    transcript(&state, &[owner("Check the diff."), tool("Bash", json!({"command":"git diff"})), result()]);
+    assert_eq!(stop_in(&state, &repo, "claude"), "");
+}
+
+#[test]
+fn codex_checks_the_stop_cwd_on_repeated_stops() {
+    let state = scratch();
+    let repo = state.join("my repo");
+    let _git = fixture(&repo);
+    let path = transcript(&state, &[json!({"type":"session_meta","payload":{"cwd":state}})]);
+    let event = json!({"hook_event_name":"Stop","cwd":format!("file://{}",repo.display().to_string().replace(' ', "%20")),
+                       "transcript_path":path,"stop_hook_active":true});
+    assert_eq!(run(&["hook","codex"], &event, &state), "");
+    dirty(&repo, "new file", std::time::SystemTime::now() + std::time::Duration::from_secs(1));
+    assert!(blocked_with(&run(&["hook","codex"], &event, &state), "new file"));
+}
+
+#[test]
+fn the_current_branch_blocks_only_for_new_commits_missing_from_all_remotes() {
+    let state = scratch();
+    let repo = state.join("widget");
+    let git = fixture(&repo);
+    git(&["switch", "-c", "old"]);
+    let old = git_in(&repo).env("GIT_COMMITTER_DATE", "2001-01-01T00:00:00Z")
+        .args(["commit", "--allow-empty", "-m", "old"]).output().unwrap();
+    assert!(old.status.success());
+    git(&["switch", "main"]);
+    transcript(&state, &[owner("Fix the hook.")]);
+    git(&["switch", "old"]);
+    assert_eq!(stop_in(&state, &repo, "claude"), "");
+    git(&["commit", "--allow-empty", "-m", "mine"]);
+    let output = stop_in(&state, &repo, "claude");
+    assert!(blocked_with(&output, "old@") && output.contains(&git(&["rev-parse", "--short", "HEAD"])), "{output}");
+    git(&["remote", "add", "backup", "../remote.git"]);
+    git(&["push", "backup", "HEAD:published"]);
+    assert_eq!(stop_in(&state, &repo, "claude"), "");
+}
+
+#[test]
+fn sibling_commits_stay_out_of_scope_when_the_checkout_is_removed() {
+    let state = scratch();
+    let repo = state.join("widget");
+    let git = fixture(&repo);
+    transcript(&state, &[owner("Fix it.")]);
+    let other = state.join("other");
+    git(&["worktree", "add", "-b", "theirs", other.to_str().unwrap()]);
+    git(&["-C", other.to_str().unwrap(), "commit", "--allow-empty", "-m", "another session"]);
+    assert_eq!(stop_in(&state, &repo, "claude"), "");
+    git(&["worktree", "remove", other.to_str().unwrap()]);
+    assert_eq!(stop_in(&state, &repo, "claude"), "");
+}
+
+#[test]
+fn only_a_structured_agent_result_adds_a_worktree() {
+    let state = scratch();
+    let repo = state.join("widget");
+    let git = fixture(&repo);
+    let tree = state.join("agent");
+    git(&["worktree", "add", "-b", "agent", tree.to_str().unwrap()]);
+    let command = format!("test -d {0} || git worktree add {0}", tree.display());
+    let shell = [tool("Bash", json!({"command":command})), result()];
+    transcript(&state, &shell);
+    dirty(&tree, "new.txt", std::time::SystemTime::now() + std::time::Duration::from_secs(1));
+    assert_eq!(stop_in(&state, &repo, "claude"), "");
+    let mut finished = result();
+    finished["toolUseResult"] = json!({"status":"completed","worktreePath":tree,"worktreeBranch":"agent"});
+    transcript(&state, &[tool("Agent", json!({"isolation":"worktree"})), finished]);
+    let output = stop_in(&state, &repo, "claude");
+    assert!(blocked_with(&output, "agent") && output.contains("new.txt"), "{output}");
+}
+
+#[test]
+fn only_merged_pull_requests_supply_a_head_for_the_ancestry_check() {
+    use claude_goal::local_work::merged_heads;
+    let open = "80e44897b3e2621fc886a4b9e4ec526c7423def4";
+    let merged = "6013db13bc87474c62751c4cfaecd3eefc5fc824";
+    // Fields from GET /repos/{owner}/{repo}/commits/{sha}/pulls.
+    let pulls = [
+        json!({"state":"open","merged_at":null,"head":{"sha":open}}),
+        json!({"state":"closed","merged_at":null,"head":{"sha":open}}),
+        json!({"state":"closed","merged_at":"2026-12-19T09:40:50Z","head":{"sha":merged}}),
+    ];
+    assert_eq!(merged_heads(&pulls).collect::<Vec<_>>(), [merged]);
+}
+
+#[test]
+fn a_squash_merged_and_pruned_branch_is_covered_only_through_the_pr_head() {
+    use claude_goal::local_work::{line, Client};
+    let state = scratch();
+    let repo = state.join("widget");
+    let git = fixture(&repo);
+    let path = transcript(&state, &[owner("Fix it.")]);
+    git(&["switch", "-c", "topic"]);
+    fs::write(repo.join("README"), "one\n").unwrap();
+    git(&["commit", "-am", "first"]);
+    git(&["branch", "first"]);
+    fs::write(repo.join("README"), "two\n").unwrap();
+    git(&["commit", "-am", "second"]);
+    git(&["push", "origin", "topic"]);
+    let tip = git(&["rev-parse", "HEAD"]);
+    git(&["switch", "main"]);
+    git(&["merge", "--squash", "topic"]);
+    git(&["commit", "-m", "squash"]);
+    git(&["push", "origin", "main"]);
+    git(&["push", "origin", "--delete", "topic"]);
+    assert_eq!(git(&["for-each-ref", "--contains", &tip, "refs/remotes"]), "");
+    git(&["switch", "topic"]);
+    assert!(blocked_with(&stop_in(&state, &repo, "claude"), "topic@"));
+    git(&["remote", "set-url", "origin", "git@github.com:example/widget.git"]);
+    let event = json!({"cwd":repo,"transcript_path":path});
+    let (send, _receive) = std::sync::mpsc::channel();
+    let check = || line(&event, Client::Claude, &send, None, &|slug, _| {
+        assert_eq!(slug, "example/widget");
+        Some(vec![json!({"state":"closed","merged_at":"2026-12-19T09:40:50Z","head":{"sha":tip}})])
+    });
+    assert_eq!(check(), None, "the exact head");
+    git(&["switch", "first"]);
+    assert_eq!(check(), None, "an ancestor of that head");
+    git(&["switch", "topic"]);
+    git(&["commit", "--allow-empty", "-m", "later"]);
+    assert!(blocked_with(&check().unwrap(), "topic@"), "a later commit is outside the PR");
+}
+
+#[test]
+fn a_deadline_during_the_pr_lookup_preserves_the_finding() {
+    use claude_goal::local_work::{line, Client};
+    let state = scratch();
+    let repo = state.join("widget");
+    let git = fixture(&repo);
+    let path = transcript(&state, &[owner("Fix it.")]);
+    git(&["switch", "-c", "topic"]);
+    git(&["commit", "--allow-empty", "-m", "mine"]);
+    let expected = stop_in(&state, &repo, "codex");
+    assert!(blocked_with(&expected, "topic@"));
+    git(&["remote", "set-url", "origin", "https://github.com/example/widget.git"]);
+    let event = json!({"cwd":repo,"transcript_path":path});
+    // Hold the external response until the decision has returned. If the
+    // budget is ignored the response would excuse the commit.
+    let (release, held) = std::sync::mpsc::channel();
+    let decision = claude_goal::stop_decision(move |progress| {
+        line(&event, Client::Codex, progress, None, &|_, sha| {
+            let _ = held.recv_timeout(std::time::Duration::from_secs(6));
+            Some(vec![json!({"state":"closed","merged_at":"2026-12-19T09:40:50Z","head":{"sha":sha}})])
+        })
+    });
+    release.send(()).unwrap();
+    assert_eq!(decision.as_deref(), Some(expected.trim()));
 }
 
 #[test]

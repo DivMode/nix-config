@@ -148,23 +148,6 @@
   t3Code.serviceHandoff = null;
   # t3Code.serviceHandoff = { id = "2026-01-01"; maxWaitHours = 48; };
 
-  # Recurring commands run by launchd from a dedicated, job-owned worktree kept
-  # at origin/<branch> (modules/home/scheduled-commands.nix). Empty disables
-  # it. Each job logs to ~/Library/Logs/scheduled-<job>.log.
-  scheduledCommands = {
-    # example-check = {
-    #   repository = "/Users/replace-me/Developer/example-project";
-    #   worktree = "/Users/replace-me/Developer/example-project-scheduled";
-    #   branch = "main";
-    #   commands = [ [ "make" "check" ] ];
-    #   # Optional GitHub check before checking out a revision
-    #   pushWorkflow = { repository = "example-owner/example-project"; workflow = "ci.yml"; };
-    #   # For recurring checks, replace hour and minute with intervalSeconds = 300;
-    #   hour = 7;
-    #   minute = 30;
-    # };
-  };
-
   # Self-hosted macOS GitHub Actions runners for one repository
   # (modules/darwin/github-runners.nix): `count` single-job slots with the
   # labels self-hosted, macOS and ARM64, kept filled by a supervisor that uses
@@ -181,6 +164,24 @@
     #   "3" = [ "example-general" ];
     #   "4" = [ "example-general" ];
     # };
+  };
+
+  # Releases asked for over a Unix socket by a job on those runners
+  # (modules/darwin/release-socket.nix). launchd starts the service only when
+  # a job connects to /var/lib/release-sockets/<name>/release.sock; it checks
+  # the SHA is on origin/<branch>, moves its own worktree there and runs
+  # `command` with the SHA appended. Needs githubRunners. Omit to run none.
+  # Each service logs to ~/Library/Logs/release-socket-<name>.log.
+  releaseSockets = {
+    example-release = {
+      repository = "/Users/replace-me/Developer/example-repository";
+      worktree = "/Users/replace-me/Developer/example-repository-release";
+      branch = "main";
+      command = [
+        "/bin/bash"
+        "scripts/release.sh"
+      ];
+    };
   };
 
   # Each entry creates an isolated OrbStack Ubuntu machine with rootful Docker

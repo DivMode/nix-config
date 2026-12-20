@@ -33,6 +33,13 @@ let
       lib.filterAttrs (name: agent: lib.hasPrefix "ci-runner-supervisor-" name && agent.enable) agents
     )
   );
+
+  # The release services (./release-socket.nix). Each release appends its
+  # whole output, and the service opens the log for every connection, so a
+  # rotation takes effect at the next release.
+  releaseSocketLogs = lib.mapAttrsToList (_: agent: agent.config.StandardErrorPath) (
+    lib.filterAttrs (name: agent: lib.hasPrefix "release-socket-" name && agent.enable) agents
+  );
 in
 {
   # Rotated by macOS's own newsyslog, which launchd already runs hourly for
@@ -55,5 +62,6 @@ in
           baredeckLog
         ]
         ++ ciRunnerLogs
+        ++ releaseSocketLogs
       );
 }

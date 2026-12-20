@@ -376,6 +376,9 @@ pub fn run_slot(mut args: impl Iterator<Item = String>) -> Result<()> {
         return Err("usage: ci-runner-supervisor slot <slot-dir> <listener>".to_owned());
     };
     let runner_root = env::var_os("RUNNER_ROOT").ok_or_else(|| "missing RUNNER_ROOT".to_owned())?;
+    // Pin the slot before waiting for a JIT config. Stale identity cleanup
+    // must not follow the old absolute path onto a replacement mount.
+    env::set_current_dir(&runner_root).map_err(|error| format!("{runner_root:?}: {error}"))?;
     let stable_launcher = env::var_os("RUNNER_SLOT_STABLE_LAUNCHER").map(PathBuf::from);
     let store_launcher = env::var_os("RUNNER_SLOT_STORE_LAUNCHER").map(PathBuf::from);
     let launcher = stable_launcher.as_deref().zip(store_launcher.as_deref());
@@ -387,7 +390,7 @@ pub fn run_slot(mut args: impl Iterator<Item = String>) -> Result<()> {
         })
         .transpose()?;
     let slot = Slot { dir: dir.into() };
-    slot.run(Path::new(&runner_root), Path::new(&listener), launcher)
+    slot.run(Path::new("."), Path::new(&listener), launcher)
         .map_err(|error| slot.error(error))
 }
 

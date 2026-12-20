@@ -146,7 +146,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn enrollment_binds_identity_and_limits_management_rights() {
+    fn enrollment_binds_identity_and_grants_every_management_right() {
         let url = "https://127.0.0.1:9443/mdm";
         let bytes = enrollment(url, "topic", vec![1], vec![2], "password").unwrap();
         let profile = Value::from_reader_xml(&bytes[..])

@@ -249,6 +249,31 @@ fn push_request(public: &str, intermediate: &str, root: &str) -> Result<()> {
     Ok(())
 }
 
+// Apple issues the MDM vendor and push certificates for a year, and only
+// the owner's Apple sign-in renews them. `None` while more than 30 days
+// remain, else the certificate's notAfter date.
+fn expiring(pem: &str) -> Result<Option<String>> {
+    let fresh = Command::new("openssl")
+        .args(["x509", "-in", pem, "-checkend", "2592000", "-noout"])
+        .output()?;
+    if fresh.status.success() {
+        return Ok(None);
+    }
+    let end = String::from_utf8(openssl(&["x509", "-in", pem, "-noout", "-enddate"])?)?;
+    let date = end.trim().strip_prefix("notAfter=").ok_or("missing notAfter")?;
+    Ok(Some(date.to_owned()))
+}
+
+// Activation prints this, so the owner sees it on every rebuild in the last
+// 30 days. A failed check is reported, never fatal.
+fn warn_expiry(pem: &str, what: &str, renewal: &str) {
+    match expiring(pem) {
+        Ok(None) => {}
+        Ok(Some(date)) => eprintln!("warning: the {what} expires {date}. {renewal}"),
+        Err(e) => eprintln!("warning: could not read the {what} expiry: {e}"),
+    }
+}
+
 pub fn prepare(args: &[String]) -> Result<()> {
     let [public, inbox, user, group, server, intermediate, root] = args else {
         return Err(
@@ -273,6 +298,13 @@ pub fn prepare(args: &[String]) -> Result<()> {
     if missing("mdm.pem")? {
         return Ok(());
     }
+    warn_expiry(
+        "mdm.pem",
+        "MDM vendor certificate",
+        &format!(
+            "In the Apple Developer portal, create a new MDM CSR certificate from {public}/mdmcsr.csr, save it as {inbox}/mdm.cer and rebuild."
+        ),
+    );
     push_request(public, intermediate, root)?;
     if let Some(cert) = inbox_cert(inbox, "push.pem", "push.key")? {
         topic(&cert)?;
@@ -281,6 +313,13 @@ pub fn prepare(args: &[String]) -> Result<()> {
     if missing("push.pem")? {
         return Ok(());
     }
+    warn_expiry(
+        "push.pem",
+        "MDM push certificate",
+        &format!(
+            "Renew it (not Create) at https://identity.apple.com/pushcert with the same Apple Account, uploading {public}/PushCertificateRequest.b64, save the download as {inbox}/push.pem and rebuild."
+        ),
+    );
     let profile = profiles::enrollment(
         server,
         &topic(&fs::read("push.pem")?)?,
@@ -297,4 +336,33 @@ pub fn prepare(args: &[String]) -> Result<()> {
         Some(user),
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::expiring;
+    use crate::openssl;
+    use std::fs;
+
+    fn certificate(dir: &std::path::Path, days: &str) -> String {
+        let path = dir.join(format!("{days}.pem"));
+        let key = dir.join("key.pem");
+        let (path, key) = (path.to_str().unwrap(), key.to_str().unwrap());
+        openssl(&[
+            "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", path,
+            "-days", days, "-subj", "/CN=expiry test",
+        ])
+        .unwrap();
+        path.to_owned()
+    }
+
+    #[test]
+    fn warns_only_in_the_last_thirty_days() {
+        let dir = std::env::temp_dir().join(format!("nix-mdm-expiry-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let soon = expiring(&certificate(&dir, "29")).unwrap();
+        assert!(soon.is_some_and(|date| date.ends_with("GMT")));
+        assert_eq!(expiring(&certificate(&dir, "31")).unwrap(), None);
+        fs::remove_dir_all(&dir).unwrap();
+    }
 }

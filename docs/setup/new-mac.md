@@ -268,15 +268,17 @@ Before approving enrollment, check what the local MDM can do.
   microphone, local network and location still present one consent prompt
   per app for permissions the user hasn't seen.
 
-  Automated Device Enrollment through Apple Business Manager is optional.
-  Apple's [Add devices using Apple Configurator](https://support.apple.com/guide/business/axm200a54d59/web)
+  So this setup does not use Automated Device Enrollment through Apple
+  Business Manager: the local enrollment already supervises, and Apple's
+  [Add devices using Apple Configurator](https://support.apple.com/guide/business/axm200a54d59/web)
   says, “Before you can add a Mac that’s already been set up, you need to
-  first erase all content and settings.” This setup leaves the Mac intact.
-  Macs purchased through the organization's linked Apple business account
+  first erase all content and settings.” Only Macs purchased through the
+  organization's linked Apple business account
   [appear automatically](https://support.apple.com/guide/business/axm6a88f692e/web).
 
 The push certificate and the MDM CSR signing certificate both expire after
-a year. To renew, sign in to the
+a year. Every rebuild in the last 30 days prints a warning with the
+expiry date and the renewal step. To renew, sign in to the
 [Apple Push Certificates Portal](https://identity.apple.com/pushcert) with
 the **same Apple Account** that created the certificate and choose
 **Renew** on it, using a fresh `PushCertificateRequest.b64`, as described in

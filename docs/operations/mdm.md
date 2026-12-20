@@ -80,14 +80,19 @@ otherwise replays an acknowledged command after a `NotNow`, loses
 pending commands on a repeated or late report, and can lose a command
 enqueued while the device reports or one whose storage failed.
 
-Both Apple certificates expire yearly. **Renewal is optional.** The plan
-for this Mac is to let push expire. Installed grants stay in place and
-changes wait for the next device check-in, expected at restart, instead
-of arriving immediately. If immediate delivery is needed again, obtain
-a valid MDM CSR signing certificate and repeat the agent steps above.
-Use **Renew** on the existing push certificate with the same portal
-account. **Create a Certificate** changes the topic and requires a new
-enrollment.
+Both Apple certificates expire yearly, and the owner renews them each
+year. In the last 30 days every rebuild prints a warning naming the
+certificate, its expiry date and the one step that needs the owner's
+Apple sign-in. For the vendor certificate, create a new MDM CSR
+certificate from `mdmcsr.csr` and save it in the inbox as `mdm.cer`.
+For push, choose **Renew** on the existing push certificate with the same
+portal account, upload `PushCertificateRequest.b64`, and save the result
+in the inbox as `push.pem`. **Create a Certificate** changes the topic
+and requires a new enrollment. The next rebuild re-signs the push
+request, installs the certificate and uploads it to NanoMDM. If a
+certificate lapses, installed grants stay in place, and changes wait for
+the next device check-in, expected at restart, instead of arriving
+immediately.
 
 ## Services and private files
 

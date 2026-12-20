@@ -56,6 +56,7 @@ in
     ./caches.nix
     ./chrome-app-icons.nix
     ./cli-proxy.nix
+    ./cloudflared-tunnel.nix
     ./command-governor.nix
     ./cpu-lock.nix
     ./default-handlers.nix

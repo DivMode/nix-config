@@ -3,6 +3,7 @@ let
     "githubRunners"
     "ciRunnerVms"
     "releaseSockets"
+    "cloudflareTunnel"
   ];
   check =
     host: local:

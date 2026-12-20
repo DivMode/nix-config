@@ -55,6 +55,15 @@ pub fn enrollment(
         // needs no device (16) or security (1024) queries. Never 4 (lock and
         // passcode removal) or 8 (erase). Rights cannot be added by update.
         ("AccessRights".into(), (1 | 2).into()),
+        // Apple's com.apple.mdm.yaml: per-user-connections "must be present
+        // when managing Shared iPad or macOS devices" and cannot be added or
+        // removed by a later update. NanoMDM declines UserAuthenticate with
+        // HTTP 410 by default (service/nanomdm/ua.go), so only the device
+        // channel is managed, and sync acts only on it.
+        (
+            "ServerCapabilities".into(),
+            Value::Array(vec!["com.apple.mdm.per-user-connections".into()]),
+        ),
     ]);
     let mut profile = payload(
         "Configuration",
@@ -137,7 +146,10 @@ mod tests {
         assert_eq!(mdm["ServerURL"].as_string(), Some(url));
         assert_eq!(mdm["AccessRights"].as_unsigned_integer(), Some(3));
         assert_eq!(mdm["SignMessage"].as_boolean(), Some(true));
-        assert!(!mdm.contains_key("ServerCapabilities"));
+        assert_eq!(
+            mdm["ServerCapabilities"].as_array().map(Vec::as_slice),
+            Some(&["com.apple.mdm.per-user-connections".into()][..])
+        );
         assert!(!mdm.contains_key("CheckInURL"));
     }
 

@@ -102,8 +102,8 @@ A correction resumes the same conversation with `--conversation <conversation_id
 
 ## When Neon cannot run
 
-Surface the provider's error verbatim with its kind and never retry Neon blindly. Out of usage or
-unavailable, send the same brief at once to the next provider in global rule 1's order (a review
+Surface the provider's error verbatim with its kind and never retry Neon blindly. Out of usage, or with
+Neon, its effort or tier unavailable, send the same brief at once to the next provider in global rule 1's order (a review
 goes to Astra `high`); never stop the piece waiting for Neon. Seen so far:
 
 - **Account eligibility** (2026-12-07): every call, through T3 and the CLI, failed with "Your

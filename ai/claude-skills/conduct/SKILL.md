@@ -29,7 +29,7 @@ which playbook steps never apply here.
   and the one bounded fallback an armed goal needs.
 - Call `orchestrator_capabilities` before the first dispatch in the thread.
   Set the role explicitly and use the targets in global rule 1. A usage limit,
-  quota or unavailable provider moves the same brief at once to the next one in
+  quota or unavailable provider, effort or tier moves the same brief at once to the next one in
   global rule 1's order; never stop the piece for it. Report a guard denial or
   model mismatch and stop that piece; never bypass the guard or lower the effort.
 - Include the extra safeguards from `neon-delegate` in every Neon brief, including

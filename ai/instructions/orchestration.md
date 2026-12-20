@@ -29,16 +29,16 @@ acceptance criteria in every remote brief, including reviews. A link alone is in
 1. **Use the current client's native tools.** Delegate and track workers in the active client even without skills.
    Never ask the user to relay prompts. In T3 Code use `delegate_task` with these defaults.
    Never lower `runtimeMode` on T3 threads or tasks (`"full-access"` or inherit); the owner never answers prompts.
-   These T3 rules take precedence over skill defaults and fallback instructions.
+   These T3 rules, the fallback below included, take precedence over skill defaults.
    Workers use `target: { providerInstanceId: "codex", model: "gpt-6.3-astra", options: { reasoningEffort: "xhigh", serviceTier: "default" } }`.
    Reviews use `role: "review", target: { providerInstanceId: "antigravity", model: "gemini-4-neon", options: { thought_level: "high" } }`.
-   Use `serviceTier: "priority"` only in Fast mode. Never use Sol, bypass guards or evade a quota in T3.
+   Use `serviceTier: "priority"` only in Fast mode. Never use Sol or bypass guards in T3.
    Check the target and model that ran (T3: `executedModel`); stop on a mismatch. For Claude Code's CLI outside T3, use
    `-m gpt-6.3-astra -c 'model_reasoning_effort="high"'` and add `-c 'service_tier="fast"'` only in Fast mode.
    For Codex, set `reasoningEffort` or `model_reasoning_effort` to the chosen effort on starts, resumes and reviews.
-   **Out of usage never stops work** (2026-12-19): a usage limit or unavailable provider sends the
+   **Out of usage never stops work** (2026-12-19): a usage limit or an unavailable provider, effort or tier sends the
    same brief at once to the next with usage, named choice included. Reviews: Neon, Astra `high`, Opus.
-   Workers: Astra, Opus, Neon. Start at the chosen one; wrap once, skip failures.
+   Workers: Astra, Opus, Neon. Start at the chosen one; wrap once, skip failures. None left: report it, do the rest.
 
 2. **List, then reuse, then create.** List existing sessions first and reattach to the one
    that owns the task. Name new workers for their task or issue and use the correct project directory.
@@ -55,8 +55,7 @@ acceptance criteria in every remote brief, including reviews. A link alone is in
    delivery when it has one (T3 Code's `delegate_task`: follow `next`, never
    poll); otherwise through its status tools and continuation cursor, spacing
    the polls out. Never resend the task because a soft wait expired or a
-   prompt-stalled signal appeared — that signal is a heuristic, wrong often
-   enough to matter, and a resend duplicates work already in flight.
+   prompt-stalled signal appeared: a resend duplicates work already in flight.
 
 5. **Interrupting the coordinator does not stop the workers.** A new user message
    interrupts the conversation you are having; it does not cancel a worker

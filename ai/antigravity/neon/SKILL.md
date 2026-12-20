@@ -76,4 +76,4 @@ For a bounded implementation or investigation Neon should carry out itself:
 
 4. Verify the work yourself: read the real diff in the worktree, run the checks, compare against
    the acceptance criteria. Before integrating, apply global rule 9 to the final diff. Use a
-   fresh Codex reviewer unless the user names another reviewer (Opus when Codex is out of usage).
+   fresh Codex reviewer unless the user names another reviewer (out of usage: global rule 1's order).

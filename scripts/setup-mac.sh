@@ -198,9 +198,9 @@ unattended=false
 sudo_mode=-A
 if [[ ${1:-} == --unattended ]]; then
   shift
-  [[ $EUID != 0 && $# == 2 && $1 == --host && $2 == travel-mac && ! -t 0 \
+  [[ $EUID != 0 && $# == 2 && $1 == --host && -n $2 && ! -t 0 \
     && $(stat -f %u /dev/console) == "$EUID" && $(stat -f '%u:%Lp') == 0:600 ]] \
-    || { warn "Unattended setup needs the travel console user and a root-owned mode 0600 input."; exit 1; }
+    || { warn "Unattended setup needs the console user, --host and a root-owned mode 0600 input."; exit 1; }
   unattended=true
   sudo_mode=-n
   unset SUDO_ASKPASS
@@ -211,7 +211,7 @@ else
   unset NIX_CONFIG_UNATTENDED
 fi
 if [[ $# -ne 0 && ( $# -ne 2 || "$1" != --host || -z "$2" ) ]]; then
-  printf 'Usage: %s [--host example-mac|travel-mac] | --unattended --host travel-mac\n' "${0##*/}" >&2
+  printf 'Usage: %s [--host example-mac|travel-mac] | --unattended --host <host>\n' "${0##*/}" >&2
   exit 2
 fi
 # shellcheck source=scripts/host.sh

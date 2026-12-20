@@ -5,9 +5,9 @@
 #
 # Installs Apple's Command Line Tools and Nix without prompts, clones or
 # updates the repository on Data, then runs setup. The signed package
-# installs this same script for launchd with --unattended --host travel-mac
-# and reads the repository from its managed enrollment settings, so the
-# package itself names no repository.
+# installs this same script for launchd with --unattended. It reads the
+# repository, the host and the Data volume rule from the Mac's managed
+# enrollment settings, so one package serves every Mac and names none.
 set -euo pipefail
 
 REPO_URL=""
@@ -49,20 +49,38 @@ verify_data() {
   fi
 }
 
-travel_data() {
+# diskutil info takes a mount point (diskutil(8)); a stale folder fails it or
+# reports another MountPoint. Internal rejects a boot-disk volume.
+verify_external() {
+  [[ $(plutil -extract MountPoint raw -o - "$1") == /Volumes/Data &&
+     $(plutil -extract Internal raw -o - "$1") == false ]] \
+    || fail "Waiting for the external Data drive at /Volumes/Data."
+}
+
+# DataVolume internal: an APFS volume on the boot container, created once.
+# DataVolume external: a drive the owner attaches; never created here.
+prepare_data() {
   local container
-  container=$(diskutil info -plist / | plutil -extract APFSContainerReference raw -expect string -o - -) \
-    || fail "Cannot read the boot APFS container."
-  [[ $container =~ ^disk[0-9]+$ ]] || fail "Cannot identify the boot APFS container."
-  [[ ! -L /Volumes/Data ]] || fail "Refusing symlink at /Volumes/Data."
-  if [[ ! -e /Volumes/Data ]]; then
-    [[ ! -e $state/data.uuid ]] || fail "Waiting for the original Data volume to mount."
-    diskutil apfs list -plist "$container" > "$work/apfs.plist"
-    allow_new_data "$work/apfs.plist"
-    diskutil apfs addVolume "$container" APFS Data
+  if [[ $1 == external ]]; then
+    [[ ! -L /Volumes/Data ]] || fail "Refusing symlink at /Volumes/Data."
+    [[ -d /Volumes/Data ]] || fail "Waiting for the external Data drive at /Volumes/Data."
+    diskutil info -plist /Volumes/Data > "$work/data.plist" \
+      || fail "Waiting for the external Data drive at /Volumes/Data."
+    verify_external "$work/data.plist"
+  else
+    container=$(diskutil info -plist / | plutil -extract APFSContainerReference raw -expect string -o - -) \
+      || fail "Cannot read the boot APFS container."
+    [[ $container =~ ^disk[0-9]+$ ]] || fail "Cannot identify the boot APFS container."
+    [[ ! -L /Volumes/Data ]] || fail "Refusing symlink at /Volumes/Data."
+    if [[ ! -e /Volumes/Data ]]; then
+      [[ ! -e $state/data.uuid ]] || fail "Waiting for the original Data volume to mount."
+      diskutil apfs list -plist "$container" > "$work/apfs.plist"
+      allow_new_data "$work/apfs.plist"
+      diskutil apfs addVolume "$container" APFS Data
+    fi
+    diskutil info -plist /Volumes/Data > "$work/data.plist"
+    verify_data "$work/data.plist" "$container"
   fi
-  diskutil info -plist /Volumes/Data > "$work/data.plist"
-  verify_data "$work/data.plist" "$container"
   [[ ! -L /Volumes/Data/Developer ]] || fail "Refusing symlink at /Volumes/Data/Developer."
   if [[ ! -e /Volumes/Data/Developer ]]; then
     install -d -m 0755 -o "$uid" -g staff /Volumes/Data/Developer
@@ -83,6 +101,20 @@ managed() {
 
 valid_repository() {
   [[ $1 =~ ^https://[A-Za-z0-9.-]+/[A-Za-z0-9./_-]+$ ]]
+}
+
+managed_host() {
+  local host
+  host=$(managed Host "$1")
+  [[ $host =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || fail "Invalid managed Host setting."
+  printf '%s' "$host"
+}
+
+managed_data_volume() {
+  local volume
+  volume=$(managed DataVolume "$1")
+  [[ $volume == internal || $volume == external ]] || fail "Invalid managed DataVolume setting."
+  printf '%s' "$volume"
 }
 
 managed_repository() {
@@ -150,7 +182,7 @@ prepare_enrollment() {
 finish_enrollment() {
   local token
   token=$(access_token "$work/item" "$vault" "$item") || fail "Cannot read the managed Connect item."
-  travel_reference="op://$vault/$item/access-token"
+  connect_reference="op://$vault/$item/access-token"
   {
     printf 'OP_CONNECT_HOST=%s\nOP_CONNECT_TOKEN=%s\nOP_CONNECT_PRIMARY_TUNNEL_ONLY=1\n' "$endpoint" "$token"
     printf 'OP_CONNECT_FALLBACK_HOST=%s\n' "$fallback"
@@ -161,7 +193,7 @@ finish_enrollment() {
 
 enroll() {
   local endpoint fallback vault item client_id client_secret status
-  prepare_enrollment "/Library/Managed Preferences/org.nix-config.bootstrap.plist"
+  prepare_enrollment "$settings"
   # The primary may route locally even with WARP active. Enroll exclusively
   # through Access over verified TLS. The enclosing umask makes both files 0600.
   status=$(/usr/bin/curl -q --proto '=https' --tlsv1.2 --silent --show-error --globoff --noproxy '*' --max-redirs 0 \
@@ -184,18 +216,23 @@ require_console_account() {
 }
 
 unattended() {
-  [[ $EUID == 0 && $# == 2 && $1 == --host && $2 == travel-mac ]] || fail "Expected root and --host travel-mac."
+  [[ $EUID == 0 && $# == 0 ]] || fail "Expected root and no arguments."
   export PATH=/usr/bin:/bin:/usr/sbin:/sbin
   umask 077
   exec </dev/null >>/var/log/nix-config-bootstrap.log 2>&1
   chmod 0600 /var/log/nix-config-bootstrap.log
   package=/Library/Management/nix-config
+  settings="/Library/Managed Preferences/org.nix-config.bootstrap.plist"
   state=/private/var/db/nix-config-bootstrap
-  install -d -m 0700 "$state"
   trap cleanup EXIT
   trap 'exit 1' INT TERM HUP
   if [[ ! -f $state/done ]]; then
-    step "Travel setup $(date)"
+    step "Managed setup $(date)"
+    # The log is the only output; every other write waits for valid settings.
+    host=$(managed_host "$settings")
+    data_volume=$(managed_data_volume "$settings")
+    repository=$(managed_repository "$settings")
+    install -d -m 0700 "$state"
     account=$(stat -f %Su /dev/console)
     require_console_account "$account"
     uid=$(id -u "$account")
@@ -207,7 +244,7 @@ unattended() {
     fi
     curl -fsS --max-time 20 -o /dev/null https://github.com/ || fail "Waiting for network."
     work=$(mktemp -d "$state/run.XXXXXXXX")
-    travel_data
+    prepare_data "$data_volume"
 
     # The official multi-user installer runs as the user and invokes sudo
     # itself. Give only that administrator the same rights as sudo.nix until
@@ -231,16 +268,20 @@ unattended() {
     rule=$destination
     visudo -c
     as_user sudo -n -k /usr/bin/true
-    repository=$(managed_repository "/Library/Managed Preferences/org.nix-config.bootstrap.plist")
     as_user /bin/bash "$package/bootstrap.sh" --repository "$repository" --prepare
+    # The flake decides which hosts exist; a Host it lacks never switches.
+    present=$(as_user nix --extra-experimental-features 'nix-command flakes' eval --raw \
+      "git+file://$TARGET#darwinConfigurations" --apply "c: if c ? \"$host\" then \"yes\" else \"no\"") \
+      || fail "Cannot evaluate the repository's hosts yet."
+    [[ $present == yes ]] || fail "The repository has no darwinConfigurations.$host."
     step "Managed enrollment settings"
     enroll
     [[ $(stat -f %Su /dev/console) == "$account" ]] || fail "Console user changed."
-    as_user /usr/bin/env SETUP_CONNECT_REFERENCE="$travel_reference" /bin/bash "$TARGET/scripts/setup-mac.sh" --unattended "$@" < "$work/connect"
+    as_user /usr/bin/env SETUP_CONNECT_REFERENCE="$connect_reference" /bin/bash "$TARGET/scripts/setup-mac.sh" --unattended --host "$host" < "$work/connect"
     cleanup
     trap - EXIT
     touch "$state/done"
-    echo "Travel setup complete."
+    echo "Managed setup of $host complete."
   fi
   launchctl bootout system/org.nix-config.bootstrap
 }

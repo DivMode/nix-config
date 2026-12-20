@@ -61,11 +61,13 @@ queues the profile once per profile version and boot, then requests a
 push; a push failure leaves the command queued for the next check-in. An
 `Error` for that command, a device checkout, or the first token update of
 a new enrollment allows the next activation or token update to queue it
-again. A device can postpone a command (`NotNow`) and install it after a
-newer one; when another command is acknowledged and the current profile
-is still missing, sync queues it once more. NanoMDM is patched
-(`modules/darwin/mdm/nanomdm-queue-tail.patch`) because its queue
-otherwise replays an acknowledged command after a `NotNow`.
+again. Every acknowledgement re-runs sync, so a postponed (`NotNow`) or
+superseded command that installs after a newer or reverted policy is
+replaced. That correction is limited to one extra copy per profile
+version and boot; beyond it, the next restart or policy change queues the
+profile again. NanoMDM is patched (`modules/darwin/mdm/nanomdm-queue.patch`)
+because its queue otherwise replays an acknowledged command after a
+`NotNow` and loses pending commands on a repeated report.
 
 Both Apple certificates expire yearly. **Renewal is optional.** The plan
 for this Mac is to let push expire. Installed grants stay in place and

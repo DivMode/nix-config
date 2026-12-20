@@ -1,8 +1,24 @@
 diff --git a/storage/kv/queue_ll.go b/storage/kv/queue_ll.go
-index 32b6c1b..abc1810 100644
+index 32b6c1b..b968409 100644
 --- a/storage/kv/queue_ll.go
 +++ b/storage/kv/queue_ll.go
-@@ -159,6 +159,10 @@ func (q *queue) unlink(ctx context.Context, id string) error {
+@@ -126,6 +126,15 @@ func (q *queue) unlink(ctx context.Context, id string) error {
+ 		return err
+ 	}
+ 	if prev == "" {
++		// without a previous item, id is linked only if it is the first.
++		// a repeated or unknown report must not reset the queue.
++		first, err := q.getFirst(ctx)
++		if err != nil {
++			return err
++		}
++		if first != id {
++			return nil
++		}
+ 		// a previous item is not recorded.
+ 		// presumed to be the first in the queue.
+ 		if next == "" {
+@@ -159,6 +168,10 @@ func (q *queue) unlink(ctx context.Context, id string) error {
  			if err = q.setLast(ctx, prev); err != nil {
  				return err
  			}
@@ -14,10 +30,10 @@ index 32b6c1b..abc1810 100644
  			// both a next and prev pointer exist
  			// this means we're in the middle somewhere
 diff --git a/test/e2e/queue.go b/test/e2e/queue.go
-index 97c9af3..08db9d4 100644
+index 97c9af3..f7c74a6 100644
 --- a/test/e2e/queue.go
 +++ b/test/e2e/queue.go
-@@ -101,6 +101,19 @@ func queue(t *testing.T, ctx context.Context, d queueDevice, a enqueuer, s stora
+@@ -101,6 +101,28 @@ func queue(t *testing.T, ctx context.Context, d queueDevice, a enqueuer, s stora
  		// expect no command (empty queue).
  		sendReportExpectCommandReply(t, ctx, d, "", "Idle", "")
  	})
@@ -33,6 +49,15 @@ index 97c9af3..08db9d4 100644
 +		enqueueSimple(t, ctx, d, a, "CMD7")
 +		sendReportExpectCommandReply(t, ctx, d, "", "Idle", "CMD7")
 +		sendReportExpectCommandReply(t, ctx, d, "CMD7", "Acknowledged", "")
++	})
++	t.Run("repeated-report", func(t *testing.T) {
++		enqueueSimple(t, ctx, d, a, "CMD8")
++		enqueueSimple(t, ctx, d, a, "CMD9")
++		sendReportExpectCommandReply(t, ctx, d, "", "Idle", "CMD8")
++		sendReportExpectCommandReply(t, ctx, d, "CMD8", "Acknowledged", "CMD9")
++		// the device repeats a report whose response it did not receive.
++		sendReportExpectCommandReply(t, ctx, d, "CMD8", "Acknowledged", "CMD9")
++		sendReportExpectCommandReply(t, ctx, d, "CMD9", "Acknowledged", "")
 +	})
  	t.Run("clear", func(t *testing.T) {
  		err := s.ClearQueue(d.NewMDMRequest(ctx))

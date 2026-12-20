@@ -174,33 +174,24 @@ pub fn checkout(checkin: &Value) -> Result<()> {
     Ok(())
 }
 
-// NanoMDM keeps a NotNow command and offers it again after later commands
-// (storage/kv/queue.go, service/nanomdm/service.go), so an older profile
-// can install over the current one. Another command's acknowledgement may
-// therefore queue the current profile once more per boot. An Error for
-// the recorded command allows the next activation or token update to
-// retry; neither path can loop.
+// Any installed profile may be outdated: NanoMDM offers a NotNow command
+// again after later ones (storage/kv/queue.go, service/nanomdm/service.go),
+// and a policy can be reverted while an older command is still queued. So
+// every acknowledgement re-checks the installed profile, and may queue the
+// current one once more per version and boot. An Error for the recorded
+// command lets the next activation or token update retry. Neither loops.
 pub fn report(args: &[String], report: &Value) -> Result<()> {
     let status = report["status"].as_str().unwrap_or_default();
     let command = report["command_uuid"].as_str().unwrap_or_default();
     if !matches!(status, "Acknowledged" | "Error") || !uuid_shaped(command) {
         return Ok(());
     }
-    let requeue = {
-        let _lock = lock()?;
-        let Some(queued) = read_queued()? else {
-            return Ok(());
-        };
-        if queued.command != command && status == "Error" || !this_device(report, &udid()?) {
-            return Ok(());
-        }
-        if status == "Error" {
-            reset()?;
-        }
-        status == "Acknowledged" && queued.command != command
-    };
-    if requeue {
-        sync_with(args, None, true)?;
+    if status == "Acknowledged" {
+        return sync_with(args, Some(report), true);
+    }
+    let _lock = lock()?;
+    if read_queued()?.is_some_and(|q| q.command == command) && this_device(report, &udid()?) {
+        reset()?;
     }
     Ok(())
 }

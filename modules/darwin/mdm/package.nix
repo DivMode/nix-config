@@ -1,4 +1,8 @@
-{ lib, rustPlatform }:
+{
+  lib,
+  openssl,
+  rustPlatform,
+}:
 rustPlatform.buildRustPackage {
   pname = "nix-mdm";
   version = "0.1.0";
@@ -11,5 +15,7 @@ rustPlatform.buildRustPackage {
     ];
   };
   cargoLock.lockFile = ./Cargo.lock;
+  # Tests hash through the openssl CLI, as nix-mdm does at run time.
+  nativeCheckInputs = [ openssl ];
   meta.mainProgram = "nix-mdm";
 }

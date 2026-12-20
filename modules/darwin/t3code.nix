@@ -77,19 +77,21 @@ let
           model = "gpt-6.3-astra";
         }
       ];
-      # Every thread T3 starts from its own UI (the composer, schedules and
-      # workflows made there) runs with full access: the owner never answers
-      # approval prompts. T3's own default is already full-access; locking it
-      # keeps Settings and per-project overrides from lowering it. It does not
-      # reach agents: an MCP launch that names no mode, or `inherit`, takes
-      # the caller's mode, a task an agent schedules keeps the caller's mode,
-      # and T3 has no floor for a mode a launch names: `limits.maxRuntimeMode`
-      # (v0.1.17, packages/contracts/src/managedPolicy.ts) is only a ceiling,
-      # and full-access is the top mode. So the managed `t3-runtime-mode`
-      # PreToolUse hooks for Claude and Codex (ai/hooks/default.nix) pass a
-      # launch only when it names full-access, which T3 refuses to a caller
-      # below it, and a scheduled task only from a full-access thread (owner,
-      # 2026-12-19: full access only). As a backstop for a
+      # T3 starts a thread in its default runtime mode, full access, unless a
+      # mode is chosen: the owner never answers approval prompts. T3's own
+      # default is already full-access; locking it keeps Settings and
+      # per-project overrides from lowering it. It is only a default: the
+      # composer's permission picker still sets a thread's mode, an MCP
+      # launch that names no mode, or `inherit`, takes the caller's mode, a
+      # task an agent schedules keeps the caller's, a fork copies its source
+      # thread's, and T3 has no floor for a mode a launch names:
+      # `limits.maxRuntimeMode` (v0.1.17, packages/contracts/src/
+      # managedPolicy.ts) is only a ceiling, and full-access is the top mode.
+      # So the managed `t3-runtime-mode` PreToolUse hooks for Claude and Codex
+      # (ai/hooks/default.nix) pass a launch only when it names full-access,
+      # which T3 refuses to a caller below it, and a schedule or fork only
+      # from a full-access thread (owner, 2026-12-19: full access only). The
+      # picker and Antigravity's agents are not covered. As a backstop for a
       # thread already below full access, Claude threads also carry allow
       # rules (modules/home/ai/default.nix), Claude and Codex threads approve
       # every permission request through the managed PermissionRequest hooks,

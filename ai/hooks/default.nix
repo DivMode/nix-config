@@ -124,9 +124,10 @@ let
   # T3 Code threads run only in full access (owner, 2026-12-19). T3's machine
   # policy caps a launch's runtime mode but sets no floor, so a T3 tool that
   # starts a thread passes here only when it names `full-access`; T3 itself
-  # then refuses that mode from any caller below it. `schedule_task` takes no
-  # mode (T3 stores the caller's), so inside a T3 thread it passes only when
-  # T3's own CLI confirms the thread runs in full access; that path is tested
+  # then refuses that mode from any caller below it. `schedule_task` (T3
+  # stores the calling thread's mode) and a `t3_thread_transfer` fork (T3
+  # copies the source thread's) take no mode, so each passes only when T3's
+  # own CLI confirms that thread runs in full access; those lookups are tested
   # in goal/tests/policy.rs, since no T3 runs in this contract. Both clients
   # name an MCP tool `mcp__<server>__<tool>`; Codex's ChatGPT apps connector
   # prefixes the tool itself (`mcp__codex_apps__t3code_t3_thread_launch`), so
@@ -135,7 +136,7 @@ let
   t3RuntimeMode =
     client:
     let
-      matcher = "mcp__.*(delegate_task|t3_thread_launch|t3_thread_import|create_threads|schedule_task)";
+      matcher = "mcp__.*(delegate_task|t3_thread_launch|t3_thread_import|create_threads|schedule_task|t3_thread_transfer)";
       probes = [
         {
           label = "a delegated task in auto-accept-edits";
@@ -208,6 +209,21 @@ let
           label = "a task scheduled from outside a T3 thread";
           tool_name = "mcp__t3-code__schedule_task";
           tool_input.prompt = "probe";
+          deny = false;
+        }
+        {
+          label = "a fork of a thread whose mode T3 cannot report";
+          tool_name = "mcp__t3-code__t3_thread_transfer";
+          tool_input = {
+            action = "fork";
+            threadId = "thread-1";
+          };
+          deny = true;
+        }
+        {
+          label = "a thread's transfer status";
+          tool_name = "mcp__t3-code__t3_thread_transfer";
+          tool_input.action = "status";
           deny = false;
         }
       ];

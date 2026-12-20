@@ -556,10 +556,9 @@ fn permission_requests_are_approved_except_questions_and_plan_review() {
     assert_eq!(run(&["permission"], &stop, &scratch()), "");
 }
 
-/// Run `t3-runtime-mode` on a `schedule_task` call inside T3 thread `thread`,
-/// where T3's CLI reports `caller` as the mode of thread-1 and fails for any
-/// other thread.
-fn schedule_from(thread: &str, caller: &str) -> String {
+/// Run `t3-runtime-mode` on `tool` with `input` inside T3 thread `thread`,
+/// where T3's CLI reports `mode` for thread-1 and fails for any other thread.
+fn t3_call_in(thread: &str, mode: &str, tool: &str, input: Value) -> String {
     use std::os::unix::fs::PermissionsExt;
     let home = scratch();
     fs::create_dir_all(home.join("bin")).unwrap();
@@ -568,13 +567,12 @@ fn schedule_from(thread: &str, caller: &str) -> String {
         &cli,
         format!(
             "#!/bin/sh\n[ \"$*\" = 'thread show thread-1 --json' ] || exit 1\n\
-             echo '{{\"thread\":{{\"runtimeMode\":\"{caller}\"}}}}'\n"
+             echo '{{\"thread\":{{\"runtimeMode\":\"{mode}\"}}}}'\n"
         ),
     )
     .unwrap();
     fs::set_permissions(&cli, fs::Permissions::from_mode(0o755)).unwrap();
-    let event = json!({"hook_event_name": "PreToolUse", "tool_name": "mcp__t3-code__schedule_task",
-                       "tool_input": {"prompt": "probe", "schedule": {"kind": "cron", "expression": "0 9 * * *"}}});
+    let event = json!({"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": input});
     let mut child = Command::new(BIN)
         .arg("t3-runtime-mode")
         .env_clear()
@@ -591,15 +589,23 @@ fn schedule_from(thread: &str, caller: &str) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
-// T3 gives a scheduled task its caller's mode, with no argument to name one,
-// so a thread below full access would schedule threads below it. A full-access
-// thread is let through; a thread whose mode T3's CLI does not report is not.
+// Two T3 tools start a thread without taking a mode: a scheduled task gets
+// the calling thread's, a fork its source thread's. Each passes only when T3's
+// CLI confirms that thread runs in full access; a thread whose mode it does
+// not report is refused. A fork is judged by its source, not by its caller.
 #[test]
-fn a_task_scheduled_below_full_access_is_refused() {
+fn a_thread_that_would_take_a_lower_mode_is_refused() {
     let denied = |output: String| {
         serde_json::from_str::<Value>(output.trim()).unwrap()["hookSpecificOutput"]["permissionDecision"] == "deny"
     };
-    assert!(denied(schedule_from("thread-1", "auto-accept-edits")));
-    assert_eq!(schedule_from("thread-1", "full-access"), "");
-    assert!(denied(schedule_from("thread-2", "full-access")));
+    let schedule = |thread, mode| t3_call_in(thread, mode, "mcp__t3-code__schedule_task", json!({"prompt": "probe"}));
+    assert!(denied(schedule("thread-1", "auto-accept-edits")));
+    assert_eq!(schedule("thread-1", "full-access"), "");
+    assert!(denied(schedule("thread-2", "full-access")));
+
+    let fork = |thread, mode, input| t3_call_in(thread, mode, "mcp__t3_code_direct__t3_thread_transfer", input);
+    assert!(denied(fork("thread-1", "auto-accept-edits", json!({"action": "fork"}))));
+    assert_eq!(fork("thread-2", "full-access", json!({"action": "fork", "threadId": "thread-1"})), "");
+    assert!(denied(fork("thread-2", "auto", json!({"action": "fork", "threadId": "thread-1"}))));
+    assert_eq!(fork("thread-1", "auto", json!({"action": "status"})), "");
 }

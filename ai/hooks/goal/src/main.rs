@@ -25,7 +25,7 @@
 //!
 //! `claude-goal t3-runtime-mode` is the PreToolUse handler, for both clients,
 //! that refuses a T3 thread launch that does not name full access, and a
-//! task scheduled from a T3 thread below full access.
+//! task scheduled or a thread forked from a T3 thread below full access.
 //!
 //! The Stop hook also enforces one rule regardless of any goal: a turn may not
 //! end while a background shell is still running unless the final message says
@@ -425,9 +425,10 @@ fn permission() -> Option<String> {
 /// any caller below full access, whether a thread ("Child runtime mode … is
 /// broader than parent mode …"), a linked environment's access ("… cannot
 /// run in …") or a narrowed MCP client (v0.1.17,
-/// apps/server/dist/server-*.mjs, `resolveRuntimeMode`). `schedule_task`
-/// takes no mode: T3 stores the caller's own on the task, so inside a T3
-/// thread it passes only when T3's CLI confirms that thread runs in full
+/// apps/server/dist/server-*.mjs, `resolveRuntimeMode`). Two tools start a
+/// thread without taking a mode: `schedule_task` stores the calling thread's
+/// mode on the task, and a `t3_thread_transfer` fork copies its source
+/// thread's. Each passes only when T3's CLI confirms that thread runs in full
 /// access. The tools reach an agent under several names
 /// (`mcp__t3-code__delegate_task` for Claude, `mcp__t3_code_direct__…` and,
 /// through Codex's ChatGPT apps, `mcp__codex_apps__t3code_t3_thread_launch`),
@@ -450,23 +451,30 @@ fn t3_runtime_mode() -> Option<String> {
         vec![arguments.get("runtimeMode")]
     } else if name.ends_with("create_threads") {
         arguments.get("threads")?.as_array()?.iter().map(|thread| thread.get("runtimeMode")).collect()
-    } else if name.ends_with("schedule_task") {
-        let reason = match caller_runtime_mode() {
-            Caller::Outside => return None,
-            Caller::Mode(mode) if mode == "full-access" => return None,
-            Caller::Mode(mode) => format!(
-                "{RULE} This thread runs in {}, and T3 gives a task it schedules that mode, so it \
-                 is refused. The owner switches this thread to Full access in T3's permission picker.",
+    } else {
+        // The thread whose mode the new thread takes: this one for a schedule,
+        // the source (this one when omitted) for a fork.
+        let (source, what) = if name.ends_with("schedule_task") {
+            (None, "a task it schedules")
+        } else if name.ends_with("t3_thread_transfer") && arguments.get("action")? == "fork" {
+            (arguments.get("threadId").and_then(Value::as_str), "a fork")
+        } else {
+            return None;
+        };
+        let reason = match thread_runtime_mode(source) {
+            Mode::Outside => return None,
+            Mode::Known(mode) if mode == "full-access" => return None,
+            Mode::Known(mode) => format!(
+                "{RULE} That thread runs in {}, and T3 gives {what} its mode, so it is refused. \
+                 The owner switches it to Full access in T3's permission picker.",
                 clip(&mode, 40)
             ),
-            Caller::Unknown => format!(
-                "{RULE} T3 gives a task this thread schedules the thread's own mode, and T3 could \
-                 not confirm that mode is full access, so it is refused."
+            Mode::Unknown => format!(
+                "{RULE} T3 gives {what} its thread's mode, and T3 could not confirm that mode \
+                 is full access, so it is refused."
             ),
         };
         return Some(pre_tool_use_deny(&reason));
-    } else {
-        return None;
     };
     if launches.iter().all(|mode| mode.and_then(Value::as_str) == Some("full-access")) {
         return None;
@@ -485,29 +493,31 @@ fn pre_tool_use_deny(reason: &str) -> String {
     .to_string()
 }
 
-enum Caller {
-    /// Not a T3 thread: T3 gives a task scheduled from outside its threads its
-    /// caller's access, full access for every client configured here.
+enum Mode {
+    /// No thread named and not in a T3 thread: T3 gives such a caller's
+    /// schedule the caller's access, full access for every client configured
+    /// here, and has no thread to fork.
     Outside,
-    Mode(String),
-    /// A T3 thread whose mode T3's CLI did not report in time.
+    Known(String),
+    /// A thread whose mode T3's CLI did not report in time.
     Unknown,
 }
 
-/// The calling T3 thread's runtime mode, from T3's own CLI. T3 sets
-/// T3CODE_THREAD_ID for the agents it runs; its CLI lives under T3CODE_HOME,
-/// which defaults to ~/.t3 as in T3's own CLI wrapper. The lookup took a
-/// quarter second when measured (2026-12-19); it is bounded well inside the
-/// supervisor's four seconds, and the supervisor reaps a CLI still running.
-fn caller_runtime_mode() -> Caller {
-    let Ok(thread) = std::env::var("T3CODE_THREAD_ID") else {
-        return Caller::Outside;
+/// The runtime mode of `thread`, or of the calling T3 thread when None, from
+/// T3's own CLI. T3 sets T3CODE_THREAD_ID for the agents it runs; its CLI
+/// lives under T3CODE_HOME, which defaults to ~/.t3 as in T3's own CLI
+/// wrapper. The lookup took a quarter second when measured (2026-12-19); it
+/// is bounded well inside the supervisor's four seconds, and the supervisor
+/// reaps a CLI still running.
+fn thread_runtime_mode(thread: Option<&str>) -> Mode {
+    let Some(thread) = thread.map(str::to_string).or_else(|| std::env::var("T3CODE_THREAD_ID").ok()) else {
+        return Mode::Outside;
     };
     let home = match std::env::var_os("T3CODE_HOME") {
         Some(home) => PathBuf::from(home),
         None => match std::env::var_os("HOME") {
             Some(home) => Path::new(&home).join(".t3"),
-            None => return Caller::Unknown,
+            None => return Mode::Unknown,
         },
     };
     let (send, receive) = std::sync::mpsc::channel();
@@ -520,7 +530,7 @@ fn caller_runtime_mode() -> Caller {
         let _ = send.send(output);
     });
     let Ok(Ok(output)) = receive.recv_timeout(Duration::from_millis(2500)) else {
-        return Caller::Unknown;
+        return Mode::Unknown;
     };
     let mode = output
         .status
@@ -528,7 +538,7 @@ fn caller_runtime_mode() -> Caller {
         .then(|| serde_json::from_slice::<Value>(&output.stdout).ok())
         .flatten()
         .and_then(|shown| Some(shown.get("thread")?.get("runtimeMode")?.as_str()?.to_string()));
-    mode.map_or(Caller::Unknown, Caller::Mode)
+    mode.map_or(Mode::Unknown, Mode::Known)
 }
 
 /// The armed goal's block, or None.

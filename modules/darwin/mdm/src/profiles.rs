@@ -1,0 +1,128 @@
+use crate::Result;
+use plist::{Dictionary, Value};
+
+fn xml(value: Value) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    value.to_writer_xml(&mut bytes)?;
+    Ok(bytes)
+}
+
+fn payload(kind: &str, uuid: &str, name: &str) -> Dictionary {
+    Dictionary::from_iter([
+        ("PayloadType", Value::from(kind)),
+        (
+            "PayloadIdentifier",
+            format!("org.nix-config.mdm.{name}").into(),
+        ),
+        ("PayloadVersion", 1.into()),
+        ("PayloadUUID", uuid.into()),
+    ])
+}
+
+pub fn enrollment(
+    server: &str,
+    topic: &str,
+    ca_der: Vec<u8>,
+    identity: Vec<u8>,
+    password: &str,
+) -> Result<Vec<u8>> {
+    const DEVICE: &str = "74AA36CB-C39C-488E-BDDC-FA178822C0F1";
+    let mut ca = payload(
+        "com.apple.security.root",
+        "6254F5E1-C75A-45F9-B890-849055009CA3",
+        "ca",
+    );
+    ca.insert("PayloadContent".into(), Value::Data(ca_der));
+    let mut client = payload("com.apple.security.pkcs12", DEVICE, "device");
+    client.insert("PayloadContent".into(), Value::Data(identity));
+    client.insert("Password".into(), password.into());
+    client.insert("KeyIsExtractable".into(), false.into());
+    let mut mdm = payload(
+        "com.apple.mdm",
+        "77E1D170-5D23-4980-A97F-A63867928981",
+        "management",
+    );
+    mdm.extend([
+        ("ServerURL".into(), Value::from(server)),
+        ("Topic".into(), topic.into()),
+        ("IdentityCertificateUUID".into(), DEVICE.into()),
+        ("SignMessage".into(), true.into()),
+        ("CheckOutWhenRemoved".into(), true.into()),
+        // Inspect and manage profiles, query device and security information.
+        ("AccessRights".into(), (1 | 2 | 16 | 1024).into()),
+    ]);
+    let mut profile = payload(
+        "Configuration",
+        "27D7AC6E-152F-4DA0-A26C-46F41D529326",
+        "enrollment",
+    );
+    profile.insert("PayloadScope".into(), "System".into());
+    profile.insert("PayloadDisplayName".into(), "Local Mac management".into());
+    profile.insert(
+        "PayloadContent".into(),
+        Value::Array(vec![ca.into(), client.into(), mdm.into()]),
+    );
+    xml(profile.into())
+}
+
+pub fn install(uuid: &str, profile: Vec<u8>) -> Result<Vec<u8>> {
+    let command = Dictionary::from_iter([
+        ("RequestType", Value::from("InstallProfile")),
+        ("Payload", Value::Data(profile)),
+    ]);
+    xml(Dictionary::from_iter([
+        ("CommandUUID", Value::from(uuid)),
+        ("Command", command.into()),
+    ])
+    .into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn enrollment_binds_identity_and_limits_management_rights() {
+        let url = "https://127.0.0.1:9443/mdm";
+        let bytes = enrollment(url, "topic", vec![1], vec![2], "password").unwrap();
+        let profile = Value::from_reader_xml(&bytes[..])
+            .unwrap()
+            .into_dictionary()
+            .unwrap();
+        assert_eq!(profile["PayloadScope"].as_string(), Some("System"));
+        let payloads = profile["PayloadContent"].as_array().unwrap();
+        assert_eq!(payloads.len(), 3);
+        let by_type = |kind: &str| {
+            payloads
+                .iter()
+                .filter_map(Value::as_dictionary)
+                .find(|p| p["PayloadType"].as_string() == Some(kind))
+                .unwrap()
+        };
+        assert_eq!(
+            by_type("com.apple.security.root")["PayloadContent"].as_data(),
+            Some(&[1][..])
+        );
+        let device = by_type("com.apple.security.pkcs12");
+        let mdm = by_type("com.apple.mdm");
+        assert_eq!(mdm["IdentityCertificateUUID"], device["PayloadUUID"]);
+        assert_eq!(mdm["ServerURL"].as_string(), Some(url));
+        assert_eq!(mdm["AccessRights"].as_unsigned_integer(), Some(1043));
+        assert_eq!(mdm["SignMessage"].as_boolean(), Some(true));
+        assert!(!mdm.contains_key("ServerCapabilities"));
+        assert!(!mdm.contains_key("CheckInURL"));
+    }
+
+    #[test]
+    fn installs_the_original_profile_as_data() {
+        let profile = b"<?xml version=\"1.0\"?>\n<plist><dict/></plist>\n";
+        let bytes = install("command", profile.to_vec()).unwrap();
+        let plist = Value::from_reader_xml(&bytes[..])
+            .unwrap()
+            .into_dictionary()
+            .unwrap();
+        let command = plist["Command"].as_dictionary().unwrap();
+        assert_eq!(command["RequestType"].as_string(), Some("InstallProfile"));
+        assert_eq!(command["Payload"].as_data(), Some(&profile[..]));
+    }
+}

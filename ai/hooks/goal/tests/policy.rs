@@ -217,16 +217,30 @@ fn a_reviewer_in_an_already_dirty_checkout_can_stop() {
 }
 
 #[test]
-fn codex_checks_the_stop_cwd_on_repeated_stops() {
+fn codex_reminds_once_per_turn_and_rechecks_on_the_next_turn() {
     let state = scratch();
     let repo = state.join("my repo");
-    let _git = fixture(&repo);
+    let git = fixture(&repo);
     let path = transcript(&state, &[json!({"type":"session_meta","payload":{"cwd":state}})]);
-    let event = json!({"hook_event_name":"Stop","cwd":format!("file://{}",repo.display().to_string().replace(' ', "%20")),
-                       "transcript_path":path,"stop_hook_active":true});
-    assert_eq!(run(&["hook","codex"], &event, &state), "");
+    let stop = |turn: &str, active: bool| {
+        let event = json!({"hook_event_name":"Stop","cwd":format!("file://{}",repo.display().to_string().replace(' ', "%20")),
+                           "transcript_path":path,"turn_id":turn,"stop_hook_active":active,
+                           "last_assistant_message":"Publication is on hold."});
+        run(&["hook", "codex"], &event, &state)
+    };
+    assert_eq!(stop("clean", false), "");
     dirty(&repo, "new file", std::time::SystemTime::now() + std::time::Duration::from_secs(1));
-    assert!(blocked_with(&run(&["hook","codex"], &event, &state), "new file"));
+    git(&["add", "new file"]);
+    assert!(blocked_with(&stop("held", false), "new file"));
+    assert_eq!(stop("held", true), "", "a reminder must not trigger itself");
+    assert!(blocked_with(&stop("next", false), "new file"));
+
+    git(&["switch", "-c", "topic"]);
+    git(&["commit", "-m", "local"]);
+    assert!(blocked_with(&stop("unpublished", false), "topic@"));
+    assert_eq!(stop("unpublished", true), "");
+    git(&["push", "origin", "topic"]);
+    assert_eq!(stop("published", false), "");
 }
 
 #[test]

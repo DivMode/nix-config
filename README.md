@@ -92,7 +92,7 @@ The manual short path is:
    nix fmt
    nix flake check --impure
    nix build --no-link --impure \
-     .#darwinConfigurations.example-mac.system
+     .#darwinConfigurations.example-mac.system   # travel-mac on the Mac mini
    ```
 
 4. Review the result. On a new Mac, use the first-generation command in the
@@ -111,7 +111,7 @@ before opening the PR.
 
 ```sh
 nix flake check --impure
-nix build --no-link --impure .#darwinConfigurations.example-mac.system
+nix build --no-link --impure .#darwinConfigurations.example-mac.system   # travel-mac on the Mac mini
 ./scripts/rebuild.sh
 ```
 

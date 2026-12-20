@@ -82,7 +82,7 @@ device management; nothing here needs doing now.
 Neither purchase was linked to the company. The current
 [profile-based enrollment](../operations/mdm.md) already
 [supervises Macs on macOS 11 or later](https://support.apple.com/guide/deployment/dep1d89f0bff/web).
-You must still [erase each Mac again](https://support.apple.com/guide/business/axm200a54d59/web)
+You must still [erase the Studio again](https://support.apple.com/guide/business/axm200a54d59/web)
 to add it manually for ADE. **Only the owner erases a Mac. Agents never do.**
 
 The Mac needs Apple silicon or an Apple T2 Security Chip and macOS 12.0.1

@@ -174,8 +174,10 @@ sudo env \
   NIX_CONFIG="extra-experimental-features = nix-command flakes" \
   /nix/var/nix/profiles/default/bin/nix \
   run nix-darwin/nix-darwin-26.05#darwin-rebuild -- \
-  switch --impure --flake "path:$source_path#example-mac" # travel-mac on the mini
+  switch --impure --flake "path:$source_path#example-mac"
 ```
+
+On the Mac mini, replace `#example-mac` with `#travel-mac`.
 
 After the first generation, write the Connect environment by hand (or let the
 wizard do it): `~/.config/op/connect.env`, mode 600, containing

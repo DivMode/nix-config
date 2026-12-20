@@ -124,7 +124,11 @@ run "missing_xcode_license" {
     target = data.axm_apps.all
     values = { apps = [] }
   }
-  expect_failures = [axm_configuration.privacy]
+  expect_failures = [check.xcode_license]
+  assert {
+    condition     = length(axm_blueprint.mac[0].app_ids) == 0 && axm_blueprint.mac[0].device_ids == toset(["FIXTURE"])
+    error_message = "A missing Xcode license must warn and still assign the mini without apps."
+  }
 }
 
 run "unassigned" {

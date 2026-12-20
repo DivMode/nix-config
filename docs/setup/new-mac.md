@@ -51,8 +51,8 @@ that setup will restore or derive from. The mini's token must be able to
 read that item before the first switch. For a typed token, WARP must route
 the Connect primary through a tunnel. If the primary routes locally, provision
 the [complete Connect environment](#first-generation) before the wizard.
-The travel host also needs
-Xcode delivered through Apps and Books. Use the same macOS account
+The travel host gets Xcode through Apps and Books once licensed; setup
+continues with the Command Line Tools until then. Use the same macOS account
 short name as on the Studio. The wizard checks it,
 the home directory and the architecture against the mini's `local.nix`.
 If the mini has no Secure Note yet, first export `SETUP_CONNECT_REFERENCE`

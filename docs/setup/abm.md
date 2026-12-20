@@ -71,8 +71,9 @@ or follow login. The bootstrap daemon waits for the console user and network,
 installs the developer tools and Nix, and retrieves the mini's token through
 Cloudflare Access over verified HTTPS. It caches the fallback credentials
 before restoring the host configuration and running both activation stages.
-Apple Business delivers Xcode without an App Store sign-in. Setup waits for
-the toolchain before marking the Mac ready.
+Apple Business delivers Xcode without an App Store sign-in once the
+organization holds a license. Setup does not wait for it: the Command Line
+Tools serve until delivery, and the next rebuild sets Xcode up.
 The travel host alone may use a dedicated APFS volume named `Data` in the boot
 container. The checkout still lives at `/Volumes/Data/Developer/nix-config`.
 The daemon records its UUID and stops if a different volume or a symlink

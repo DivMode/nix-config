@@ -63,16 +63,12 @@ in
     ${
       if travel then
         ''
-          # The device license is assigned before enrollment. Delivery can
-          # finish later than the bootstrap package, even across a relaunch.
-          deadline=$((SECONDS + 1800))
-          while [ ! -x ${developer}/usr/bin/xcodebuild ]; do
-            if [ "$SECONDS" -ge "$deadline" ]; then
-              echo >&2 "ERROR: timed out waiting for Xcode from Apple Business."
-              exit 1
-            fi
-            sleep 10
-          done
+          # Apple Business delivers Xcode once the organization holds a license,
+          # possibly after enrollment. Until then the Command Line Tools stay
+          # selected, and the first activation after delivery sets Xcode up.
+          if [ ! -x ${developer}/usr/bin/xcodebuild ]; then
+            echo >&2 "warning: Apple Business has not delivered Xcode yet; using the Command Line Tools."
+          fi
         ''
       else
         ''

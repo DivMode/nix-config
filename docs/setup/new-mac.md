@@ -228,8 +228,10 @@ can deny those two permissions but cannot grant them.
 Home Manager jobs that start Nix store programs share this parent and its
 permissions, including on-demand releases. The grants are one-time per
 machine because the launcher's path and signing identity stay fixed across
-rebuilds. Activation restricts the launcher to the exact configured command
-lines. It keeps the machine-local signing key in
+rebuilds. Only root can replace the launcher. Its `root:staff` mode `0750`
+allows every member of `staff` to run commands under this identity. Keep
+untrusted accounts, including the CI runner, out of that group.
+Activation keeps the machine-local signing key in
 `/private/var/lib/nix-agent/signing/identity.pem`. Keep that file private
 and in place. Losing it changes the identity and requires new approvals.
 

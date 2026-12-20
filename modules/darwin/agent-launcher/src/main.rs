@@ -1,5 +1,4 @@
 use std::env;
-use std::fs;
 use std::io;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::{self, Command, ExitStatus};
@@ -69,23 +68,13 @@ fn run(mut command: Command) -> io::Result<ExitStatus> {
 }
 
 fn main() -> io::Result<()> {
-    // A privacy grant covers all children. Accept only the exact invocations
-    // in the root-owned manifest installed alongside this executable.
-    let file = env::current_exe()?.with_file_name("commands.json");
-    let allowed: Vec<Vec<String>> = serde_json::from_slice(&fs::read(file)?)?;
-    let args: Vec<_> = env::args_os().skip(1).collect();
-    if args.is_empty()
-        || !allowed
-            .iter()
-            .any(|job| args.iter().eq(job.iter().map(std::ffi::OsStr::new)))
-    {
-        return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "unknown agent command",
-        ));
-    }
-    let mut command = Command::new(&args[0]);
-    command.args(&args[1..]);
+    let mut args = env::args_os().skip(1);
+    let Some(program) = args.next() else {
+        eprintln!("usage: nix-agent-launcher PROGRAM [ARG ...]");
+        process::exit(64);
+    };
+    let mut command = Command::new(program);
+    command.args(args);
     let status = run(command)?;
     if let Some(signal) = status.signal() {
         // launchd distinguishes a signal from a normal exit with 128 + signal.

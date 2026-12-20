@@ -55,9 +55,7 @@ with `codesign -d -r- /private/var/lib/nix-agent/nix-agent-launcher`.
 The certificate leaf must stay the same. See the
 [unattended Mac checklist](../setup/new-mac.md#launch-agents-on-an-unattended-mac)
 for approvals and MDM delivery. Releases start only on a socket request
-from the runner. There is no release timer. During activation the launcher
-accepts both old and new commands until Home Manager finishes and launchd
-reports the new commands. A failed switch leaves the old jobs usable.
+from the runner. There is no release timer.
 
 After a successful activation the script saves `local.nix` to 1Password through
 Connect, as the Secure Note `nix-config local.nix` in the vault

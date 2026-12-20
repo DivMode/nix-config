@@ -1,5 +1,4 @@
 //! Runs only at activation, in the root-only signing directory with umask 077.
-use std::collections::BTreeSet;
 use std::env;
 use std::fs::{self, Permissions};
 use std::io;
@@ -91,9 +90,9 @@ fn verify(path: &str, expected: &str) -> io::Result<String> {
 
 fn main() -> io::Result<()> {
     let args = env::args().collect::<Vec<_>>();
-    let [_, source, launcher, identifier, commands, template] = args.as_slice() else {
+    let [_, source, launcher, identifier, template] = args.as_slice() else {
         return Err(io::Error::other(
-            "expected source, destination, identifier, commands and profile template",
+            "expected source, destination, identifier and profile template",
         ));
     };
     let expected = requirement(identifier)?;
@@ -129,12 +128,21 @@ fn main() -> io::Result<()> {
             ],
         )?;
         verify("launcher.new", &expected)?;
-        fs::set_permissions("launcher.new", Permissions::from_mode(0o755))?;
+        // All local staff accounts can run jobs with the launcher's grants,
+        // while the separate CI runner cannot execute it and only root can replace it.
+        run("/usr/sbin/chown", &["root:staff", "launcher.new"])?;
+        fs::set_permissions("launcher.new", Permissions::from_mode(0o750))?;
         // Invalidate the comparison before the atomic swap so an interrupted
         // update followed by rollback always signs the right input.
         fs::write("input", [])?;
         fs::rename("launcher.new", launcher)?;
         fs::write("input", input)?;
+    }
+    let ownership = run("/usr/bin/stat", &["-f", "%Su:%Sg %Lp", launcher])?;
+    if ownership.trim() != "root:staff 750" {
+        return Err(io::Error::other(format!(
+            "expected root:staff 0750 on {launcher}, got {ownership}"
+        )));
     }
     let actual = verify(launcher, &expected)?;
     let profile = fs::read_to_string(template)?.replace("@REQUIREMENT@", &actual);
@@ -142,27 +150,5 @@ fn main() -> io::Result<()> {
     run("plutil", &["-lint", "privacy.new"])?;
     fs::rename("privacy.new", "privacy.mobileconfig")?;
 
-    // Homebrew or Home Manager may fail before replacing the loaded plists.
-    // Keep every still-live generation across retries. Only a successful
-    // postActivation can retire commands (see ../../agent-launcher.nix).
-    let manifest = Path::new(launcher).with_file_name("commands.json");
-    let desired = fs::read(commands)?;
-    let mut staged: BTreeSet<Vec<String>> = serde_json::from_slice(&desired)?;
-    let count = staged.len();
-    if manifest.try_exists()? {
-        let previous = fs::read(&manifest)?;
-        if previous == desired {
-            return Ok(());
-        }
-        staged.extend(serde_json::from_slice::<Vec<Vec<String>>>(&previous)?);
-    }
-    let next = if staged.len() == count {
-        desired
-    } else {
-        serde_json::to_vec(&staged)?
-    };
-    fs::write("commands.new", next)?;
-    fs::set_permissions("commands.new", Permissions::from_mode(0o644))?;
-    fs::rename("commands.new", manifest)?;
     Ok(())
 }

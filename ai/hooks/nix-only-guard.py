@@ -644,6 +644,7 @@ def runs_script_string(command, scripts=None, commands=None, nesting=0, bounded=
     wrapped = False  # a wrapper or runner stands in front of the program
     code, code_words = None, []  # shell text follows: "one" word (`sh -c`) or "all" (`eval`)
     cases = 0  # `case` statements open in this context, whose patterns end in `)`
+    lead = []  # the words before the program of this simple command (`sudo -n`)
 
     def flush():
         # `eval`'s arguments are one command once joined.
@@ -654,15 +655,17 @@ def runs_script_string(command, scripts=None, commands=None, nesting=0, bounded=
 
     def restart():
         # A new command begins.
-        nonlocal mode, skip, wrapper, duration, current, wrapped, code, timed
+        nonlocal mode, skip, wrapper, duration, current, wrapped, code, timed, lead
         flush()
         mode, skip, wrapper, duration = "cmd", 0, None, False
+        lead = []
         current, wrapped, code = None, False, None
         timed = bounded
 
     def begin(name, direct):
         nonlocal current, fed, loop
-        current = {"argv": [name], "lookup": fed, "direct": direct}
+        current = {"argv": [name], "lookup": fed, "direct": direct,
+                   "lead": lead[:-1], "program": lead[-1] if lead else name}
         if timed:
             current["timed"] = True
         if name in ("sleep", "gsleep") and True in wait_loops and not bounded:
@@ -687,6 +690,8 @@ def runs_script_string(command, scripts=None, commands=None, nesting=0, bounded=
 
     def judge(text, quoted=False):
         nonlocal mode, skip, wrapper, duration, current, wrapped, code, cases, fed, fed_blocks, loop, timed
+        if current is None:
+            lead.append(text)
         if skip:
             skip -= 1
         elif mode == "dashdash":
@@ -789,9 +794,10 @@ def runs_script_string(command, scripts=None, commands=None, nesting=0, bounded=
 
     def open_command(context, piped=False):
         nonlocal mode, skip, wrapper, duration, word, started, current, fed, wrapped, code, cases
-        nonlocal fed_blocks, loop, wait_loops, timed
+        nonlocal fed_blocks, loop, wait_loops, timed, lead
         stack.append((context, word, started, mode, skip, wrapper, duration, current, fed, wrapped,
-                      code, cases, code_words[:], fed_blocks, loop, wait_loops, timed))
+                      code, cases, code_words[:], fed_blocks, loop, wait_loops, timed, lead))
+        lead = []
         fed_blocks, loop = 0, None
         wait_loops, timed = wait_loops[:], bounded
         del code_words[:]
@@ -804,11 +810,11 @@ def runs_script_string(command, scripts=None, commands=None, nesting=0, bounded=
 
     def close_command():
         nonlocal mode, skip, wrapper, duration, word, started, current, fed, wrapped, code, cases
-        nonlocal fed_blocks, loop, wait_loops, timed
+        nonlocal fed_blocks, loop, wait_loops, timed, lead
         hit = finish()
         flush()
         (_, word, started, mode, skip, wrapper, duration, current, fed, wrapped,
-         code, cases, saved_words, fed_blocks, loop, wait_loops, timed) = stack.pop()
+         code, cases, saved_words, fed_blocks, loop, wait_loops, timed, lead) = stack.pop()
         code_words.extend(saved_words)
         if in_case_pattern():
             restart()  # `case WORD in (PATTERN) command`: the group was the pattern
@@ -1038,6 +1044,35 @@ def signalling(commands):
             elif not record["direct"] or argv is not record["argv"]:
                 yield shown, ("It reaches `kill` by a path or behind a wrapper, which skips the "
                               "shell guard. Call plain `kill`.")
+
+
+# Unprivileged sfltool asked the owner for an administrator password four times
+# on 2026-12-19, and profiles(1) installs and removals ask for approval. The
+# owner allows root reads that can never draw a dialog, and nothing else. Judged
+# on every collected command, so a call inside `if`, `$(...)` or a pipeline is
+# held to the same form as one typed first.
+def privileged_verdict(commands):
+    for record in commands:
+        argv = record["argv"]
+        prog = argv[0]
+        lead = [w for w in record.get("lead", ())
+                if w not in SHELL_KEYWORDS and not ASSIGNMENT_RE.match(w)]
+        shown = " ".join(lead + [record.get("program", prog)] + argv[1:])
+        if prog in PRIVILEGED_READS:
+            reads = PRIVILEGED_READS[prog]
+            if (lead != ["sudo", "-n"] or record.get("program") != f"/usr/bin/{prog}"
+                    or len(argv) < 2 or argv[1] not in reads):
+                return (f"Blocked: `{shown}`\n\n`{prog}` can show the owner a password or "
+                        f"approval dialog. Only its reads ({', '.join(sorted(reads))}) are "
+                        f"allowed, and only as `sudo -n /usr/bin/{prog} <read> ...`, which fails "
+                        "instead of prompting. If that fails (\"a password is required\" or any "
+                        "error), stop and report the exact error to your lead and the owner; "
+                        "never retry without -n or by another route. Profiles are installed and "
+                        "removed only by the MDM.")
+        if prog == "open" and any(a.lower().endswith(".mobileconfig") for a in argv[1:]):
+            return (f"Blocked: `{shown}`\n\nOpening a configuration profile asks the owner to "
+                    "approve it in System Settings. Profiles are installed only by the MDM.")
+    return None
 
 
 def signal_verdict(commands):
@@ -1783,7 +1818,6 @@ def check(segment, typed=True, heavy=True, others=True):
         tokens = shlex.split(raw)
     except ValueError:
         tokens = raw.split()
-    typed_tokens = list(tokens)
     if not tokens:
         return None
 
@@ -1832,23 +1866,6 @@ def check(segment, typed=True, heavy=True, others=True):
         return blocked("`defaults write/delete`")
     if prog == "tccutil":
         return blocked("`tccutil`")
-    # Unprivileged sfltool asked the owner for an administrator password four
-    # times on 2026-12-19, and profiles(1) installs and removals ask for
-    # approval. The owner allows root reads that can never draw a dialog
-    # (2026-12-19), and nothing else.
-    if prog in PRIVILEGED_READS:
-        reads = PRIVILEGED_READS[prog]
-        if not (typed_tokens[:3] == ["sudo", "-n", f"/usr/bin/{prog}"]
-                and len(typed_tokens) > 3 and typed_tokens[3] in reads):
-            return (f"Blocked: `{raw.strip()}`\n\n`{prog}` can show the owner a password or "
-                    f"approval dialog. Only its reads ({', '.join(sorted(reads))}) are allowed, "
-                    f"and only as `sudo -n /usr/bin/{prog} <read> ...`, which fails instead of "
-                    "prompting. If that fails (\"a password is required\" or any error), stop and "
-                    "report the exact error to your lead and the owner; never retry without "
-                    "-n or by another route. Profiles are installed and removed only by the MDM.")
-    if prog == "open" and any(a.lower().endswith(".mobileconfig") for a in args):
-        return ("Blocked: opening a configuration profile asks the owner to approve it in "
-                "System Settings. Profiles are installed only by the MDM.")
     if prog == "launchctl" and sub in {"load", "unload", "kickstart", "bootstrap",
                                        "bootout", "enable", "disable", "start",
                                        "stop", "remove", "submit", "setenv", "unsetenv"}:
@@ -2282,7 +2299,8 @@ def read_command(command, cwd, depth, seen, typed, prompts):
         runs_script_string(command, scripts, commands)
     else:
         walk_script(command, scripts, commands)
-    reason = signal_verdict(commands) or rerun_verdict(commands) or interpreter_verdict(command, commands, cwd, seen)
+    reason = (privileged_verdict(commands) or signal_verdict(commands) or rerun_verdict(commands)
+              or interpreter_verdict(command, commands, cwd, seen))
     if reason:
         return reason
     for path, kind in scripts:

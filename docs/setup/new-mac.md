@@ -5,6 +5,8 @@ contains no personal or machine identity.
 
 ## One command
 
+For the Mac mini, use the [travel Mac command](#travel-mac-mini) in step 3.
+
 1. In Setup Assistant, create the macOS account with the same short name as
    the Mac it replaces (the stored `local.nix` names it). Any computer name is fine; the configuration never sets or uses it.
 2. Plug in the external `Data` drive and join the network the 1Password Connect
@@ -12,30 +14,72 @@ contains no personal or machine identity.
 3. In Terminal:
 
    ```sh
-   curl -fsSL https://raw.githubusercontent.com/DivMode/nix-config/main/scripts/bootstrap.sh | bash
+   curl -fsSL https://raw.githubusercontent.com/DivMode/nix-config/main/scripts/bootstrap.sh | bash -s -- --host example-mac
    ```
 
-4. When asked, paste the Connect URL (`onePassword.connectHost`, in the old
-   Mac's `local.nix` and in the 1Password Secure Note `nix-config local.nix`) and the Connect token (the `access-token` field of the
-   Connect server's credentials item in 1Password; copy it on a phone or the
-   web, then Cmd-V on the Mac via Universal Clipboard; the desktop application
-   is not needed). Type your Mac password once when asked.
+   On a Mac with no nix-darwin system yet, setup stops unless `--host` names
+   the host (`example-mac` for the Studio, `travel-mac` for the mini).
+
+4. When asked, paste the Connect URL (`onePassword.connectHost` in the
+   host's backup, or the Studio's note for the first mini setup) and the
+   Connect token (the `access-token` field of the Connect server's credentials
+   item in 1Password). Copy them on a phone or the web, then use Cmd-V on the
+   Mac via Universal Clipboard. Type your Mac password once when asked.
 5. Grant the macOS permissions listed in the manual checklist below.
 
 `scripts/bootstrap.sh` installs Apple's Command Line Tools and Nix without
 prompts, clones or updates this repository at `/Volumes/Data/Developer/nix-config`,
 and runs `scripts/setup-mac.sh`. The wizard writes the Connect environment
 (`~/.config/op/connect.env`, mode 600; the token never reaches `.setup-mac.env`),
-finds the Secure Note `nix-config local.nix` through Connect, checks that its account, home and architecture match this Mac, installs
-everything declared, seeds the network-share password from Connect, and runs
-`scripts/rebuild.sh`. The computer's name is not part of the configuration: macOS owns it. Nothing uses the 1Password desktop application, the
-`op` CLI or a service account, and any failure stops with the reason.
+restores the selected host's Secure Note through Connect, and checks the
+host, account, home and architecture before installing the system. It seeds
+the network-share password from Connect and runs `scripts/rebuild.sh`.
+macOS owns the computer name. The wizard needs no 1Password desktop
+application, CLI or service account.
+
+Each Mac backs up its own `local.nix` after activation. The Studio keeps
+`nix-config local.nix` and the mini uses `nix-config local.nix (travel-mac)`.
+A missing `host` field means `example-mac` for existing Studio files.
+
+## Travel Mac mini
+
+Use the same macOS account short name as on the Studio. The wizard checks it,
+the home directory and the architecture against the mini's `local.nix`.
+In step 3, pass the host through to `scripts/setup-mac.sh --host travel-mac`.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/DivMode/nix-config/main/scripts/bootstrap.sh | bash -s -- --host travel-mac
+```
+
+Both Macs use the same application settings. The Studio alone runs the MDM
+server, the macOS and Linux GitHub runners, the release sockets and BareDeck
+release automation. A second runner supervisor could delete the Studio's
+registrations, and two release jobs could try to publish the same tag.
+
+If the mini's note is missing, setup reads the Studio note once, removes
+`githubRunners`, `ciRunnerVms` and `releaseSockets`, and sets
+`host = "travel-mac";`. It reimports the private file, checks that every
+other value survived and saves the mini's note through Connect. Later setups
+restore that note unchanged. A host mismatch or any of those Studio-only
+fields on the mini stops evaluation.
+
+The mini inherits `power.startOnPowerConnect = true` on first setup.
+[Activation](../../modules/darwin/power.nix) enables
+[automatic startup when power returns](https://support.apple.com/125517),
+including after a power failure. If `pmset -g cap` lacks
+`autorestartatconnect`, activation reports that and enables restart after
+power failure alone.
+
+Skip local MDM setup on the mini. It enrolls in Apple Business's built-in
+device management instead: see [the travel Mac mini](abm.md#travel-mac-mini).
+Until its permissions profile is installed, complete the manual permission
+checks below.
 
 ## Manual fallback
 
-For a brand-new host with no stored `local.nix` (the wizard stops with an
-error in that case), write a **complete** `local.nix` first: copy
-`local.example.nix` and fill every field with real values, including the Git
+If neither a host note nor a Studio note is available, write a **complete**
+`local.nix` before running the wizard. Copy `local.example.nix` and fill
+every required field with real values, including the Git
 signing key's public key and its `git.signingKeyReference` (the placeholders
 below are rejected). Place it in the clone and run the one command again; the
 wizard keeps a complete `local.nix` that matches this Mac.
@@ -48,7 +92,9 @@ Copy the public template:
 cp local.example.nix local.nix
 ```
 
-For the first pass, fill only these Mac fields:
+For a manual first switch, fill these Mac fields. On the mini, also
+set `host = "travel-mac";` and `power.startOnPowerConnect = true;`, and
+remove the Studio-only fields listed above.
 
 - `user`: short macOS account name;
 - `system`: `aarch64-darwin` for Apple Silicon or `x86_64-darwin` for Intel;
@@ -90,8 +136,8 @@ public signing key.
 Older host inputs and restored backups must have `git.signingKeyReference`
 added before rebuilding. Preserve every existing field; do not replace the
 host input with bootstrap placeholders. The reference contains only item
-metadata, never the token or private key. Every rebuild saves it to the
-1Password Secure Note automatically.
+metadata, never the token or private key. Each rebuild saves the file to
+that host's Secure Note automatically.
 
 GitHub SSH fetches and pushes use the same key, read from Connect, through the
 declarative Git transport. Register its public key for authentication on the
@@ -131,6 +177,8 @@ sudo env \
   switch --impure --flake "path:$source_path#example-mac"
 ```
 
+On the Mac mini, replace `#example-mac` with `#travel-mac`.
+
 After the first generation, write the Connect environment by hand (or let the
 wizard do it): `~/.config/op/connect.env`, mode 600, containing
 `OP_CONNECT_HOST=<url>` and `OP_CONNECT_TOKEN=<token>`. Replace the bootstrap
@@ -158,7 +206,7 @@ a service account. Every read goes through the Connect server, and its token's
 vault scope decides what this Mac can reach. Give the Connect token read access
 to the vault holding the Git signing key and the vault holding the AWS profiles,
 and **read and write** access to the infrastructure vault: it holds the network-share
-password and the `local.nix` Secure Note that every rebuild creates or updates.
+password and the hosts' `local.nix` Secure Notes.
 
 To enable a secondary Connect endpoint, set `onePassword.connectFallbackHost`
 in `local.nix` to the HTTPS origin of a replica that accepts the same Connect
@@ -222,11 +270,11 @@ unwritable configuration directory, which produce identical symptoms.
 
 ### Launch agents on an unattended Mac
 
-Before sending the Mac off site, [set up local MDM](../operations/mdm.md)
-and run the jobs that need protected resources. The owner approves enrollment
-in System Settings. The local server then delivers the privacy profile
-automatically. Without enrollment, approve access to removable and network
-volumes for **nix-agent-launcher** when prompted.
+On the Studio, [set up local MDM](../operations/mdm.md). The owner approves
+enrollment in System Settings. The local server then delivers the privacy
+profile automatically. On either Mac, run the jobs that need protected
+resources before leaving it unattended. Without enrollment, approve access
+to removable and network volumes for **nix-agent-launcher** when prompted.
 
 Exercise camera, microphone, screen recording, input monitoring and
 Automation workflows while someone can still respond to prompts. The

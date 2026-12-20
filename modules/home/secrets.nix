@@ -177,7 +177,7 @@ in
 
     (mkIf cfg.connect.enable {
       # The local.nix backup in 1Password (a Secure Note, written and read
-      # through Connect): scripts/rebuild.sh saves it after every activation.
+      # through Connect): scripts/rebuild.sh saves each host's own note.
       # A declared command, so nothing outside it handles the Connect path.
       home.packages = [
         (shell.writeShellApplication {
@@ -251,7 +251,7 @@ in
         elif [ ! -s "$envPath" ] \
           || ! /usr/bin/grep -q '^OP_CONNECT_HOST=.' "$envPath" \
           || ! /usr/bin/grep -q '^OP_CONNECT_TOKEN=.' "$envPath"; then
-          printf '%s\n' "ERROR: $envPath is missing or incomplete. Everything that reads 1Password uses Connect only; run scripts/setup-mac.sh connect to write it." >&2
+          printf '%s\n' "ERROR: $envPath is missing or incomplete. Everything that reads 1Password uses Connect only; run scripts/setup-mac.sh to write it." >&2
           exit 1
         elif [ "$(/usr/bin/stat -f %Lp "$envPath")" != 600 ]; then
           printf '%s\n' "ERROR: $envPath must be mode 600." >&2

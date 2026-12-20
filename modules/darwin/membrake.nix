@@ -1,7 +1,7 @@
 {
+  config,
   inputs,
   lib,
-  local,
   pkgs,
   ...
 }:
@@ -9,9 +9,7 @@ let
   membrake = inputs.membrake.packages.${pkgs.stdenv.hostPlatform.system}.default;
   launchd = import ../../lib/launchd.nix;
 
-  # The self-hosted runners' account (./github-runners.nix), present only when
-  # local.nix declares runners.
-  runnerUser = lib.optional ((local.githubRunners or null) != null) "_github-runner";
+  runnerUser = lib.optional (config.users.users ? _github-runner) "_github-runner";
 
   # membrake writes its own rotated samples.tsv and events.log under
   # /var/log/membrake and records frozen jobs under /var/db/membrake; this file

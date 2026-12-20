@@ -14,6 +14,7 @@
 # once. A save is an ordinary change here: commit it like any other.
 {
   config,
+  isStudio,
   lib,
   local,
   pkgs,
@@ -86,11 +87,11 @@ in
 
   # `baredeck-deliver --apply` reconciles one step of BareDeck delivery
   # (docs/operations/rebuild.md, "BareDeck delivery"); `--check` only reports.
-  # Only the development Mac has the signing checkout. GitHub starts it: the
+  # Only the Studio handles release events. GitHub starts it: the
   # baredeck and homebrew-tap repositories send their workflow_run webhooks to
   # a T3 Code webhook automation, which runs this once per event and reports
   # the result, failure included, in its T3 thread. No timer polls GitHub.
-  home.packages = lib.optional (local.projects ? baredeck) (
+  home.packages = lib.optional (isStudio && local.projects ? baredeck) (
     pkgs.runCommand "baredeck-deliver" { nativeBuildInputs = [ pkgs.makeBinaryWrapper ]; } ''
       makeWrapper ${lib.getExe delivery} $out/bin/baredeck-deliver \
         --append-flag ${lib.escapeShellArg local.projects.nixconfig} \

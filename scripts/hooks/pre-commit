@@ -53,6 +53,13 @@ if [[ "$repository_common_dir" == "$nix_config_common_dir" ]]; then
     bash "$repository/scripts/require-passwordless-sudo-test.sh" >/dev/null
     bash "$repository/scripts/require-live-ancestor-test.sh" >/dev/null
   fi
+  if ! git diff --cached --quiet -- scripts/host.sh scripts/setup-mac.sh scripts/rebuild.sh \
+    'scripts/restore-local*.sh' lib/host-identity.nix local.example.nix; then
+    bash "$repository/scripts/restore-local-test.sh" >/dev/null
+  fi
+  if ! git diff --cached --quiet -- modules/darwin/power.nix 'modules/darwin/power*.sh'; then
+    bash "$repository/modules/darwin/power-test.sh" >/dev/null
+  fi
 fi
 
 exec "$hooks_dir/../check-private-names.sh" --staged

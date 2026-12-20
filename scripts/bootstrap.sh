@@ -1,7 +1,9 @@
 #!/bin/bash
 # One command for a new Mac, run from Terminal after Setup Assistant:
 #
-#   curl -fsSL https://raw.githubusercontent.com/DivMode/nix-config/main/scripts/bootstrap.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/DivMode/nix-config/main/scripts/bootstrap.sh | bash -s -- --host example-mac
+#
+# (--host travel-mac on the Mac mini; a Mac without nix-darwin must name it.)
 #
 # Installs Apple's Command Line Tools and Nix without prompts, clones or
 # updates this repository on the external Data drive, then runs the setup
@@ -83,4 +85,4 @@ fi
 
 step "Setup wizard"
 # stdin is this piped script; the wizard needs the terminal for its prompts.
-exec "$TARGET/scripts/setup-mac.sh" </dev/tty
+exec "$TARGET/scripts/setup-mac.sh" "$@" </dev/tty

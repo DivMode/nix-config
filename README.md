@@ -43,8 +43,10 @@ the Nix modules themselves.
 
 The repeatable setup wizard handles the two-pass bootstrap:
 
+On the Mac mini, use `--host travel-mac`.
+
 ```sh
-./scripts/setup-mac.sh
+./scripts/setup-mac.sh --host example-mac
 ```
 
 ### New Mac
@@ -56,8 +58,11 @@ The repeatable setup wizard handles the two-pass bootstrap:
 3. In Terminal, run:
 
    ```sh
-   curl -fsSL https://raw.githubusercontent.com/DivMode/nix-config/main/scripts/bootstrap.sh | bash
+   curl -fsSL https://raw.githubusercontent.com/DivMode/nix-config/main/scripts/bootstrap.sh | bash -s -- --host example-mac
    ```
+
+   Use `--host travel-mac` on the Mac mini. A Mac with no nix-darwin system
+   yet must name its host.
 
 4. Type your Mac password once. When asked, paste the two Connect values, both
    in 1Password (on a phone is fine; copy there, then Cmd-V on the Mac):
@@ -76,14 +81,17 @@ The manual short path is:
 1. Install Nix and clone the repository. Do not install 1Password manually.
 2. Create the ignored host input. For the first pass, replace only the Mac
    account, architecture, and home-directory placeholders; leave the
-   public Git/1Password bootstrap placeholders until Nix installs 1Password:
+   public Git/1Password bootstrap placeholders until Nix installs 1Password.
+   On the Mac mini also set `host = "travel-mac";` and leave out the
+   Studio-only fields (`githubRunners`, `ciRunnerVms`, `releaseSockets`):
 
    ```sh
    cp local.example.nix local.nix
    export NIX_CONFIG_LOCAL="$PWD/local.nix"
    ```
 
-3. Validate and build without changing the Mac:
+3. Validate and build without changing the Mac (`travel-mac` instead of
+   `example-mac` on the Mac mini):
 
    ```sh
    nix fmt
@@ -104,7 +112,8 @@ public Git metadata, and an SSH **public** signing key only.
 
 Commit and push changes to a branch before rebuilding. From that clean
 checkout, run the checks and activate, then [verify the result](docs/operations/rebuild.md#after-activating)
-before opening the PR.
+before opening the PR. On the Mac mini, build `travel-mac`; `rebuild.sh`
+picks the host by itself.
 
 ```sh
 nix flake check --impure

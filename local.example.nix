@@ -1,5 +1,8 @@
 {
   # Copy this file to the ignored local.nix and replace every placeholder.
+  # Omit host for example-mac. For the mini, uncomment this line and omit
+  # githubRunners, ciRunnerVms and releaseSockets entirely.
+  # host = "travel-mac";
   user = "replace-me";
   system = "aarch64-darwin";
   homeDirectory = "/Users/replace-me";
@@ -54,7 +57,7 @@
   # this one.
   publicProjects = [ "example-project" ];
 
-  # The vault holding the "nix-config local.nix" Secure Note that
+  # The vault holding this host's local.nix Secure Note that
   # scripts/rebuild.sh saves through Connect. Read from here rather than
   # hard-coded, which keeps a private vault name out of the tracked scripts;
   # scripts/setup-mac.sh finds the note by title in any vault it can see.
@@ -128,10 +131,9 @@
   agentReach.chromeProfile = null;
 
   # "Start up when power is connected: Always" (modules/darwin/power.nix).
-  # Only for an always-plugged-in host (Mac mini 2024+, Mac Studio 2025+ or
-  # iMac 2024+, macOS 26.5+): the Mac then boots whenever AC returns, even
-  # after a normal shutdown. Leave it false on a Mac that travels or is
-  # unplugged and replugged during the day. Omit for false.
+  # On either desktop, true boots the Mac when AC returns, even after a
+  # normal shutdown. Without that capability, activation enables restart
+  # after power failure alone. Omit for false.
   power.startOnPowerConnect = false;
 
   # Open the T3 Code desktop app, and with it this machine's T3 server and T3

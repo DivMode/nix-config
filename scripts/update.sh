@@ -155,7 +155,9 @@ if (( ${#inputs[@]} == 0 )) && [[ "$cliProxyUpdate" == false && "$goUpdate" == f
   fullUpdate=true
 fi
 
-host="${HOST:-example-mac}"
+# shellcheck source=scripts/host.sh
+. "$repository/scripts/host.sh"
+host=$(nix_config_host "${HOST:-}")
 
 # ── Tag-pinned inputs: found here, moved below ──────────────────────────────
 # An input whose flake.nix URL names a release tag (gcx-src) is not moved by

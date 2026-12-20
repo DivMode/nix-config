@@ -1,11 +1,17 @@
 {
   inputs,
+  host,
+  lib,
   local,
   localConfigured,
   ai,
   pkgs,
   ...
 }:
+let
+  # Only the Studio owns the MDM server and the shared GitHub runner names.
+  isStudio = host == "example-mac";
+in
 {
   assertions = [
     {
@@ -17,10 +23,16 @@
   imports = [
     inputs.home-manager.darwinModules.home-manager
     inputs.nix-homebrew.darwinModules.nix-homebrew
-    ../../modules/darwin
+    ../modules/darwin
+  ]
+  ++ lib.optionals isStudio [
+    ../modules/darwin/github-runners.nix
+    ../modules/darwin/mdm.nix
+    ../modules/darwin/release-socket.nix
   ];
 
-  # No hostname here: macOS owns the computer's name, which can change at any time.
+  # The flake output name is independent of the computer name managed by macOS.
+  environment.etc."nix-config/host".text = "${host}\n";
   nixpkgs.hostPlatform = local.system;
   system.primaryUser = local.user;
 
@@ -34,8 +46,16 @@
     useGlobalPkgs = true;
     useUserPackages = true;
     extraSpecialArgs = {
-      inherit inputs local ai;
+      inherit
+        inputs
+        local
+        ai
+        isStudio
+        ;
     };
-    users.${local.user} = import ../../profiles/example-user.nix;
+    users.${local.user}.imports = [
+      ../profiles/example-user.nix
+    ]
+    ++ lib.optional isStudio ../modules/home/ci-runner-vm.nix;
   };
 }

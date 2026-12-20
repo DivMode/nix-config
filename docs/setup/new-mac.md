@@ -268,5 +268,6 @@ the **same Apple Account** that created the certificate and choose
 **Renew** on it, using a fresh `PushCertificateRequest.b64`, as described in
 [local MDM](../operations/mdm.md). Renew keeps the push topic, so the Mac
 stays enrolled. **Create a Certificate** gives a new topic and needs a new
-enrollment. If the certificate lapses, installed grants stay; changes then
-arrive when the Mac restarts.
+enrollment. If the certificate lapses, installed grants stay; changes stay
+pending until the Mac next checks in, expected at restart. Apple documents
+push as what starts a check-in and does not guarantee one at restart.

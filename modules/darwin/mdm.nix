@@ -119,7 +119,7 @@ in
       inetdCompatibility.Wait = false;
       StandardErrorPath = syncLog;
     };
-    # Without push, the Mac fetches queued commands when it checks in at
+    # Without push, queued commands wait for the next check-in, expected at
     # boot. Queue anything missing as early as possible in each boot.
     nix-mdm-boot.serviceConfig = {
       WorkingDirectory = state;

@@ -57,9 +57,10 @@ pub fn enrollment(
         ("AccessRights".into(), (1 | 2).into()),
         // Apple's com.apple.mdm.yaml: per-user-connections "must be present
         // when managing Shared iPad or macOS devices" and cannot be added or
-        // removed by a later update. NanoMDM declines UserAuthenticate with
-        // HTTP 410 by default (service/nanomdm/ua.go), so only the device
-        // channel is managed, and sync acts only on it.
+        // removed by a later update. The enrolling local user still gets a
+        // user channel; NanoMDM declines UserAuthenticate (network users)
+        // with HTTP 410 by default (service/nanomdm/ua.go), and sync only
+        // ever queues commands on the device channel.
         (
             "ServerCapabilities".into(),
             Value::Array(vec!["com.apple.mdm.per-user-connections".into()]),

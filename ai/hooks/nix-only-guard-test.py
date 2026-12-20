@@ -149,9 +149,15 @@ CASES = [
         "DENY",
     ),
     ("brew install", "brew install some-cask", "DENY"),
-    # ---- sfltool asks for an administrator password (2026-12-19). ----
+    # ---- Unprivileged sfltool asks for an administrator password (2026-12-19). ----
     ("background items dump", "sfltool dumpbtm", "DENY"),
     ("by absolute path", "/usr/bin/sfltool dumpbtm", "DENY"),
+    ("the noninteractive root read", "sudo -n /usr/bin/sfltool dumpbtm", "ALLOW"),
+    ("the root read, filtered", "sudo -n /usr/bin/sfltool dumpbtm | grep -A12 com.example", "ALLOW"),
+    ("root without -n could prompt", "sudo /usr/bin/sfltool dumpbtm", "DENY"),
+    ("root through PATH", "sudo -n sfltool dumpbtm", "DENY"),
+    ("a root write", "sudo -n /usr/bin/sfltool resetbtm", "DENY"),
+    ("through env", "env sudo -n /usr/bin/sfltool dumpbtm", "DENY"),
     ("reading launchd state instead", "launchctl print gui/501", "ALLOW"),
     ("grep for the tool", "grep -rn sfltool docs", "ALLOW"),
     # ---- uv owns Python (2026-10-06): installs into an interpreter. ----

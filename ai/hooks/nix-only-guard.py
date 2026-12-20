@@ -28,6 +28,8 @@ ALLOWED_PROGRAMS = {"darwin-rebuild", "nix", "nix-build", "nix-env", "nix-shell"
 
 # Wrappers to peel off before identifying the real program.
 WRAPPERS = {"sudo", "env", "command", "exec", "nohup", "time", "doas"}
+# The one sfltool invocation agents may run: a root read that cannot prompt.
+SFLTOOL_READ = ["sudo", "-n", "/usr/bin/sfltool", "dumpbtm"]
 
 PROTECTED_PATH_RE = re.compile(
     r"(?:^|[\s\"'=])(?:~|\$HOME|\$\{HOME\}|" + re.escape(HOME) + r")/"
@@ -1775,6 +1777,7 @@ def check(segment, typed=True, heavy=True, others=True):
         tokens = shlex.split(raw)
     except ValueError:
         tokens = raw.split()
+    typed_tokens = list(tokens)
     if not tokens:
         return None
 
@@ -1823,10 +1826,14 @@ def check(segment, typed=True, heavy=True, others=True):
         return blocked("`defaults write/delete`")
     if prog == "tccutil":
         return blocked("`tccutil`")
-    if prog == "sfltool":
-        return (f"Blocked: `{raw.strip()}`\n\n`sfltool` asks the owner for an administrator "
-                "password (dumpbtm did, 2026-12-19). Background items are managed by the "
-                "MDM login-items payload; read `launchctl print` instead.")
+    # Unprivileged sfltool asks the owner for an administrator password (four
+    # dialogs on 2026-12-19). As root through modules/darwin/sudo.nix's NOPASSWD
+    # entry it reads without one, and `-n` makes sudo fail rather than prompt.
+    # Only that exact read is allowed.
+    if prog == "sfltool" and typed_tokens != SFLTOOL_READ:
+        return (f"Blocked: `{raw.strip()}`\n\n`sfltool` without root asks the owner for an "
+                "administrator password. The one allowed form is the noninteractive root "
+                f"read `{' '.join(SFLTOOL_READ)}`; never fall back to another form.")
     if prog == "launchctl" and sub in {"load", "unload", "kickstart", "bootstrap",
                                        "bootout", "enable", "disable", "start",
                                        "stop", "remove", "submit", "setenv", "unsetenv"}:

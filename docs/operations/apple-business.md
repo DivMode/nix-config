@@ -177,7 +177,10 @@ for both `com.cloudflare.1dot1dot1dot1.macos.warp.daemon` and
 ## Rebuild
 
 For the travel mini, prepare the default assignment on the Studio before Configurator runs.
-Without a serial, sync warns and assigns the blueprint to no device.
+Without a serial, sync warns, keeps the configurations, package and Xcode
+checks and organization default current, and creates no blueprint: Apple
+Business rejects one without members. Removing a serial later fails the sync
+rather than deleting a live blueprint.
 After Configurator finishes, keep the mini powered off, set the serial
 and rebuild the Studio before enrollment. The Studio looks up the mini's
 [organization device](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/docs/data-sources/organization_device.md).
@@ -306,6 +309,8 @@ a single match by ID or creates the object if none exists. This also recovers
 when [creation succeeds but the following read fails](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/internal/resources/configuration/crud.go).
 Multiple matches stop the plan. Resolve the duplicate
 names before retrying.
+
+Blueprint adoption and the blueprint import below need the channel's serial set.
 
 If an object was renamed, identify it before the next rebuild. Set the
 shell variable `channel` from the table above. Use that wrapper's

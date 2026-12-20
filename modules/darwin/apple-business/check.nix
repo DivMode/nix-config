@@ -205,7 +205,10 @@ pkgs.runCommand "apple-business-check"
     plans ${studioApp.main} ${./studio.tftest.hcl}
     jq -e '.resource | (keys == ["axm_blueprint","axm_configuration"]) and
       (.axm_configuration | keys == ["privacy"]) and
-      .axm_blueprint.mac.configuration_ids == ["''${axm_configuration.privacy.id}"]' ${studioApp.main}
+      .axm_blueprint.mac.configuration_ids == ["''${axm_configuration.privacy.id}"] and
+      # Without a serial, a sync must refuse to delete a live blueprint.
+      .axm_blueprint.mac.lifecycle.prevent_destroy == true' ${studioApp.main}
+    jq -e '.resource.axm_blueprint.mac.lifecycle.prevent_destroy == false' ${app.main}
     jq -e '.provider.axm == {"scope":"business.api"}' ${app.main}
     # The mock provider invents empty sets for omitted computed attributes.
     # Only explicit empty sets clear recipients on import.

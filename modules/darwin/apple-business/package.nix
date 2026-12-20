@@ -36,6 +36,7 @@ let
       studio
       profiles
       ;
+    assigned = targets.serial != "";
     inherit (cfg) manageOrganizationDefaults bootstrapSha256;
   };
   runner = pkgs.rustPlatform.buildRustPackage {

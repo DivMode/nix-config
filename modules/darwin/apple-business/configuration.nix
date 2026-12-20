@@ -4,6 +4,7 @@
   provider,
   scope,
   studio,
+  assigned,
   manageOrganizationDefaults,
   bootstrapSha256,
   profiles,
@@ -96,7 +97,24 @@ let
       # take raw XML in customSettingsValues.
       axm_configuration.privacy = {
         name = "\${local.name}";
-        lifecycle.precondition = unique "configurations";
+        # Travel prerequisites are checked before the mini has a serial too.
+        lifecycle.precondition = [
+          (unique "configurations")
+        ]
+        ++ lib.optionals (!studio) [
+          {
+            condition = "\${length(local.invalid_packages) == 0}";
+            error_message = "Missing or duplicate Apple Business packages: \${join(\", \", local.invalid_packages)}.";
+          }
+          {
+            condition = "\${length(local.mismatched_packages) == 0}";
+            error_message = "Registered package URL, SHA-256 or bundle IDs do not match: \${join(\", \", local.mismatched_packages)}.";
+          }
+          {
+            condition = "\${length(local.xcode) == 1}";
+            error_message = "Expected one licensed Xcode app in Apple Business Apps and Books.";
+          }
+        ];
         configuration_profile = "\${file(var.profile)}";
         filename = "nix-config.mobileconfig";
         configured_for_platforms = [ "PLATFORM_MACOS" ];
@@ -120,21 +138,10 @@ let
             condition = "\${length(setintersection(local.own_devices, local.peer_devices)) == 0}";
             error_message = "A device of \${local.name} already belongs to \${local.peer_name}. Remove the overlap before applying.";
           }
-        ]
-        ++ lib.optionals (!studio) [
-          {
-            condition = "\${length(local.invalid_packages) == 0}";
-            error_message = "Missing or duplicate Apple Business packages: \${join(\", \", local.invalid_packages)}.";
-          }
-          {
-            condition = "\${length(local.mismatched_packages) == 0}";
-            error_message = "Registered package URL, SHA-256 or bundle IDs do not match: \${join(\", \", local.mismatched_packages)}.";
-          }
-          {
-            condition = "\${length(local.xcode) == 1}";
-            error_message = "Expected one licensed Xcode app in Apple Business Apps and Books.";
-          }
         ];
+        # A serial dropped from local.nix, for example by restoring an older
+        # backup, would otherwise delete the live blueprint during sync.
+        lifecycle.prevent_destroy = !assigned;
       };
     };
   };

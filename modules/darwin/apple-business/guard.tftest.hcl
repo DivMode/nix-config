@@ -101,11 +101,12 @@ run "drop_enrollment" {
 
 run "unregistered_package" {
   command = plan
+  variables { serial = "" }
   override_data {
     target = data.axm_packages.all
     values = { packages = [] }
   }
-  expect_failures = [axm_blueprint.mac]
+  expect_failures = [axm_configuration.privacy]
 }
 
 run "wrong_signed_hash" {
@@ -114,7 +115,7 @@ run "wrong_signed_hash" {
     target = data.axm_packages.all
     values = { packages = @stale@ }
   }
-  expect_failures = [axm_blueprint.mac]
+  expect_failures = [axm_configuration.privacy]
 }
 
 run "missing_xcode_license" {
@@ -123,7 +124,7 @@ run "missing_xcode_license" {
     target = data.axm_apps.all
     values = { apps = [] }
   }
-  expect_failures = [axm_blueprint.mac]
+  expect_failures = [axm_configuration.privacy]
 }
 
 run "unassigned" {

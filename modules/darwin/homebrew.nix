@@ -186,8 +186,9 @@
 
       # Open-source mouse utility, and the ONLY owner of mouse EVENTS here.
       # Home Manager owns its JSON configuration, written as a real file it can
-      # still save over; ../home/login-apps.nix starts it at login. Only
-      # macOS Accessibility approval remains manual.
+      # still save over; ../home/login-apps.nix starts it at login. Its
+      # Accessibility grant comes from the MDM privacy profile on an enrolled
+      # Mac and is approved by hand only without enrollment.
       "linearmouse"
 
       # Media player and e-book library.

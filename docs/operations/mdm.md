@@ -4,7 +4,9 @@ This Mac manages only itself. Review the
 [privacy policy](../../modules/darwin/mdm/privacy.nix) before enrolling.
 It grants 19 services, including Full Disk Access, Accessibility and access
 to personal data, to the signed launch agent parent, the T3 launcher,
-Raycast, ChatGPT, its computer-use service, Fluid, BareDeck and Chrome.
+T3 Code, Ghostty, Raycast, ChatGPT, its computer-use service, Fluid,
+BareDeck and Chrome. Karabiner's core service, LinearMouse and Shottr get
+Accessibility only.
 All members of `staff` can run jobs under the signed parent. Keep untrusted
 accounts out of that group. Only the login user can read the enrollment
 identity.
@@ -39,9 +41,52 @@ Each inbox entry must be a regular file with no symlinks in its path.
 
 The unsigned enrollment profile contains the local TLS root, the device
 PKCS#12 identity and its password, and the MDM settings. Keep it on this
-Mac. Its access rights are 3: inspect, install and remove profiles. It cannot
-lock the Mac, remove its passcode, erase it, or query it.
-The privacy profile is sent separately by MDM after enrollment.
+Mac. The owner chose full rights on 2026-12-19. `AccessRights` is `8191`,
+granting every right, including device lock, passcode removal and erase.
+
+After enrollment, MDM sends **Local application permissions** separately.
+Its five payloads grant TCC permissions, bypass the screen capture alert,
+enable notifications for seven apps, approve managed login items and
+allow Karabiner's virtual HID system extension.
+
+Agents may run `sfltool` and `profiles` as often as needed, provided the owner
+never sees a dialog (owner, 2026-12-19). `sfltool` without root asks for an
+administrator password. `profiles install` and `remove`, and opening a
+`.mobileconfig`, ask for approval. So the agent command guard allows only read
+subcommands, and only as `sudo -n /usr/bin/<tool> <read> ...`:
+
+- `sfltool`: `dumpbtm`, `dump`, `list-info`, `csinfo`
+- `profiles`: `show`, `list`, `status`
+
+These reads run as root through the passwordless sudo entry in
+`modules/darwin/sudo.nix`. `-n` makes sudo fail instead of prompting.
+Claude Code and Codex enforce this through their command hook. Every agent
+shell, Antigravity's included, also finds `sfltool`, `profiles` and `open`
+stand-ins first on PATH (`ai/shell-guard/bin/agent-privileged`). The allowed form
+names the tool by path and never reaches them, so they refuse every
+`sfltool` and `profiles` call they see, and opening a `.mobileconfig`.
+
+One gap remains, and only Antigravity has it. Its command hook is not yet
+connected to this guard (issue #477), so a call by full path that skips sudo,
+such as `/usr/bin/sfltool dumpbtm`, never reaches a stand-in and can still
+prompt. No caller in this repository makes that call. authd's log shows that
+sfltool asks for `system.privilege.admin` (2026-12-19), the general
+administrator right installers also use, so changing that right is not the
+fix: it would be the blanket admin change this policy rules out.
+
+A failure of this path is loud, never silent (owner, 2026-12-19). If
+`sudo -n` fails, with "a password is required" or any other error, the agent
+stops, reports the exact error to its lead and the owner, and never retries
+without `-n` or by another route. `scripts/rebuild.sh` checks
+`sudo -n /usr/bin/true` before it builds and fails with an error naming
+`modules/darwin/sudo.nix`, so a broken entry is caught at the next rebuild.
+The repository's own callers, `nix-mdm sync`'s `profiles status` and
+`profiles show`, run as root without sudo. A failure exits non-zero and is
+logged to `/var/log/nix-mdm-sync.log`. During a rebuild, activation carries on
+whatever the sync does and records only a success, with its time.
+`scripts/rebuild.sh` finishes its other steps, then exits non-zero with an
+error naming that log unless a sync succeeded during this rebuild. Profiles are installed and
+removed only by the MDM.
 
 ## Delivery and expiry
 
@@ -75,14 +120,21 @@ otherwise replays an acknowledged command after a `NotNow`, loses
 pending commands on a repeated or late report, and can lose a command
 enqueued while the device reports or one whose storage failed.
 
-Both Apple certificates expire yearly. **Renewal is optional.** The plan
-for this Mac is to let push expire. Installed grants stay in place and
-changes wait for the next device check-in, expected at restart, instead
-of arriving immediately. If immediate delivery is needed again, obtain
-a valid MDM CSR signing certificate and repeat the agent steps above.
-Use **Renew** on the existing push certificate with the same portal
-account. **Create a Certificate** changes the topic and requires a new
-enrollment.
+Both Apple certificates expire yearly, and the owner renews them each
+year. In the last 30 days every rebuild prints a warning naming the
+certificate, its expiry date and the one step that needs the owner's
+Apple sign-in. For the vendor certificate, create a new MDM CSR
+certificate from `mdmcsr.csr` and save it in the inbox as `mdm.cer`.
+For push, choose **Renew** on the existing push certificate with the same
+portal account, upload `PushCertificateRequest.b64`, and save the result
+in the inbox as `push.pem`. **Create a Certificate** changes the topic
+and requires a new enrollment. The vendor certificate only signs the push request: renew it first and
+rebuild, which re-signs `PushCertificateRequest.b64`, then renew push
+with that request. A rebuild with a new `push.pem` installs it and
+uploads it to NanoMDM. An expired vendor certificate does not affect
+delivery while push is valid. If push lapses, installed grants stay in
+place, and changes wait for the next device check-in, expected at
+restart, instead of arriving immediately.
 
 ## Services and private files
 
@@ -116,8 +168,9 @@ restarts ghostunnel once to load it.
 
 ## Verification and remaining prompts
 
-Check `profiles status -type enrollment` for user-approved MDM. Check
-Device Management for **Local application privacy permissions** and test
+Check `sudo -n /usr/bin/profiles status -type enrollment` for user-approved
+MDM. Check `sudo -n /usr/bin/profiles show -type configuration` for
+**Local application permissions** and test
 the actual jobs. An enqueue receipt alone does not confirm installation.
 The rotated logs are `/var/log/nix-mdm/server.log`,
 `/var/log/nix-mdm/tls.log` and `/var/log/nix-mdm-sync.log`. The service
@@ -126,8 +179,9 @@ user. Match a reported
 `Error` to the command UUID in the sync log. Activation also reports sync
 failures on stderr. Preparation failures stop activation.
 
-Camera and microphone permissions can only be denied by this payload.
-Screen recording and input monitoring still need interactive approval.
+The TCC payload can only deny camera and microphone access. Screen
+recording and input monitoring still need interactive approval. Bypassing
+the screen capture alert does not grant recording permission.
 Automation grants need a specific receiving application. Playwright's
 ad-hoc signed headless browser has no stable requirement or protected
 installation path. Test any of these workflows before remote operation.

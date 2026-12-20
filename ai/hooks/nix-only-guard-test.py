@@ -149,6 +149,40 @@ CASES = [
         "DENY",
     ),
     ("brew install", "brew install some-cask", "DENY"),
+    # ---- Unprivileged sfltool asks for an administrator password (2026-12-19). ----
+    ("background items dump", "sfltool dumpbtm", "DENY"),
+    ("by absolute path", "/usr/bin/sfltool dumpbtm", "DENY"),
+    ("the noninteractive root read", "sudo -n /usr/bin/sfltool dumpbtm", "ALLOW"),
+    ("another root read", "sudo -n /usr/bin/sfltool list-info", "ALLOW"),
+    ("a root reset", "sudo -n /usr/bin/sfltool resetlist x", "DENY"),
+    ("a root clear", "sudo -n /usr/bin/sfltool clear", "DENY"),
+    # ---- profiles: root reads only; installs belong to the MDM (2026-12-19). ----
+    ("enrollment status as root", "sudo -n /usr/bin/profiles status -type enrollment", "ALLOW"),
+    ("installed profiles as root", "sudo -n /usr/bin/profiles show -type configuration", "ALLOW"),
+    ("profile list as root", "sudo -n /usr/bin/profiles list", "ALLOW"),
+    ("unprivileged show", "profiles show", "DENY"),
+    ("show through sudo without -n", "sudo /usr/bin/profiles show", "DENY"),
+    ("an install", "sudo -n /usr/bin/profiles install -path x.mobileconfig", "DENY"),
+    ("a removal", "sudo -n /usr/bin/profiles remove -identifier com.example", "DENY"),
+    ("an enrollment renewal", "sudo -n /usr/bin/profiles renew -type enrollment", "DENY"),
+    ("opening a profile", "open /tmp/enroll.mobileconfig", "DENY"),
+    ("opening a folder", "open /tmp", "ALLOW"),
+    # ...wherever the call stands: conditions, substitutions, pipelines.
+    ("an unprivileged check in a condition", "if profiles status -type enrollment; then echo y; fi", "DENY"),
+    ("an unprivileged read in a substitution", "x=$(profiles show -type configuration)", "DENY"),
+    ("sfltool without root in a substitution", "echo $(/usr/bin/sfltool dumpbtm)", "DENY"),
+    ("sudo without -n in a pipeline", "true | sudo /usr/bin/profiles show", "DENY"),
+    ("an install after a separator", "echo go; sudo -n /usr/bin/profiles install -path x.mobileconfig", "DENY"),
+    ("the root read in a condition", "if sudo -n /usr/bin/profiles status -type enrollment | grep -q Yes; then echo y; fi", "ALLOW"),
+    ("the root read in a substitution", "x=$(sudo -n /usr/bin/sfltool dumpbtm)", "ALLOW"),
+    ("opening a profile after a separator", "cd /tmp && open enroll.mobileconfig", "DENY"),
+    ("the root read, filtered", "sudo -n /usr/bin/sfltool dumpbtm | grep -A12 com.example", "ALLOW"),
+    ("root without -n could prompt", "sudo /usr/bin/sfltool dumpbtm", "DENY"),
+    ("root through PATH", "sudo -n sfltool dumpbtm", "DENY"),
+    ("a root write", "sudo -n /usr/bin/sfltool resetbtm", "DENY"),
+    ("through env", "env sudo -n /usr/bin/sfltool dumpbtm", "DENY"),
+    ("reading launchd state instead", "launchctl print gui/501", "ALLOW"),
+    ("grep for the tool", "grep -rn sfltool docs", "ALLOW"),
     # ---- uv owns Python (2026-10-06): installs into an interpreter. ----
     ("pip install", PIP + " install requests", "DENY"),
     ("pip through the interpreter", "python3 -m " + PIP + " install requests", "DENY"),
@@ -1336,6 +1370,24 @@ def main():
                 failures += 1
                 print(f"FAIL  expected {expected:<5} got {got:<5}  {name}", file=sys.stderr)
 
+        # A committed script's own lines still meet the privileged-read rule
+        # (2026-12-19): it draws the same dialog a typed command does.
+        for file, text in {"enrolled.sh": "#!/bin/bash\nif profiles status -type enrollment; then echo y; fi\n",
+                           "rootread.sh": "#!/bin/bash\nsudo -n /usr/bin/profiles status -type enrollment\n"
+                           }.items():
+            with open(os.path.join(d, file), "w") as handle:
+                handle.write(text)
+        commit(d, "enrolled.sh", "rootread.sh")
+        for name, expected, script in [
+            ("an unchanged script reading profiles without root", "DENY", "enrolled.sh"),
+            ("an unchanged script using the root read", "ALLOW", "rootread.sh"),
+        ]:
+            repository_cases += 1
+            got = verdict(f"bash {script}", cwd=d)
+            if got != expected:
+                failures += 1
+                print(f"FAIL  expected {expected:<5} got {got:<5}  {name}", file=sys.stderr)
+
         # An unchanged script that runs its edited child from inside an
         # unquoted heredoc's substitution.
         for file, text in {"report.sh": "#!/bin/bash\ncat <<EOF\n$(bash child.sh)\nEOF\n",
@@ -1550,7 +1602,24 @@ def main():
         failures += 1
         print(f"FAIL  a source replacement of four million characters took {elapsed:.1f} s", file=sys.stderr)
 
-    total = len(CASES) + len(SCRIPT_CASES) + repository_cases + len(EDIT_CASES) + len(HOOK_CASES) + 8
+    # The privileged-read refusal, as delivered (cut to DENIAL_LIMIT), still
+    # names the form to use and says to stop and report (2026-12-19).
+    privileged_cases = 0
+    for command, form in [
+        ("sfltool dumpbtm", "sudo -n /usr/bin/sfltool csinfo|dump|dumpbtm|list-info"),
+        ("profiles show -type configuration -output stdout-xml " + "x" * 300,
+         "sudo -n /usr/bin/profiles list|show|status"),
+    ]:
+        privileged_cases += 1
+        delivered = json.loads(guard.denial(guard.command_verdict(command)))
+        reason = delivered["hookSpecificOutput"]["permissionDecisionReason"]
+        if form not in reason or "stop and report the exact error" not in reason:
+            failures += 1
+            print(f"FAIL  the delivered refusal for `{command[:40]}` lost its instructions: {reason!r}",
+                  file=sys.stderr)
+
+    total = (len(CASES) + len(SCRIPT_CASES) + repository_cases + len(EDIT_CASES) + len(HOOK_CASES)
+             + privileged_cases + 8)
     if failures:
         print(
             f"\n{failures} of {total} nix-only-guard tests failed.\n"

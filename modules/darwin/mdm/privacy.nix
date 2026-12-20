@@ -6,6 +6,7 @@
   launcher,
 }:
 let
+  displayName = "Local application permissions";
   client = IdentifierType: Identifier: CodeRequirement: {
     inherit IdentifierType Identifier CodeRequirement;
     Authorization = "Allow";
@@ -17,13 +18,15 @@ let
   signed =
     id: team: bundle id ''identifier "${id}" and anchor apple generic and ${developerID team}'';
 
-  # Designated requirements from codesign -d -r- (2026-12-19). install-agent
+  # Match the team ID quoting from codesign -d -r- (2026-12-19). install-agent
   # fills in the one machine-local requirement outside the Nix store.
   clients = [
     (client "path" launcher "@REQUIREMENT@")
     (client "path" "${local.homeDirectory}/.t3/runtime/launcher/t3"
       "identifier t3 and anchor apple generic and ${developerID "ARK85ZXQ4Z"}"
     )
+    (signed "com.t3tools.t3code" "ARK85ZXQ4Z")
+    (signed "com.mitchellh.ghostty" ''"24VZTF6M5V"'')
     (bundle "com.raycast.macos" ''anchor apple generic and identifier "com.raycast.macos" and (certificate leaf[field.1.2.840.113635.100.6.1.9] /* exists */ or ${developerID "SY64MV22J9"})'')
     (signed "com.openai.codex" ''"2DC432GLL2"'')
     (signed "com.openai.sky.CUAService" ''"2DC432GLL2"'')
@@ -31,6 +34,14 @@ let
     (bundle "io.github.divmode.baredeck" ''identifier "io.github.divmode.baredeck" and certificate root = H"a61be629062b9e8792895297391d234a3d21e95c"'')
     (bundle "com.google.Chrome" ''(identifier "com.google.Chrome" or identifier "com.google.Chrome.beta" or identifier "com.google.Chrome.dev" or identifier "com.google.Chrome.canary") and anchor apple generic and ${developerID "EQHXZ8M8AV"}'')
     # Playwright's ad-hoc chrome-headless-shell has only a cdhash and a versioned, user-writable cache path.
+  ];
+  # Remapping, mouse and screenshot helpers ask only for Accessibility here.
+  # Their Input Monitoring (ListenEvent) and Shottr's Screen Recording cannot
+  # be granted by a profile.
+  accessibilityOnly = [
+    (signed "org.pqrs.Karabiner-Core-Service" "G43BCU2T37")
+    (bundle "com.lujjjh.LinearMouse" ''anchor apple generic and identifier "com.lujjjh.LinearMouse" and (certificate leaf[field.1.2.840.113635.100.6.1.9] /* exists */ or ${developerID "C5686NKYJ7"})'')
+    (bundle "cc.ffitch.shottr" ''anchor apple generic and identifier "cc.ffitch.shottr" and (certificate leaf[field.1.2.840.113635.100.6.1.9] /* exists */ or ${developerID ''"2Y683PRQWN"''})'')
   ];
   # Camera and Microphone are deny-only.
   # ScreenCapture and ListenEvent allow denial or standard-user approval only.
@@ -57,6 +68,10 @@ let
     "Accessibility"
     "BluetoothAlways"
   ];
+
+  rule = RuleType: RuleValue: Comment: {
+    inherit RuleType RuleValue Comment;
+  };
 in
 pkgs.writeText "agent-privacy.plist" (
   lib.generators.toPlist { escape = true; } {
@@ -65,15 +80,78 @@ pkgs.writeText "agent-privacy.plist" (
     PayloadScope = "System";
     PayloadUUID = "E402DB46-F717-43A9-A708-94608903FF89";
     PayloadIdentifier = "${identifier}.privacy";
-    PayloadDisplayName = "Local application privacy permissions";
+    PayloadDisplayName = displayName;
     PayloadContent = [
       {
         PayloadType = "com.apple.TCC.configuration-profile-policy";
         PayloadVersion = 1;
         PayloadUUID = "E1A81DF5-88D4-4532-B3F7-105699A970B4";
         PayloadIdentifier = "${identifier}.privacy.files";
-        PayloadDisplayName = "Local application privacy permissions";
-        Services = lib.genAttrs services (_: clients);
+        PayloadDisplayName = displayName;
+        Services = lib.genAttrs services (
+          service: clients ++ lib.optionals (service == "Accessibility") accessibilityOnly
+        );
+      }
+      {
+        PayloadType = "com.apple.applicationaccess";
+        PayloadVersion = 1;
+        PayloadUUID = "D35327C9-AA22-428F-B8E2-EC7D326E1B43";
+        PayloadIdentifier = "${identifier}.privacy.screencapture";
+        PayloadDisplayName = "Screen capture alert";
+        forceBypassScreenCaptureAlert = true;
+      }
+      {
+        PayloadType = "com.apple.notificationsettings";
+        PayloadVersion = 1;
+        PayloadUUID = "69EA173D-1084-4073-AD45-D0EFB22E5A76";
+        PayloadIdentifier = "${identifier}.privacy.notifications";
+        PayloadDisplayName = "Application notifications";
+        NotificationSettings =
+          map
+            (BundleIdentifier: {
+              inherit BundleIdentifier;
+              NotificationsEnabled = true;
+            })
+            [
+              "com.t3tools.t3code"
+              "com.raycast.macos"
+              "com.openai.codex"
+              "com.FluidApp.app"
+              "io.github.divmode.baredeck"
+              "com.google.Chrome"
+              "com.mitchellh.ghostty"
+            ];
+      }
+      {
+        PayloadType = "com.apple.servicemanagement";
+        PayloadVersion = 1;
+        PayloadUUID = "1DE479C6-3021-4C92-9954-107BC47C652B";
+        PayloadIdentifier = "${identifier}.privacy.loginitems";
+        PayloadDisplayName = "Managed login items";
+        Rules = [
+          (rule "LabelPrefix" "org.nixos." "nix-darwin launchd jobs")
+          (rule "LabelPrefix" "org.nix-community.home." "Home Manager launchd agents")
+          (rule "TeamIdentifier" "2DC432GLL2" "OpenAI")
+          (rule "TeamIdentifier" "SY64MV22J9" "Raycast")
+          (rule "TeamIdentifier" "V4J43B279J" "FluidVoice")
+          (rule "TeamIdentifier" "EQHXZ8M8AV" "Google")
+          (rule "TeamIdentifier" "ARK85ZXQ4Z" "T3 Code")
+          (rule "TeamIdentifier" "24VZTF6M5V" "Ghostty")
+          (rule "TeamIdentifier" "G43BCU2T37" "Karabiner-Elements")
+          (rule "TeamIdentifier" "HUAQ24HBR6" "OrbStack and its privileged helper")
+          (rule "TeamIdentifier" "C5686NKYJ7" "LinearMouse")
+          (rule "TeamIdentifier" "2Y683PRQWN" "Shottr")
+          (rule "TeamIdentifier" "2BUA8C4S2C" "1Password browser helper and launcher")
+          (rule "BundleIdentifier" "io.github.divmode.baredeck" "BareDeck")
+        ];
+      }
+      {
+        PayloadType = "com.apple.system-extension-policy";
+        PayloadVersion = 1;
+        PayloadUUID = "48E865A2-E321-4751-9939-AAEFF5B607B6";
+        PayloadIdentifier = "${identifier}.privacy.systemextensions";
+        PayloadDisplayName = "Karabiner-Elements virtual HID device";
+        AllowedSystemExtensions.G43BCU2T37 = [ "org.pqrs.Karabiner-DriverKit-VirtualHIDDevice" ];
       }
     ];
   }

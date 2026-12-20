@@ -40,7 +40,9 @@ LinearMouse after its first restart (2026-10-06).
 The configuration does not guess model-specific device IDs, pointer tuning, or
 button mappings; the G502 X keeps those in its onboard memory.
 
-Grant LinearMouse Accessibility permission once. Nix does not bypass macOS TCC.
+On a Mac enrolled in the local MDM, the **Local application permissions**
+profile grants LinearMouse Accessibility. Without enrollment, grant it once
+by hand. Nix does not bypass macOS TCC.
 The app UI is not the source of truth: edit `mouse.nix` and rebuild instead.
 
 Do not run another mouse remapper alongside LinearMouse. Karabiner remains

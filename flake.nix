@@ -601,6 +601,7 @@
                     ${nixpkgs.lib.escapeShellArg ai.shellGuard.environment."BASH_FUNC_pkill%%"} \
                     ${nixpkgs.lib.escapeShellArg ai.shellGuard.environment."BASH_FUNC_killall%%"}
                 done
+                ${pkgs.lib.getExe shell.bashInteractive} ${ai.shellGuard.directory}/privileged-test.sh
                 touch "$out"
               '';
           });

@@ -35,8 +35,12 @@ than editing the immutable Karabiner UI state.
 
 ## First run
 
-These approvals must be given by hand. TCC and background-item state never
-survive a fresh install and cannot be scripted: `tccutil` has no grant verb,
+On a Mac enrolled in the local MDM, the **Local application permissions**
+profile gives all three below: a managed login-item rule for Karabiner's
+team, its driver extension in the system extension policy, and
+Accessibility for Karabiner-Core-Service. Run `scripts/check-karabiner.sh`
+to confirm. Without enrollment they must be given by hand. TCC and
+background-item state never survive a fresh install and cannot be scripted: `tccutil` has no grant verb,
 the TCC database is SIP-protected, and PPPC configuration profiles are rejected
 unless they come from a user-approved MDM server. One click each, once per
 machine, in this order (Karabiner 17's setup screen gates the rest on the
@@ -45,8 +49,8 @@ first).
 1. **Background items** — System Settings > General > Login Items &
    Extensions: allow both `Karabiner-Elements Privileged Daemons v3` (the root
    core service and virtual HID daemon) and `Karabiner-Elements Non-Privileged
-   Agents v3` (the console user server). Until they are allowed, `sfltool
-   dumpbtm` shows them `[enabled, disallowed]` and nothing is remapped. An
+   Agents v3` (the console user server). Until they are allowed, `sudo -n
+   /usr/bin/sfltool dumpbtm` shows them `[enabled, disallowed]` and nothing is remapped. An
    upgrade from 16.x needs this again: after the 16 → 17 upgrade on 2026-11-30
    the privileged daemons stayed disallowed and the keyboard was not remapped.
 2. **Driver Extension** — same pane > Driver Extensions.

@@ -53,7 +53,8 @@ or later. Use an iPhone with iOS 16 or later and [Apple Configurator](https://su
 5. In Apple Business, select the Mac under **Devices → Inventory**. Choose
    [Assign Device Management](https://support.apple.com/guide/business/assign-reassign-or-unassign-devices-axmf500c0851/web)
    → **NanoMDM → Continue → Confirm**.
-6. Once the service has the Mac on record, start the Mac. Complete
+6. Wait until NanoMDM reports the Mac's ADE profile as assigned, not merely
+   listed in its device inventory. Then start the Mac. Complete
    [Remote Management](https://support.apple.com/guide/deployment/manage-setup-assistant-depdeff4a547/web)
    and finish Setup Assistant as in [New Mac setup](new-mac.md).
 

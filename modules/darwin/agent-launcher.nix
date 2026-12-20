@@ -70,9 +70,9 @@ in
       '';
     }
   );
-  assertions = lib.optional preissued {
-    assertion = builtins.match "op://[^/]+/[^/]+" reference != null;
-    message = "travelLauncherReference must be a Connect item reference.";
+  assertions = lib.optional (host == "travel-mac") {
+    assertion = builtins.isString reference && builtins.match "op://[^/]+/[^/]+" reference != null;
+    message = "travel-mac requires onePassword.travelLauncherReference for its preissued launcher identity before the first switch.";
   };
   home-manager.users.${local.user}.options.launchd.agents = lib.mkOption {
     apply = lib.mapAttrs wrap;

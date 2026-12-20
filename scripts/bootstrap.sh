@@ -77,8 +77,29 @@ as_user() {
 }
 
 managed() {
-  plutil -extract "$1" raw -expect string -o - "/Library/Managed Preferences/org.nix-config.bootstrap.plist" \
+  /usr/bin/plutil -extract "$1" raw -expect string -o - "$2" \
     || fail "Waiting for the managed bootstrap preference $1."
+}
+
+# Shared with the Studio before publishing. Accept only origins, so a
+# preference cannot alter the path, inject credentials or add curl options.
+validate_endpoints() {
+  local primary=$1 fallback=$2 origin authority label='[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?'
+  [[ $fallback == https://* ]] || fail "ConnectFallbackHost must be an HTTPS origin."
+  for origin in "$primary" "$fallback"; do
+    [[ $origin =~ ^https?://$label(\.$label)*(:[0-9]{1,5})?/?$ ]] || fail "Invalid Connect origin."
+    authority=${origin%/}
+    authority=${authority#*://}
+    if [[ $authority == *:* ]]; then
+      (( 10#${authority##*:} > 0 && 10#${authority##*:} <= 65535 )) || fail "Invalid Connect port."
+    fi
+  done
+  [[ ${primary%/} != "${fallback%/}" ]] || fail "Connect requires a distinct fallback origin."
+  if [[ $primary == http:* ]]; then
+    local octet='(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])'
+    local private="((10|127)\\.$octet|172\\.(1[6-9]|2[0-9]|3[01])|192\\.168)\\.$octet\\.$octet"
+    [[ $primary =~ ^http://($private|localhost)(:[0-9]+)?/?$ ]] || fail "Connect requires HTTPS outside private networks."
+  fi
 }
 
 access_token() {
@@ -98,39 +119,46 @@ access_token() {
   printf '%s' "$value"
 }
 
+prepare_enrollment() {
+  local settings=$1 bootstrap
+  endpoint=$(managed ConnectHost "$settings")
+  fallback=$(managed ConnectFallbackHost "$settings")
+  validate_endpoints "$endpoint" "$fallback"
+  vault=$(managed VaultID "$settings")
+  item=$(managed ItemID "$settings")
+  bootstrap=$(managed BootstrapToken "$settings")
+  client_id=$(managed ConnectFallbackClientId "$settings")
+  client_secret=$(managed ConnectFallbackClientSecret "$settings")
+  [[ $vault =~ ^[a-z0-9]{26}$ && $item =~ ^[a-z0-9]{26}$ && $bootstrap =~ ^[a-zA-Z0-9._-]+$ \
+    && $client_id =~ ^[a-zA-Z0-9._-]+$ && $client_secret =~ ^[a-zA-Z0-9._-]+$ ]] \
+    || fail "Invalid managed enrollment settings."
+  printf 'Authorization: Bearer %s\nCF-Access-Client-Id: %s\nCF-Access-Client-Secret: %s\n' \
+    "$bootstrap" "$client_id" "$client_secret" > "$work/header"
+}
+
+finish_enrollment() {
+  local token
+  token=$(access_token "$work/item" "$vault" "$item") || fail "Cannot read the managed Connect item."
+  travel_reference="op://$vault/$item/access-token"
+  {
+    printf 'OP_CONNECT_HOST=%s\nOP_CONNECT_TOKEN=%s\nOP_CONNECT_PRIMARY_TUNNEL_ONLY=1\n' "$endpoint" "$token"
+    printf 'OP_CONNECT_FALLBACK_HOST=%s\n' "$fallback"
+    printf 'OP_CONNECT_FALLBACK_CF_ACCESS_CLIENT_ID=%s\n' "$client_id"
+    printf 'OP_CONNECT_FALLBACK_CF_ACCESS_CLIENT_SECRET=%s\n' "$client_secret"
+  } > "$work/connect"
+}
+
 enroll() {
-  local endpoint vault item token ip interface
-  endpoint=$(managed ConnectHost)
-  vault=$(managed VaultID)
-  item=$(managed ItemID)
-  token=$(managed BootstrapToken)
-  [[ $endpoint =~ ^https?://[^/[:space:]@?#]+/?$ && $vault =~ ^[a-z0-9]{26}$ && $item =~ ^[a-z0-9]{26}$ \
-    && $token =~ ^[a-zA-Z0-9._-]+$ ]] || fail "Invalid managed enrollment settings."
-  ip=${endpoint#*://}
-  ip=${ip%%[:/]*}
-  local octet='(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])'
-  [[ $ip =~ ^$octet\.$octet\.$octet\.$octet$ ]] || fail "The managed Connect host must use an IPv4 address."
-  # As in the repository reader, require TLS outside private networks.
-  if [[ $endpoint == http:* ]]; then
-    local private="((10|127)\\.$octet|172\\.(1[6-9]|2[0-9]|3[01])|192\\.168)\\.$octet\\.$octet"
-    [[ $endpoint =~ ^http://$private(:[0-9]+)?/?$ ]] || fail "Connect requires HTTPS outside private networks."
-  fi
-  interface=$(/sbin/route -n get "$ip" | awk '$1 == "interface:" {print $2}') \
-    || fail "Waiting for the WARP route to Connect."
-  [[ $interface =~ ^utun[0-9]+$ ]] || fail "Waiting for WARP: Connect requires a utun route."
-  printf 'Authorization: Bearer %s\n' "$token" > "$work/header"
-  unset token
-  local status
-  status=$(/usr/bin/curl -q --silent --show-error --globoff --noproxy '*' --max-redirs 0 \
-    --interface "if!$interface" \
+  local endpoint fallback vault item client_id client_secret status
+  prepare_enrollment "/Library/Managed Preferences/org.nix-config.bootstrap.plist"
+  # The primary may route locally even with WARP active. Enroll exclusively
+  # through Access over verified TLS. The enclosing umask makes both files 0600.
+  status=$(/usr/bin/curl -q --proto '=https' --tlsv1.2 --silent --show-error --globoff --noproxy '*' --max-redirs 0 \
     --connect-timeout 5 --max-time 20 --max-filesize 2097152 --header "@$work/header" \
-    --output "$work/item" --write-out '%{http_code}' "${endpoint%/}/v1/vaults/$vault/items/$item") \
+    --output "$work/item" --write-out '%{http_code}' "${fallback%/}/v1/vaults/$vault/items/$item") \
     || fail "Connect request failed."
   [[ $status == 200 ]] || fail "Connect returned HTTP $status."
-  travel_reference="op://$vault/$item/access-token"
-  token=$(access_token "$work/item" "$vault" "$item") || fail "Cannot read the managed Connect item."
-  printf 'OP_CONNECT_HOST=%s\nOP_CONNECT_TOKEN=%s\nOP_CONNECT_PRIMARY_TUNNEL_ONLY=1\n' "$endpoint" "$token" > "$work/connect"
-  unset token
+  finish_enrollment
 }
 
 cleanup() {

@@ -27,21 +27,17 @@ fn render(kind: &str, keys: &[&str], secrets: &mut Vec<String>) -> Result<String
         return Ok(String::new());
     }
     let mut profile = fs::read_to_string(var(format!("AB_{kind}_TEMPLATE"))?)?;
+    if kind == "BOOTSTRAP" {
+        // The wrapper validates both declared origins with the mini's validator.
+        // The Access destination comes only from that declaration, never an item.
+        profile = profile.replace("@ConnectFallbackHost@", &var("AB_FALLBACK_HOST")?);
+    }
     for &key in keys {
         let value = field(&reader, key)?;
         // Accept only the expected wire formats. In particular no XML,
         // placeholders or environment-file newlines can come from an item.
         let valid = match key {
-            "ConnectHost" => value
-                .strip_prefix("https://")
-                .or_else(|| value.strip_prefix("http://"))
-                .is_some_and(|s| {
-                    let host = s.strip_suffix('/').unwrap_or(s);
-                    !host.is_empty()
-                        && host
-                            .bytes()
-                            .all(|b| b.is_ascii_alphanumeric() || b".-:[]".contains(&b))
-                }),
+            "ConnectHost" => value == var("AB_CONNECT_HOST")?,
             "VaultID" | "ItemID" => {
                 value.len() == 26
                     && value
@@ -58,7 +54,11 @@ fn render(kind: &str, keys: &[&str], secrets: &mut Vec<String>) -> Result<String
         profile = profile.replace(&format!("@{key}@"), &value);
         if matches!(
             key,
-            "BootstrapToken" | "auth_client_secret" | "auth_client_id"
+            "BootstrapToken"
+                | "ConnectFallbackClientId"
+                | "ConnectFallbackClientSecret"
+                | "auth_client_secret"
+                | "auth_client_id"
         ) {
             secrets.push(value);
         }
@@ -161,7 +161,14 @@ fn main() -> Result<()> {
     let mut secrets = Vec::new();
     let bootstrap = render(
         "BOOTSTRAP",
-        &["ConnectHost", "VaultID", "ItemID", "BootstrapToken"],
+        &[
+            "ConnectHost",
+            "VaultID",
+            "ItemID",
+            "BootstrapToken",
+            "ConnectFallbackClientId",
+            "ConnectFallbackClientSecret",
+        ],
         &mut secrets,
     )?;
     let warp = render(

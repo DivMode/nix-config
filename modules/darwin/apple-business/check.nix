@@ -30,6 +30,8 @@ let
   };
   example = import ../../../local.example.nix;
   item = "op://ExampleVault/FixtureItem";
+  primary = "http://127.0.0.1:8091";
+  fallback = "https://access.example.invalid";
   activation =
     host: reference:
     let
@@ -41,6 +43,10 @@ let
         system = pkgs.stdenv.hostPlatform.system;
         appleBusiness.bootstrapSha256 = signedHash;
         onePassword = settings.onePassword // {
+          connectHost = primary;
+          connectFallbackHost = fallback;
+          connectFallbackClientIdReference = "${item}/client-id";
+          connectFallbackClientSecretReference = "${item}/client-secret";
           appleBusinessApiReference = reference;
           travelBootstrapReference = item;
           travelWarpReference = item;
@@ -76,14 +82,16 @@ let
   reader = shell.writeShellScript "read-field" ''
     case $1 in
       VaultID|ItemID) printf '%026d' 1 ;;
-      ConnectHost) printf 'https://example.invalid' ;;
+      ConnectHost) printf %s '${primary}' ;;
       BootstrapToken) printf %s "$(<token)" ;;
       certificate) cat certificate.pem ;;
       auth_client_secret) printf %s "$(<warp-token)" ;;
       *) printf 'fixture-%s' "$1" ;;
     esac
   '';
-  tofu = shell.writeShellScript "tofu" ''
+  # Exercise the packaged bootstrap with the same Bash as its LaunchDaemon.
+  tofu = pkgs.writeScript "tofu" ''
+    #!/bin/bash
     set -eu
     echo "$1" >> ../calls
     if [[ $1 == init ]]; then
@@ -101,9 +109,30 @@ let
     [[ $(<"$TF_VAR_warp") == *"$(<../warp-token)"* && $(<"$TF_VAR_warp") == *com.cloudflare.warp* ]]
     echo "diagnostic $(<../warp-token)" >&2
     if [[ -n $TF_VAR_bootstrap ]]; then
-      [[ $(<"$TF_VAR_bootstrap") == *"$(<../token)"* ]]
       [[ $(<"$TF_VAR_bootstrap") == *com.apple.ManagedClient.preferences* ]]
-      echo "diagnostic $(<../token)" >&2
+      # Feed the actual rendered preferences to the packaged mini's preflight.
+      # No network, launchd or system preference writes.
+      /usr/bin/plutil -convert json -o - "$TF_VAR_bootstrap" |
+        ${lib.getExe pkgs.jq} -e '.PayloadContent[0].PayloadContent["${metadata.identifier}"].Forced[0].mcx_preference_settings' > prefs
+      (
+        source ${../../../scripts/bootstrap.sh}
+        work=$PWD
+        prepare_enrollment prefs
+        [[ $(/usr/bin/stat -f %Lp header) == 600 ]]
+        printf '%s\n' "Authorization: Bearer $(<../token)" \
+          'CF-Access-Client-Id: fixture-ConnectFallbackClientId' \
+          'CF-Access-Client-Secret: fixture-ConnectFallbackClientSecret' | cmp - header
+        cat header >&2
+        printf '{"vault":{"id":"%s"},"id":"%s","fields":[{"label":"access-token","value":"fixture-mini"}]}' \
+          "$vault" "$item" > item
+        finish_enrollment
+        [[ $(/usr/bin/stat -f %Lp connect) == 600 ]]
+        printf '%s\n' 'OP_CONNECT_HOST=${primary}' 'OP_CONNECT_TOKEN=fixture-mini' \
+          'OP_CONNECT_PRIMARY_TUNNEL_ONLY=1' 'OP_CONNECT_FALLBACK_HOST=${fallback}' \
+          'OP_CONNECT_FALLBACK_CF_ACCESS_CLIENT_ID=fixture-ConnectFallbackClientId' \
+          'OP_CONNECT_FALLBACK_CF_ACCESS_CLIENT_SECRET=fixture-ConnectFallbackClientSecret' \
+          | sort | cmp - <(sort connect)
+      )
     else
       [[ ! -e bootstrap.mobileconfig ]]
     fi
@@ -172,6 +201,7 @@ pkgs.runCommand "apple-business-check"
       echo "PASS: private launcher issuance, cleanup and mismatched certificate rejection"
     )
     export AB_BOOTSTRAP_READER=${reader} AB_BOOTSTRAP_TEMPLATE=${app.profiles.bootstrap} AB_SERIAL=FIXTURE
+    export AB_CONNECT_HOST='${primary}' AB_FALLBACK_HOST='${fallback}'
     export AB_WARP_READER=${reader} AB_WARP_TEMPLATE=${app.profiles.warp}
     export AB_LAUNCHER_READER=${reader} AB_PRIVACY_TEMPLATE="$PWD/profile"
     export AB_MAIN=${app.main} AB_LOG="$PWD/log" AB_PROVIDER=provider

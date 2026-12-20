@@ -23,7 +23,6 @@ adopt_local() (
       assert !unattended || (
         builtins.match "op://[a-z0-9]{26}/[a-z0-9]{26}/access-token" reference != null &&
         local.onePassword.connectReference == reference &&
-        builtins.match "op://[^/]+/[^/]+" local.onePassword.travelLauncherReference != null &&
         local.onePassword.vault != "" && local.git.signingKeyReference != ""
       );
       builtins.seq flake.darwinConfigurations.${builtins.getEnv "SETUP_HOST"}.system.drvPath true

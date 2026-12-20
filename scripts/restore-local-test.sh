@@ -35,12 +35,15 @@ connect_note() {
 
 export NIX_CONFIG_UNATTENDED=1
 export SETUP_CONNECT_REFERENCE='op://aaaaaaaaaaaaaaaaaaaaaaaaaa/eeeeeeeeeeeeeeeeeeeeeeeeee/access-token'
-if restore_local 2>"$work_dir/error"; then
-  echo "accepted a missing launcher identity" >&2
-  exit 1
-fi
-[[ ! -e "$work_dir/$travel_note" && ! -e "$LOCAL_FILE" ]]
-printf 'let example = import %s/local.example.nix; in example // { ciRunnerVms = {}; power.startOnPowerConnect = true; onePassword = example.onePassword // { travelLauncherReference = "op://ExampleVault/Launcher"; }; }\n' \
+for mode in 0 1; do
+  if NIX_CONFIG_UNATTENDED=$mode restore_local 2>"$work_dir/error"; then
+    echo "accepted a missing launcher identity (unattended=$mode)" >&2
+    exit 1
+  fi
+  [[ ! -e "$work_dir/$travel_note" && ! -e "$LOCAL_FILE" ]]
+done
+echo "PASS: manual and unattended restore require the preissued launcher before the first switch"
+printf 'let example = import %s/local.example.nix; in example // { ciRunnerVms = {}; cloudflareTunnel.tokenReference = "op://ExampleVault/ffffffffffffffffffffffffff/token"; power.startOnPowerConnect = true; onePassword = example.onePassword // { travelLauncherReference = "op://ExampleVault/Launcher"; }; }\n' \
   "$REPO_ROOT" > "$work_dir/$studio_note"
 studio_reference=$("$NIX_BIN" eval --raw --file "$REPO_ROOT/local.example.nix" onePassword.connectReference)
 for reference in "" "$studio_reference" "op://aaaaaaaaaaaaaaaaaaaaaaaaaa/${studio_reference#op://*/}"; do

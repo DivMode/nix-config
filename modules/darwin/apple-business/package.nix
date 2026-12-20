@@ -9,6 +9,7 @@
   bootstrapSha256,
   dropBootstrap,
   bootstrapItem,
+  enrollment,
   warpItem,
   launcherItem,
   travelPrivacy,
@@ -46,14 +47,25 @@ let
     cargoLock.lockFile = ./Cargo.lock;
     meta.mainProgram = "apple-business-sync";
   };
-  reader =
-    reference:
+  fieldReader =
+    reference: fields:
     shell.writeShellScript "apple-business-field" ''
+      case "$1" in
+        ${lib.concatStringsSep "\n" (
+          lib.mapAttrsToList (key: ref: ''
+            ${key}) field=${lib.escapeShellArg (toString ref)} ;;
+          '') fields
+        )}
+        *) field=${lib.escapeShellArg (toString reference)}"/$1" ;;
+      esac
       exec ${pkgs.python3}/bin/python3 -I ${../../../scripts}/onepassword-connect-read.py \
-        ${lib.escapeShellArg connectEnv} ${
-          lib.escapeShellArg (if reference == null then "" else reference)
-        }"/$1"
+        ${lib.escapeShellArg connectEnv} "$field"
     '';
+  reader = reference: fieldReader reference { };
+  bootstrapReader = fieldReader bootstrapItem {
+    ConnectFallbackClientId = enrollment.connectFallbackClientIdReference;
+    ConnectFallbackClientSecret = enrollment.connectFallbackClientSecretReference;
+  };
   profiles = import ./profiles.nix {
     inherit lib pkgs;
   };
@@ -66,6 +78,12 @@ let
     if [[ -n "$AB_MISSING" ]]; then
       echo "Apple Business cannot sync. Missing host settings: $AB_MISSING" >&2
       exit 1
+    fi
+    if [[ -n "$AB_BOOTSTRAP_READER" ]]; then
+      (
+        source ${../../../scripts/bootstrap.sh}
+        validate_endpoints "$AB_CONNECT_HOST" "$AB_FALLBACK_HOST"
+      )
     fi
     # Match the private state directory's ownership and repair permissions
     # on existing diagnostic logs before writing.
@@ -99,6 +117,7 @@ in
 shell.writeShellApplication {
   name = "nix-config-apple-business";
   inheritPath = false;
+  extraShellCheckFlags = [ "--external-sources" ];
   runtimeInputs = [ pkgs.coreutils ];
   runtimeEnv = {
     AB_TOFU = lib.getExe tofu;
@@ -107,7 +126,9 @@ shell.writeShellApplication {
     AB_MISSING = lib.concatStringsSep ", " missing;
     AB_READER = toString (reader item);
     AB_SERIAL = if travelSerial == null then "" else travelSerial;
-    AB_BOOTSTRAP_READER = if dropBootstrap then "" else toString (reader bootstrapItem);
+    AB_BOOTSTRAP_READER = if dropBootstrap then "" else toString bootstrapReader;
+    AB_CONNECT_HOST = toString (enrollment.connectHost or null);
+    AB_FALLBACK_HOST = toString (enrollment.connectFallbackHost or null);
     AB_WARP_READER = toString (reader warpItem);
     AB_LAUNCHER_READER = toString (reader launcherItem);
     AB_BOOTSTRAP_TEMPLATE = toString profiles.bootstrap;

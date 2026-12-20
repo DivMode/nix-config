@@ -45,7 +45,13 @@ A missing `host` field means `example-mac` for existing Studio files.
 ## Travel Mac mini
 
 If managed setup is unavailable, first ensure the dedicated `Data` volume is
-mounted and the Connect network is reachable. The travel host also needs
+mounted. On the Studio, [issue the mini's launcher identity](../operations/apple-business.md#host-and-api-setup)
+once and include `onePassword.travelLauncherReference` in the Secure Note
+that setup will restore or derive from. The mini's token must be able to
+read that item before the first switch. For a typed token, WARP must route
+the Connect primary through a tunnel. If the primary routes locally, provision
+the [complete Connect environment](#first-generation) before the wizard.
+The travel host also needs
 Xcode delivered through Apps and Books. Use the same macOS account
 short name as on the Studio. The wizard checks it,
 the home directory and the architecture against the mini's `local.nix`.
@@ -67,8 +73,8 @@ If the mini's note is missing, setup reads the Studio note once, removes
 `githubRunners`, `ciRunnerVms`, `releaseSockets` and `cloudflareTunnel`, and sets
 `host = "travel-mac";`. It sets the mini's `onePassword.connectReference`
 from the enrollment profile or the exported reference. It reimports the
-private file, checks that every
-other value survived and saves the mini's note through Connect. Later setups
+private file, checks that every other value survived and saves the mini's
+note through Connect. Later setups
 restore that note unchanged. A host mismatch or any of those Studio-only
 fields on the mini stops evaluation.
 
@@ -109,7 +115,13 @@ remove the Studio-only fields listed above.
 - `system`: `aarch64-darwin` for Apple Silicon or `x86_64-darwin` for Intel;
 - `homeDirectory`: absolute `/Users/<account>` path;
 
-Leave the public Git and 1Password placeholders intact for the first switch.
+On the mini, set `onePassword.travelLauncherReference` to the same
+`op://<vault>/<item>` reference the Studio used to build the privacy profile.
+Set `onePassword.connectReference` to the mini's own token field and use
+the Studio's primary URL, fallback origin and Access field references.
+Evaluation rejects a missing launcher reference even during manual recovery.
+
+For a Studio bootstrap, the public Git and 1Password placeholders can remain for the first switch.
 They are structurally valid bootstrap values, not credentials and not a usable
 signing identity.
 
@@ -167,6 +179,16 @@ reviewed.
 
 ### First generation
 
+**On the mini, provision Connect before the first switch.** The launcher
+needs its preissued certificate and key during activation. The managed
+installer does this automatically. For manual recovery, use a private
+`~/.config/op` directory (0700) with a `connect.env` file (0600) containing
+`OP_CONNECT_HOST`, `OP_CONNECT_TOKEN` and `OP_CONNECT_PRIMARY_TUNNEL_ONLY=1`.
+When the primary has no WARP tunnel route, also include
+`OP_CONNECT_FALLBACK_HOST`, `OP_CONNECT_FALLBACK_CF_ACCESS_CLIENT_ID` and
+`OP_CONNECT_FALLBACK_CF_ACCESS_CLIENT_SECRET` for the declared HTTPS replica.
+Use one `KEY=value` per line. Keep credentials out of shell arguments.
+
 Before the first nix-darwin generation, use the official nix-darwin 26.05
 bootstrap command with an export of the clean, pushed revision. The setup
 wizard checks and builds this same export before switching.
@@ -188,12 +210,10 @@ sudo env \
 
 On the Mac mini, replace `#example-mac` with `#travel-mac`.
 
-After the first generation, write the Connect environment by hand (or let the
-wizard do it): `~/.config/op/connect.env`, mode 600, containing
-`OP_CONNECT_HOST=<url>` and `OP_CONNECT_TOKEN=<token>`. On the travel mini
-include `OP_CONNECT_PRIMARY_TUNNEL_ONLY=1` before the first Connect request
-and keep WARP connected. Replace the bootstrap
-Git/SSH placeholders in `local.nix`, run the network-share bootstrap below when
+On the Studio, the wizard can provision Connect, or you can write
+`~/.config/op/connect.env` after the first generation, mode 600, containing
+`OP_CONNECT_HOST=<url>` and `OP_CONNECT_TOKEN=<token>`.
+Replace any remaining Git/SSH placeholders in `local.nix`, run the network-share bootstrap below when
 configured, remove the install-only marker from the setup environment, and run
 the routine switch in the operations guide to apply the final identity. This distinction follows the
 [official nix-darwin installation instructions](https://github.com/nix-darwin/nix-darwin#step-2-installing-nix-darwin).
@@ -228,8 +248,9 @@ for the Access service token. The Connect token needs read access to those
 fields. Keep `onePassword.connectHost` set to the fleet's primary URL.
 [Cloudflare Access service tokens](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/)
 
-Activate once while the primary is reachable. Home Manager caches the replica
-URL and both Access fields in the existing mode-600 Connect environment.
+Managed enrollment seeds this cache on the mini. When the primary is
+reachable, Home Manager refreshes the replica URL and both Access fields
+in the existing mode-600 Connect environment.
 If a later refresh fails, activation warns and keeps the existing cache.
 Removing all three settings clears the cached fallback.
 

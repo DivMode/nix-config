@@ -69,9 +69,9 @@
   # Prefer item IDs over titles; IDs survive retitling.
   onePassword.connectReference = "op://ExampleVault/bbbbbbbbbbbbbbbbbbbbbbbbbb/access-token";
   onePassword.connectHost = "http://198.51.100.10:8091";
-  # Optional HTTPS replica of the same Connect server, behind Cloudflare
-  # Access. Set all three in local.nix. Home Manager reads the Access fields
-  # from the primary and caches them in the existing 0600 file.
+  # The HTTPS replica behind Cloudflare Access is required for managed
+  # travel enrollment. Set all three in local.nix. Home Manager refreshes
+  # the Access fields from the primary when reachable.
   # onePassword.connectFallbackHost = "https://connect-fallback.example.com";
   # onePassword.connectFallbackClientIdReference = "op://ExampleVault/dddddddddddddddddddddddddd/client-id";
   # onePassword.connectFallbackClientSecretReference = "op://ExampleVault/dddddddddddddddddddddddddd/client-secret";
@@ -107,6 +107,7 @@
   # onePassword.installerSigningReference = "op://ExampleVault/Installer signing";
   # onePassword.travelBootstrapReference = "op://ExampleVault/Travel enrollment";
   # onePassword.travelWarpReference = "op://ExampleVault/Travel network";
+  # Required on the Studio for delivery and on the mini before its first switch.
   # onePassword.travelLauncherReference = "op://ExampleVault/Travel launcher";
   # appleBusiness.travelSerial = "EXAMPLE";
   # appleBusiness.bootstrapSha256 = "0000000000000000000000000000000000000000000000000000000000000000";

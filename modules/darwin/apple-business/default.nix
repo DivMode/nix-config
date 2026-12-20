@@ -11,6 +11,13 @@ let
   bootstrapItem = local.onePassword.travelBootstrapReference or null;
   warpItem = local.onePassword.travelWarpReference or null;
   launcherItem = local.onePassword.travelLauncherReference or null;
+  enrollment = lib.optionalAttrs (!cfg.dropBootstrap) {
+    connectHost = local.onePassword.connectHost;
+    connectFallbackHost = local.onePassword.connectFallbackHost or null;
+    connectFallbackClientIdReference = local.onePassword.connectFallbackClientIdReference or null;
+    connectFallbackClientSecretReference =
+      local.onePassword.connectFallbackClientSecretReference or null;
+  };
   references = {
     appleBusinessApiReference = item;
     travelLauncherReference = launcherItem;
@@ -20,7 +27,7 @@ let
   missing =
     lib.optional (cfg.bootstrapSha256 == null) "appleBusiness.bootstrapSha256"
     ++ map (name: "onePassword.${name}") (
-      builtins.attrNames (lib.filterAttrs (_: value: value == null) references)
+      builtins.attrNames (lib.filterAttrs (_: value: value == null) (references // enrollment))
     );
   command = import ./package.nix {
     inherit
@@ -30,6 +37,7 @@ let
       log
       missing
       bootstrapItem
+      enrollment
       warpItem
       launcherItem
       ;

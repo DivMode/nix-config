@@ -40,6 +40,9 @@ in
           {
             mcx_preference_settings = {
               ConnectHost = "@ConnectHost@";
+              ConnectFallbackHost = "@ConnectFallbackHost@";
+              ConnectFallbackClientId = "@ConnectFallbackClientId@";
+              ConnectFallbackClientSecret = "@ConnectFallbackClientSecret@";
               BootstrapToken = "@BootstrapToken@";
               VaultID = "@VaultID@";
               ItemID = "@ItemID@";

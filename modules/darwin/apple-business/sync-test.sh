@@ -18,8 +18,16 @@ grep -Fq "travelSerial is unset" incomplete
 grep -Fq "onePassword.travelWarpReference" incomplete
 [[ ! -e calls ]]
 echo 'PASS: incomplete settings warn about the missing serial and stop before OpenTofu'
+AB_CONNECT_HOST=https://other.example.invalid record 2>error
+grep -Fq 'invalid travel configuration field ConnectHost' log
+AB_FALLBACK_HOST=http://access.example.invalid record 2>error
+grep -Fq 'ConnectFallbackHost must be an HTTPS origin' error
+AB_FALLBACK_HOST=https://access.example.invalid/path record 2>error
+grep -Fq 'Invalid Connect origin' error
+[[ ! -e calls ]]
 record
 check
+echo 'PASS: reject invalid origins and verify private Access headers and the first Connect cache on the mini'
 [[ -s applied.sha256 ]]
 # Force fresh evidence of success even on a skip.
 : > stamp

@@ -14,9 +14,9 @@ NanoMDM service separate. Before switching ownership, retire any older
 mini-side sync and reconcile existing objects by exact name.
 
 Set the following in the Studio's ignored `local.nix` using the
-[template](../../local.example.nix). All `onePassword` settings below
-are item references without a field suffix. No credential values belong
-in Nix. An absent or null API reference disables the integration. With
+[template](../../local.example.nix). Use item references without a field
+suffix except for the two Access field references. Keep all credential
+values out of Nix. An absent or null API reference disables the integration. With
 it set, incomplete enrollment settings fail the sync before API access.
 
 | Setting | Required value or Connect item fields |
@@ -24,6 +24,9 @@ it set, incomplete enrollment settings fail the sync before API access.
 | `onePassword.appleBusinessApiReference` | `client_id`, `key_id`, `private_key` |
 | `onePassword.installerSigningReference` | `identity`, a PEM containing the Developer ID Installer certificate and unencrypted PKCS#8 key, for signing only |
 | `onePassword.travelBootstrapReference` | `ConnectHost` (the unchanged `onePassword.connectHost`), `BootstrapToken`, `VaultID` and `ItemID` for the mini token item |
+| `onePassword.connectFallbackHost` | HTTPS origin of the Connect replica behind Cloudflare Access |
+| `onePassword.connectFallbackClientIdReference` | Full Connect field reference for the Access client ID |
+| `onePassword.connectFallbackClientSecretReference` | Full Connect field reference for the Access client secret |
 | `onePassword.travelWarpReference` | `organization`, `auth_client_id`, `auth_client_secret` for device enrollment |
 | `onePassword.travelLauncherReference` | Dedicated mini launcher `certificate` and `private_key` in PEM format |
 | `appleBusiness.travelSerial` | Mini serial once Configurator has added it. Omit or use null to prepare an unassigned blueprint |
@@ -48,8 +51,15 @@ documents the per-vault permission suffixes.
    only read the dedicated vault. Save it as `BootstrapToken` in the
    enrollment settings item outside that vault.
 
-**Managed preferences are world-readable.** Anyone able to use the bootstrap
-token and reach Connect can fetch the mini token while the grant is live.
+The Studio checks that `ConnectHost` exactly matches `onePassword.connectHost`,
+uses only the declared HTTPS fallback origin and reads both Access fields
+through Connect at sync time. The mini needs read access to these fields
+for subsequent refreshes.
+
+**The world-readable bootstrap profile contains both the bootstrap token and
+the Access credentials**, which alone cannot read Connect and are removed
+from managed preferences when the profile is dropped after setup.
+Anyone with both can fetch the mini token while the grant is live.
 Use a trusted single-user enrollment environment and a short-lived grant.
 Limit the WARP service token to enrollment. Both profiles pass through
 Apple Business. OpenTofu state and backups contain the full profile contents
@@ -183,17 +193,19 @@ and volume UUID, then checks that the Nix daemon answers as the user.
 If the installed daemon is unloaded, setup loads its existing plist once
 and checks the store again. An unmounted store, missing plist or unresponsive
 loaded daemon stops the attempt for repair. The daemon reads the
-`org.nix-config.bootstrap` settings and uses macOS curl and plutil to
-retrieve the real token, checking the vault, item and field. A root-written
+`org.nix-config.bootstrap` settings and uses macOS curl to fetch the mini's
+token through Access over verified HTTPS without redirects. A private
+0600 header file holds the bearer and both Access headers. Setup verifies
+the returned vault and item IDs before selecting `access-token`. A root-written
 0600 file on stdin supplies the user setup process, which validates and
-atomically publishes the cache in the user's private directory.
+atomically publishes the token and fallback cache before the first activation.
 
 The mini keeps the same Connect primary address as the Studio. Because a
 [travel network can overlap a private route](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/private-net/cloudflared/connect-cidr/#router-configuration),
-bootstrap waits for WARP and pins curl to the selected `utun` interface.
-Setup and Home Manager set `OP_CONNECT_PRIMARY_TUNNEL_ONLY=1` so the reader
-binds the socket before connecting. If there is no tunnel route, the reader
-uses the cached HTTPS Access fallback or fails closed. The work monorepo's
+setup and Home Manager set `OP_CONNECT_PRIMARY_TUNNEL_ONLY=1` so the reader
+binds the primary socket to a `utun` interface before connecting. If traffic
+would route locally, including at home, the reader uses the cached HTTPS
+Access fallback or fails closed. The work monorepo's
 SST provider reads `OP_CONNECT_HOST` directly and is outside this repository.
 **Run deploys from the mini only while WARP is connected.**
 

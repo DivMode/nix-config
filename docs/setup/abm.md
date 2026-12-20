@@ -55,8 +55,9 @@ The owner has three steps on the mini.
 
 There is no Terminal command or token entry on the mini. Delivery can precede
 or follow login. The bootstrap daemon waits for the console user and network,
-installs the developer tools and Nix, and uses WARP to reach the usual Connect
-host. It restores the host configuration and runs both activation stages.
+installs the developer tools and Nix, and retrieves the mini's token through
+Cloudflare Access over verified HTTPS. It caches the fallback credentials
+before restoring the host configuration and running both activation stages.
 Apple Business delivers Xcode without an App Store sign-in. Setup waits for
 the toolchain before marking the Mac ready.
 The travel host alone may use a dedicated APFS volume named `Data` in the boot
@@ -64,8 +65,6 @@ container. The checkout still lives at `/Volumes/Data/Developer/nix-config`.
 The daemon records its UUID and stops if a different volume or a symlink
 occupies the expected path. It never reformats or replaces a volume.
 
-On a fresh mini, WARP makes the primary Connect endpoint reachable. The
-fallback cache stays empty until a rebuild succeeds against the primary.
 As on any new Mac, `kubeconfigs.sh` skips projects that have yet to be
 cloned. Their kubeconfigs arrive after cloning those projects and rebuilding.
 

@@ -45,10 +45,10 @@ disables Always where supported.
    configured on this host today; a UPS that is chosen later must cut its
    output after the shutdown for this to apply. Apple asks for about 30
    seconds without power before power returns (support.apple.com/125517).
-2. The Mac boots to the FileVault unlock screen. **Someone must type the
-   password at the Mac**: FileVault stays on, Remote Login (SSH) is off by
-   the owner's choice, so macOS's SSH FileVault unlock is not available.
-3. After that login, `start-login-apps` opens T3 Code. T3 Connect is
+2. The Studio enables Remote Login for [FileVault unlock over SSH](https://support.apple.com/guide/security/sec8447f5049/web).
+   At the unlock screen, connect over WARP and enter the login password.
+   This still needs a reboot test. After boot, the Studio denies all SSH logins.
+3. After macOS user login, `start-login-apps` opens T3 Code. T3 Connect is
    expected to reconnect by itself with its stored authorization, as it is
    connected now under the app's server; not yet observed after a reboot.
 4. Check from any device signed in to the same T3 account, or on the host:

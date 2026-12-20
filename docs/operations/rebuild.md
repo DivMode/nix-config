@@ -104,15 +104,19 @@ uses the owner's `gh` login to create one-job registrations named
 `mac-<slot>-jit<8 lowercase hex>` with `self-hosted`, `macOS` and `ARM64`.
 It logs to `~/Library/Logs/ci-runner-supervisor-mac.log`. It publishes a JIT
 config as a group-readable `jit` file in
-`/var/lib/github-runner-volume-slots/<slot>`. The slot daemon consumes the file
+`/var/lib/github-runner-work-slots/<slot>`. The slot daemon consumes the file
 and passes the config to the listener in `ACTIONS_RUNNER_INPUT_JITCONFIG`.
 The supervisor refills a declared slot after the listener exits. For a
 surplus slot it retires idle JIT registrations and lets busy jobs finish.
 
-Activation creates `/Volumes/Data/github-runners/runner-jobs.sparseimage` once.
-The APFS image grows with use up to 256 GiB. Activation and the root
-daemon `org.nixos.github-runner-storage` mount it at
-`/Volumes/RunnerJobs` with ownership enabled, `nosuid` and `nodev`.
+Activation creates `/Volumes/Data/github-runners/runner-work.dmg` once.
+It is a 128 GiB raw read/write APFS image, so it reserves its full size on
+Data. Activation and the root daemon `org.nixos.github-runner-storage`
+attach it in the kernel and mount it at `/Volumes/RunnerWork` with
+ownership enabled, `nosuid` and `nodev`. A sparse image was slower because a
+user-space helper serves it: on 2026-12-20, job reads on it averaged 8.4 ms,
+against 0.14 ms for reads on Data on the same disk. Sparse images cannot be
+attached in the kernel.
 The listener lists every parent directory, so the mount sits beside Data
 to keep the rest of the external disk private. The image on Data holds all
 the job files. The daemon runs at boot and on mount events, so Data can arrive
@@ -128,9 +132,9 @@ launchd retries on its own.
 
 Under that mount, `mac-<slot>` is both `HOME` and `RUNNER_ROOT`. Process
 temporary files, including each test PostgreSQL data directory, stay in the
-internal `/private/tmp`: on the image, every database lane slowed past its
-limit. Each JIT config names the physical path
-`/Volumes/RunnerJobs/_work/mac-<slot>`, including the runner's
+internal `/private/tmp`: on the sparse image, every database lane slowed past
+its limit. Each JIT config names the physical path
+`/Volumes/RunnerWork/_work/mac-<slot>`, including the runner's
 `_temp` and `_tool` directories. The path must contain no symlinks because
 actions/checkout passes the job token to Git through `includeIf.gitdir:`,
 which Git matches against the resolved path.
@@ -139,7 +143,9 @@ Switch while the slots are idle. The new launcher and JIT directory keep
 pending configs from the previous supervisor out of the new slots.
 Activation leaves the old data in place. After verifying the switch, the
 old `mac-<slot>` and `_work/mac-<slot>` directories under
-`/var/lib/github-runners` can be removed. Keep that parent as the service
+`/var/lib/github-runners` can be removed, and so can the earlier sparse
+images in `/Volumes/Data/github-runners`, once detached from
+`/Volumes/RunnerJobs` and `/Volumes/Data/github-runners/jobs`. Keep that parent as the service
 account's login home. Logs and JIT control files stay on the system disk.
 
 ### Linux VM slots

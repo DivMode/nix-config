@@ -20,15 +20,29 @@ let
   accountHome = "/var/lib/github-runners";
   # The old supervisor can still publish the previous work folder while
   # activation reloads the daemons. Never consume its pending JIT files.
-  slotsDir = "/var/lib/github-runner-volume-slots";
+  slotsDir = "/var/lib/github-runner-work-slots";
   logRoot = "/var/log/github-runners";
   volume = "/Volumes/Data";
   storage = "${volume}/github-runners";
-  image = "${storage}/runner-jobs.sparseimage";
+  # A raw read/write image attached in the kernel, not a sparse image. The
+  # sparse image is served by a user-space diskimages-helper. During a gate
+  # on 2026-12-20, job reads on it took 8.4 ms on average (fs_usage, 13,898
+  # reads in 20 s), while reads on Data itself, on the same external disk,
+  # took 0.14 ms. The helper's own I/O to Data took 0.11 ms. The image
+  # device queued up to nine operations (I/O Registry statistics). Of the
+  # two formats, only this one attaches in the kernel: a sparse image
+  # attached with -kernel showed a 9 MB device without partitions. A raw
+  # image reserves its full size on Data.
+  image = "${storage}/runner-work.dmg";
+  imageSize = "128g";
   # The image lives on Data, but its mount must be a sibling. The listener's
   # IOUtil.ValidateExecutePermission lists every ancestor. With a nested
   # mount it failed on /Volumes/Data/github-runners (2026-12-20).
-  root = "/Volumes/RunnerJobs";
+  # Not a plain APFS volume on the same disk: macOS privacy protection
+  # refused this daemon on Data, an external volume (2026-10-31). sandboxd
+  # requested kTCCServiceSystemPolicyRemovableVolumes for paths on Data, but
+  # never for the image volume (unified log, 2026-12-20).
+  root = "/Volumes/RunnerWork";
   # Physical: the JIT work folder must contain no symlink (`/var` is one);
   # see `work_folder` in ci-runner-supervisor/src/mac.rs.
   workRoot = "${root}/_work";
@@ -109,12 +123,13 @@ let
         /bin/mkdir ${root}
       fi
       if [[ $1 == provision && ! -e ${image} ]]; then
-        /usr/bin/hdiutil create -type SPARSE -size 256g -fs APFS -volname RunnerJobs ${image}
+        /usr/bin/hdiutil create -type UDIF -size ${imageSize} -fs APFS -volname RunnerWork ${image}
       fi
       [[ -f ${image} && -r ${image} && -w ${image} ]] || refuse "missing or inaccessible ${image}"
       # A GPT image has both a physical store and a synthesized disk.
       # Select the single APFS volume, never a partition by disk number.
-      device=$(/usr/bin/hdiutil attach -nomount -plist -stdinpass ${image} </dev/null |
+      # -kernel fails rather than falling back to the user-space helper.
+      device=$(/usr/bin/hdiutil attach -kernel -nomount -plist -stdinpass ${image} </dev/null |
         /usr/bin/plutil -extract system-entities json -o - - |
         ${getExe pkgs.jq} -er '.[] | select(."content-hint" == "41504653-0000-11AA-AA11-00306543ECAC") | ."dev-entry"')
       [[ $device =~ ^/dev/disk[0-9]+s[0-9]+$ ]] || refuse "expected one APFS volume in ${image}"
@@ -214,7 +229,7 @@ let
     lib.concatStringsSep ":" ([ (lib.makeBinPath packages) ] ++ systemPath);
   # The old generation has no launcher by this name. A newly loaded
   # daemon must wait for the first switch before it can take a job.
-  slotLauncherName = "nix-config-github-runner-volume-slot";
+  slotLauncherName = "nix-config-github-runner-work-slot";
   slotLauncherPath = "/run/current-system/sw/bin/${slotLauncherName}";
   # A slot can wait for a JIT config across a disconnection. Recheck at
   # the actual listener boundary, including the slot's inherited cwd.

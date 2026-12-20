@@ -10,7 +10,7 @@ let
   state = "/private/var/lib/nix-mdm";
   public = "${state}-public";
   inbox = "${local.homeDirectory}/.local/state/nix-mdm/inbox";
-  privacy = "/private/var/lib/nix-agent/signing/privacy.mobileconfig";
+  privacy = config.system.build.agentPrivacy.installed;
   host = "127.0.0.1";
   http = "${host}:9440";
   tls = "${host}:9443";

@@ -2,22 +2,55 @@
 
 The [Darwin module](../../modules/darwin/apple-business) uses OpenTofu and
 [axm v1.16.0](https://github.com/neilmartin83/terraform-provider-axm/tree/v1.16.0)
-to manage [custom configurations and a blueprint](https://developer.apple.com/documentation/applebusinessapi).
-[Enrollment](../setup/abm.md#travel-mac-mini) is separate. The Studio keeps
-[NanoMDM](mdm.md).
+to manage [custom configurations and blueprints](https://developer.apple.com/documentation/applebusinessapi).
+The Studio (`example-mac`) publishes both blueprints. The mini never runs
+these syncs. The Studio needs only its own generated privacy profile and
+the API reference. The travel sync also requires the signed package digest.
+
+## Studio enrollment
+
+1. Before sign-in, the operator selects **Devices → Management Services →
+   Device Enrollment → Enroll as an organization-owned device** for Mac in
+   Apple Business. [Account-driven Device Enrollment](https://support.apple.com/guide/business/axma9a72e8a5/web)
+   supervises an existing Mac running macOS 14.1 or later without erasing
+   it. Personal-device enrollment leaves it unsupervised.
+2. **The owner's only step** is to [sign in](https://support.apple.com/guide/deployment/dep4d9e9cd26/web)
+   with the business Managed Apple Account under **System Settings →
+   General → Device Management → Sign In to Work or School Account**.
+3. Once the Studio appears in Apple Business, the operator sets
+   `appleBusiness.studioSerial` in the Studio's ignored `local.nix` to the
+   serial in the organization device list and runs `./scripts/rebuild.sh`.
+   This takes the Studio's own `/private/var/lib/nix-agent/signing/privacy.mobileconfig`
+   from launcher activation and syncs it to the `nix-config mac-studio`
+   blueprint. It carries no packages, apps or travel enrollment settings.
+
+Without a serial, sync warns and leaves the Studio blueprint unassigned.
+A configured serial must match an unreleased organization device.
+After account-driven enrollment, verify device assignment and report any
+rejection by Apple without attempting a workaround.
+
+Verify delivery on the Studio with `sudo -n /usr/bin/profiles show -type configuration`.
+Look for `org.nix-config.agent-launcher.privacy`, the launcher requirement
+and the [Apple Events](https://developer.apple.com/documentation/devicemanagement/privacypreferencespolicycontrol/services-data.dictionary)
+[sender and receiver](https://developer.apple.com/documentation/devicemanagement/privacypreferencespolicycontrol/services-data.dictionary/identity)
+from the T3 launcher to `com.openai.sky.CUAService`. Exercise the protected
+workflow before leaving the Studio headless.
+
+For **each** blueprint ID, page through
+[`GET /v1/blueprints/{id}/relationships/orgDevices`](https://developer.apple.com/documentation/applebusinessapi/get-all-orgdevice-ids-for-a-blueprint).
+Check that each Mac appears only in its own blueprint. Before assigning a
+device, each plan looks up the other blueprint by its fixed name and checks
+its current devices, even if a serial change has yet to sync. Both plans
+reject matching serials or overlapping devices. Recheck after enrollment
+or reassignment.
 
 ## Host and API setup
-
-Only the Studio (`example-mac`) owns the blueprint and the organization's
-Mac assignment. The mini never applies this state. Keep the Studio's
-NanoMDM service separate. Before switching ownership, retire any older
-mini-side sync and reconcile existing objects by exact name.
 
 Set the following in the Studio's ignored `local.nix` using the
 [template](../../local.example.nix). Use item references without a field
 suffix except for the two Access field references. Keep all credential
-values out of Nix. An absent or null API reference disables the integration. With
-it set, incomplete enrollment settings fail the sync before API access.
+values out of Nix. An absent or null API reference disables both syncs.
+The first row enables Studio delivery. The remaining rows prepare the mini.
 
 | Setting | Required value or Connect item fields |
 | --- | --- |
@@ -30,7 +63,7 @@ it set, incomplete enrollment settings fail the sync before API access.
 | `onePassword.travelWarpReference` | `organization`, `auth_client_id`, `auth_client_secret` for device enrollment |
 | `onePassword.travelLauncherReference` | Dedicated mini launcher `certificate` and `private_key` in PEM format |
 | `appleBusiness.travelSerial` | Mini serial once Configurator has added it. Omit or use null to prepare an unassigned blueprint |
-| `appleBusiness.bootstrapSha256` | SHA-256 printed when signing the versioned bootstrap package. The Studio syncs only once this and `onePassword.appleBusinessApiReference` are both set; after that, any missing enrollment setting fails the rebuild |
+| `appleBusiness.bootstrapSha256` | SHA-256 printed when signing the versioned bootstrap package. With the API reference set, this enables travel sync. Incomplete travel settings then fail its gate. |
 
 Before the wipe, use the Studio's owner session for both tokens. The
 owner approves Touch ID once on the Studio. Service accounts cannot issue
@@ -142,14 +175,14 @@ for both `com.cloudflare.1dot1dot1dot1.macos.warp.daemon` and
 
 ## Rebuild
 
-Prepare the default assignment on the Studio before Configurator runs.
+For the travel mini, prepare the default assignment on the Studio before Configurator runs.
 Without a serial, sync warns and assigns the blueprint to no device.
 After Configurator finishes, keep the mini powered off, set the serial
 and rebuild the Studio before enrollment. The Studio looks up the mini's
 [organization device](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/docs/data-sources/organization_device.md).
 Both the [configuration](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/docs/resources/configuration.md)
 and [blueprint](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/docs/resources/blueprint.md)
-are named `nix-config <serial>`. Only that device gets the blueprint.
+are named `nix-config travel-mac`. Only that device gets the blueprint.
 The plan explicitly clears existing user and group assignments on import.
 The [plan](../../modules/darwin/apple-business/configuration.nix) requires
 an unreleased device with status `ASSIGNED`. Its [assigned server](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/docs/data-sources/organization_device_assigned_server_information.md)
@@ -158,28 +191,31 @@ must match the ID of the only `APPLE_MDM` entry in the
 If this fails, check the Mac's serial and ADE assignment in Apple Business.
 The blueprint can be ready before enrollment so Setup Assistant can deliver it.
 
-The Studio also manages the organization's default for future Macs.
+The travel sync also manages the organization's default for future Macs.
 [Adoption](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/docs/resources/default_device_assignment.md)
 uses the current server ID. Even on creation [axm sends the full family list](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/internal/resources/default_device_assignment/crud.go).
 The plan stops if another device family defaults to this service. Preserve
 those assignments and review ownership before any change.
 
-Each sync reads the public launcher certificate and active profile fields
-through Connect. With state present, an unchanged SHA-256 over the generated
-JSON (including static profile store paths), rendered profiles, serial and
+The Studio sync reads its local profile. The travel sync reads the mini's
+launcher certificate and active profile fields through Connect. Each has
+its own state, receipt and rebuild check. With state present, an unchanged
+SHA-256 over the generated JSON, rendered profiles, recipient inputs and
 tool paths skips API credentials and OpenTofu. Rotation changes the digest.
 A change runs offline `tofu init` from the Nix provider mirror and then `tofu apply`. Only a
-successful apply records the digest. A failed sync leaves the rest of
-activation running and fails `scripts/rebuild.sh` at the end. Inspect
-`/var/log/nix-apple-business.log`. The hash gate does not detect changes
+successful apply records the digest. A failed sync leaves the other sync
+and activation running. Both checks report failures at the end of
+`scripts/rebuild.sh`. Inspect `/var/log/nix-apple-business-studio.log` for
+the Studio and `/var/log/nix-apple-business.log` for travel. The hash gate does not detect changes
 made in the console. Use a manual plan to check drift.
 
 [Upstream estimates](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/README.md#api-rate-limit-information)
 about 20 GETs per minute and 10 POSTs per hour. Budget at least eight GETs
 for an assigned device, its assignment, the services and service details,
 and inventories of apps, packages, configurations and blueprints.
-Pagination, imports and refreshing resources add more requests. Space runs
-at least an hour apart. A `Retry-After` over 60 seconds aborts the operation.
+Reading an existing peer blueprint adds seven GETs for its metadata and
+relationships. Pagination, imports and resource refreshes add more requests.
+Space runs at least an hour apart. A `Retry-After` over 60 seconds aborts the operation.
 
 ## Completion and retirement
 
@@ -225,8 +261,9 @@ grant and restore the profile before enrollment.
 
 ## Manual operations
 
-Use `sudo -n /run/current-system/sw/bin/nix-config-apple-business plan` on
-the enabled Mac. Replace `plan` with `apply` to reconcile deliberately.
+Use `sudo -n /run/current-system/sw/bin/nix-config-apple-business-studio plan`
+for the Studio or `sudo -n /run/current-system/sw/bin/nix-config-apple-business plan`
+for travel. Replace `plan` with `apply` to reconcile deliberately.
 Both bypass the hash gate. `destroy` auto-approves deletion of the managed
 blueprint and configurations. In this release it drops the default assignment
 from state without clearing it in Apple Business. The next enabled rebuild
@@ -234,9 +271,17 @@ will recreate managed objects.
 
 ## Recovery and upgrades
 
-The root-only directory `/private/var/lib/nix-apple-business` (0700) holds
-`terraform.tfstate`, backups and `applied.sha256` (0600). Keep it private.
-The Studio is the sole state owner. Old backups can still contain retired credentials.
+Recover only the channel that failed. Match its rebuild check to the state
+directory and pinned OpenTofu derivation in the same row. Run recovery on
+the Studio, which owns both backends.
+
+| Blueprint | Channel | State directory | OpenTofu derivation |
+| --- | --- | --- | --- |
+| Studio | `apple-business-studio` | `/private/var/lib/nix-apple-business-studio` | `.#darwinConfigurations.example-mac.config.system.build.apple-business-studio.tofu` |
+| Travel | `apple-business` | `/private/var/lib/nix-apple-business` | `.#darwinConfigurations.example-mac.config.system.build.apple-business.tofu` |
+
+Each directory holds its own `terraform.tfstate`, backups and `applied.sha256`
+(0600 in a root-only 0700 directory). Old backups can contain retired credentials.
 
 ### Lost state or interrupted creation
 
@@ -247,7 +292,12 @@ manual plan and verify the IDs before applying. A successful manual apply
 clears the marker.
 
 If state alone is missing, the next sync runs even when the digest matches.
-Each plan looks for the exact base name `nix-config <serial>` (or `nix-config travel-mac` while unassigned) and the active `bootstrap`, `warp`, `services` and `notifications` suffixes in the
+Only this code creates objects with these fixed names, so it can recover
+them by name after state loss, and the first manual `apply` reports what it
+created or imported (automatic `sync` suppresses this output).
+The Studio plan matches `nix-config mac-studio`. Travel looks for the exact
+base name `nix-config travel-mac` and the active `bootstrap`, `warp`, `services`
+and `notifications` suffixes in the
 [configurations](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/docs/data-sources/configurations.md)
 and [blueprints](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/docs/data-sources/blueprints.md).
 For an object missing from state, OpenTofu [imports](https://opentofu.org/docs/v1.11/language/import/)
@@ -256,25 +306,26 @@ when [creation succeeds but the following read fails](https://github.com/neilmar
 Multiple matches stop the plan. Resolve the duplicate
 names before retrying.
 
-If an object was renamed, identify it before the next rebuild. Use the
-wrapper's `tofu import` for each missing address, then review the plan.
+If an object was renamed, identify it before the next rebuild. Set the
+shell variable `channel` from the table above. Use that wrapper's
+`tofu import` for each missing address, then review the plan.
 
 ```sh
-tool=/run/current-system/sw/bin/nix-config-apple-business
+tool="/run/current-system/sw/bin/nix-config-${channel:?Select the failed channel}"
 sudo -n "$tool" import axm_configuration.privacy "$configuration_id"
 sudo -n "$tool" import axm_blueprint.mac "$blueprint_id"
 sudo -n "$tool" plan
 ```
 
-The singleton has no importer in v1.16.0 and is adopted on apply as above.
+The travel default assignment has no importer in v1.16.0 and is adopted on apply.
 
 ### Failed state write
 
 If [OpenTofu cannot save an apply](https://github.com/opentofu/opentofu/blob/v1.11.14/internal/backend/local/backend_apply.go#L331-L365),
 the runner preserves any `errored.tfstate` and writes any emergency JSON
-from stderr separately to
-`/private/var/lib/nix-apple-business/emergency.tfstate`. Both are root-only
-0600 files and either blocks sync. The log contains redacted diagnostics.
+from stderr to `emergency.tfstate` in the failed channel's state directory.
+Both are root-only 0600 files and either blocks that channel's sync.
+The log contains redacted diagnostics.
 Fix the storage problem and back up the state directory privately.
 
 Prefer the complete emergency dump when the other file is partial. Verify
@@ -282,14 +333,16 @@ the lineage, serial and resource IDs before recovery. Never push a partial
 file. The example uses the emergency dump. Use `errored.tfstate` instead
 when that is the complete copy.
 
-On the Studio, export the usual absolute `NIX_CONFIG_LOCAL` and run
-`tofu state push` with the pinned OpenTofu and the default local backend.
+On the Studio, export the usual absolute `NIX_CONFIG_LOCAL`. Set `channel`
+to `apple-business-studio` for Studio recovery or `apple-business` for travel
+recovery. Use the same channel for the derivation and the local backend.
 
 ```sh
-tofu=$(membrake exec --label "nix-config: apple-business" -- nix build --impure --no-link --print-out-paths .#darwinConfigurations.example-mac.config.system.build.apple-business.tofu)
-state=/private/var/lib/nix-apple-business
 (
+  set -eu
   umask 077
+  state="/private/var/lib/nix-${channel:?Select the failed channel}"
+  tofu=$(membrake exec --label "nix-config: $channel" -- nix build --impure --no-link --print-out-paths ".#darwinConfigurations.example-mac.config.system.build.$channel.tofu")
   sudo -n "$tofu/bin/tofu" -chdir="$state" state push emergency.tfstate
 )
 ```

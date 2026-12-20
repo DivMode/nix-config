@@ -33,7 +33,7 @@ let
   primary = "http://127.0.0.1:8091";
   fallback = "https://access.example.invalid";
   activation =
-    host: reference:
+    host: reference: hash:
     let
       settings = if host == "travel-mac" then identity.forTravel example else example;
     in
@@ -41,23 +41,32 @@ let
       settings
       // {
         system = pkgs.stdenv.hostPlatform.system;
-        appleBusiness.bootstrapSha256 = signedHash;
-        onePassword = settings.onePassword // {
-          connectHost = primary;
-          connectFallbackHost = fallback;
-          connectFallbackClientIdReference = "${item}/client-id";
-          connectFallbackClientSecretReference = "${item}/client-secret";
-          appleBusinessApiReference = reference;
-          travelBootstrapReference = item;
-          travelWarpReference = item;
-          travelLauncherReference = item;
+        appleBusiness = {
+          bootstrapSha256 = hash;
+          travelSerial = "FIXTURE";
         };
+        onePassword =
+          settings.onePassword
+          // {
+            connectHost = primary;
+            connectFallbackHost = fallback;
+            connectFallbackClientIdReference = "${item}/client-id";
+            connectFallbackClientSecretReference = "${item}/client-secret";
+            appleBusinessApiReference = reference;
+          }
+          // lib.optionalAttrs (hash != null) {
+            travelBootstrapReference = item;
+            travelWarpReference = item;
+            travelLauncherReference = item;
+          };
       }
     )).config;
-  studio = activation "example-mac" item;
+  studio = activation "example-mac" item signedHash;
+  beforeTravel = activation "example-mac" item null;
   post = config: config.system.activationScripts.postActivation.text;
-  enabled = config: lib.hasInfix "nix-config-apple-business sync" (post config);
+  enabled = name: config: lib.hasInfix "nix-config-apple-business${name} sync" (post config);
   app = studio.system.build.apple-business;
+  studioApp = beforeTravel.system.build.apple-business-studio;
   script = pkgs.writeText "studio-post-activation" (
     builtins.unsafeDiscardStringContext (post studio)
   );
@@ -74,11 +83,13 @@ let
     jq -er '.fields[] | select(.label == "private_key") | .value' "$4" > "$HOME/identity.pem"
     cat "$HOME/issued.pem" >> "$HOME/identity.pem"
   '';
-  sync = shell.writeShellScript "sync" ''
-    set -euo pipefail
-    umask 077
-    ${app.run}
-  '';
+  sync =
+    command:
+    shell.writeShellScript "sync" ''
+      set -euo pipefail
+      umask 077
+      ${command.run}
+    '';
   reader = shell.writeShellScript "read-field" ''
     case $1 in
       VaultID|ItemID) printf '%026d' 1 ;;
@@ -104,8 +115,16 @@ let
     [[ $* != *fixture-* ]]
     echo "simulated metadata" > "$TMPDIR/metadata"
     [[ $(<backend) == "-backend-config=path=''${PWD%/*}/terraform.tfstate" ]]
-    [[ $1 == apply && $TF_VAR_serial == FIXTURE ]]
+    [[ $1 == apply ]]
     [[ $(<"$TF_VAR_profile") == *'certificate leaf = H"'* && $(<"$TF_VAR_profile") != *@REQUIREMENT@* ]]
+    if [[ -z ''${TF_VAR_warp+x} ]]; then
+      [[ -z ''${TF_VAR_bootstrap+x} && ! -e warp.mobileconfig && ! -e bootstrap.mobileconfig ]]
+      cmp "$TF_VAR_profile" ../privacy.mobileconfig
+      echo '{}' > ../terraform.tfstate
+      exit
+    fi
+    ${lib.getExe pkgs.jq} -e '.serial == "FIXTURE"' targets.auto.tfvars.json >/dev/null
+    cp "$TF_VAR_profile" ../rendered.mobileconfig
     [[ $(<"$TF_VAR_warp") == *"$(<../warp-token)"* && $(<"$TF_VAR_warp") == *com.cloudflare.warp* ]]
     echo "diagnostic $(<../warp-token)" >&2
     if [[ -n $TF_VAR_bootstrap ]]; then
@@ -155,9 +174,14 @@ let
   '';
 in
 assert lib.assertMsg (
-  enabled studio
-  && !(enabled (activation "travel-mac" item))
-  && !(enabled (activation "example-mac" null))
+  enabled "" studio
+  && enabled "-studio" studio
+  && enabled "-studio" beforeTravel
+  && !(enabled "" beforeTravel)
+  && lib.all (config: !(enabled "" config) && !(enabled "-studio" config)) [
+    (activation "travel-mac" item signedHash)
+    (activation "example-mac" null signedHash)
+  ]
 ) "Only a configured Studio should synchronize Apple Business";
 pkgs.runCommand "apple-business-check"
   {
@@ -168,19 +192,27 @@ pkgs.runCommand "apple-business-check"
   }
   ''
     export HOME="$PWD" HTTP_PROXY=http://127.0.0.1:0 HTTPS_PROXY=http://127.0.0.1:0
-    work=$(mktemp -d)
-    cp ${app.main} "$work/main.tf.json"
-    cp ${plans} "$work/guard.tftest.hcl"
-    ${lib.getExe app.tofu} -chdir="$work" init -input=false -no-color
-    ${lib.getExe app.tofu} -chdir="$work" validate -no-color
-    ${lib.getExe app.tofu} -chdir="$work" test -no-color
+    plans() {
+      local work
+      work=$(mktemp -d)
+      cp "$1" "$work/main.tf.json"
+      cp "$2" "$work/guard.tftest.hcl"
+      ${lib.getExe app.tofu} -chdir="$work" init -input=false -no-color
+      ${lib.getExe app.tofu} -chdir="$work" validate -no-color
+      ${lib.getExe app.tofu} -chdir="$work" test -no-color
+    }
+    plans ${app.main} ${plans}
+    plans ${studioApp.main} ${./studio.tftest.hcl}
+    jq -e '.resource | (keys == ["axm_blueprint","axm_configuration"]) and
+      (.axm_configuration | keys == ["privacy"]) and
+      .axm_blueprint.mac.configuration_ids == ["''${axm_configuration.privacy.id}"]' ${studioApp.main}
     jq -e '.provider.axm == {"scope":"business.api"}' ${app.main}
     # The mock provider invents empty sets for omitted computed attributes.
     # Only explicit empty sets clear recipients on import.
     jq -e '.resource | has("axm_default_device_assignment") and
       (.axm_blueprint.mac | .user_ids == [] and .user_group_ids == [])' ${app.main}
     if grep -qE 'FixtureItem|AXM_(CLIENT_ID|KEY_ID|PRIVATE_KEY)|BEGIN PRIVATE KEY' \
-        ${script} ${lib.getExe app} ${app.main}; then
+        ${script} ${lib.getExe app} ${app.main} ${lib.getExe studioApp} ${studioApp.main}; then
       echo "Apple Business credentials must be loaded only at runtime" >&2
       exit 1
     fi
@@ -200,12 +232,45 @@ pkgs.runCommand "apple-business-check"
       if ${launcher}/bin/install-agent check-certificate certificate.pem; then exit 1; fi
       echo "PASS: private launcher issuance, cleanup and mismatched certificate rejection"
     )
-    export AB_BOOTSTRAP_READER=${reader} AB_BOOTSTRAP_TEMPLATE=${app.profiles.bootstrap} AB_SERIAL=FIXTURE
+    export AB_BLUEPRINT=travel AB_UNASSIGNED="" AB_TARGETS=${app.targetFile}
+    export AB_BOOTSTRAP_READER=${reader} AB_BOOTSTRAP_TEMPLATE=${app.profiles.bootstrap}
     export AB_CONNECT_HOST='${primary}' AB_FALLBACK_HOST='${fallback}'
     export AB_WARP_READER=${reader} AB_WARP_TEMPLATE=${app.profiles.warp}
     export AB_LAUNCHER_READER=${reader} AB_PRIVACY_TEMPLATE="$PWD/profile"
     export AB_MAIN=${app.main} AB_LOG="$PWD/log" AB_PROVIDER=provider
     export SYNC_NAME=nix-apple-business
-    bash ${./sync-test.sh} ${../mdm/sync-gate.sh} ${sync} || { cat log; exit 1; }
+    cp ${app.agentPrivacy.profile} profile
+    chmod u+w profile
+    bash ${./sync-test.sh} ${../mdm/sync-gate.sh} ${sync app} || { cat log; exit 1; }
+    /usr/bin/plutil -lint rendered.mobileconfig
+    /usr/bin/plutil -convert json -o - rendered.mobileconfig | jq -e --arg home '${example.homeDirectory}' '
+      .PayloadContent[0].Services.AppleEvents == [{
+        Identifier: ($home + "/.t3/runtime/launcher/t3"),
+        IdentifierType: "path",
+        CodeRequirement: "identifier t3 and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = ARK85ZXQ4Z",
+        AEReceiverIdentifier: "com.openai.sky.CUAService",
+        AEReceiverIdentifierType: "bundleID",
+        AEReceiverCodeRequirement: "identifier \"com.openai.sky.CUAService\" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = \"2DC432GLL2\"",
+        Authorization: "Allow"
+      }]'
+    echo 'PASS: rendered PPPC grants Apple Events to exactly the signed T3 sender and Computer Use receiver'
+
+    # The failed travel sync left unsaved state. The Studio must still sync
+    # with only its locally rendered profile and the API reader.
+    mkdir studio
+    cp rendered.mobileconfig studio/privacy.mobileconfig
+    cd studio
+    unset AB_LAUNCHER_READER AB_BOOTSTRAP_READER AB_WARP_READER
+    export AB_MAIN=${studioApp.main} AB_LOG="$PWD/log" AB_PROFILE="$PWD/privacy.mobileconfig"
+    export AB_BLUEPRINT=Studio AB_UNASSIGNED=studioSerial AB_TARGETS=${studioApp.targetFile}
+    export SYNC_NAME=nix-apple-business-studio
+    for attempt in 1 2; do
+      since=$(date +%s)
+      bash ${../mdm/sync-gate.sh} record stamp log ${sync studioApp} sync
+      bash ${../mdm/sync-gate.sh} check stamp log "$since" || { cat log; exit 1; }
+    done
+    grep -q 'studioSerial is unset' log
+    [[ $(<calls) == $'init\napply' ]]
+    echo 'PASS: an unassigned Studio syncs and skips unchanged inputs independently of travel failure'
     touch "$out"
   ''

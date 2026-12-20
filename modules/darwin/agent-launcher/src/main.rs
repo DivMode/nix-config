@@ -40,7 +40,12 @@ fn run(mut command: Command) -> io::Result<ExitStatus> {
             Ok(())
         });
     }
-    let mut child = command.spawn()?;
+    let mut child = command.spawn().map_err(|error| {
+        io::Error::new(
+            error.kind(),
+            format!("cannot start {:?}: {error}", command.get_program()),
+        )
+    })?;
     let pid = libc::pid_t::try_from(child.id()).expect("positive child pid");
     loop {
         if let Some(status) = child.try_wait()? {

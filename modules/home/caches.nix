@@ -228,6 +228,7 @@ in
         ProgramArguments = [
           (lib.getExe' pkgs.coreutils "ls")
           "-A"
+          "-1"
           cacheDirectory
         ];
         RunAtLoad = true;

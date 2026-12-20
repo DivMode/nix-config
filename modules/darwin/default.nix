@@ -22,6 +22,7 @@ in
     ./log-rotation.nix
     ./membrake.nix
     ./macos-defaults.nix
+    ./mdm.nix
     ./nix.nix
     ./periodic-jobs.nix
     ./power.nix

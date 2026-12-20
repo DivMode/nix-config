@@ -32,42 +32,16 @@ let
       }
     else
       agent;
-  # Only the public template enters the store. The installer substitutes the
-  # actual designated requirement and leaves delivery to the machine's MDM.
-  profile = pkgs.writeText "agent-privacy.plist" (
-    lib.generators.toPlist { escape = true; } {
-      PayloadType = "Configuration";
-      PayloadVersion = 1;
-      PayloadScope = "System";
-      PayloadUUID = "E402DB46-F717-43A9-A708-94608903FF89";
-      PayloadIdentifier = "${identifier}.privacy";
-      PayloadDisplayName = "Nix launch agent file access";
-      PayloadContent = [
-        {
-          PayloadType = "com.apple.TCC.configuration-profile-policy";
-          PayloadVersion = 1;
-          PayloadUUID = "E1A81DF5-88D4-4532-B3F7-105699A970B4";
-          PayloadIdentifier = "${identifier}.privacy.files";
-          PayloadDisplayName = "Nix launch agent file access";
-          Services =
-            lib.genAttrs
-              [
-                "SystemPolicyAllFiles"
-                "SystemPolicyRemovableVolumes"
-                "SystemPolicyNetworkVolumes"
-              ]
-              (_: [
-                {
-                  IdentifierType = "path";
-                  Identifier = launcher;
-                  CodeRequirement = "@REQUIREMENT@";
-                  Authorization = "Allow";
-                }
-              ]);
-        }
-      ];
-    }
-  );
+
+  profile = import ./mdm/privacy.nix {
+    inherit
+      lib
+      pkgs
+      local
+      identifier
+      launcher
+      ;
+  };
 in
 {
   home-manager.users.${local.user}.options.launchd.agents = lib.mkOption {

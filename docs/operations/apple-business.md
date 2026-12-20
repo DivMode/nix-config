@@ -296,6 +296,51 @@ operator on the Studio does, in this order:
 For another wipe, issue a fresh bootstrap token and item, clear
 `dropBootstrap` and rebuild before enrollment.
 
+After retirement, a Mac that is erased and re-enrolls into the travel blueprint
+receives:
+
+- the privacy, notification and service-management profiles;
+- the WARP profile;
+- both packages.
+
+None of them carries a 1Password secret. The launcher key reaches the mini only
+through Connect during setup. The bootstrap package waits indefinitely, because
+its managed settings are gone.
+
+The WARP profile's per-device service token still registers that Mac on the
+home Servers network. Connect refuses it without a token, but other servers
+there answer. A [registration](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/device-registration/)
+returns while the token is in the enrollment policy.
+
+## Loss or theft
+
+Never release the device in Apple Business; release
+[cannot be undone](https://support.apple.com/guide/business/release-devices-axmec4d28461/web).
+
+1. Always lock it: in the console, open the device and choose Lock, or
+   `POST /v1/mdmCommandExecutions` with `commandType` `DEVICE_LOCK`, the
+   serial as the target and `channel` `DEVICE`
+   ([reference](https://developer.apple.com/documentation/applebusinessapi/create-a-mdmcommandexecution)).
+   The lock applies when the Mac next comes online.
+2. Only if it was taken awake and unlocked, revoke what could be copied
+   before then. Revoke only that Mac's own tokens:
+   - its Connect token:
+     `nix-config-op-owner connect token delete NAME --server S` (Touch ID);
+   - its WARP service token: remove the device from the home network
+     repository's Zero Trust `devices`, then plan and apply.
+
+Activation Lock on a supervised Mac is
+[disallowed by default](https://support.apple.com/guide/security/activation-lock-security-sec0f8dfd030/web).
+An MDM server can allow it with `ActivationLockAllowedWhileSupervised` in the
+[Settings command](https://github.com/apple/device-management/blob/release/mdm/commands/settings.yaml).
+Apple Business documents only
+[turning it off](https://support.apple.com/guide/business/turn-off-activation-lock-axm812df1dd8/web).
+Its API reads `GET /v1/orgDevices/{id}/activationLockStatus` but cannot set
+it. To find out whether Find My can lock the mini under built-in management,
+sign in to iCloud on it, turn on Find My, and read that status. `lockType`
+`USER` means yes; `NONE` means a DFU-restored mini is usable by whoever holds
+it.
+
 ## Manual operations
 
 Use `sudo -n /run/current-system/sw/bin/nix-config-apple-business-studio plan`

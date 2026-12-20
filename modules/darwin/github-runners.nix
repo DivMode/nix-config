@@ -118,8 +118,8 @@ let
   # each component before descending, including on subsequent launches.
   slotStorage = shell.writeShellScript "github-runner-directories" ''
     set -eu
-    cd -P ${root}
     ${checkStorage}
+    cd -P ${root}
     [[ $PWD == ${root} ]] || { echo "Expected physical mount at ${root}" >&2; exit 1; }
     for name in "$@"; do
       for dir in _work "$name" "_work/$name" "$name/tmp" "_work/$name/_tool" "_work/$name/_temp"; do
@@ -199,11 +199,19 @@ let
   # daemon must wait for the first switch before it can take a job.
   slotLauncherName = "nix-config-github-runner-data-slot";
   slotLauncherPath = "/run/current-system/sw/bin/${slotLauncherName}";
+  # A slot can wait for a JIT config across a disconnection. Recheck at
+  # the actual listener boundary, including the slot's inherited cwd.
+  startListener = shell.writeShellScript "start-github-runner-listener" ''
+    set -eu
+    ${checkStorage}
+    [[ . -ef $RUNNER_ROOT ]] || { echo "Lost runner directory: $RUNNER_ROOT" >&2; exit 1; }
+    exec ${getExe' runner "Runner.Listener"} "$@"
+  '';
   startSlot = shell.writeShellScript "start-github-runner-slot" ''
     set -eu
     ${slotStorage} "''${RUNNER_ROOT##*/}"
     cd "$RUNNER_ROOT"
-    exec ${getExe supervisor} slot "$1" ${getExe' runner "Runner.Listener"}
+    exec ${getExe supervisor} slot "$1" ${startListener}
   '';
   startSupervisor = shell.writeShellScript "start-github-runner-supervisor" ''
     set -e

@@ -52,12 +52,12 @@ run "assigned_before_enrollment" {
   command = plan
   assert {
     condition = (
-      axm_blueprint.mac.device_ids == toset(["FIXTURE"]) &&
-      axm_blueprint.mac.package_ids == toset(["id-installer", "id-warp"]) &&
-      axm_blueprint.mac.app_ids == toset(["licensed"]) &&
+      axm_blueprint.mac[0].device_ids == toset(["FIXTURE"]) &&
+      axm_blueprint.mac[0].package_ids == toset(["id-installer", "id-warp"]) &&
+      axm_blueprint.mac[0].app_ids == toset(["licensed"]) &&
       toset(keys(axm_configuration.travel)) == toset(["bootstrap", "notifications", "services", "warp"]) &&
-      length(axm_blueprint.mac.user_ids) == 0 &&
-      length(axm_blueprint.mac.user_group_ids) == 0
+      length(axm_blueprint.mac[0].user_ids) == 0 &&
+      length(axm_blueprint.mac[0].user_group_ids) == 0
     )
     error_message = "The blueprint must target this Mac alone, without users or groups."
   }
@@ -67,8 +67,8 @@ run "no_device_yet" {
   command = plan
   variables { serial = "" }
   assert {
-    condition     = length(axm_blueprint.mac.device_ids) == 0 && length(data.axm_organization_device.mac) == 0
-    error_message = "An unset serial must leave the blueprint unassigned."
+    condition     = length(axm_blueprint.mac) == 0 && length(data.axm_organization_device.mac) == 0
+    error_message = "Apple Business rejects a blueprint without members, so an unset serial must create none."
   }
 }
 
@@ -94,18 +94,19 @@ run "drop_enrollment" {
   command = plan
   variables { bootstrap = "" }
   assert {
-    condition     = toset(keys(axm_configuration.travel)) == toset(["notifications", "services", "warp"]) && axm_blueprint.mac.device_ids == toset(["FIXTURE"])
+    condition     = toset(keys(axm_configuration.travel)) == toset(["notifications", "services", "warp"]) && axm_blueprint.mac[0].device_ids == toset(["FIXTURE"])
     error_message = "Dropping enrollment must leave the device attached."
   }
 }
 
 run "unregistered_package" {
   command = plan
+  variables { serial = "" }
   override_data {
     target = data.axm_packages.all
     values = { packages = [] }
   }
-  expect_failures = [axm_blueprint.mac]
+  expect_failures = [axm_configuration.privacy]
 }
 
 run "wrong_signed_hash" {
@@ -114,7 +115,7 @@ run "wrong_signed_hash" {
     target = data.axm_packages.all
     values = { packages = @stale@ }
   }
-  expect_failures = [axm_blueprint.mac]
+  expect_failures = [axm_configuration.privacy]
 }
 
 run "missing_xcode_license" {
@@ -123,7 +124,7 @@ run "missing_xcode_license" {
     target = data.axm_apps.all
     values = { apps = [] }
   }
-  expect_failures = [axm_blueprint.mac]
+  expect_failures = [axm_configuration.privacy]
 }
 
 run "unassigned" {

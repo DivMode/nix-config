@@ -29,9 +29,9 @@ run "studio_device" {
   command = plan
   assert {
     condition = (
-      axm_blueprint.mac.device_ids == toset(["STUDIO"]) &&
-      length(axm_blueprint.mac.user_ids) == 0 && length(axm_blueprint.mac.user_group_ids) == 0 &&
-      length(axm_blueprint.mac.app_ids) == 0 && length(axm_blueprint.mac.package_ids) == 0
+      axm_blueprint.mac[0].device_ids == toset(["STUDIO"]) &&
+      length(axm_blueprint.mac[0].user_ids) == 0 && length(axm_blueprint.mac[0].user_group_ids) == 0 &&
+      length(axm_blueprint.mac[0].app_ids) == 0 && length(axm_blueprint.mac[0].package_ids) == 0
     )
     error_message = "The Studio must target only its own device, with no travel software."
   }
@@ -41,8 +41,8 @@ run "studio_before_enrollment" {
   command = plan
   variables { serial = "" }
   assert {
-    condition     = length(axm_blueprint.mac.device_ids) == 0 && length(data.axm_organization_device.mac) == 0 && length(data.axm_blueprint.peer) == 0
-    error_message = "An unset serial must leave the Studio unassigned without device or peer lookups."
+    condition     = length(axm_blueprint.mac) == 0 && length(data.axm_organization_device.mac) == 0 && length(data.axm_blueprint.peer) == 0
+    error_message = "Apple Business rejects a blueprint without members, so an unset serial must create none and skip device and peer lookups."
   }
 }
 

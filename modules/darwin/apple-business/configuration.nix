@@ -4,6 +4,7 @@
   provider,
   scope,
   studio,
+  assigned,
   manageOrganizationDefaults,
   bootstrapSha256,
   profiles,
@@ -64,7 +65,11 @@ let
     };
     import = [
       (adopt "configurations" "axm_configuration.privacy")
-      (adopt "blueprints" "axm_blueprint.mac")
+      {
+        to = "axm_blueprint.mac[0]";
+        for_each = "\${length(local.blueprints) == 1 && var.serial != \"\" ? toset(local.blueprints) : toset([])}";
+        id = "\${each.value}";
+      }
     ]
     ++ lib.optional (!studio) {
       for_each = "\${{for key, ids in local.existing : key => ids[0] if length(ids) == 1}}";
@@ -92,26 +97,9 @@ let
       # take raw XML in customSettingsValues.
       axm_configuration.privacy = {
         name = "\${local.name}";
-        lifecycle.precondition = unique "configurations";
-        configuration_profile = "\${file(var.profile)}";
-        filename = "nix-config.mobileconfig";
-        configured_for_platforms = [ "PLATFORM_MACOS" ];
-      };
-      axm_blueprint.mac = {
-        name = "\${local.name}";
-        # Explicit empty sets clear user and group assignments on import.
-        user_ids = [ ];
-        user_group_ids = [ ];
+        # Travel prerequisites are checked before the mini has a serial too.
         lifecycle.precondition = [
-          (unique "blueprints")
-          {
-            condition = "\${var.serial == \"\" || upper(var.serial) != upper(var.peer_serial)}";
-            error_message = "The Studio and travel Mac cannot share a serial number.";
-          }
-          {
-            condition = "\${length(setintersection(local.own_devices, local.peer_devices)) == 0}";
-            error_message = "A device of \${local.name} already belongs to \${local.peer_name}. Remove the overlap before applying.";
-          }
+          (unique "configurations")
         ]
         ++ lib.optionals (!studio) [
           {
@@ -127,6 +115,33 @@ let
             error_message = "Expected one licensed Xcode app in Apple Business Apps and Books.";
           }
         ];
+        configuration_profile = "\${file(var.profile)}";
+        filename = "nix-config.mobileconfig";
+        configured_for_platforms = [ "PLATFORM_MACOS" ];
+      };
+      axm_blueprint.mac = {
+        # POST /v1/blueprints answers 409 ENTITY_ERROR.RELATIONSHIP.INVALID.MISSING_MEMBERS
+        # without orgDevices, users or userGroups (Studio sync log, 2026-12-20).
+        # Only a serial supplies a member, so create the blueprint with it.
+        count = "\${var.serial != \"\" ? 1 : 0}";
+        name = "\${local.name}";
+        # Explicit empty sets clear user and group assignments on import.
+        user_ids = [ ];
+        user_group_ids = [ ];
+        lifecycle.precondition = [
+          (unique "blueprints")
+          {
+            condition = "\${var.serial == \"\" || upper(var.serial) != upper(var.peer_serial)}";
+            error_message = "The Studio and travel Mac cannot share a serial number.";
+          }
+          {
+            condition = "\${length(setintersection(local.own_devices, local.peer_devices)) == 0}";
+            error_message = "A device of \${local.name} already belongs to \${local.peer_name}. Remove the overlap before applying.";
+          }
+        ];
+        # A serial dropped from local.nix, for example by restoring an older
+        # backup, would otherwise delete the live blueprint during sync.
+        lifecycle.prevent_destroy = !assigned;
       };
     };
   };

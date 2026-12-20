@@ -24,7 +24,8 @@ the API reference. The travel sync also requires the signed package digest.
    from launcher activation and syncs it to the `nix-config mac-studio`
    blueprint. It carries no packages, apps or travel enrollment settings.
 
-Without a serial, sync warns and leaves the Studio blueprint unassigned.
+Apple Business rejects a blueprint without members, so without a serial the
+sync warns, keeps the configuration current and creates no blueprint.
 A configured serial must match an unreleased organization device.
 After account-driven enrollment, verify device assignment and report any
 rejection by Apple without attempting a workaround.
@@ -62,7 +63,7 @@ The first row enables Studio delivery. The remaining rows prepare the mini.
 | `onePassword.connectFallbackClientSecretReference` | Full Connect field reference for the Access client secret |
 | `onePassword.travelWarpReference` | `organization`, `auth_client_id`, `auth_client_secret` for device enrollment |
 | `onePassword.travelLauncherReference` | Dedicated mini launcher `certificate` and `private_key` in PEM format |
-| `appleBusiness.travelSerial` | Mini serial once Configurator has added it. Omit or use null to prepare an unassigned blueprint |
+| `appleBusiness.travelSerial` | Mini serial once Configurator has added it. Omit or use null until then; no travel blueprint exists without it |
 | `appleBusiness.bootstrapSha256` | SHA-256 printed when signing the versioned bootstrap package. With the API reference set, this enables travel sync. Incomplete travel settings then fail its gate. |
 
 Before the wipe, use the Studio's owner session for both tokens. The
@@ -176,7 +177,10 @@ for both `com.cloudflare.1dot1dot1dot1.macos.warp.daemon` and
 ## Rebuild
 
 For the travel mini, prepare the default assignment on the Studio before Configurator runs.
-Without a serial, sync warns and assigns the blueprint to no device.
+Without a serial, sync warns, keeps the configurations, package and Xcode
+checks and organization default current, and creates no blueprint: Apple
+Business rejects one without members. Removing a serial later fails the sync
+rather than deleting a live blueprint.
 After Configurator finishes, keep the mini powered off, set the serial
 and rebuild the Studio before enrollment. The Studio looks up the mini's
 [organization device](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/docs/data-sources/organization_device.md).
@@ -306,6 +310,8 @@ when [creation succeeds but the following read fails](https://github.com/neilmar
 Multiple matches stop the plan. Resolve the duplicate
 names before retrying.
 
+Blueprint adoption and the blueprint import below need the channel's serial set.
+
 If an object was renamed, identify it before the next rebuild. Set the
 shell variable `channel` from the table above. Use that wrapper's
 `tofu import` for each missing address, then review the plan.
@@ -313,7 +319,7 @@ shell variable `channel` from the table above. Use that wrapper's
 ```sh
 tool="/run/current-system/sw/bin/nix-config-${channel:?Select the failed channel}"
 sudo -n "$tool" import axm_configuration.privacy "$configuration_id"
-sudo -n "$tool" import axm_blueprint.mac "$blueprint_id"
+sudo -n "$tool" import 'axm_blueprint.mac[0]' "$blueprint_id"
 sudo -n "$tool" plan
 ```
 

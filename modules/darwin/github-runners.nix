@@ -20,7 +20,7 @@ let
   accountHome = "/var/lib/github-runners";
   # The old supervisor can still publish the previous work folder while
   # activation reloads the daemons. Never consume its pending JIT files.
-  slotsDir = "/var/lib/github-runner-volume-slots";
+  slotsDir = "/var/lib/github-runner-image-slots";
   logRoot = "/var/log/github-runners";
   volume = "/Volumes/Data";
   storage = "${volume}/github-runners";
@@ -29,9 +29,21 @@ let
   # IOUtil.ValidateExecutePermission lists every ancestor. With a nested
   # mount it failed on /Volumes/Data/github-runners (2026-12-20).
   root = "/Volumes/RunnerJobs";
+  # Each slot's work folder is its own image, mounted in a directory only
+  # root can write. One diskimages-helper thread serves all I/O of an image,
+  # a synchronous pread or pwrite per request (sample(1), 2026-12-20). With
+  # every slot's work folder on one image, job reads averaged 8.4 ms during
+  # a gate (fs_usage, 13,898 reads in 20 s); reads on Data itself, on the same
+  # disk, averaged 0.14 ms. The image device then queued up to nine requests
+  # and took 18 ms per read; with an empty queue it took 0.2 to 0.5 ms.
+  # Both ways around the helper failed. The kernel will not attach
+  # an image stored on the external disk (`hdiutil attach -kernel`: Cannot
+  # allocate memory), and macOS privacy protection refused the slot on a
+  # plain APFS volume there (tccd: Refusing TCCAccessRequest for
+  # kTCCServiceSystemPolicyRemovableVolumes, 2026-12-20).
   # Physical: the JIT work folder must contain no symlink (`/var` is one);
   # see `work_folder` in ci-runner-supervisor/src/mac.rs.
-  workRoot = "${root}/_work";
+  workRoot = "/Volumes/RunnerSlots";
   slots = lib.genAttrs (map toString (lib.range 1 capacity)) (
     index:
     let
@@ -45,6 +57,7 @@ let
       logDir = "${logRoot}/${name}";
     }
   );
+  slotNames = lib.concatMapStringsSep " " (slot: slot.name) (lib.attrValues slots);
 
   # Every runner shares this service account. Jobs cannot read the owner's
   # home directory, where the agent clients' state, the Connect environment
@@ -71,18 +84,27 @@ let
     [[ $external == true ]] || refuse "${volume} must be external"
   '';
 
-  # Match the mounted APFS device to the exact image, even on a restart.
+  # Match a mounted APFS device to the exact image, even on a restart.
   # The daemon can check this without opening the backing file on Data.
-  checkStorage = shell.writeShellScript "check-github-runner-storage" ''
+  # Arguments: image, mount point.
+  checkImage = shell.writeShellScript "check-github-runner-image" ''
     ${requireData}
     device=$(/usr/bin/hdiutil info -plist | /usr/bin/plutil -convert json -o - - |
-      ${getExe pkgs.jq} -er '.images[] | select(."image-path" == "${image}") |
-        ."system-entities"[] | select(."mount-point" == "${root}") | ."dev-entry"') ||
-      refuse "${image} is not mounted at ${root}"
-    flags=$(printf '%s\n' "$mounts" | /usr/bin/awk -v dev="$device" '
-      $1 == dev && $2 == "on" && $3 == "${root}" && $4 == "(apfs," {print}')
+      ${getExe pkgs.jq} -er --arg image "$1" --arg point "$2" '.images[] | select(."image-path" == $image) |
+        ."system-entities"[] | select(."mount-point" == $point) | ."dev-entry"') ||
+      refuse "$1 is not mounted at $2"
+    flags=$(printf '%s\n' "$mounts" | /usr/bin/awk -v dev="$device" -v point="$2" '
+      $1 == dev && $2 == "on" && $3 == point && $4 == "(apfs," {print}')
     [[ $flags == *nodev* && $flags == *nosuid* && $flags != *noowners* ]] ||
-      refuse "expected APFS with owners,nosuid,nodev at ${root}"
+      refuse "expected APFS with owners,nosuid,nodev at $2"
+  '';
+  checkStorage = shell.writeShellScript "check-github-runner-storage" ''
+    exec ${checkImage} ${image} ${root}
+  '';
+  # Argument: slot name.
+  checkSlot = shell.writeShellScript "check-github-runner-slot-storage" ''
+    [[ $1 =~ ^mac-[0-9]+$ ]] || { echo "GitHub runner storage: bad slot name $1" >&2; exit 1; }
+    exec ${checkImage} "${storage}/work-$1.sparseimage" "${workRoot}/$1"
   '';
 
   # Root only. A user mount with owners made Disk Arbitration request
@@ -91,63 +113,91 @@ let
   mountStorage = shell.writeShellScript "mount-github-runner-storage" ''
     ${requireData}
     [[ $EUID == 0 ]] || refuse "only root may mount runner storage"
+    mode=$1
     cd -P ${volume}
     [[ $PWD == ${volume} && ! -L ${storage} ]] || refuse "unsafe path to ${storage}"
-    if [[ $1 == provision && ! -e ${storage} ]]; then
+    if [[ $mode == provision && ! -e ${storage} ]]; then
       /bin/mkdir ${storage}
     fi
     [[ -d ${storage} && $(/usr/bin/stat -f %d ${storage}) == "$(/usr/bin/stat -f %d .)" ]] ||
       refuse "${storage} must be a directory on ${volume}"
-    [[ ! -L ${image} && ! -L ${root} ]] || refuse "symlink at ${image} or ${root}"
-    if [[ "$mounts" != *" on ${root} ("* ]]; then
-      if [[ -e ${root} ]]; then
-        [[ -d ${root} && -r ${root} && -x ${root} ]] || refuse "${root} is inaccessible"
-        shopt -s dotglob nullglob
-        entries=(${root}/*)
-        (( ''${#entries[@]} == 0 )) || refuse "${root} is occupied"
-      else
-        /bin/mkdir ${root}
+    # Arguments: image, mount point, volume name, size.
+    mountImage() {
+      local image=$1 point=$2 device entries
+      [[ ! -L $image && ! -L $point ]] || refuse "symlink at $image or $point"
+      if [[ "$mounts" != *" on $point ("* ]]; then
+        if [[ -e $point ]]; then
+          [[ -d $point && -r $point && -x $point ]] || refuse "$point is inaccessible"
+          shopt -s dotglob nullglob
+          entries=("$point"/*)
+          shopt -u dotglob nullglob
+          (( ''${#entries[@]} == 0 )) || refuse "$point is occupied"
+        else
+          /bin/mkdir "$point"
+        fi
+        if [[ $mode == provision && ! -e $image ]]; then
+          /usr/bin/hdiutil create -type SPARSE -size "$4" -fs APFS -volname "$3" "$image"
+        fi
+        [[ -f $image && -r $image && -w $image ]] || refuse "missing or inaccessible $image"
+        # A GPT image has both a physical store and a synthesized disk.
+        # Select the single APFS volume, never a partition by disk number.
+        device=$(/usr/bin/hdiutil attach -nomount -plist -stdinpass "$image" </dev/null |
+          /usr/bin/plutil -extract system-entities json -o - - |
+          ${getExe pkgs.jq} -er '.[] | select(."content-hint" == "41504653-0000-11AA-AA11-00306543ECAC") | ."dev-entry"')
+        [[ $device =~ ^/dev/disk[0-9]+s[0-9]+$ ]] || refuse "expected one APFS volume in $image"
+        /sbin/mount -t apfs -o owners,nosuid,nodev,nobrowse,nofollow "$device" "$point"
       fi
-      if [[ $1 == provision && ! -e ${image} ]]; then
-        /usr/bin/hdiutil create -type SPARSE -size 256g -fs APFS -volname RunnerJobs ${image}
-      fi
-      [[ -f ${image} && -r ${image} && -w ${image} ]] || refuse "missing or inaccessible ${image}"
-      # A GPT image has both a physical store and a synthesized disk.
-      # Select the single APFS volume, never a partition by disk number.
-      device=$(/usr/bin/hdiutil attach -nomount -plist -stdinpass ${image} </dev/null |
-        /usr/bin/plutil -extract system-entities json -o - - |
-        ${getExe pkgs.jq} -er '.[] | select(."content-hint" == "41504653-0000-11AA-AA11-00306543ECAC") | ."dev-entry"')
-      [[ $device =~ ^/dev/disk[0-9]+s[0-9]+$ ]] || refuse "expected one APFS volume in ${image}"
-      /sbin/mount -t apfs -o owners,nosuid,nodev,nobrowse,nofollow "$device" ${root}
+      (
+        cd -P "$point"
+        ${checkImage} "$image" "$point"
+        [[ $PWD == "$point" && . -ef "$point" ]] || refuse "lost mount at $point"
+        # APFS did not honor hdiutil create's uid/gid options. Only change
+        # the pinned filesystem root, never a path inside a runner directory.
+        if [[ $mode == provision && $(/usr/bin/stat -f %u:%g:%Lp .) != ${uid}:${gid}:750 ]]; then
+          /usr/sbin/chown ${uid}:${gid} .
+          /bin/chmod 0750 .
+        fi
+      )
+    }
+    mountImage ${image} ${root} RunnerJobs 256g
+    # Root alone writes the parent of the slot mounts.
+    [[ ! -L ${workRoot} ]] || refuse "symlink at ${workRoot}"
+    if [[ ! -e ${workRoot} ]]; then
+      /bin/mkdir -m 0755 ${workRoot}
     fi
-    cd -P ${root}
-    ${checkStorage}
-    [[ $PWD == ${root} && . -ef ${root} ]] || refuse "lost mount at ${root}"
-    # APFS did not honor hdiutil create's uid/gid options. Only change
-    # the pinned filesystem root, never a path inside a runner directory.
-    if [[ $1 == provision && $(/usr/bin/stat -f %u:%g:%Lp .) != ${uid}:${gid}:750 ]]; then
-      /usr/sbin/chown ${uid}:${gid} .
-      /bin/chmod 0750 .
-    fi
+    [[ -d ${workRoot} && $(/usr/bin/stat -f %u:%g:%Lp ${workRoot}) == 0:0:755 ]] ||
+      refuse "${workRoot} must be a root-owned directory with mode 0755"
+    for name in ${slotNames}; do
+      mountImage "${storage}/work-$name.sparseimage" "${workRoot}/$name" "work-$name" 64g
+    done
   '';
 
-  # Only the service account creates directories on the job volume. Check
+  # Only the service account creates directories on the job volumes. Check
   # each component before descending, including on subsequent launches.
   slotStorage = shell.writeShellScript "github-runner-directories" ''
     set -eu
+    ensure() {
+      if [[ ! -e $1 ]]; then
+        /bin/mkdir -m 0750 "$1"
+      fi
+      if [[ -L $1 || ! -d $1 || ! -O $1 || ! -G $1 || ! -w $1 ]]; then
+        echo "Unsafe runner directory: $PWD/$1" >&2
+        exit 1
+      fi
+    }
     ${checkStorage}
     cd -P ${root}
     [[ $PWD == ${root} ]] || { echo "Expected physical mount at ${root}" >&2; exit 1; }
     for name in "$@"; do
-      for dir in _work "$name" "_work/$name" "_work/$name/_tool" "_work/$name/_temp"; do
-        if [[ ! -e $dir ]]; then
-          /bin/mkdir -m 0750 "$dir"
-        fi
-        if [[ -L $dir || ! -d $dir || ! -O $dir || ! -G $dir || ! -w $dir ]]; then
-          echo "Unsafe runner directory: $PWD/$dir" >&2
-          exit 1
-        fi
-      done
+      ensure "$name"
+    done
+    for name in "$@"; do
+      ${checkSlot} "$name"
+      cd -P "${workRoot}/$name"
+      [[ $PWD == "${workRoot}/$name" ]] || { echo "Expected physical mount at ${workRoot}/$name" >&2; exit 1; }
+      ensure .
+      ensure _tool
+      ensure _temp
     done
   '';
 
@@ -214,13 +264,14 @@ let
     lib.concatStringsSep ":" ([ (lib.makeBinPath packages) ] ++ systemPath);
   # The old generation has no launcher by this name. A newly loaded
   # daemon must wait for the first switch before it can take a job.
-  slotLauncherName = "nix-config-github-runner-volume-slot";
+  slotLauncherName = "nix-config-github-runner-image-slot";
   slotLauncherPath = "/run/current-system/sw/bin/${slotLauncherName}";
   # A slot can wait for a JIT config across a disconnection. Recheck at
   # the actual listener boundary, including the slot's inherited cwd.
   startListener = shell.writeShellScript "start-github-runner-listener" ''
     set -eu
     ${checkStorage}
+    ${checkSlot} "''${RUNNER_ROOT##*/}"
     [[ . -ef $RUNNER_ROOT ]] || { echo "Lost runner directory: $RUNNER_ROOT" >&2; exit 1; }
     exec ${getExe' runner "Runner.Listener"} "$@"
   '';

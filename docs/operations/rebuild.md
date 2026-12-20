@@ -104,7 +104,7 @@ uses the owner's `gh` login to create one-job registrations named
 `mac-<slot>-jit<8 lowercase hex>` with `self-hosted`, `macOS` and `ARM64`.
 It logs to `~/Library/Logs/ci-runner-supervisor-mac.log`. It publishes a JIT
 config as a group-readable `jit` file in
-`/var/lib/github-runner-volume-slots/<slot>`. The slot daemon consumes the file
+`/var/lib/github-runner-image-slots/<slot>`. The slot daemon consumes the file
 and passes the config to the listener in `ACTIONS_RUNNER_INPUT_JITCONFIG`.
 The supervisor refills a declared slot after the listener exits. For a
 surplus slot it retires idle JIT registrations and lets busy jobs finish.
@@ -119,18 +119,29 @@ the job files. The daemon runs at boot and on mount events, so Data can arrive
 late. Only activation creates the image. See
 `/var/log/github-runners/storage.log` for mount errors.
 
+Each slot's work folder is a separate sparse image,
+`/Volumes/Data/github-runners/work-mac-<slot>.sparseimage` (up to 64 GiB),
+mounted the same way at `/Volumes/RunnerSlots/mac-<slot>`. Only root can
+write `/Volumes/RunnerSlots`. One diskimages-helper thread serves all I/O of
+an image, one synchronous read or write at a time, so one slot's burst no
+longer stalls the others. With all work folders on one image, job reads
+averaged 8.4 ms during a gate on 2026-12-20, against 0.14 ms for reads on
+Data on the same disk. The kernel cannot attach an image stored on the
+external disk, and macOS privacy protection refuses the slots on a plain
+APFS volume there.
+
 The login agent and slot daemons only check storage. They cannot mount
 it or request administrator authorization. The slots get no additional
 access to the rest of Data. Activation and startup require an external
-APFS mount at `/Volumes/Data` and check the image backing the job volume.
+APFS mount at `/Volumes/Data` and check the image backing each job volume.
 If storage is unavailable,
 launchd retries on its own.
 
-Under that mount, `mac-<slot>` is both `HOME` and `RUNNER_ROOT`. Process
-temporary files, including each test PostgreSQL data directory, stay in the
-internal `/private/tmp`: on the image, every database lane slowed past its
-limit. Each JIT config names the physical path
-`/Volumes/RunnerJobs/_work/mac-<slot>`, including the runner's
+Under `/Volumes/RunnerJobs`, `mac-<slot>` is both `HOME` and `RUNNER_ROOT`.
+Process temporary files, including each test PostgreSQL data directory, stay
+in the internal `/private/tmp`: on the image, every database lane slowed past
+its limit. Each JIT config names the physical path
+`/Volumes/RunnerSlots/mac-<slot>`, which holds the runner's
 `_temp` and `_tool` directories. The path must contain no symlinks because
 actions/checkout passes the job token to Git through `includeIf.gitdir:`,
 which Git matches against the resolved path.
@@ -139,7 +150,8 @@ Switch while the slots are idle. The new launcher and JIT directory keep
 pending configs from the previous supervisor out of the new slots.
 Activation leaves the old data in place. After verifying the switch, the
 old `mac-<slot>` and `_work/mac-<slot>` directories under
-`/var/lib/github-runners` can be removed. Keep that parent as the service
+`/var/lib/github-runners` can be removed, and so can
+`/Volumes/RunnerJobs/_work`. Keep that parent as the service
 account's login home. Logs and JIT control files stay on the system disk.
 
 ### Linux VM slots

@@ -204,9 +204,11 @@ The mini keeps the same Connect primary address as the Studio. Because a
 [travel network can overlap a private route](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/private-net/cloudflared/connect-cidr/#router-configuration),
 setup and Home Manager set `OP_CONNECT_PRIMARY_TUNNEL_ONLY=1` so the reader
 binds the primary socket to a `utun` interface before connecting. If traffic
-would route locally, including at home, the reader uses the cached HTTPS
-Access fallback or fails closed. The work monorepo's
-SST provider reads `OP_CONNECT_HOST` directly and is outside this repository.
+would route locally, for example while WARP is down, the reader uses the
+cached HTTPS Access fallback or fails closed. At home the mini's LAN is a
+different range from the routed private network, so WARP normally carries the
+primary there too. The work monorepo's SST provider reads `OP_CONNECT_HOST`
+directly and is outside this repository.
 **Run deploys from the mini only while WARP is connected.**
 
 Check `/var/log/nix-config-bootstrap.log` (root, 0600) and

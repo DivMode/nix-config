@@ -1,14 +1,19 @@
 # shellcheck shell=bash
 
-# Older Studio generations predate the host file. A broken link or invalid
-# file must never silently turn a travel Mac into a second runner host.
+# A broken link or invalid file must never silently turn a travel Mac into a
+# second runner host. Studio generations from before the host file existed
+# have a nix-darwin system but no file, so they still mean the Studio. A Mac
+# with no nix-darwin system yet is a new Mac, and the host must be named.
 nix_config_host() {
   local host="${1:-}" file=/etc/nix-config/host
   if [[ -z "$host" ]]; then
     if [[ -e "$file" || -L "$file" ]]; then
       host=$(<"$file") || return 1
-    else
+    elif [[ -e /run/current-system ]]; then
       host=example-mac
+    else
+      echo "error: this Mac has no nix-darwin host yet; pass --host example-mac or --host travel-mac" >&2
+      return 2
     fi
   fi
   case "$host" in

@@ -1,4 +1,9 @@
-{ lib, local, ... }:
+{
+  host,
+  lib,
+  local,
+  ...
+}:
 let
   # "Start up when power is connected: Always" (System Settings → Energy).
   # Apple (support.apple.com/125517): on a Mac mini (2024 or later), Mac Studio
@@ -22,7 +27,10 @@ let
   # enforced too, so a machine without the setting never keeps it by accident.
   # On a Mac whose pmset does not list the capability, an opt-in fails
   # activation; without one there is nothing to turn off.
-  startOnPowerConnect = (local.power or { }).startOnPowerConnect or false;
+  #
+  # The travel Mac never takes it, whatever local.nix says: its local.nix
+  # starts as the restored copy of the Studio's (docs/setup/new-mac.md).
+  startOnPowerConnect = host == "example-mac" && ((local.power or { }).startOnPowerConnect or false);
   wanted = if startOnPowerConnect then "1" else "0";
 in
 {

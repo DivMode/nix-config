@@ -27,6 +27,50 @@ up to five business days, longer at busy times.
 
 The MDM server token instructions will arrive with the ADE change.
 
+## Travel Mac mini
+
+For the trip, the mini enrolls in Apple Business's own
+[built-in device management](https://support.apple.com/guide/business/enrollment-methods-axma9a72e8a5/web)
+through Automated Device Enrollment. It is supervised and its management
+cannot be removed once the provisional period below ends. If it is lost or
+stolen, it can be locked or erased from Apple Business. The Mac Studio stays as
+it is: it is not erased and not enrolled there yet. Apple Business already
+assigns new Macs to built-in device management by default, so no assignment
+step is needed. **Only the owner erases a Mac. Agents never do.**
+
+You need an iPhone with iOS 16 or later and
+[Apple Configurator](https://support.apple.com/guide/business/axm200a54d59/web),
+signed in with your Apple Business login.
+
+1. Check your backup. On the mini, choose **System Settings → General →
+   Transfer or Reset →
+   [Erase All Content and Settings](https://support.apple.com/en-us/102664)**.
+2. When the mini restarts, choose the language in Setup Assistant.
+   **Stop at Select Your Country or Region.** If you go past it, restart the
+   mini.
+3. Connect the iPhone to Wi-Fi. In Configurator, choose **Share Wi-Fi** and
+   bring the iPhone close to the mini to scan the pairing image. Configurator
+   shares the Wi-Fi settings and adds the mini to Apple Business. When it is
+   done, click **Shut Down** on the mini.
+4. In Apple Business, open the mini under **Devices**. Wait until it shows
+   that it is assigned to built-in device management. Do not start the mini
+   before then.
+5. Start the mini and continue Setup Assistant. At **Remote Management**,
+   continue; if it asks for an account, use your Apple Business login. Create
+   the macOS account with the same short name as on the Studio.
+6. Set up nix-config on the mini as in
+   [New Mac setup](new-mac.md#travel-mac-mini), with `--host travel-mac`.
+
+The mini then shows the profiles from its blueprint under **System Settings →
+General → Device Management**. An agent checks them with
+`sudo -n /usr/bin/profiles show -type configuration`, so you are not asked
+to do it.
+
+For the first 30 days after enrollment, an administrator on the mini can still
+release it from Apple Business and remove its management (see
+[The first 30 days](#the-first-30-days)). After that, its management cannot
+be removed, and the mini enrolls again after a wipe.
+
 ## Add each Mac
 
 Neither purchase was linked to the company. The current

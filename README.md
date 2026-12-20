@@ -56,8 +56,11 @@ The repeatable setup wizard handles the two-pass bootstrap:
 3. In Terminal, run:
 
    ```sh
-   curl -fsSL https://raw.githubusercontent.com/DivMode/nix-config/main/scripts/bootstrap.sh | bash
+   curl -fsSL https://raw.githubusercontent.com/DivMode/nix-config/main/scripts/bootstrap.sh | bash -s -- --host example-mac
    ```
+
+   Use `--host travel-mac` on the Mac mini. A Mac with no nix-darwin system
+   yet must name its host.
 
 4. Type your Mac password once. When asked, paste the two Connect values, both
    in 1Password (on a phone is fine; copy there, then Cmd-V on the Mac):

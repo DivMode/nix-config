@@ -14,8 +14,11 @@ For the Mac mini, use the [travel Mac command](#travel-mac-mini) in step 3.
 3. In Terminal:
 
    ```sh
-   curl -fsSL https://raw.githubusercontent.com/DivMode/nix-config/main/scripts/bootstrap.sh | bash
+   curl -fsSL https://raw.githubusercontent.com/DivMode/nix-config/main/scripts/bootstrap.sh | bash -s -- --host example-mac
    ```
+
+   On a Mac with no nix-darwin system yet, setup stops unless `--host` names
+   the host (`example-mac` for the Studio, `travel-mac` for the mini).
 
 4. When asked, paste the Connect URL (`onePassword.connectHost`, in the old
    Mac's `local.nix` and in the 1Password Secure Note `nix-config local.nix`) and the Connect token (the `access-token` field of the
@@ -50,12 +53,13 @@ registrations, and two release jobs could try to publish the same tag.
 Only the Studio saves the shared `local.nix` backup, so an older copy on the
 mini cannot overwrite it.
 
-If `power.startOnPowerConnect` is enabled, the mini must support
-`autorestartatconnect` or [activation stops](../../modules/darwin/power.nix).
+The mini never takes the Studio's `power.startOnPowerConnect`, so it does
+not boot every time it meets a charger ([power.nix](../../modules/darwin/power.nix)).
 
-Skip local MDM setup on the mini. Enrollment through the Studio and delivery
-of the mini's privacy profile will follow once Apple enables the MDM CSR
-signing certificate. Until then, complete the manual permission checks below.
+Skip local MDM setup on the mini. It enrolls in Apple Business's built-in
+device management instead: see [the travel Mac mini](abm.md#travel-mac-mini).
+Until its permissions profile is installed, complete the manual permission
+checks below.
 
 ## Manual fallback
 
@@ -154,7 +158,7 @@ sudo env \
   NIX_CONFIG="extra-experimental-features = nix-command flakes" \
   /nix/var/nix/profiles/default/bin/nix \
   run nix-darwin/nix-darwin-26.05#darwin-rebuild -- \
-  switch --impure --flake "path:$source_path#example-mac"
+  switch --impure --flake "path:$source_path#example-mac" # travel-mac on the mini
 ```
 
 After the first generation, write the Connect environment by hand (or let the

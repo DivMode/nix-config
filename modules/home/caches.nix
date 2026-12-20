@@ -220,21 +220,6 @@ in
     # `kache stats`, `kache explain` and `kache gc` for inspecting the cache.
     home.packages = [ kache ];
 
-    # Temporary verification of the launcher's removable-volume attribution.
-    # Read only directory entries. launchd discards stdout.
-    launchd.agents.agent-volume-check = {
-      enable = true;
-      config = {
-        ProgramArguments = [
-          (lib.getExe' pkgs.coreutils "ls")
-          "-A"
-          "-1"
-          cacheDirectory
-        ];
-        RunAtLoad = true;
-      };
-    };
-
     launchd.agents.prune-caches = {
       enable = true;
       config = {

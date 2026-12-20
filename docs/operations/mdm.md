@@ -59,9 +59,18 @@ subcommands, and only as `sudo -n /usr/bin/<tool> <read> ...`:
 - `profiles`: `show`, `list`, `status`
 
 These reads run as root through the passwordless sudo entry in
-`modules/darwin/sudo.nix`. `-n` makes sudo fail instead of prompting. If a read
-fails, stop; never retry another way. Profiles are installed and removed only
-by the MDM.
+`modules/darwin/sudo.nix`. `-n` makes sudo fail instead of prompting.
+
+A failure of this path is loud, never silent (owner, 2026-12-19). If
+`sudo -n` fails, with "a password is required" or any other error, the agent
+stops, reports the exact error to its lead and the owner, and never retries
+without `-n` or by another route. `scripts/rebuild.sh` checks
+`sudo -n /usr/bin/true` before it builds and fails with an error naming
+`modules/darwin/sudo.nix`, so a broken entry is caught at the next rebuild.
+The repository's own callers, `nix-mdm sync`'s `profiles status` and
+`profiles show`, run as root without sudo. A failure exits non-zero and is
+logged to `/var/log/nix-mdm-sync.log`, and the rebuild prints a warning naming
+that log. Profiles are installed and removed only by the MDM.
 
 ## Delivery and expiry
 

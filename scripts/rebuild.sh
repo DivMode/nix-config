@@ -64,6 +64,7 @@ revision=$("$repository/scripts/require-pushed.sh" "$repository")
 "$repository/scripts/require-current-main.sh" "$repository"
 live_system="$(readlink /run/current-system)"
 NIX_CONFIG_CHECKOUT_ID="$checkout_id" "$repository/scripts/require-live-ancestor.sh" "$repository" ${replace_live:+"$replace_live"}
+"$repository/scripts/require-passwordless-sudo.sh"
 
 if [[ "$(git rev-parse HEAD)" != "$revision" || "${NIX_CONFIG_EXPECTED_REVISION:-$revision}" != "$revision" ]]; then
   echo "Checkout changed before build. Rerun ./scripts/rebuild.sh from the pushed commit." >&2

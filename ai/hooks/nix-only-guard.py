@@ -1843,7 +1843,9 @@ def check(segment, typed=True, heavy=True, others=True):
             return (f"Blocked: `{raw.strip()}`\n\n`{prog}` can show the owner a password or "
                     f"approval dialog. Only its reads ({', '.join(sorted(reads))}) are allowed, "
                     f"and only as `sudo -n /usr/bin/{prog} <read> ...`, which fails instead of "
-                    "prompting. Profiles are installed and removed only by the MDM.")
+                    "prompting. If that fails (\"a password is required\" or any error), stop and "
+                    "report the exact error to your lead and the owner; never retry without "
+                    "-n or by another route. Profiles are installed and removed only by the MDM.")
     if prog == "open" and any(a.lower().endswith(".mobileconfig") for a in args):
         return ("Blocked: opening a configuration profile asks the owner to approve it in "
                 "System Settings. Profiles are installed only by the MDM.")

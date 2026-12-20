@@ -556,9 +556,10 @@ fn permission_requests_are_approved_except_questions_and_plan_review() {
     assert_eq!(run(&["permission"], &stop, &scratch()), "");
 }
 
-/// Run `t3-runtime-mode` inside T3 thread `thread`, where T3's CLI reports
-/// `caller` as the mode of thread-1 and fails for any other thread.
-fn launch_from(thread: &str, caller: &str, input: Value) -> String {
+/// Run `t3-runtime-mode` on a `schedule_task` call inside T3 thread `thread`,
+/// where T3's CLI reports `caller` as the mode of thread-1 and fails for any
+/// other thread.
+fn schedule_from(thread: &str, caller: &str) -> String {
     use std::os::unix::fs::PermissionsExt;
     let home = scratch();
     fs::create_dir_all(home.join("bin")).unwrap();
@@ -572,8 +573,8 @@ fn launch_from(thread: &str, caller: &str, input: Value) -> String {
     )
     .unwrap();
     fs::set_permissions(&cli, fs::Permissions::from_mode(0o755)).unwrap();
-    let event = json!({"hook_event_name": "PreToolUse", "tool_name": "mcp__t3-code__delegate_task",
-                       "tool_input": input});
+    let event = json!({"hook_event_name": "PreToolUse", "tool_name": "mcp__t3-code__schedule_task",
+                       "tool_input": {"prompt": "probe", "schedule": {"kind": "cron", "expression": "0 9 * * *"}}});
     let mut child = Command::new(BIN)
         .arg("t3-runtime-mode")
         .env_clear()
@@ -590,18 +591,15 @@ fn launch_from(thread: &str, caller: &str, input: Value) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
-// A launch that names no mode inherits the caller's: on 2026-12-19 a thread
-// still in auto-accept-edits started a review child in it after the rule
-// against naming a lower mode was live. A full-access caller is let through;
-// a caller whose mode T3's CLI does not report is not.
+// T3 gives a scheduled task its caller's mode, with no argument to name one,
+// so a thread below full access would schedule threads below it. A full-access
+// thread is let through; a thread whose mode T3's CLI does not report is not.
 #[test]
-fn a_launch_that_inherits_a_lower_mode_is_refused() {
+fn a_task_scheduled_below_full_access_is_refused() {
     let denied = |output: String| {
         serde_json::from_str::<Value>(output.trim()).unwrap()["hookSpecificOutput"]["permissionDecision"] == "deny"
     };
-    assert!(denied(launch_from("thread-1", "auto-accept-edits", json!({"task": "review"}))));
-    assert!(denied(launch_from("thread-1", "approval-required", json!({"task": "review", "runtimeMode": "inherit"}))));
-    assert_eq!(launch_from("thread-1", "full-access", json!({"task": "review"})), "");
-    assert_eq!(launch_from("thread-1", "full-access", json!({"task": "review", "runtimeMode": "inherit"})), "");
-    assert!(denied(launch_from("thread-2", "full-access", json!({"task": "review"}))));
+    assert!(denied(schedule_from("thread-1", "auto-accept-edits")));
+    assert_eq!(schedule_from("thread-1", "full-access"), "");
+    assert!(denied(schedule_from("thread-2", "full-access")));
 }

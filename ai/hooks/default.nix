@@ -122,100 +122,108 @@ let
   scratch = "/nonexistent/agent-hook-contract";
 
   # T3 Code threads run only in full access (owner, 2026-12-19). T3's machine
-  # policy caps a launch's runtime mode but sets no floor, so the three MCP
-  # tools that start a thread are refused here when they name a lower mode,
-  # or inherit one from a calling thread below full access (asked of T3's own
-  # CLI; tested in goal/tests/policy.rs, since no T3 runs in this contract).
-  # Both clients name an MCP tool `mcp__<server>__<tool>`; Codex's ChatGPT
-  # apps connector prefixes the tool itself (`mcp__codex_apps__t3code_
-  # t3_thread_launch`), so the matcher and the hook compare the name's end.
-  t3RuntimeMode = client: {
-    name = "t3-runtime-mode" + lib.optionalString (client == "codex") "-codex";
-    inherit client;
-    event = "PreToolUse";
-    matcher = "mcp__.*(delegate_task|t3_thread_launch|create_threads)";
-    kind = "deny";
-    timeout = 5;
-    argv = [
-      (lib.getExe goal)
-      "t3-runtime-mode"
-    ];
-    probes =
-      map
-        (runtimeMode: {
-          label = "a delegated task in ${runtimeMode}";
+  # policy caps a launch's runtime mode but sets no floor, so a T3 tool that
+  # starts a thread passes here only when it names `full-access`; T3 itself
+  # then refuses that mode from any caller below it. `schedule_task` takes no
+  # mode (T3 stores the caller's), so inside a T3 thread it passes only when
+  # T3's own CLI confirms the thread runs in full access; that path is tested
+  # in goal/tests/policy.rs, since no T3 runs in this contract. Both clients
+  # name an MCP tool `mcp__<server>__<tool>`; Codex's ChatGPT apps connector
+  # prefixes the tool itself (`mcp__codex_apps__t3code_t3_thread_launch`), so
+  # the matcher and the hook compare the name's end. The assertion below
+  # checks the matcher reaches every probed name.
+  t3RuntimeMode =
+    client:
+    let
+      matcher = "mcp__.*(delegate_task|t3_thread_launch|t3_thread_import|create_threads|schedule_task)";
+      probes = [
+        {
+          label = "a delegated task in auto-accept-edits";
           tool_name = "mcp__t3-code__delegate_task";
           tool_input = {
             task = "review";
-            inherit runtimeMode;
-          };
-          deny = true;
-        })
-        [
-          "auto-accept-edits"
-          "auto"
-          "approval-required"
-        ]
-      ++ [
-        {
-          label = "a launched thread in auto-accept-edits";
-          tool_name = "mcp__t3-code__t3_thread_launch";
-          tool_input = {
-            title = "probe";
             runtimeMode = "auto-accept-edits";
           };
           deny = true;
         }
         {
-          label = "a thread launched through Codex's apps connector in auto";
-          tool_name = "mcp__codex_apps__t3code_t3_thread_launch";
+          label = "a delegated task that inherits its mode";
+          tool_name = "mcp__t3_code_direct__delegate_task";
           tool_input = {
-            title = "probe";
-            runtimeMode = "auto";
+            task = "review";
+            runtimeMode = "inherit";
           };
           deny = true;
         }
         {
-          label = "one of several new threads in approval-required";
+          label = "a thread launched through Codex's apps connector, naming no mode";
+          tool_name = "mcp__codex_apps__t3code_t3_thread_launch";
+          tool_input.title = "probe";
+          deny = true;
+        }
+        {
+          label = "an imported thread in auto";
+          tool_name = "mcp__t3-code__t3_thread_import";
+          tool_input.runtimeMode = "auto";
+          deny = true;
+        }
+        {
+          label = "new threads, one naming no mode";
           tool_name = "mcp__t3-code__create_threads";
           tool_input.threads = [
             { runtimeMode = "full-access"; }
-            { runtimeMode = "approval-required"; }
+            { prompt = "probe"; }
           ];
           deny = true;
         }
         {
-          label = "a delegated task in full access";
+          label = "a delegated task in full access on a linked environment";
           tool_name = "mcp__t3-code__delegate_task";
           tool_input = {
             task = "review";
+            runtimeMode = "full-access";
+            target.environmentId = "env-1";
+          };
+          deny = false;
+        }
+        {
+          label = "a thread launched through Codex's apps connector in full access";
+          tool_name = "mcp__codex_apps__t3code_t3_thread_launch";
+          tool_input = {
+            title = "probe";
             runtimeMode = "full-access";
           };
           deny = false;
         }
         {
-          label = "a delegated task that inherits its mode";
-          tool_name = "mcp__t3-code__delegate_task";
-          tool_input = {
-            task = "review";
-            runtimeMode = "inherit";
-          };
-          deny = false;
-        }
-        {
-          label = "a launched thread that names no mode";
-          tool_name = "mcp__t3-code__t3_thread_launch";
-          tool_input.title = "probe";
-          deny = false;
-        }
-        {
-          label = "new threads that name no mode";
+          label = "new threads all in full access";
           tool_name = "mcp__t3-code__create_threads";
-          tool_input.threads = [ { prompt = "probe"; } ];
+          tool_input.threads = [
+            { runtimeMode = "full-access"; }
+            { runtimeMode = "full-access"; }
+          ];
+          deny = false;
+        }
+        {
+          label = "a task scheduled from outside a T3 thread";
+          tool_name = "mcp__t3-code__schedule_task";
+          tool_input.prompt = "probe";
           deny = false;
         }
       ];
-  };
+    in
+    assert lib.all (probe: builtins.match matcher probe.tool_name != null) probes;
+    {
+      name = "t3-runtime-mode" + lib.optionalString (client == "codex") "-codex";
+      inherit client matcher probes;
+      event = "PreToolUse";
+      kind = "deny";
+      timeout = 5;
+      argv = [
+        (lib.getExe goal)
+        "t3-runtime-mode"
+      ];
+    };
 
   localWorkCommand =
     client:

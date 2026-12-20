@@ -24,7 +24,8 @@
 //! which this configuration enables.
 //!
 //! `claude-goal t3-runtime-mode` is the PreToolUse handler, for both clients,
-//! that refuses a T3 thread launch naming a runtime mode below full access.
+//! that refuses a T3 thread launch that does not name full access, and a
+//! task scheduled from a T3 thread below full access.
 //!
 //! The Stop hook also enforces one rule regardless of any goal: a turn may not
 //! end while a background shell is still running unless the final message says
@@ -415,19 +416,24 @@ fn permission() -> Option<String> {
 
 /// Refuse a T3 Code thread launch below full access, or None. T3's machine
 /// policy has a ceiling for the runtime mode (`limits.maxRuntimeMode`) and no
-/// floor, so its locked `defaultRuntimeMode` holds only for launches that name
-/// no mode: on 2026-12-16 an agent launched a thread with
-/// `runtimeMode: "auto-accept-edits"` through T3's MCP tools. The owner allows
-/// full access only (2026-12-19). A launch that names no mode, or `inherit`,
-/// takes the calling thread's mode: on 2026-12-19 that thread, still in
-/// auto-accept-edits, started a review child in it after the named-mode rule
-/// was live. So inside a T3 thread such a launch passes only when T3's own CLI
-/// confirms the caller runs in full access. The same tools reach an agent
-/// under several names (`mcp__t3-code__delegate_task` for Claude,
-/// `mcp__t3_code_direct__delegate_task` and, through Codex's ChatGPT apps,
-/// `mcp__codex_apps__t3code_t3_thread_launch`), so the tool's own name is
-/// compared by its ending.
+/// floor, so its locked `defaultRuntimeMode` does not reach MCP launches: on
+/// 2026-12-16 an agent launched a thread with `runtimeMode:
+/// "auto-accept-edits"`, and on 2026-12-19 a thread in that mode started a
+/// child that named no mode and so inherited it. The owner allows full access
+/// only (2026-12-19). A launch therefore passes only when it names
+/// `"full-access"`, for each thread it starts. T3 itself then refuses it from
+/// any caller below full access, whether a thread ("Child runtime mode … is
+/// broader than parent mode …"), a linked environment's access ("… cannot
+/// run in …") or a narrowed MCP client (v0.1.17,
+/// apps/server/dist/server-*.mjs, `resolveRuntimeMode`). `schedule_task`
+/// takes no mode: T3 stores the caller's own on the task, so inside a T3
+/// thread it passes only when T3's CLI confirms that thread runs in full
+/// access. The tools reach an agent under several names
+/// (`mcp__t3-code__delegate_task` for Claude, `mcp__t3_code_direct__…` and,
+/// through Codex's ChatGPT apps, `mcp__codex_apps__t3code_t3_thread_launch`),
+/// so a tool is known by the end of its name.
 fn t3_runtime_mode() -> Option<String> {
+    const RULE: &str = "T3 threads run only in full access (owner, 2026-12-19).";
     let mut input = Vec::new();
     std::io::stdin().read_to_end(&mut input).ok()?;
     let event: Value = serde_json::from_slice(&input).ok()?;
@@ -437,48 +443,51 @@ fn t3_runtime_mode() -> Option<String> {
     }
     let name = tool.rsplit("__").next()?;
     let arguments = event.get("tool_input")?;
-    let launches: Vec<Option<&Value>> = if name.ends_with("delegate_task") || name.ends_with("t3_thread_launch") {
+    let launches: Vec<Option<&Value>> = if ["delegate_task", "t3_thread_launch", "t3_thread_import"]
+        .iter()
+        .any(|launch| name.ends_with(launch))
+    {
         vec![arguments.get("runtimeMode")]
     } else if name.ends_with("create_threads") {
         arguments.get("threads")?.as_array()?.iter().map(|thread| thread.get("runtimeMode")).collect()
-    } else {
-        return None;
-    };
-    let reason = if let Some(lowered) =
-        launches.iter().flatten().find(|mode| !matches!(mode.as_str(), Some("full-access" | "inherit")))
-    {
-        format!(
-            "T3 threads run only in full access (owner, 2026-12-19); runtimeMode {} is refused. \
-             Omit runtimeMode, or pass \"full-access\" or \"inherit\".",
-            clip(&lowered.to_string(), 40)
-        )
-    } else if launches.iter().any(|mode| mode.is_none_or(|mode| mode == "inherit")) {
-        match caller_runtime_mode() {
+    } else if name.ends_with("schedule_task") {
+        let reason = match caller_runtime_mode() {
             Caller::Outside => return None,
             Caller::Mode(mode) if mode == "full-access" => return None,
             Caller::Mode(mode) => format!(
-                "T3 threads run only in full access (owner, 2026-12-19). This thread runs in {}, \
-                 and a launch that names no mode inherits it, so it is refused. The owner switches \
-                 this thread to Full access in T3's permission picker.",
+                "{RULE} This thread runs in {}, and T3 gives a task it schedules that mode, so it \
+                 is refused. The owner switches this thread to Full access in T3's permission picker.",
                 clip(&mode, 40)
             ),
-            Caller::Unknown => "T3 threads run only in full access (owner, 2026-12-19). A launch \
-                                that names no mode inherits this thread's mode, and T3 could not \
-                                confirm that mode is full access, so it is refused."
-                .to_string(),
-        }
+            Caller::Unknown => format!(
+                "{RULE} T3 gives a task this thread schedules the thread's own mode, and T3 could \
+                 not confirm that mode is full access, so it is refused."
+            ),
+        };
+        return Some(pre_tool_use_deny(&reason));
     } else {
         return None;
     };
-    Some(json!({"hookSpecificOutput": {"hookEventName": "PreToolUse",
-                                       "permissionDecision": "deny",
-                                       "permissionDecisionReason": reason}})
-        .to_string())
+    if launches.iter().all(|mode| mode.and_then(Value::as_str) == Some("full-access")) {
+        return None;
+    }
+    Some(pre_tool_use_deny(&format!(
+        "{RULE} Pass runtimeMode \"full-access\" on every launch (on each thread for create_threads). \
+         An omitted mode or \"inherit\" takes the caller's mode; T3 refuses full access to a caller \
+         below it."
+    )))
+}
+
+fn pre_tool_use_deny(reason: &str) -> String {
+    json!({"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                                  "permissionDecision": "deny",
+                                  "permissionDecisionReason": reason}})
+    .to_string()
 }
 
 enum Caller {
-    /// Not a T3 thread: T3 gives a launch from outside its threads its locked
-    /// default, full access.
+    /// Not a T3 thread: T3 gives a task scheduled from outside its threads its
+    /// caller's access, full access for every client configured here.
     Outside,
     Mode(String),
     /// A T3 thread whose mode T3's CLI did not report in time.

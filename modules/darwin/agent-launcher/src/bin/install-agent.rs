@@ -138,8 +138,8 @@ fn main() -> io::Result<()> {
         fs::rename("launcher.new", launcher)?;
         fs::write("input", input)?;
     }
-    let ownership = run("/usr/bin/stat", &["-f", "%Su:%Sg %Lp", launcher])?;
-    if ownership.trim() != "root:staff 750" {
+    let ownership = run("/usr/bin/stat", &["-f", "%Su:%Sg %Mp%Lp", launcher])?;
+    if ownership.trim() != "root:staff 0750" {
         return Err(io::Error::other(format!(
             "expected root:staff 0750 on {launcher}, got {ownership}"
         )));

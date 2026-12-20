@@ -38,7 +38,7 @@ cmp "$LOCAL_FILE" "$work_dir/$travel_note"
 NIX_CONFIG_LOCAL="$LOCAL_FILE" "$NIX_BIN" eval --impure --expr '
   let local = import (builtins.toPath (builtins.getEnv "NIX_CONFIG_LOCAL")); in
   assert local.host == "travel-mac";
-  assert !(local ? githubRunners || local ? ciRunnerVms || local ? releaseSockets);
+  assert !(local ? githubRunners || local ? ciRunnerVms || local ? releaseSockets || local ? cloudflareTunnel);
   assert local.power.startOnPowerConnect;
   true
 ' >/dev/null

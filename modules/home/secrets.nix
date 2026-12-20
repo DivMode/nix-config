@@ -1,5 +1,6 @@
 {
   config,
+  isStudio,
   lib,
   local,
   pkgs,
@@ -30,6 +31,7 @@ let
     && !(hasInfix "\r" reference);
 
   setupBootstrap = cfg.setupBootstrap;
+  travel = (local.host or "example-mac") == "travel-mac";
   fallbackHost = local.onePassword.connectFallbackHost or null;
   fallbackClientId = local.onePassword.connectFallbackClientIdReference or null;
   fallbackClientSecret = local.onePassword.connectFallbackClientSecretReference or null;
@@ -68,6 +70,7 @@ let
     name = "nix-config-connect-set-token";
     text = ''
       exec ${connectEnvCommand} ${escapeShellArg cfg.connect.envPath} replace-token \
+        ${lib.optionalString travel "--tunnel-only"} \
         ${escapeShellArg local.onePassword.connectHost} "''${1:?usage: nix-config-connect-set-token TOKEN_FILE}"
     '';
   };
@@ -77,12 +80,22 @@ let
   # scripts/connect-rotate.py; it never deletes the previous token.
   connectRotate = shell.writeShellApplication {
     name = "nix-config-connect-rotate";
-    text = ''
-      exec ${pkgs.python3}/bin/python3 ${../../scripts}/connect-rotate.py \
-        ${escapeShellArg cfg.connect.envPath} ${escapeShellArg local.onePassword.connectHost} \
-        ${escapeShellArg (local.onePassword.connectServer or "")} \
-        ${getExe connectSetToken} ${getExe connectStoreToken} "$@"
-    '';
+    # Rotation reissues with bare vault IDs, which inherit the server's
+    # permissions; the travel host's token is scoped per vault on the Studio
+    # (`nix-config-op-owner connect token create`), so never rotate it here.
+    text =
+      if isStudio then
+        ''
+          exec ${pkgs.python3}/bin/python3 ${../../scripts}/connect-rotate.py \
+            ${escapeShellArg cfg.connect.envPath} ${escapeShellArg local.onePassword.connectHost} \
+            ${escapeShellArg (local.onePassword.connectServer or "")} \
+            ${getExe connectSetToken} ${getExe connectStoreToken} "$@"
+        ''
+      else
+        ''
+          echo "nix-config-connect-rotate runs only on the Studio. Issue this host's token there with nix-config-op-owner connect token create." >&2
+          exit 1
+        '';
   };
 
   # AWS reads credentials by EXECUTING this and parsing its stdout
@@ -218,19 +231,37 @@ in
           '';
         })
 
-        # The two administration steps only the owner's desktop account can
-        # take, so they ask for Touch ID: giving a person (the owner) access
-        # to a vault the service account did not create (for one it did,
-        # `nix-config-op-admin vault user grant` needs no prompt), and deleting
-        # a Connect token that nothing uses any more.
-        # Agent shells turn the app integration off so nothing else can ask;
-        # this turns it back on for these two only. Connect tokens and vault
-        # grants for Connect are `nix-config-connect-rotate`.
+        # Only the owner can issue or retire Connect tokens and grant
+        # access to vaults outside the service account's control. Keep
+        # same-machine token replacement in nix-config-connect-rotate.
         (shell.writeShellApplication {
           name = "nix-config-op-owner";
           text = ''
             case "''${1-} ''${2-} ''${3-}" in
               "vault user grant" | "connect token delete") ;;
+              "connect token create")
+                valid_token_create() {
+                  [[ $# -ge 5 && -n $1 && $1 != -* && $2 == --server &&
+                     -n $3 && $3 != -* && $4 == --vault ]] || return 1
+                  shift 3
+                  # https://www.1password.dev/cli/reference/management-commands/connect#connect-token-create
+                  # --vault is a stringArray. To restrict access, "add a comma
+                  # and `r` or `w` after the vault specification."
+                  while [[ $# -ge 2 && $1 == --vault ]]; do
+                    [[ $2 != -* && $2 =~ ^[^,[:space:][:cntrl:]][^,[:cntrl:]]*(,[rw])?$ ]] || return 1
+                    shift 2
+                  done
+                  [[ $# == 0 || ( $# == 2 && $1 == --expires-in && -n $2 && $2 != -* ) ]]
+                }
+                if ! valid_token_create "''${@:4}"; then
+                  echo "usage: nix-config-op-owner connect token create NAME --server S --vault V[,r|w] [--vault ...] [--expires-in D]" >&2
+                  exit 2
+                fi
+                if [[ -t 1 ]]; then
+                  echo "Direct the issued token to private storage." >&2
+                  exit 2
+                fi
+                ;;
               *)
                 echo "usage: nix-config-op-owner vault user grant --vault VAULT --user USER [--permissions P]" >&2
                 echo "       nix-config-op-owner connect token delete TOKEN --server SERVER" >&2
@@ -257,6 +288,10 @@ in
           printf '%s\n' "ERROR: $envPath must be mode 600." >&2
           exit 1
         else
+          ${lib.optionalString travel ''
+            # Commit the route policy before even a primary-only cache refresh.
+            run ${connectEnvCommand} "$envPath" require-tunnel || exit 1
+          ''}
           ${
             if fallbackConfigured then
               ''

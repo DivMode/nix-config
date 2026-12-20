@@ -1,0 +1,11 @@
+#!/bin/bash
+# A package can arrive after login. Load immediately on a live target and
+# leave offline installations to launchd at the next system boot.
+set -euo pipefail
+[[ $3 == / ]] || exit 0
+umask 077
+exec >>/var/log/nix-config-bootstrap.log 2>&1
+chmod 600 /var/log/nix-config-bootstrap.log
+if ! launchctl print system/org.nix-config.bootstrap >/dev/null 2>&1; then
+  launchctl bootstrap system /Library/LaunchDaemons/org.nix-config.bootstrap.plist
+fi

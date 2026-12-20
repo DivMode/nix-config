@@ -33,10 +33,12 @@ in
 
   # The flake output name is independent of the computer name managed by macOS.
   environment.etc."nix-config/host".text = "${host}\n";
-  appleBusiness = {
-    enable = host == "travel-mac";
-    # A single state owns the organization-wide Mac assignment.
-    manageOrganizationDefaults = host == "travel-mac";
+  # Enrollment must be ready before the mini has a system to activate. The
+  # Studio starts syncing once the signed bootstrap package's hash is declared,
+  # the last prerequisite to exist; from then on a missing setting fails loudly.
+  appleBusiness = (local.appleBusiness or { }) // {
+    enable = isStudio && (local.appleBusiness.bootstrapSha256 or null) != null;
+    manageOrganizationDefaults = isStudio;
   };
   nixpkgs.hostPlatform = local.system;
   system.primaryUser = local.user;

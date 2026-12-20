@@ -46,7 +46,16 @@ if [[ -n "${BAREDECK_TESTED_REV:-}" ]]; then
 else
   export NIX_CONFIG_LOCAL="$local_file"
 fi
-export SUDO_ASKPASS="$repository/scripts/sudo-askpass.sh"
+preserve=NIX_CONFIG_LOCAL,NIX_CONFIG_REVISION
+if [[ ${NIX_CONFIG_UNATTENDED:-} == 1 ]]; then
+  unset SUDO_ASKPASS
+  sudo_mode=-n
+  preserve+=,NIX_CONFIG_UNATTENDED
+else
+  export SUDO_ASKPASS="$repository/scripts/sudo-askpass.sh"
+  sudo_mode=-A
+  preserve+=,SUDO_ASKPASS
+fi
 
 if [[ -n "${NIX_CONFIG_SETUP_BOOTSTRAP:-}" ]]; then
   echo "error: install-only bootstrap is reserved for the interactive setup wizard, not routine rebuilding." >&2
@@ -86,31 +95,9 @@ fi
 echo "==> Building $host"
 nix build --no-link --impure "path:$switchSource#darwinConfigurations.${host}.system"
 
-echo "==> Activating $host (password dialog will appear)"
-# sudo runs the system's darwin-rebuild directly. The NOPASSWD:SETENV rule
-# in modules/darwin/sudo.nix allows --preserve-env on a configured host.
-#
-# SUDO_ASKPASS is preserved alongside NIX_CONFIG_LOCAL and the revision metadata.
-# That preserves the helper for the first sudo call only.
-#
-# Homebrew starts a SECOND, nested sudo for any cask shipping an installer
-# script rather than an app bundle. Per sudo(8), SUDO_ASKPASS is used
-# automatically "if no terminal is available" — exactly that case — but only if
-# the variable is still in the environment by then, and it is not. nix-darwin
-# performs a further hop of its own during activation:
-#
-#   sudo --preserve-env=PATH --user=<user> --set-home ... brew bundle
-#
-# --preserve-env is a whitelist naming only PATH, so SUDO_ASKPASS is dropped
-# there regardless of what this script exports. Passing it from here fixes the
-# first hop and cannot fix the second.
-#
-# Measured 2026-08-21 installing logi-options+: "sudo: a terminal is required
-# to read the password", the cask failed, the bundle reported that failure, and
-# darwin-rebuild still exited 0 — so activation looked successful with the
-# application simply absent. A cask with a sudo installer therefore cannot be
-# installed by an unattended activation today. It needs either a terminal, or
-# an askpass path declared in sudo.conf(5), which no environment hop can strip.
+echo "==> Activating $host"
+# Both sudo hops must retain the same mode used to evaluate the generation.
+# Homebrew's nested sudo is configured separately in modules/darwin/homebrew.nix.
 if [[ -n "${BAREDECK_TESTED_REV:-}" ]]; then
   if ! deliveryReady || ! cmp -s "$NIX_CONFIG_LOCAL" "$local_file"; then
     echo "Checkout or host settings changed before activation" >&2
@@ -125,14 +112,14 @@ fi
 if [[ -e /run/current-system/etc/nix-config/activation-guard ]]; then
   # The guard checks the pre-build generation under its own lock. Close fd 9
   # so a sudo front-end that outlives its command cannot stall rebuilds (#423).
-  /usr/bin/sudo -A \
-    --preserve-env=NIX_CONFIG_LOCAL,NIX_CONFIG_REVISION,SUDO_ASKPASS \
+  /usr/bin/sudo "$sudo_mode" \
+    --preserve-env="$preserve" \
     /run/current-system/sw/bin/darwin-rebuild --expect-live "$live_system" switch --impure \
     --flake "path:${switchSource}#${host}" 9>&-
 else
   # Until the guard is installed, keep fd 9 in sudo to exclude old rebuilds.
-  /usr/bin/sudo -A \
-    --preserve-env=NIX_CONFIG_LOCAL,NIX_CONFIG_REVISION,SUDO_ASKPASS \
+  /usr/bin/sudo "$sudo_mode" \
+    --preserve-env="$preserve" \
     /run/current-system/sw/bin/darwin-rebuild switch --impure \
     --flake "path:${switchSource}#${host}"
 fi
@@ -181,10 +168,14 @@ fi
 # Warn, never fail, about a declared kubeconfig this Mac lacks; setup-mac.sh restores them.
 "$repository/scripts/kubeconfigs.sh" --check || true
 
-# Warn, never fail, when the 1Password copy of the Connect token is not the one
+# Unattended setup must fail when the 1Password copy of the Connect token is not the one
 # in use: a new Mac is set up from that copy, so a replaced token that was never
 # stored leaves the next setup with a token that may no longer work.
 if ! "/etc/profiles/per-user/$(id -un)/bin/nix-config-connect-store-token" ids >/dev/null; then
+  if [[ ${NIX_CONFIG_UNATTENDED:-} == 1 ]]; then
+    echo "ERROR: the stored travel Connect token does not match this Mac." >&2
+    exit 1
+  fi
   echo "warning: the stored Connect token copy is not the token in use; run: nix-config-connect-store-token store" >&2
 fi
 

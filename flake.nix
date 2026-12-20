@@ -283,6 +283,7 @@
           nix-darwin.lib.darwinSystem {
             inherit (local) system;
             specialArgs = {
+              unattended = builtins.getEnv "NIX_CONFIG_UNATTENDED" == "1";
               inherit
                 inputs
                 local
@@ -314,6 +315,14 @@
         # Only adapt the public template. A supplied file must match as written.
         travel-mac = mkDarwin "travel-mac" (if localConfigured then local else identity.forTravel local);
       };
+
+      packages = nixpkgs.lib.genAttrs [ "aarch64-darwin" "x86_64-darwin" ] (
+        system:
+        import ./bootstrap {
+          pkgs = nixpkgs.legacyPackages.${system};
+          inherit local;
+        }
+      );
 
       checks =
         nixpkgs.lib.genAttrs

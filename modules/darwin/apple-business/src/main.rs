@@ -3,31 +3,14 @@ use std::env::{args, var};
 use std::error::Error;
 use std::fs::{self, File};
 use std::io::Write;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
-fn serial() -> Result<String> {
-    let output = Command::new("ioreg")
-        .args(["-rd1", "-c", "IOPlatformExpertDevice"])
-        .output()?;
-    if output.status.success() {
-        for line in String::from_utf8(output.stdout)?.lines() {
-            if let Some((_, value)) = line.split_once("\"IOPlatformSerialNumber\" = ") {
-                let value = value.trim().trim_matches('"');
-                if !value.is_empty() && value.bytes().all(|b| b.is_ascii_alphanumeric()) {
-                    return Ok(value.to_owned());
-                }
-            }
-        }
-    }
-    Err("cannot read this Mac's IOPlatformSerialNumber from ioreg".into())
-}
-
-fn field(label: &str) -> Result<String> {
-    let output = Command::new(var("AB_READER")?)
+fn field(reader: &str, label: &str) -> Result<String> {
+    let output = Command::new(reader)
         .arg(label)
         .stderr(Stdio::inherit())
         .output()?;
@@ -38,6 +21,83 @@ fn field(label: &str) -> Result<String> {
         .map_err(|_| "invalid Apple Business credential encoding")?)
 }
 
+fn render(kind: &str, keys: &[&str], secrets: &mut Vec<String>) -> Result<String> {
+    let reader = var(format!("AB_{kind}_READER"))?;
+    if reader.is_empty() && kind == "BOOTSTRAP" {
+        return Ok(String::new());
+    }
+    let mut profile = fs::read_to_string(var(format!("AB_{kind}_TEMPLATE"))?)?;
+    if kind == "BOOTSTRAP" {
+        // The wrapper validates both declared origins with the mini's validator.
+        // The Access destination comes only from that declaration, never an item.
+        profile = profile.replace("@ConnectFallbackHost@", &var("AB_FALLBACK_HOST")?);
+    }
+    for &key in keys {
+        let value = field(&reader, key)?;
+        // Accept only the expected wire formats. In particular no XML,
+        // placeholders or environment-file newlines can come from an item.
+        let valid = match key {
+            "ConnectHost" => value == var("AB_CONNECT_HOST")?,
+            "VaultID" | "ItemID" => {
+                value.len() == 26
+                    && value
+                        .bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+            }
+            _ => value
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)),
+        };
+        if !valid {
+            return Err(format!("invalid travel configuration field {key}").into());
+        }
+        profile = profile.replace(&format!("@{key}@"), &value);
+        if matches!(
+            key,
+            "BootstrapToken"
+                | "ConnectFallbackClientId"
+                | "ConnectFallbackClientSecret"
+                | "auth_client_secret"
+                | "auth_client_id"
+        ) {
+            secrets.push(value);
+        }
+    }
+    Ok(profile)
+}
+
+// OpenTofu's OperationHuman.EmergencyDumpState writes one standalone
+// JSON object to stderr. Keep the original bytes, including profile values,
+// separate from diagnostics and from a potentially partial errored.tfstate.
+fn preserve_state(stderr: &mut Vec<u8>, destination: &Path) -> Result<()> {
+    for (start, byte) in stderr.iter().enumerate() {
+        if *byte != b'{' || (start != 0 && stderr[start - 1] != b'\n') {
+            continue;
+        }
+        let mut stream =
+            serde_json::Deserializer::from_slice(&stderr[start..]).into_iter::<serde_json::Value>();
+        let Some(Ok(value)) = stream.next() else {
+            continue;
+        };
+        if value["version"].is_number()
+            && value["serial"].is_number()
+            && value["resources"].is_array()
+        {
+            let end = start + stream.byte_offset();
+            let mut file = File::options()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(destination)?;
+            file.write_all(&stderr[start..end])?;
+            file.sync_all()?;
+            stderr.drain(start..end);
+            break;
+        }
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let args: Vec<_> = args().skip(1).collect();
     let args: Vec<_> = args.iter().map(String::as_str).collect();
@@ -45,7 +105,12 @@ fn main() -> Result<()> {
         ["sync" | "apply"] => "apply",
         ["plan"] => "plan",
         ["destroy"] => "destroy",
-        ["import", "axm_configuration.privacy" | "axm_blueprint.mac", _] => "import",
+        ["import", "axm_configuration.privacy"
+        | "axm_configuration.travel[\"bootstrap\"]"
+        | "axm_configuration.travel[\"warp\"]"
+        | "axm_configuration.travel[\"services\"]"
+        | "axm_configuration.travel[\"notifications\"]"
+        | "axm_blueprint.mac", _] => "import",
         _ => {
             return Err(
                 "usage: nix-config-apple-business plan|apply|destroy | import ADDRESS ID".into(),
@@ -64,14 +129,15 @@ fn main() -> Result<()> {
     let profile = var("AB_PROFILE")?;
     let state = directory.join("terraform.tfstate");
     let recovery = directory.join("errored.tfstate");
+    let emergency = directory.join("emergency.tfstate");
     let recovery_error = || {
         format!(
             "Unsaved Apple Business state at {}. Recover with tofu state push against {} before retrying.",
-            recovery.display(),
+            if emergency.exists() { emergency.display() } else { recovery.display() },
             state.display()
         )
     };
-    if recovery.try_exists()? {
+    if emergency.try_exists()? || recovery.try_exists()? {
         return Err(recovery_error().into());
     }
     let pending = Path::new("apply.pending");
@@ -91,8 +157,33 @@ fn main() -> Result<()> {
         cmd
     };
     let mut run = command();
-    let serial = serial()?;
+    let serial = var("AB_SERIAL")?;
+    let mut secrets = Vec::new();
+    let bootstrap = render(
+        "BOOTSTRAP",
+        &[
+            "ConnectHost",
+            "VaultID",
+            "ItemID",
+            "BootstrapToken",
+            "ConnectFallbackClientId",
+            "ConnectFallbackClientSecret",
+        ],
+        &mut secrets,
+    )?;
+    let warp = render(
+        "WARP",
+        &["organization", "auth_client_id", "auth_client_secret"],
+        &mut secrets,
+    )?;
+    let enrollment = if bootstrap.is_empty() {
+        ""
+    } else {
+        "bootstrap.mobileconfig"
+    };
     run.env("TF_VAR_profile", &profile)
+        .env("TF_VAR_bootstrap", enrollment)
+        .env("TF_VAR_warp", "warp.mobileconfig")
         .env("TF_VAR_serial", &serial);
 
     let receipt = Path::new("applied.sha256");
@@ -104,6 +195,8 @@ fn main() -> Result<()> {
             format!("cannot read the generated privacy profile at {profile}: {error}")
         })?);
         hash.update(serial);
+        hash.update(&bootstrap);
+        hash.update(&warp);
         hash.update(&tofu);
         hash.update(var("AB_PROVIDER")?);
         let wanted = format!("{:x}\n", hash.finalize());
@@ -123,6 +216,10 @@ fn main() -> Result<()> {
         fs::remove_file(receipt)?;
     }
 
+    if !enrollment.is_empty() {
+        fs::write(Path::new(&tmp).join(enrollment), bootstrap)?;
+    }
+    fs::write(Path::new(&tmp).join("warp.mobileconfig"), warp)?;
     fs::copy(config, Path::new(&tmp).join("main.tf.json"))?;
     let backend = format!("-backend-config=path={}", state.display());
     let init = command()
@@ -135,10 +232,11 @@ fn main() -> Result<()> {
 
     // docs/index.md, internal/provider/provider.go:54-58. Load only after
     // the gate and offline init. Never export credentials to other commands.
+    let reader = var("AB_READER")?;
     let fields = [
-        ("AXM_CLIENT_ID", field("client_id")?),
-        ("AXM_KEY_ID", field("key_id")?),
-        ("AXM_PRIVATE_KEY", field("private_key")?),
+        ("AXM_CLIENT_ID", field(&reader, "client_id")?),
+        ("AXM_KEY_ID", field(&reader, "key_id")?),
+        ("AXM_PRIVATE_KEY", field(&reader, "private_key")?),
     ];
     run.envs(fields.iter().map(|(key, value)| (key, value)))
         .env("AXM_SCOPE", var("AB_SCOPE")?)
@@ -152,9 +250,12 @@ fn main() -> Result<()> {
     } else if action == "import" {
         run.args(&args[1..]);
     }
-    let result = run.output()?;
+    let mut result = run.output()?;
     let redact = |bytes: &[u8]| {
         let mut text = String::from_utf8_lossy(bytes).into_owned();
+        for secret in &secrets {
+            text = text.replace(secret, "[redacted]");
+        }
         for (_, secret) in &fields {
             for line in secret.lines().filter(|line| !line.is_empty()) {
                 text = text.replace(line, "[redacted]");
@@ -162,16 +263,21 @@ fn main() -> Result<()> {
         }
         text
     };
-    // OpenTofu 1.11.14 internal/backend/local/backend_apply.go:331-365
-    // can dump the only complete state to stderr even when a partial
-    // errored.tfstate exists. Log it before attempting any file operations.
-    let errors = redact(&result.stderr);
+    let saved = preserve_state(&mut result.stderr, &emergency);
+    let errors = if saved.is_ok() {
+        redact(&result.stderr)
+    } else {
+        String::from("Could not write emergency.tfstate. Suppressing the state dump.\n")
+    };
     // Even if the log is full, still move the recovery file.
     let logged = std::io::stderr().write_all(errors.as_bytes());
     let unsaved = Path::new(&tmp).join("errored.tfstate");
     if unsaved.try_exists()? {
         fs::set_permissions(&unsaved, fs::Permissions::from_mode(0o600))?;
         fs::rename(&unsaved, &recovery)?;
+    }
+    saved?;
+    if recovery.try_exists()? || emergency.try_exists()? {
         if applying {
             fs::remove_file(pending)?;
         }
@@ -196,7 +302,7 @@ fn main() -> Result<()> {
     if !result.status.success() {
         if errors.contains("Unable to Read Organization Device") {
             eprintln!(
-                "Verify this Mac has been added to Apple Business and is visible to the API key."
+                "Verify the travel Mac has been added to Apple Business and is visible to the API key."
             );
         }
         return Err(format!("tofu {action} failed ({})", result.status).into());

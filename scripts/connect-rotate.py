@@ -38,7 +38,7 @@ from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from onepassword_connect import Connect, ConnectError, run  # noqa: E402
+from onepassword_connect import TUNNEL_KEY, Connect, ConnectError, run  # noqa: E402
 
 import importlib.util  # noqa: E402
 
@@ -146,7 +146,8 @@ def main():
         raise ConnectError("local.nix sets no onePassword.connectServer (the Connect server's name)")
 
     current = visible_vaults(args.connect_env)
-    old_token = Connect(args.connect_env)._token
+    previous = Connect(args.connect_env)
+    old_token = previous._token
     print(f"Token in use ({claims(old_token) or 'not a JWT'}) sees {len(current)} vaults: "
           + ", ".join(sorted(current.values())))
 
@@ -206,6 +207,8 @@ def main():
         descriptor = os.open(candidate, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(descriptor, "w") as handle:
             handle.write(f"OP_CONNECT_HOST={args.connect_host}\nOP_CONNECT_TOKEN={token}\n")
+            if previous.tunnel_only:
+                handle.write(f"{TUNNEL_KEY}=1\n")
         del token
         # A just-issued token can take a moment to be accepted; bounded wait.
         deadline = time.monotonic() + 30

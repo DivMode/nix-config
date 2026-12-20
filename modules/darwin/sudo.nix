@@ -1,5 +1,7 @@
 {
+  lib,
   local,
+  unattended,
   sudoAskpass,
   ...
 }:
@@ -42,10 +44,12 @@
   # That dialog is then removed by the NOPASSWD entry below. This paragraph
   # used to weigh a scoped entry against a blanket one; the entry is blanket
   # now, and the argument for that lives where it is declared.
-  environment.etc."sudo.conf".text = ''
-    # Path to askpass helper program
-    Path askpass ${sudoAskpass}
-  '';
+  environment.etc = lib.mkIf (!unattended) {
+    "sudo.conf".text = ''
+      # Path to askpass helper program
+      Path askpass ${sudoAskpass}
+    '';
+  };
 
   # Passwordless sudo, to root, for any command this account runs.
   #
@@ -98,9 +102,8 @@
   # this repository. The requirement that decided it, from the account's owner
   # on 2026-09-06: `nixup` must never ask for a password.
   #
-  # The FIRST switch on a wiped machine still asks once -- this entry cannot
-  # predate the system it is part of -- and that one dialog is what the askpass
-  # helper above exists for.
+  # A manual first switch can still prompt. The managed travel bootstrap
+  # provides an expiring, UID-scoped rule until this one is installed.
   security.sudo.extraConfig = ''
     ${local.user} ALL=(root) NOPASSWD:SETENV: ALL
   '';

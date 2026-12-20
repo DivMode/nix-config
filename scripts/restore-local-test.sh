@@ -33,6 +33,27 @@ connect_note() {
   esac
 }
 
+export NIX_CONFIG_UNATTENDED=1
+export SETUP_CONNECT_REFERENCE='op://aaaaaaaaaaaaaaaaaaaaaaaaaa/eeeeeeeeeeeeeeeeeeeeeeeeee/access-token'
+for mode in 0 1; do
+  if NIX_CONFIG_UNATTENDED=$mode restore_local 2>"$work_dir/error"; then
+    echo "accepted a missing launcher identity (unattended=$mode)" >&2
+    exit 1
+  fi
+  [[ ! -e "$work_dir/$travel_note" && ! -e "$LOCAL_FILE" ]]
+done
+echo "PASS: manual and unattended restore require the preissued launcher before the first switch"
+printf 'let example = import %s/local.example.nix; in example // { ciRunnerVms = {}; cloudflareTunnel.tokenReference = "op://ExampleVault/ffffffffffffffffffffffffff/token"; power.startOnPowerConnect = true; onePassword = example.onePassword // { travelLauncherReference = "op://ExampleVault/Launcher"; }; }\n' \
+  "$REPO_ROOT" > "$work_dir/$studio_note"
+studio_reference=$("$NIX_BIN" eval --raw --file "$REPO_ROOT/local.example.nix" onePassword.connectReference)
+for reference in "" "$studio_reference" "op://aaaaaaaaaaaaaaaaaaaaaaaaaa/${studio_reference#op://*/}"; do
+  if NIX_CONFIG_UNATTENDED=0 SETUP_CONNECT_REFERENCE="$reference" restore_local 2>"$work_dir/error"; then
+    echo "manual recovery inherited the Studio token reference" >&2
+    exit 1
+  fi
+  [[ ! -e "$work_dir/$travel_note" && ! -e "$LOCAL_FILE" ]]
+done
+echo "PASS: manual recovery requires a distinct mini token reference before creating a note"
 restore_local
 cmp "$LOCAL_FILE" "$work_dir/$travel_note"
 NIX_CONFIG_LOCAL="$LOCAL_FILE" "$NIX_BIN" eval --impure --expr '
@@ -40,9 +61,16 @@ NIX_CONFIG_LOCAL="$LOCAL_FILE" "$NIX_BIN" eval --impure --expr '
   assert local.host == "travel-mac";
   assert !(local ? githubRunners || local ? ciRunnerVms || local ? releaseSockets || local ? cloudflareTunnel);
   assert local.power.startOnPowerConnect;
+  assert local.onePassword.connectReference == builtins.getEnv "SETUP_CONNECT_REFERENCE";
   true
 ' >/dev/null
 echo "PASS: missing travel note derives a private copy with the mini identity and shared power settings"
+
+if SETUP_CONNECT_REFERENCE='op://aaaaaaaaaaaaaaaaaaaaaaaaaa/cccccccccccccccccccccccccc/access-token' restore_local 2>"$work_dir/error"; then
+  echo "accepted a token reference for a different Mac" >&2
+  exit 1
+fi
+echo "PASS: incomplete or mismatched travel notes rejected before publication"
 
 # A hand-edited travel note must survive byte for byte, even without a Studio note.
 printf '# preserved edit\n' >>"$work_dir/$travel_note"

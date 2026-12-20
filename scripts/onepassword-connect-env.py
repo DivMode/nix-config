@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from onepassword_connect import (
-    FALLBACK_KEYS, HOST_KEY, TOKEN_KEY, Connect, ConnectError,
+    FALLBACK_KEYS, HOST_KEY, TOKEN_KEY, TUNNEL_KEY, Connect, ConnectError,
     fallback_headers, read_env, reference_parts, run,
 )
 
@@ -55,24 +55,32 @@ def clear_fallback(env_path):
             candidate.replace(env_path)
 
 
-def replace_token(env_path, host, token_path):
+def require_tunnel(env_path):
+    values = read_env(env_path)
+    if values.get(TUNNEL_KEY) != "1":
+        with candidate_env(env_path, values | {TUNNEL_KEY: "1"}) as candidate:
+            candidate.replace(env_path)
+
+
+def replace_token(env_path, host, token_path, tunnel_only):
     token = "".join(token_path.read_text().split())
     if not token:
         raise ConnectError("the new Connect token file is empty")
     values = {HOST_KEY: host, TOKEN_KEY: token}
+    previous = read_env(env_path) if env_path.exists() else {}
+    if tunnel_only or TUNNEL_KEY in previous:
+        values[TUNNEL_KEY] = "1"
     with candidate_env(env_path, values) as candidate:
         # A token change is accepted by the primary before it is published.
         try:
             Connect(candidate).vault_count()
         except ConnectError as error:
             raise ConnectError(f"{error}. The current token is unchanged.") from None
-        if env_path.exists():
-            previous = read_env(env_path)
-            if previous.get(HOST_KEY, "").rstrip("/") == host.rstrip("/"):
-                with candidate.open("a") as handle:
-                    for key in FALLBACK_KEYS:
-                        if key in previous:
-                            handle.write(f"{key}={previous[key]}\n")
+        if previous.get(HOST_KEY, "").rstrip("/") == host.rstrip("/"):
+            with candidate.open("a") as handle:
+                for key in FALLBACK_KEYS:
+                    if key in previous:
+                        handle.write(f"{key}={previous[key]}\n")
         candidate.replace(env_path)
     print("Connect accepted the new token; it is now in use.")
 
@@ -86,7 +94,9 @@ def main():
     cache.add_argument("id_reference")
     cache.add_argument("secret_reference")
     commands.add_parser("clear-fallback")
+    commands.add_parser("require-tunnel")
     replacement = commands.add_parser("replace-token")
+    replacement.add_argument("--tunnel-only", action="store_true")
     replacement.add_argument("host")
     replacement.add_argument("token_path", type=Path)
     args = parser.parse_args()
@@ -106,8 +116,10 @@ def main():
                 refresh(env_path, args.host, args.id_reference, args.secret_reference)
             elif args.command == "clear-fallback":
                 clear_fallback(env_path)
+            elif args.command == "require-tunnel":
+                require_tunnel(env_path)
             else:
-                replace_token(env_path, args.host, args.token_path)
+                replace_token(env_path, args.host, args.token_path, args.tunnel_only)
     except (ConnectError, OSError) as error:
         if isinstance(error, OSError):
             error = ConnectError(f"could not update the Connect environment: {error.strerror}")

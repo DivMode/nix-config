@@ -1,8 +1,9 @@
-//! Runs only at activation, in the root-only signing directory with umask 077.
+//! Install from the root-only signing directory, or issue a separate travel identity.
 use std::env;
 use std::fs::{self, Permissions};
 use std::io;
-use std::os::unix::fs::PermissionsExt;
+use std::io::Write;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 use std::process::Command;
 
@@ -18,35 +19,98 @@ fn run(program: &str, args: &[&str]) -> io::Result<String> {
     String::from_utf8(output.stdout).map_err(io::Error::other)
 }
 
+fn generate(key: &str, certificate: &str) -> io::Result<()> {
+    run(
+        "openssl",
+        &[
+            "req",
+            "-new",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-noenc",
+            "-quiet",
+            "-days",
+            "36500",
+            "-subj",
+            "/CN=Nix Agent Launcher",
+            "-addext",
+            "basicConstraints=critical,CA:FALSE",
+            "-addext",
+            "keyUsage=critical,digitalSignature",
+            "-addext",
+            "extendedKeyUsage=critical,codeSigning",
+            "-keyout",
+            key,
+            "-out",
+            certificate,
+        ],
+    )?;
+    Ok(())
+}
+
+fn issue(vault: &str, title: &str) -> io::Result<()> {
+    // put is an upsert. Refuse even an ambiguous title before generating
+    // anything: reissuing would invalidate the mini's existing PPPC grants.
+    if !run("nix-config-connect-item", &["find", title])?
+        .trim()
+        .is_empty()
+    {
+        return Err(io::Error::other("a matching Connect item already exists"));
+    }
+    let tmp = run("/usr/bin/mktemp", &["-d"])?;
+    let dir = Path::new(tmp.trim_end());
+    let result = (|| {
+        env::set_current_dir(dir)?;
+        generate("key.pem", "certificate.pem")?;
+        let json = run(
+            "jq",
+            &[
+                "-n",
+                "--rawfile",
+                "key",
+                "key.pem",
+                "--rawfile",
+                "cert",
+                "certificate.pem",
+                r#"{fields:[{label:"certificate",value:$cert},{label:"private_key",value:$key}]}"#,
+            ],
+        )?;
+        fs::File::options()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open("item.json")?
+            .write_all(json.as_bytes())?;
+        run(
+            "nix-config-connect-item",
+            &["put", vault, title, "item.json"],
+        )?;
+        Ok(())
+    })();
+    fs::remove_dir_all(dir)?;
+    result
+}
+
+fn check_certificate(certificate: &str) -> io::Result<()> {
+    let fingerprint = |path: &str| {
+        run(
+            "openssl",
+            &["x509", "-in", path, "-noout", "-fingerprint", "-sha256"],
+        )
+    };
+    if fingerprint("identity.pem")? != fingerprint(certificate)? {
+        return Err(io::Error::other(
+            "launcher identity.pem does not match the managed travel certificate",
+        ));
+    }
+    Ok(())
+}
+
 fn requirement(identifier: &str) -> io::Result<String> {
     // One atomic PEM file avoids replacing a grant on an interrupted first run.
     if !Path::new("identity.pem").try_exists()? {
-        run(
-            "openssl",
-            &[
-                "req",
-                "-new",
-                "-x509",
-                "-newkey",
-                "rsa:2048",
-                "-noenc",
-                "-quiet",
-                "-days",
-                "36500",
-                "-subj",
-                "/CN=Nix Agent Launcher",
-                "-addext",
-                "basicConstraints=critical,CA:FALSE",
-                "-addext",
-                "keyUsage=critical,digitalSignature",
-                "-addext",
-                "extendedKeyUsage=critical,codeSigning",
-                "-keyout",
-                "identity.new",
-                "-out",
-                "identity.new",
-            ],
-        )?;
+        generate("identity.new", "identity.new")?;
         fs::rename("identity.new", "identity.pem")?;
     }
     fs::set_permissions("identity.pem", Permissions::from_mode(0o600))?;
@@ -90,6 +154,13 @@ fn verify(path: &str, expected: &str) -> io::Result<String> {
 
 fn main() -> io::Result<()> {
     let args = env::args().collect::<Vec<_>>();
+    match args.as_slice() {
+        [_, action, vault, title] if action == "issue" => return issue(vault, title),
+        [_, action, certificate] if action == "check-certificate" => {
+            return check_certificate(certificate)
+        }
+        _ => {}
+    }
     let [_, source, launcher, identifier, template] = args.as_slice() else {
         return Err(io::Error::other(
             "expected source, destination, identifier and profile template",

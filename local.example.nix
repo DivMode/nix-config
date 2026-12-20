@@ -69,9 +69,9 @@
   # Prefer item IDs over titles; IDs survive retitling.
   onePassword.connectReference = "op://ExampleVault/bbbbbbbbbbbbbbbbbbbbbbbbbb/access-token";
   onePassword.connectHost = "http://198.51.100.10:8091";
-  # Optional HTTPS replica of the same Connect server, behind Cloudflare
-  # Access. Set all three in local.nix. Home Manager reads the Access fields
-  # from the primary and caches them in the existing 0600 file.
+  # The HTTPS replica behind Cloudflare Access is required for managed
+  # travel enrollment. Set all three in local.nix. Home Manager refreshes
+  # the Access fields from the primary when reachable.
   # onePassword.connectFallbackHost = "https://connect-fallback.example.com";
   # onePassword.connectFallbackClientIdReference = "op://ExampleVault/dddddddddddddddddddddddddd/client-id";
   # onePassword.connectFallbackClientSecretReference = "op://ExampleVault/dddddddddddddddddddddddddd/client-secret";
@@ -103,6 +103,15 @@
   # Optional Apple Business API item (no field suffix). Omit or set to null
   # to leave the integration dormant even on a host that enables it.
   # onePassword.appleBusinessApiReference = "op://ExampleVault/Apple Business API";
+  # Studio only. Item references without a field suffix, never the credentials.
+  # onePassword.installerSigningReference = "op://ExampleVault/Installer signing";
+  # onePassword.travelBootstrapReference = "op://ExampleVault/Travel enrollment";
+  # onePassword.travelWarpReference = "op://ExampleVault/Travel network";
+  # Required on the Studio for delivery and on the mini before its first switch.
+  # onePassword.travelLauncherReference = "op://ExampleVault/Travel launcher";
+  # appleBusiness.travelSerial = "EXAMPLE";
+  # appleBusiness.bootstrapSha256 = "0000000000000000000000000000000000000000000000000000000000000000";
+  # appleBusiness.dropBootstrap = true; # after successful setup only
 
   # A UniFi Network Integration API key (modules/home/baredeck.nix): read
   # through Connect at login and written, mode 0600, to the file BareDeck's

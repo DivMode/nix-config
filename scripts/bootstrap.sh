@@ -49,8 +49,8 @@ verify_data() {
   fi
 }
 
-# A plain directory resolves to the volume that holds it, so an exact
-# MountPoint rejects a stale folder; Internal rejects a boot-disk volume.
+# diskutil info takes a mount point (diskutil(8)); a stale folder fails it or
+# reports another MountPoint. Internal rejects a boot-disk volume.
 verify_external() {
   [[ $(plutil -extract MountPoint raw -o - "$1") == /Volumes/Data &&
      $(plutil -extract Internal raw -o - "$1") == false ]] \
@@ -224,14 +224,15 @@ unattended() {
   package=/Library/Management/nix-config
   settings="/Library/Managed Preferences/org.nix-config.bootstrap.plist"
   state=/private/var/db/nix-config-bootstrap
-  install -d -m 0700 "$state"
   trap cleanup EXIT
   trap 'exit 1' INT TERM HUP
   if [[ ! -f $state/done ]]; then
     step "Managed setup $(date)"
+    # The log is the only output; every other write waits for valid settings.
     host=$(managed_host "$settings")
     data_volume=$(managed_data_volume "$settings")
     repository=$(managed_repository "$settings")
+    install -d -m 0700 "$state"
     account=$(stat -f %Su /dev/console)
     require_console_account "$account"
     uid=$(id -u "$account")

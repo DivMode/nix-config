@@ -16,14 +16,18 @@ let
   # Keep all eight daemon definitions when reducing the declared slot count
   # on this Mac. Eight was the high-water mark (2026-11-20).
   capacity = lib.max cfg.count 8;
-  root = "/var/lib/github-runners";
-  # Outside `root`, which the runner account owns: a job could replace an
-  # entry there with a symlink that root's activation would then follow.
-  slotsDir = "/var/lib/github-runner-slots";
+  accountHome = "/var/lib/github-runners";
+  # The old supervisor can still publish an internal work folder while
+  # activation reloads the daemons. Never consume its pending JIT files.
+  slotsDir = "/var/lib/github-runner-data-slots";
   logRoot = "/var/log/github-runners";
+  volume = "/Volumes/Data";
+  storage = "${volume}/github-runners";
+  image = "${storage}/jobs.sparseimage";
+  root = "${storage}/jobs";
   # Physical: the JIT work folder must contain no symlink (`/var` is one);
   # see `work_folder` in ci-runner-supervisor/src/mac.rs.
-  workRoot = "/private${root}/_work";
+  workRoot = "${root}/_work";
   slots = lib.genAttrs (map toString (lib.range 1 capacity)) (
     index:
     let
@@ -40,12 +44,82 @@ let
 
   # Every runner shares this service account. Jobs cannot read the owner's
   # home directory, where the agent clients' state, the Connect environment
-  # and the Git signer live. Nor can jobs reach the external data volume
-  # despite its noowners mount: macOS privacy protection refuses a background
-  # daemon there (measured 2026-10-31, a work directory there failed with
-  # `find: ...: Operation not permitted`). Keep each existing work directory
-  # on the system volume.
+  # and the Git signer live. macOS refused the daemon's direct access to
+  # Data (2026-10-31, `find: ...: Operation not permitted`). Keep that
+  # protection on the noowners volume. Only the owner attaches the image.
   user = "_github-runner";
+  uid = toString config.users.users.${user}.uid;
+  gid = toString config.users.groups.${user}.gid;
+
+  requireData = ''
+    set -euo pipefail
+    refuse() { echo "GitHub runner storage: $*" >&2; exit 1; }
+    mounts=$(/sbin/mount)
+    [[ $mounts =~ (^|$'\n')/dev/disk[0-9s]+" on ${volume} (apfs," ]] || refuse "${volume} is not mounted"
+  '';
+
+  # Match the mounted APFS device to the exact image, even on a restart.
+  # The daemon can check this without opening the backing file on Data.
+  checkStorage = shell.writeShellScript "check-github-runner-storage" ''
+    ${requireData}
+    device=$(/usr/bin/hdiutil info -plist | /usr/bin/plutil -convert json -o - - |
+      ${getExe pkgs.jq} -er '.images[] | select(."image-path" == "${image}") |
+        ."system-entities"[] | select(."mount-point" == "${root}") | ."dev-entry"') ||
+      refuse "${image} is not mounted at ${root}"
+    flags=$(printf '%s\n' "$mounts" | /usr/bin/awk -v dev="$device" '
+      $1 == dev && $2 == "on" && $3 == "${root}" && $4 == "(apfs," {print}')
+    [[ $flags == *nodev* && $flags == *nosuid* && $flags != *noowners* ]] ||
+      refuse "expected APFS with owners,nosuid,nodev at ${root}"
+  '';
+
+  # Activation and login run this as the owner. Only activation provisions.
+  mountStorage = shell.writeShellScript "mount-github-runner-storage" ''
+    cd -P ${volume} || exit 1
+    ${requireData}
+    [[ $PWD == ${volume} && ! -L ${storage} ]] || refuse "unsafe path to ${storage}"
+    if [[ $1 == provision && ! -e ${storage} ]]; then
+      /bin/mkdir ${storage}
+    fi
+    [[ -d ${storage} && $(/usr/bin/stat -f %d ${storage}) == "$(/usr/bin/stat -f %d .)" ]] ||
+      refuse "${storage} must be a directory on ${volume}"
+    [[ ! -L ${image} && ! -L ${root} ]] || refuse "symlink at ${image} or ${root}"
+    if [[ "$mounts" != *" on ${root} ("* ]]; then
+      if [[ -e ${root} ]]; then
+        contents=$(/bin/ls -A ${root})
+        [[ -d ${root} && -z $contents ]] || refuse "${root} is occupied"
+      fi
+      if [[ $1 == provision && ! -e ${image} ]]; then
+        # hdiutil can set the filesystem's initial owner. Root never
+        # needs to follow paths on either volume to change ownership.
+        /usr/bin/hdiutil create -type SPARSE -size 256g -fs APFS -volname RunnerJobs \
+          -uid ${uid} -gid ${gid} -mode 0750 ${image}
+      fi
+      [[ -f ${image} ]] || refuse "missing ${image}"
+      /usr/sbin/diskutil image attach --nobrowse --mountPoint ${root} \
+        --mountOptions owners,nosuid,nodev ${image}
+    fi
+    exec ${checkStorage}
+  '';
+
+  # Only the service account creates directories on the job volume. Check
+  # each component before descending, including on subsequent launches.
+  slotStorage = shell.writeShellScript "github-runner-directories" ''
+    set -eu
+    cd -P ${root}
+    ${checkStorage}
+    [[ $PWD == ${root} ]] || { echo "Expected physical mount at ${root}" >&2; exit 1; }
+    for name in "$@"; do
+      for dir in _work "$name" "_work/$name" "$name/tmp" "_work/$name/_tool" "_work/$name/_temp"; do
+        if [[ ! -e $dir ]]; then
+          /bin/mkdir -m 0750 "$dir"
+        fi
+        if [[ -L $dir || ! -d $dir || ! -O $dir || ! -G $dir || ! -w $dir ]]; then
+          echo "Unsafe runner directory: $PWD/$dir" >&2
+          exit 1
+        fi
+      done
+    done
+  '';
 
   # The same listener and node runtime as the pinned nix-darwin service.
   runner = pkgs.github-runner.override { nodeRuntimes = [ "node24" ]; };
@@ -108,17 +182,28 @@ let
       ++ [ config.nix.package ];
     in
     lib.concatStringsSep ":" ([ (lib.makeBinPath packages) ] ++ systemPath);
-  slotLauncherName = "nix-config-github-runner-slot";
+  # The old generation has no launcher by this name. A newly loaded
+  # daemon must wait for the first switch before it can take a job.
+  slotLauncherName = "nix-config-github-runner-data-slot";
   slotLauncherPath = "/run/current-system/sw/bin/${slotLauncherName}";
+  startSlot = shell.writeShellScript "start-github-runner-slot" ''
+    set -eu
+    ${slotStorage} "''${RUNNER_ROOT##*/}"
+    cd "$RUNNER_ROOT"
+    exec ${getExe supervisor} slot "$1" ${getExe' runner "Runner.Listener"}
+  '';
+  startSupervisor = shell.writeShellScript "start-github-runner-supervisor" ''
+    set -e
+    ${mountStorage} attach
+    exec ${getExe supervisor} "$@"
+  '';
   slotLauncher =
     pkgs.runCommand slotLauncherName
       {
         nativeBuildInputs = [ pkgs.makeBinaryWrapper ];
       }
       ''
-        makeWrapper ${getExe supervisor} "$out/bin/${slotLauncherName}" \
-          --add-flag slot \
-          --append-flag ${escapeShellArg (getExe' runner "Runner.Listener")} \
+        makeWrapper ${startSlot} "$out/bin/${slotLauncherName}" \
           --set PATH ${escapeShellArg slotPath} \
           --set RUNNER_SLOT_STABLE_LAUNCHER ${escapeShellArg slotLauncherPath} \
           --set RUNNER_SLOT_STORE_LAUNCHER "$out/bin/${slotLauncherName}"
@@ -156,7 +241,7 @@ lib.mkIf (cfg != null) {
       createHome = false;
       description = "GitHub Runner service user";
       gid = config.users.groups.${user}.gid;
-      home = root;
+      home = accountHome;
       shell = "/bin/bash";
       uid = lib.mkDefault 533;
     };
@@ -191,9 +276,15 @@ lib.mkIf (cfg != null) {
   launchd.daemons = lib.mapAttrs' (
     _: slot:
     lib.nameValuePair "github-runner-${slot.name}" {
-      environment = {
+      environment = rec {
         HOME = slot.runnerRoot;
         RUNNER_ROOT = slot.runnerRoot;
+        TMPDIR = "${slot.runnerRoot}/tmp";
+        TEMP = TMPDIR;
+        TMP = TMPDIR;
+        RUNNER_TEMP = "${slot.workDir}/_temp";
+        RUNNER_TOOL_CACHE = "${slot.workDir}/_tool";
+        AGENT_TOOLSDIRECTORY = RUNNER_TOOL_CACHE;
       };
       serviceConfig = {
         # Keep the plist identical across runner closure changes so
@@ -208,7 +299,6 @@ lib.mkIf (cfg != null) {
           slot.dir
         ];
         UserName = user;
-        WorkingDirectory = slot.runnerRoot;
         KeepAlive = true;
         ProcessType = "Interactive";
         RunAtLoad = true;
@@ -235,7 +325,7 @@ lib.mkIf (cfg != null) {
         enable = true;
         config = {
           ProgramArguments = [
-            (getExe supervisor)
+            "${startSupervisor}"
             "run"
             "--slots-dir"
             slotsDir
@@ -277,22 +367,22 @@ lib.mkIf (cfg != null) {
     slotLauncher
   ];
 
-  # After account creation and before launchd loads the slot daemons. Root
-  # sets ownership only on paths whose parent root owns. Everything under
-  # `root` belongs to the runner account, whose jobs could plant a symlink
-  # there, so it is created as that account and gains nothing by one.
+  # After account creation and before launchd loads the slot daemons.
+  # Root sets ownership only on paths whose parent root owns.
   system.activationScripts.launchd.text =
     let
       install = getExe' pkgs.coreutils "install";
     in
     lib.mkBefore ''
-      ${install} -d -m 0755 -o ${user} -g ${user} ${root}
+      /usr/bin/sudo -H -u ${escapeShellArg local.user} ${mountStorage} provision
+      /usr/bin/sudo -H -u ${user} ${slotStorage} ${
+        lib.concatMapStringsSep " " (slot: slot.name) (lib.attrValues slots)
+      }
+      ${install} -d -m 0755 -o ${user} -g ${user} ${accountHome}
       ${install} -d -m 0755 -o root -g wheel ${slotsDir} ${logRoot}
       ${lib.concatMapStrings (slot: ''
-        /usr/bin/sudo -u ${user} /bin/mkdir -p -m 0750 ${escapeShellArg slot.runnerRoot} ${escapeShellArg slot.workDir}
         ${install} -d -m 0750 -o ${user} -g ${user} ${escapeShellArg slot.logDir}
         ${install} -d -m 0770 -o ${escapeShellArg local.user} -g ${user} ${escapeShellArg slot.dir}
       '') (lib.attrValues slots)}
-      ${getExe' pkgs.coreutils "rm"} -f ${root}/registration-token
     '';
 }

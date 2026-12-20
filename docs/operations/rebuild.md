@@ -104,17 +104,33 @@ uses the owner's `gh` login to create one-job registrations named
 `mac-<slot>-jit<8 lowercase hex>` with `self-hosted`, `macOS` and `ARM64`.
 It logs to `~/Library/Logs/ci-runner-supervisor-mac.log`. It publishes a JIT
 config as a group-readable `jit` file in
-`/var/lib/github-runner-slots/<slot>`, a root-owned parent outside the runner account's directory. The slot daemon consumes the file
+`/var/lib/github-runner-data-slots/<slot>`. The slot daemon consumes the file
 and passes the config to the listener in `ACTIONS_RUNNER_INPUT_JITCONFIG`.
 The supervisor refills a declared slot after the listener exits. For a
 surplus slot it retires idle JIT registrations and lets busy jobs finish.
 
-The runner root remains `/var/lib/github-runners/mac-<slot>`. Each JIT
-config names the slot's existing work directory,
-`/private/var/lib/github-runners/_work/mac-<slot>`, so the slot reuses its
-caches across jobs. The path must have no symlink in it (`/var` is one):
+Activation creates `/Volumes/Data/github-runners/jobs.sparseimage` once.
+The APFS image grows with use up to 256 GiB. The owner mounts it at
+`/Volumes/Data/github-runners/jobs` with ownership enabled, `nosuid` and
+`nodev`. After a reboot the owner's signed launch agent attaches the
+existing image before starting the supervisor. The slot daemons get no
+additional access to the rest of Data. Activation and startup require
+both mounts and check the image backing the job volume. If storage is
+unavailable, check the logs above. launchd retries on its own.
+
+Under that mount, `mac-<slot>` is both `HOME` and `RUNNER_ROOT`, with
+process temporary files in `tmp`. Each JIT config names the physical path
+`/Volumes/Data/github-runners/jobs/_work/mac-<slot>`, including the runner's
+`_temp` and `_tool` directories. The path must contain no symlinks because
 actions/checkout passes the job token to Git through `includeIf.gitdir:`,
 which Git matches against the resolved path.
+
+Switch while the slots are idle. The new launcher and JIT directory keep
+pending configs from the previous supervisor out of the new slots.
+Activation leaves the old data in place. After verifying the switch, the
+old `mac-<slot>` and `_work/mac-<slot>` directories under
+`/var/lib/github-runners` can be removed. Keep that parent as the service
+account's login home. Logs and JIT control files stay on the system disk.
 
 ### Linux VM slots
 

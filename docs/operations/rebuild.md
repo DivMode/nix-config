@@ -109,31 +109,32 @@ and passes the config to the listener in `ACTIONS_RUNNER_INPUT_JITCONFIG`.
 The supervisor refills a declared slot after the listener exits. For a
 surplus slot it retires idle JIT registrations and lets busy jobs finish.
 
-Activation creates `/Volumes/Data/github-runners/runner-work.dmg` once.
-It is a 128 GiB raw read/write APFS image, so it reserves its full size on
-Data. Activation and the root daemon `org.nixos.github-runner-storage`
-attach it in the kernel and mount it at `/Volumes/RunnerWork` with
-ownership enabled, `nosuid` and `nodev`. A sparse image was slower because a
-user-space helper serves it: on 2026-12-20, job reads on it averaged 8.4 ms,
-against 0.14 ms for reads on Data on the same disk. Sparse images cannot be
-attached in the kernel.
+Activation creates an APFS volume named `RunnerWork` in Data's container
+once, with a 256 GiB quota and no reserve. Activation and the root daemon
+`org.nixos.github-runner-storage` mount it at `/Volumes/RunnerWork` with
+ownership enabled, `nosuid`, `nodev` and `nobrowse`. Disk Arbitration mounts
+the volume itself when the disk appears, browsable and without ownership; the
+daemon replaces that mount. The job volume was a sparse disk image before.
+One helper thread served all of its I/O: on 2026-12-20, job reads on it
+averaged 8.4 ms, against 0.14 ms for reads on Data on the same disk. The
+kernel cannot attach an image stored on Data.
 The listener lists every parent directory, so the mount sits beside Data
-to keep the rest of the external disk private. The image on Data holds all
-the job files. The daemon runs at boot and on mount events, so Data can arrive
-late. Only activation creates the image. See
-`/var/log/github-runners/storage.log` for mount errors.
+to keep the rest of the external disk private. The daemon runs at boot and
+on mount events, so Data can arrive late. Only activation creates the volume.
+See `/var/log/github-runners/storage.log` for mount errors.
 
 The login agent and slot daemons only check storage. They cannot mount
 it or request administrator authorization. The slots get no additional
 access to the rest of Data. Activation and startup require an external
-APFS mount at `/Volumes/Data` and check the image backing the job volume.
+APFS mount at `/Volumes/Data` and check that the job mount is the
+`RunnerWork` volume in the same container.
 If storage is unavailable,
 launchd retries on its own.
 
 Under that mount, `mac-<slot>` is both `HOME` and `RUNNER_ROOT`. Process
 temporary files, including each test PostgreSQL data directory, stay in the
-internal `/private/tmp`: on the sparse image, every database lane slowed past
-its limit. Each JIT config names the physical path
+internal `/private/tmp`: on the earlier sparse image, every database lane
+slowed past its limit. Each JIT config names the physical path
 `/Volumes/RunnerWork/_work/mac-<slot>`, including the runner's
 `_temp` and `_tool` directories. The path must contain no symlinks because
 actions/checkout passes the job token to Git through `includeIf.gitdir:`,
@@ -145,7 +146,9 @@ Activation leaves the old data in place. After verifying the switch, the
 old `mac-<slot>` and `_work/mac-<slot>` directories under
 `/var/lib/github-runners` can be removed, and so can the earlier sparse
 images in `/Volumes/Data/github-runners`, once detached from
-`/Volumes/RunnerJobs` and `/Volumes/Data/github-runners/jobs`. Keep that parent as the service
+`/Volumes/RunnerJobs` and `/Volumes/Data/github-runners/jobs`, along with
+the old `github-runner-slots`, `github-runner-data-slots` and
+`github-runner-volume-slots` directories in `/var/lib`. Keep that parent as the service
 account's login home. Logs and JIT control files stay on the system disk.
 
 ### Linux VM slots

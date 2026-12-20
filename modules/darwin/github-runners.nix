@@ -23,26 +23,21 @@ let
   slotsDir = "/var/lib/github-runner-work-slots";
   logRoot = "/var/log/github-runners";
   volume = "/Volumes/Data";
-  storage = "${volume}/github-runners";
-  # A raw read/write image attached in the kernel, not a sparse image. The
-  # sparse image is served by a user-space diskimages-helper. During a gate
-  # on 2026-12-20, job reads on it took 8.4 ms on average (fs_usage, 13,898
-  # reads in 20 s), while reads on Data itself, on the same external disk,
-  # took 0.14 ms. The helper's own I/O to Data took 0.11 ms. The image
-  # device queued up to nine operations (I/O Registry statistics). Of the
-  # two formats, only this one attaches in the kernel: a sparse image
-  # attached with -kernel showed a 9 MB device without partitions. A raw
-  # image reserves its full size on Data.
-  image = "${storage}/runner-work.dmg";
-  imageSize = "128g";
-  # The image lives on Data, but its mount must be a sibling. The listener's
+  # An APFS volume in Data's container, not a disk image. A sparse image on
+  # Data is served by one diskimages-helper thread that answers each request
+  # with a synchronous pread or pwrite before taking the next (sample(1),
+  # 2026-12-20). During a gate that day, job reads on the image averaged
+  # 8.4 ms (fs_usage, 13,898 reads in 20 s); reads on Data, on the same
+  # disk, averaged 0.14 ms. The kernel refuses to attach an image whose file
+  # is on Data (`hdiutil attach -kernel`: Cannot allocate memory), although
+  # the same image attaches on the internal disk. The volume has no reserve,
+  # so the quota bounds it.
+  volumeName = "RunnerWork";
+  quota = "256g";
+  # The mount must be a sibling of Data. The listener's
   # IOUtil.ValidateExecutePermission lists every ancestor. With a nested
   # mount it failed on /Volumes/Data/github-runners (2026-12-20).
-  # Not a plain APFS volume on the same disk: macOS privacy protection
-  # refused this daemon on Data, an external volume (2026-10-31). sandboxd
-  # requested kTCCServiceSystemPolicyRemovableVolumes for paths on Data, but
-  # never for the image volume (unified log, 2026-12-20).
-  root = "/Volumes/RunnerWork";
+  root = "/Volumes/${volumeName}";
   # Physical: the JIT work folder must contain no symlink (`/var` is one);
   # see `work_folder` in ci-runner-supervisor/src/mac.rs.
   workRoot = "${root}/_work";
@@ -64,7 +59,10 @@ let
   # home directory, where the agent clients' state, the Connect environment
   # and the Git signer live. macOS refused the daemon's direct access to
   # Data (2026-10-31, `find: ...: Operation not permitted`). Keep that
-  # protection on the noowners volume. Only root mounts the job volume.
+  # protection on the noowners volume. Only root mounts the job volume, with
+  # ownership and without browsing. The sparse image volume carried the
+  # same statfs REMOVABLE flag as Data and was never refused; Data differs
+  # in being noowners and browsable.
   user = "_github-runner";
   uid = toString config.users.users.${user}.uid;
   gid = toString config.users.groups.${user}.gid;
@@ -78,6 +76,7 @@ let
     # a Disk Management authorization session from each listener.
     # Keep the native XML: attached images add binary data to this plist.
     disk=''${BASH_REMATCH[2]}
+    container=''${disk%s*}
     external=$(/usr/sbin/ioreg -arl -c IOBlockStorageDevice |
       /usr/bin/xmllint --xpath "boolean(/plist/array/dict[
         dict/key[.='Physical Interconnect Location']/following-sibling::*[1]='External'
@@ -85,34 +84,51 @@ let
     [[ $external == true ]] || refuse "${volume} must be external"
   '';
 
-  # Match the mounted APFS device to the exact image, even on a restart.
-  # The daemon can check this without opening the backing file on Data.
+  # The volume at the job mount must be the one named RunnerWork in Data's
+  # container, mounted with ownership. The I/O Registry names it without
+  # opening a Disk Management session from each listener.
   checkStorage = shell.writeShellScript "check-github-runner-storage" ''
     ${requireData}
-    device=$(/usr/bin/hdiutil info -plist | /usr/bin/plutil -convert json -o - - |
-      ${getExe pkgs.jq} -er '.images[] | select(."image-path" == "${image}") |
-        ."system-entities"[] | select(."mount-point" == "${root}") | ."dev-entry"') ||
-      refuse "${image} is not mounted at ${root}"
+    device=$(printf '%s\n' "$mounts" | /usr/bin/awk '
+      $2 == "on" && $3 == "${root}" && $4 == "(apfs," {print $1}')
+    [[ $device =~ ^/dev/($container"s"[0-9]+)$ && $device != /dev/$disk ]] ||
+      refuse "${root} must be an APFS volume in the container of ${volume}"
+    id=''${BASH_REMATCH[1]}
+    named=$(/usr/sbin/ioreg -ar -c AppleAPFSVolume -d 1 |
+      /usr/bin/xmllint --xpath "boolean(/plist/array/dict[
+        key[.='BSD Name']/following-sibling::*[1]='$id' and
+        key[.='IORegistryEntryName']/following-sibling::*[1]='${volumeName}'])" -)
+    [[ $named == true ]] || refuse "the volume at ${root} is not named ${volumeName}"
     flags=$(printf '%s\n' "$mounts" | /usr/bin/awk -v dev="$device" '
       $1 == dev && $2 == "on" && $3 == "${root}" && $4 == "(apfs," {print}')
-    [[ $flags == *nodev* && $flags == *nosuid* && $flags != *noowners* ]] ||
-      refuse "expected APFS with owners,nosuid,nodev at ${root}"
+    [[ $flags == *nodev* && $flags == *nosuid* && $flags == *nobrowse* && $flags != *noowners* ]] ||
+      refuse "expected APFS with owners,nosuid,nodev,nobrowse at ${root}"
   '';
 
   # Root only. A user mount with owners made Disk Arbitration request
-  # interactive authorization (storagekitd, 2026-12-20). Attach just the
-  # device, then use the system mount helper directly, outside any login.
+  # interactive authorization (storagekitd, 2026-12-20). Use the system
+  # mount helper directly, outside any login.
   mountStorage = shell.writeShellScript "mount-github-runner-storage" ''
     ${requireData}
     [[ $EUID == 0 ]] || refuse "only root may mount runner storage"
-    cd -P ${volume}
-    [[ $PWD == ${volume} && ! -L ${storage} ]] || refuse "unsafe path to ${storage}"
-    if [[ $1 == provision && ! -e ${storage} ]]; then
-      /bin/mkdir ${storage}
+    [[ ! -L ${root} ]] || refuse "symlink at ${root}"
+    lookup() {
+      /usr/sbin/diskutil apfs list -plist "$container" | /usr/bin/plutil -convert json -o - - |
+        ${getExe pkgs.jq} -er '[.Containers[0].Volumes[] | select(.Name == "${volumeName}") | .DeviceIdentifier] |
+          if length > 1 then error("more than one ${volumeName} volume") else .[0] // "" end'
+    }
+    id=$(lookup) || refuse "expected at most one ${volumeName} volume in $container"
+    if [[ -z $id && $1 == provision ]]; then
+      /usr/sbin/diskutil apfs addVolume "$container" APFS ${volumeName} -quota ${quota} -nomount
+      id=$(lookup) || refuse "expected at most one ${volumeName} volume in $container"
     fi
-    [[ -d ${storage} && $(/usr/bin/stat -f %d ${storage}) == "$(/usr/bin/stat -f %d .)" ]] ||
-      refuse "${storage} must be a directory on ${volume}"
-    [[ ! -L ${image} && ! -L ${root} ]] || refuse "symlink at ${image} or ${root}"
+    [[ $id =~ ^$container"s"[0-9]+$ && $id != "$disk" ]] || refuse "no ${volumeName} volume in $container"
+    # Disk Arbitration mounts the volume itself when the disk appears,
+    # browsable and without ownership. Replace any such mount.
+    if [[ $mounts == *$'\n'"/dev/$id on "* || $mounts == "/dev/$id on "* ]] && ! ${checkStorage}; then
+      /sbin/umount "/dev/$id"
+      mounts=$(/sbin/mount)
+    fi
     if [[ "$mounts" != *" on ${root} ("* ]]; then
       if [[ -e ${root} ]]; then
         [[ -d ${root} && -r ${root} && -x ${root} ]] || refuse "${root} is inaccessible"
@@ -122,24 +138,13 @@ let
       else
         /bin/mkdir ${root}
       fi
-      if [[ $1 == provision && ! -e ${image} ]]; then
-        /usr/bin/hdiutil create -type UDIF -size ${imageSize} -fs APFS -volname RunnerWork ${image}
-      fi
-      [[ -f ${image} && -r ${image} && -w ${image} ]] || refuse "missing or inaccessible ${image}"
-      # A GPT image has both a physical store and a synthesized disk.
-      # Select the single APFS volume, never a partition by disk number.
-      # -kernel fails rather than falling back to the user-space helper.
-      device=$(/usr/bin/hdiutil attach -kernel -nomount -plist -stdinpass ${image} </dev/null |
-        /usr/bin/plutil -extract system-entities json -o - - |
-        ${getExe pkgs.jq} -er '.[] | select(."content-hint" == "41504653-0000-11AA-AA11-00306543ECAC") | ."dev-entry"')
-      [[ $device =~ ^/dev/disk[0-9]+s[0-9]+$ ]] || refuse "expected one APFS volume in ${image}"
-      /sbin/mount -t apfs -o owners,nosuid,nodev,nobrowse,nofollow "$device" ${root}
+      /sbin/mount -t apfs -o owners,nosuid,nodev,nobrowse,nofollow "/dev/$id" ${root}
     fi
     cd -P ${root}
     ${checkStorage}
     [[ $PWD == ${root} && . -ef ${root} ]] || refuse "lost mount at ${root}"
-    # APFS did not honor hdiutil create's uid/gid options. Only change
-    # the pinned filesystem root, never a path inside a runner directory.
+    # Only change the pinned filesystem root, never a path inside a runner
+    # directory.
     if [[ $1 == provision && $(/usr/bin/stat -f %u:%g:%Lp .) != ${uid}:${gid}:750 ]]; then
       /usr/sbin/chown ${uid}:${gid} .
       /bin/chmod 0750 .

@@ -470,7 +470,9 @@ let
         { HOME = "/nonexistent/agent-hook-contract/home"; }
       ];
     }
-    # The same rule for Codex, its one Stop handler. On 2026-12-19, after the
+    # Codex's only Stop handler can request one local-work follow-up per
+    # turn. A block on that follow-up would prompt the model indefinitely.
+    # On 2026-12-19, after the
     # Claude-only rule went live, a Codex thread ended "The commit remains
     # local." Codex's Stop input and output were read from the schema its
     # 0.179 binary embeds (`stop.command.input`, `stop.command.output`):

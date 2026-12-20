@@ -104,16 +104,18 @@ uses the owner's `gh` login to create one-job registrations named
 `mac-<slot>-jit<8 lowercase hex>` with `self-hosted`, `macOS` and `ARM64`.
 It logs to `~/Library/Logs/ci-runner-supervisor-mac.log`. It publishes a JIT
 config as a group-readable `jit` file in
-`/var/lib/github-runner-data-slots/<slot>`. The slot daemon consumes the file
+`/var/lib/github-runner-volume-slots/<slot>`. The slot daemon consumes the file
 and passes the config to the listener in `ACTIONS_RUNNER_INPUT_JITCONFIG`.
 The supervisor refills a declared slot after the listener exits. For a
 surplus slot it retires idle JIT registrations and lets busy jobs finish.
 
-Activation creates `/Volumes/Data/github-runners/jobs.sparseimage` once.
+Activation creates `/Volumes/Data/github-runners/runner-jobs.sparseimage` once.
 The APFS image grows with use up to 256 GiB. Activation and the root
 daemon `org.nixos.github-runner-storage` mount it at
-`/Volumes/Data/github-runners/jobs` with ownership enabled, `nosuid` and
-`nodev`. The daemon runs at boot and on mount events, so Data can arrive
+`/Volumes/RunnerJobs` with ownership enabled, `nosuid` and `nodev`.
+The listener lists every parent directory, so the mount sits beside Data
+to keep the rest of the external disk private. The image on Data holds all
+the job files. The daemon runs at boot and on mount events, so Data can arrive
 late. Only activation creates the image. See
 `/var/log/github-runners/storage.log` for mount errors.
 
@@ -126,7 +128,7 @@ launchd retries on its own.
 
 Under that mount, `mac-<slot>` is both `HOME` and `RUNNER_ROOT`, with
 process temporary files in `tmp`. Each JIT config names the physical path
-`/Volumes/Data/github-runners/jobs/_work/mac-<slot>`, including the runner's
+`/Volumes/RunnerJobs/_work/mac-<slot>`, including the runner's
 `_temp` and `_tool` directories. The path must contain no symlinks because
 actions/checkout passes the job token to Git through `includeIf.gitdir:`,
 which Git matches against the resolved path.

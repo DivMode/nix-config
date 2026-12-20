@@ -18,14 +18,17 @@ let
   # on this Mac. Eight was the high-water mark (2026-11-20).
   capacity = lib.max cfg.count 8;
   accountHome = "/var/lib/github-runners";
-  # The old supervisor can still publish an internal work folder while
+  # The old supervisor can still publish the previous work folder while
   # activation reloads the daemons. Never consume its pending JIT files.
-  slotsDir = "/var/lib/github-runner-data-slots";
+  slotsDir = "/var/lib/github-runner-volume-slots";
   logRoot = "/var/log/github-runners";
   volume = "/Volumes/Data";
   storage = "${volume}/github-runners";
-  image = "${storage}/jobs.sparseimage";
-  root = "${storage}/jobs";
+  image = "${storage}/runner-jobs.sparseimage";
+  # The image lives on Data, but its mount must be a sibling. The listener's
+  # IOUtil.ValidateExecutePermission lists every ancestor. With a nested
+  # mount it failed on /Volumes/Data/github-runners (2026-12-20).
+  root = "/Volumes/RunnerJobs";
   # Physical: the JIT work folder must contain no symlink (`/var` is one);
   # see `work_folder` in ci-runner-supervisor/src/mac.rs.
   workRoot = "${root}/_work";
@@ -211,7 +214,7 @@ let
     lib.concatStringsSep ":" ([ (lib.makeBinPath packages) ] ++ systemPath);
   # The old generation has no launcher by this name. A newly loaded
   # daemon must wait for the first switch before it can take a job.
-  slotLauncherName = "nix-config-github-runner-data-slot";
+  slotLauncherName = "nix-config-github-runner-volume-slot";
   slotLauncherPath = "/run/current-system/sw/bin/${slotLauncherName}";
   # A slot can wait for a JIT config across a disconnection. Recheck at
   # the actual listener boundary, including the slot's inherited cwd.

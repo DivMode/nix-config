@@ -23,6 +23,10 @@
 //! `request_permissions` tool and exec-policy `prompt_user` rules, neither of
 //! which this configuration enables.
 //!
+//! `claude-goal t3-runtime-mode` is the PreToolUse handler, for both clients,
+//! that refuses a T3 thread launch that does not name full access, and a
+//! task scheduled or a thread forked from a T3 thread below full access.
+//!
 //! The Stop hook also enforces one rule regardless of any goal: a turn may not
 //! end while a background shell is still running unless the final message says
 //! `<id>: running` or `<id>: waiting` for it (backticks or bold around the id
@@ -410,6 +414,146 @@ fn permission() -> Option<String> {
         .to_string())
 }
 
+/// Refuse a T3 Code thread launch below full access, or None. T3's machine
+/// policy has a ceiling for the runtime mode (`limits.maxRuntimeMode`) and no
+/// floor, so its locked `defaultRuntimeMode` does not reach MCP launches: on
+/// 2026-12-16 an agent launched a thread with `runtimeMode:
+/// "auto-accept-edits"`, and on 2026-12-19 a thread in that mode started a
+/// child that named no mode and so inherited it. The owner allows full access
+/// only (2026-12-19). A launch therefore passes only when it names
+/// `"full-access"`, for each thread it starts. T3 itself then refuses it from
+/// any caller below full access, whether a thread ("Child runtime mode … is
+/// broader than parent mode …"), a linked environment's access ("… cannot
+/// run in …") or a narrowed MCP client (v0.1.17,
+/// apps/server/dist/server-*.mjs, `resolveRuntimeMode`). Two tools start a
+/// thread without taking a mode: `schedule_task` stores the calling thread's
+/// mode on the task, and a `t3_thread_transfer` fork copies its source
+/// thread's. Each passes only when T3's CLI confirms that thread runs in full
+/// access. The tools reach an agent under several names
+/// (`mcp__t3-code__delegate_task` for Claude, `mcp__t3_code_direct__…` and,
+/// through Codex's ChatGPT apps, `mcp__codex_apps__t3code_t3_thread_launch`),
+/// so a tool is known by the end of its name.
+fn t3_runtime_mode(client: local_work::Client) -> Option<String> {
+    const RULE: &str = "T3 threads run only in full access (owner, 2026-12-19).";
+    let mut input = Vec::new();
+    std::io::stdin().read_to_end(&mut input).ok()?;
+    let event: Value = serde_json::from_slice(&input).ok()?;
+    let tool = event.get("tool_name")?.as_str()?;
+    if event.get("hook_event_name")?.as_str()? != "PreToolUse" || !tool.starts_with("mcp__") {
+        return None;
+    }
+    let name = tool.rsplit("__").next()?;
+    let arguments = event.get("tool_input")?;
+    let launches: Vec<Option<&Value>> = if ["delegate_task", "t3_thread_launch", "t3_thread_import"]
+        .iter()
+        .any(|launch| name.ends_with(launch))
+    {
+        vec![arguments.get("runtimeMode")]
+    } else if name.ends_with("create_threads") {
+        arguments.get("threads")?.as_array()?.iter().map(|thread| thread.get("runtimeMode")).collect()
+    } else {
+        // The thread whose mode the new thread takes: this one for a schedule,
+        // the source (this one when omitted) for a fork.
+        let (source, what) = if name.ends_with("schedule_task") {
+            (None, "a task it schedules")
+        } else if name.ends_with("t3_thread_transfer") && arguments.get("action")? == "fork" {
+            (arguments.get("threadId").and_then(Value::as_str), "a fork")
+        } else {
+            return None;
+        };
+        let reason = match thread_runtime_mode(source, client) {
+            Mode::Outside => return None,
+            Mode::Known(mode) if mode == "full-access" => return None,
+            Mode::Known(mode) => format!(
+                "{RULE} That thread runs in {}, and T3 gives {what} its mode, so it is refused. \
+                 The owner switches it to Full access in T3's permission picker.",
+                clip(&mode, 40)
+            ),
+            Mode::Unknown => format!(
+                "{RULE} T3 gives {what} its thread's mode, and T3 could not confirm that mode \
+                 is full access, so it is refused. A Codex hook cannot tell which T3 thread \
+                 calls: name the source threadId for a fork."
+            ),
+        };
+        return Some(pre_tool_use_deny(&reason));
+    };
+    if launches.iter().all(|mode| mode.and_then(Value::as_str) == Some("full-access")) {
+        return None;
+    }
+    Some(pre_tool_use_deny(&format!(
+        "{RULE} Pass runtimeMode \"full-access\" on every launch (on each thread for create_threads). \
+         An omitted mode or \"inherit\" takes the caller's mode; T3 refuses full access to a caller \
+         below it."
+    )))
+}
+
+fn pre_tool_use_deny(reason: &str) -> String {
+    json!({"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                                  "permissionDecision": "deny",
+                                  "permissionDecisionReason": reason}})
+    .to_string()
+}
+
+enum Mode {
+    /// A Claude caller outside T3 that names no thread: T3 gives its schedule
+    /// the caller's access, full access for every client configured here, and
+    /// has no thread to fork.
+    Outside,
+    Known(String),
+    /// A thread whose mode T3's CLI did not report in time.
+    Unknown,
+}
+
+/// The runtime mode of `thread`, or of the calling T3 thread when None, from
+/// T3's own CLI. T3 sets T3CODE_THREAD_ID in the environment of a Claude
+/// thread, so its hooks see it. A Codex thread gets it only through its own
+/// config (`shell_environment_policy.set.*` and each MCP server's env, in
+/// T3 v0.1.17's CodexAdapter), while Codex runs hooks in the environment of
+/// its app server, which T3 shares between threads; so a Codex caller is
+/// never known, and a Codex call that names no thread is Unknown. T3's CLI
+/// lives under T3CODE_HOME, which defaults to ~/.t3 as in T3's own CLI
+/// wrapper. The lookup took a quarter second when measured (2026-12-19); it
+/// is bounded well inside the supervisor's four seconds, and the supervisor
+/// reaps a CLI still running.
+fn thread_runtime_mode(thread: Option<&str>, client: local_work::Client) -> Mode {
+    let caller = match client {
+        local_work::Client::Claude => std::env::var("T3CODE_THREAD_ID").ok(),
+        local_work::Client::Codex => None,
+    };
+    let Some(thread) = thread.map(str::to_string).or(caller) else {
+        return match client {
+            local_work::Client::Claude => Mode::Outside,
+            local_work::Client::Codex => Mode::Unknown,
+        };
+    };
+    let home = match std::env::var_os("T3CODE_HOME") {
+        Some(home) => PathBuf::from(home),
+        None => match std::env::var_os("HOME") {
+            Some(home) => Path::new(&home).join(".t3"),
+            None => return Mode::Unknown,
+        },
+    };
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let output = std::process::Command::new(home.join("bin/t3"))
+            .args(["thread", "show", &thread, "--json"])
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output();
+        let _ = send.send(output);
+    });
+    let Ok(Ok(output)) = receive.recv_timeout(Duration::from_millis(2500)) else {
+        return Mode::Unknown;
+    };
+    let mode = output
+        .status
+        .success()
+        .then(|| serde_json::from_slice::<Value>(&output.stdout).ok())
+        .flatten()
+        .and_then(|shown| Some(shown.get("thread")?.get("runtimeMode")?.as_str()?.to_string()));
+    mode.map_or(Mode::Unknown, Mode::Known)
+}
+
 /// The armed goal's block, or None.
 fn goal_line(event: &Value) -> Option<String> {
     let directory = state_directory()?;
@@ -560,6 +704,10 @@ fn main() {
         [command] if command == "hook" => Some(|| handle_hook(local_work::Client::Claude)),
         [command, client] if command == "hook" && client == "codex" => Some(|| handle_hook(local_work::Client::Codex)),
         [command] if command == "permission" => Some(permission),
+        [command] if command == "t3-runtime-mode" => Some(|| t3_runtime_mode(local_work::Client::Claude)),
+        [command, client] if command == "t3-runtime-mode" && client == "codex" => {
+            Some(|| t3_runtime_mode(local_work::Client::Codex))
+        }
         _ => None,
     };
     if let Some(handler) = handler {

@@ -121,6 +121,129 @@ let
   ];
   scratch = "/nonexistent/agent-hook-contract";
 
+  # T3 Code threads run only in full access (owner, 2026-12-19). T3's machine
+  # policy caps a launch's runtime mode but sets no floor, so a T3 tool that
+  # starts a thread passes here only when it names `full-access`; T3 itself
+  # then refuses that mode from any caller below it. `schedule_task` (T3
+  # stores the calling thread's mode) and a `t3_thread_transfer` fork (T3
+  # copies the source thread's) take no mode, so each passes only when T3's
+  # own CLI confirms that thread runs in full access; those lookups are tested
+  # in goal/tests/policy.rs, since no T3 runs in this contract. Both clients
+  # name an MCP tool `mcp__<server>__<tool>`; Codex's ChatGPT apps connector
+  # prefixes the tool itself (`mcp__codex_apps__t3code_t3_thread_launch`), so
+  # the matcher and the hook compare the name's end. The assertion below
+  # checks the matcher reaches every probed name.
+  t3RuntimeMode =
+    client:
+    let
+      matcher = "mcp__.*(delegate_task|t3_thread_launch|t3_thread_import|create_threads|schedule_task|t3_thread_transfer)";
+      probes = [
+        {
+          label = "a delegated task in auto-accept-edits";
+          tool_name = "mcp__t3-code__delegate_task";
+          tool_input = {
+            task = "review";
+            runtimeMode = "auto-accept-edits";
+          };
+          deny = true;
+        }
+        {
+          label = "a delegated task that inherits its mode";
+          tool_name = "mcp__t3_code_direct__delegate_task";
+          tool_input = {
+            task = "review";
+            runtimeMode = "inherit";
+          };
+          deny = true;
+        }
+        {
+          label = "a thread launched through Codex's apps connector, naming no mode";
+          tool_name = "mcp__codex_apps__t3code_t3_thread_launch";
+          tool_input.title = "probe";
+          deny = true;
+        }
+        {
+          label = "an imported thread in auto";
+          tool_name = "mcp__t3-code__t3_thread_import";
+          tool_input.runtimeMode = "auto";
+          deny = true;
+        }
+        {
+          label = "new threads, one naming no mode";
+          tool_name = "mcp__t3-code__create_threads";
+          tool_input.threads = [
+            { runtimeMode = "full-access"; }
+            { prompt = "probe"; }
+          ];
+          deny = true;
+        }
+        {
+          label = "a delegated task in full access on a linked environment";
+          tool_name = "mcp__t3-code__delegate_task";
+          tool_input = {
+            task = "review";
+            runtimeMode = "full-access";
+            target.environmentId = "env-1";
+          };
+          deny = false;
+        }
+        {
+          label = "a thread launched through Codex's apps connector in full access";
+          tool_name = "mcp__codex_apps__t3code_t3_thread_launch";
+          tool_input = {
+            title = "probe";
+            runtimeMode = "full-access";
+          };
+          deny = false;
+        }
+        {
+          label = "new threads all in full access";
+          tool_name = "mcp__t3-code__create_threads";
+          tool_input.threads = [
+            { runtimeMode = "full-access"; }
+            { runtimeMode = "full-access"; }
+          ];
+          deny = false;
+        }
+        {
+          # A Codex hook never knows its T3 thread (goal/src/main.rs), so it
+          # refuses a schedule; Claude, outside T3 here, lets it through.
+          label = "a task scheduled with no known T3 thread";
+          tool_name = "mcp__t3-code__schedule_task";
+          tool_input.prompt = "probe";
+          deny = client == "codex";
+        }
+        {
+          label = "a fork of a thread whose mode T3 cannot report";
+          tool_name = "mcp__t3-code__t3_thread_transfer";
+          tool_input = {
+            action = "fork";
+            threadId = "thread-1";
+          };
+          deny = true;
+        }
+        {
+          label = "a thread's transfer status";
+          tool_name = "mcp__t3-code__t3_thread_transfer";
+          tool_input.action = "status";
+          deny = false;
+        }
+      ];
+    in
+    assert lib.all (probe: builtins.match matcher probe.tool_name != null) probes;
+    {
+      name = "t3-runtime-mode" + lib.optionalString (client == "codex") "-codex";
+      inherit client matcher probes;
+      event = "PreToolUse";
+      kind = "deny";
+      timeout = 5;
+      argv = [
+        (lib.getExe goal)
+        "t3-runtime-mode"
+      ]
+      ++ lib.optional (client == "codex") "codex";
+    };
+
   localWorkCommand =
     client:
     [
@@ -137,6 +260,8 @@ let
     ++ lib.optional (client == "codex") "codex";
 
   declarations = [
+    (t3RuntimeMode "claude")
+    (t3RuntimeMode "codex")
     {
       name = "nix-only-guard";
       client = "claude";

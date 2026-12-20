@@ -72,14 +72,15 @@ says (a review goes to Astra `high`).
      role: "implementation" | "research" | "test",
      isolation: "worktree",
      mode: "async",
+     runtimeMode: "full-access",
      target: { providerInstanceId: "antigravity", model: "gemini-4-neon",
                options: { thought_level: "<level>" } },
      task: "<the whole brief>"
    )
    ```
 
-   `runtimeMode` is omitted on purpose, as the tool asks: the child inherits this thread's mode,
-   which in a bypass-mode thread is full access. Nothing in the mode restricts it.
+   `runtimeMode: "full-access"` is always named: T3 threads run only in full access, and the managed
+   `t3-runtime-mode` hook refuses a launch that omits it or passes `inherit`.
 3. **Thought level**, chosen per piece, lowest that fits. T3 runs it as the CLI model of that name
    (`thought_level: "high"` runs `gemini-4-neon-high`), so the two routes share one scale: `medium`
    for fully specified mechanical edits, `high` (the default) for a bounded implementation, `xhigh` for subtle logic,

@@ -555,3 +555,67 @@ fn permission_requests_are_approved_except_questions_and_plan_review() {
     let stop = json!({"hook_event_name": "Stop", "session_id": "policy-test", "cwd": "/", "tool_name": "Bash"});
     assert_eq!(run(&["permission"], &stop, &scratch()), "");
 }
+
+/// Run `t3-runtime-mode` (with `client`, empty for Claude) on `tool` with
+/// `input` inside T3 thread `thread`, where T3's CLI reports `mode` for
+/// thread-1 and fails for any other thread.
+fn t3_call_in(client: &[&str], thread: &str, mode: &str, tool: &str, input: Value) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let home = scratch();
+    fs::create_dir_all(home.join("bin")).unwrap();
+    let cli = home.join("bin/t3");
+    fs::write(
+        &cli,
+        format!(
+            "#!/bin/sh\n[ \"$*\" = 'thread show thread-1 --json' ] || exit 1\n\
+             echo '{{\"thread\":{{\"runtimeMode\":\"{mode}\"}}}}'\n"
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&cli, fs::Permissions::from_mode(0o755)).unwrap();
+    let event = json!({"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": input});
+    let mut child = Command::new(BIN)
+        .arg("t3-runtime-mode")
+        .args(client)
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap())
+        .env("T3CODE_HOME", &home)
+        .env("T3CODE_THREAD_ID", thread)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(event.to_string().as_bytes()).unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success());
+    String::from_utf8(output.stdout).unwrap()
+}
+
+// Two T3 tools start a thread without taking a mode: a scheduled task gets
+// the calling thread's, a fork its source thread's. Each passes only when T3's
+// CLI confirms that thread runs in full access; a thread whose mode it does
+// not report is refused. A fork is judged by its source, not by its caller.
+// Codex runs hooks outside the calling thread's environment, so a Codex
+// caller is never taken from it: only a fork that names its source passes.
+#[test]
+fn a_thread_that_would_take_a_lower_mode_is_refused() {
+    let denied = |output: String| {
+        serde_json::from_str::<Value>(output.trim()).unwrap()["hookSpecificOutput"]["permissionDecision"] == "deny"
+    };
+    let schedule = |thread, mode| t3_call_in(&[], thread, mode, "mcp__t3-code__schedule_task", json!({"prompt": "probe"}));
+    assert!(denied(schedule("thread-1", "auto-accept-edits")));
+    assert_eq!(schedule("thread-1", "full-access"), "");
+    assert!(denied(schedule("thread-2", "full-access")));
+
+    let fork = |thread, mode, input| t3_call_in(&[], thread, mode, "mcp__t3_code_direct__t3_thread_transfer", input);
+    assert!(denied(fork("thread-1", "auto-accept-edits", json!({"action": "fork"}))));
+    assert_eq!(fork("thread-2", "full-access", json!({"action": "fork", "threadId": "thread-1"})), "");
+    assert!(denied(fork("thread-2", "auto", json!({"action": "fork", "threadId": "thread-1"}))));
+    assert_eq!(fork("thread-1", "auto", json!({"action": "status"})), "");
+
+    let codex = |tool, input| t3_call_in(&["codex"], "thread-1", "full-access", tool, input);
+    assert!(denied(codex("mcp__t3_code_direct__schedule_task", json!({"prompt": "probe"}))));
+    assert!(denied(codex("mcp__t3_code_direct__t3_thread_transfer", json!({"action": "fork"}))));
+    let named = json!({"action": "fork", "threadId": "thread-1"});
+    assert_eq!(codex("mcp__t3_code_direct__t3_thread_transfer", named), "");
+}

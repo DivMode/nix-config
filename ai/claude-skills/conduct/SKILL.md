@@ -30,8 +30,8 @@ which playbook steps never apply here.
 - Call `orchestrator_capabilities` before the first dispatch in the thread.
   Set the role explicitly and use the targets in global rule 1. A usage limit,
   quota or unavailable provider moves the same brief at once to the next one in
-  global rule 1's order; never stop the piece for it. Report a guard denial and
-  never bypass the guard or lower the effort.
+  global rule 1's order; never stop the piece for it. Report a guard denial or
+  model mismatch and stop that piece; never bypass the guard or lower the effort.
 - Include the extra safeguards from `neon-delegate` in every Neon brief, including
   reviews. Neon lacks the push, heavy-command and `op` hooks. Follow
   `opus-delegate` for named Claude work. Global T3 rules govern both skills.

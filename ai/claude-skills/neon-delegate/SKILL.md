@@ -53,7 +53,8 @@ line which way each piece went and why.
 
 When T3 Code's orchestrator tools are in the session, this is the mechanism. Call
 `orchestrator_capabilities` once per thread first and confirm the `antigravity` provider lists
-`gemini-4-neon`; if it does not, say so and stop, never substitute another model.
+`gemini-4-neon`; if it does not, say so and send the brief to the next provider as global rule 1
+says (a review goes to Astra `high`).
 
 1. **For implementation**, `isolation: "worktree"` makes the child's checkout from this thread's
    own commit (observed: a child started at the coordinator checkout's HEAD, not at `main`);

@@ -356,14 +356,17 @@ fn stop(client: local_work::Client, progress: &Sender<Option<String>>) -> Option
     if event.get("hook_event_name")? != "Stop" {
         return None;
     }
-    if client == local_work::Client::Codex && event["stop_hook_active"] == true {
+    let continuation = event["stop_hook_active"] == true;
+    if client == local_work::Client::Codex && continuation {
         return None;
     }
     let message = event["last_assistant_message"].as_str().unwrap_or_default();
-    let first = client == local_work::Client::Claude && event["stop_hook_active"] != true;
+    let first = client == local_work::Client::Claude && !continuation;
     let mut turn = if first { policy::Turn::for_message(message) } else { None };
-    if let Some(line) = local_work::line(&event, client, progress, turn.as_mut(), &local_work::github) {
-        return Some(line);
+    if !continuation || !policy::reports_block(message) {
+        if let Some(line) = local_work::line(&event, client, progress, turn.as_mut(), &local_work::github) {
+            return Some(line);
+        }
     }
     if client == local_work::Client::Codex {
         return None;

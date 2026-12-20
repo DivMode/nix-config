@@ -64,6 +64,11 @@ container. The checkout still lives at `/Volumes/Data/Developer/nix-config`.
 The daemon records its UUID and stops if a different volume or a symlink
 occupies the expected path. It never reformats or replaces a volume.
 
+On a fresh mini, WARP makes the primary Connect endpoint reachable. The
+fallback cache stays empty until a rebuild succeeds against the primary.
+As on any new Mac, `kubeconfigs.sh` skips projects that have yet to be
+cloned. Their kubeconfigs arrive after cloning those projects and rebuilding.
+
 The operator verifies the [completion marker and profiles](../operations/apple-business.md#completion-and-retirement)
 and retires enrollment credentials. The [typed bootstrap](new-mac.md#travel-mac-mini)
 is a recovery fallback only, with the Data volume mounted and Connect reachable.

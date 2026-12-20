@@ -1,7 +1,6 @@
 {
   lib,
   pkgs,
-  warpTeamIdentifier,
 }:
 let
   inherit (import ../../../bootstrap/metadata.nix) identifier warp;
@@ -84,7 +83,7 @@ in
         Rules = [
           {
             RuleType = "TeamIdentifier";
-            RuleValue = warpTeamIdentifier;
+            RuleValue = warp.teamIdentifier;
             Comment = "Travel network daemon and updater";
           }
         ];

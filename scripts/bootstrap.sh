@@ -240,17 +240,32 @@ if [[ ${1:-} == --prepare && $(xcode-select -p) == /Applications/Xcode.app/Conte
 fi
 
 step "Nix (official multi-user installer)"
-if [[ ! -x /nix/var/nix/profiles/default/bin/nix ]]; then
+daemon_plist=/Library/LaunchDaemons/org.nixos.nix-daemon.plist
+# An unmounted store hides the binary and can leave a dangling plist link.
+# Only a fresh machine should enter the installer.
+if [[ ! -e /nix && ! -L /nix && ! -e $daemon_plist && ! -L $daemon_plist ]]; then
   installer=$(mktemp)
   curl --proto '=https' --tlsv1.2 -fsSL https://nixos.org/nix/install -o "$installer"
   sh "$installer" --daemon --yes --no-channel-add
   rm -f "$installer"
-  [[ -x /nix/var/nix/profiles/default/bin/nix ]] || fail "Nix did not install."
 fi
+[[ $(/bin/df -P /nix | awk 'NR == 2 {print $NF}') == /nix ]] \
+  || fail "Partial Nix install: the store volume is not mounted at /nix."
+[[ -x /nix/var/nix/profiles/default/bin/nix ]] \
+  || fail "Partial Nix install: /nix/var/nix/profiles/default/bin/nix is missing or not executable."
 export PATH="/nix/var/nix/profiles/default/bin:$PATH"
 
-nix --extra-experimental-features nix-command store info --store daemon \
-  || fail "Partial Nix install: the binary exists but the daemon did not answer. Repair Nix before retrying."
+daemon_answers() { nix --extra-experimental-features nix-command store info --store daemon; }
+if ! daemon_answers; then
+  [[ -f $daemon_plist ]] || fail "Partial Nix install: missing $daemon_plist."
+  if /bin/launchctl print system/org.nixos.nix-daemon >/dev/null 2>&1; then
+    fail "Partial Nix install: org.nixos.nix-daemon is loaded but did not answer."
+  fi
+  step "Loading the installed Nix daemon"
+  sudo -n /bin/launchctl bootstrap system "$daemon_plist" \
+    || fail "Partial Nix install: could not load $daemon_plist."
+  daemon_answers || fail "Partial Nix install: org.nixos.nix-daemon did not answer after loading."
+fi
 
 step "nix-config on the Data drive"
 if [[ -d "$TARGET/.git" ]]; then

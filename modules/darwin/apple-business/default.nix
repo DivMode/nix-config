@@ -18,8 +18,7 @@ let
   }
   // lib.optionalAttrs (!cfg.dropBootstrap) { travelBootstrapReference = bootstrapItem; };
   missing =
-    lib.optional (cfg.warpTeamIdentifier == null) "appleBusiness.warpTeamIdentifier"
-    ++ lib.optional (cfg.bootstrapSha256 == null) "appleBusiness.bootstrapSha256"
+    lib.optional (cfg.bootstrapSha256 == null) "appleBusiness.bootstrapSha256"
     ++ map (name: "onePassword.${name}") (
       builtins.attrNames (lib.filterAttrs (_: value: value == null) references)
     );
@@ -39,7 +38,6 @@ let
       travelSerial
       bootstrapSha256
       dropBootstrap
-      warpTeamIdentifier
       ;
     inherit (config.system.build) travelPrivacy;
     connectEnv = config.home-manager.users.${local.user}.nixConfig.secrets.onePassword.connect.envPath;
@@ -60,11 +58,6 @@ in
       type = lib.types.nullOr (lib.types.strMatching "[A-Za-z0-9]+");
       default = null;
       description = "Serial of the mini to assign, or null for an empty blueprint.";
-    };
-    warpTeamIdentifier = lib.mkOption {
-      type = lib.types.nullOr (lib.types.strMatching "[A-Z0-9]{10}");
-      default = null;
-      description = "Developer team responsible for the travel network client's background services.";
     };
     bootstrapSha256 = lib.mkOption {
       type = lib.types.nullOr (lib.types.strMatching "[a-fA-F0-9]{64}");

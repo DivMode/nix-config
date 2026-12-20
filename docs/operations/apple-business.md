@@ -26,23 +26,27 @@ it set, incomplete enrollment settings fail the sync before API access.
 | `onePassword.travelBootstrapReference` | `ConnectHost` (the unchanged `onePassword.connectHost`), `BootstrapToken`, `VaultID` and `ItemID` for the mini token item |
 | `onePassword.travelWarpReference` | `organization`, `auth_client_id`, `auth_client_secret` for device enrollment |
 | `onePassword.travelLauncherReference` | Dedicated mini launcher `certificate` and `private_key` in PEM format |
-| `appleBusiness.warpTeamIdentifier` | Developer team from the verified client signature |
 | `appleBusiness.travelSerial` | Mini serial once Configurator has added it. Omit or use null to prepare an unassigned blueprint |
 | `appleBusiness.bootstrapSha256` | SHA-256 printed when signing the versioned bootstrap package |
 
 Before the wipe, use the Studio's owner session for both tokens. The
 owner approves Touch ID once on the Studio. Service accounts cannot issue
-Connect tokens. Use `nix-config-op-owner connect token create NAME --server S --vault V`
-for the mini and add `--expires-in 7d` for the bootstrap grant. Capture
-stdout directly in private temporary storage (umask 077), store the fields
-through `nix-config-connect-item put` and remove the temporary files.
-Keep the real mini token in the `access-token` field of the item addressed
-by the two IDs. Use a separate read-only bootstrap grant scoped to a
-dedicated vault containing only that item. The real token must be able to
-read its own token item, the configuration, launcher and runtime items,
-and maintain the mini's
-Secure Note. Keep API and signing credentials outside the bootstrap vault.
-Keep the bootstrap and WARP settings items outside it too.
+Connect tokens. For each issuance, capture stdout in private temporary
+storage (umask 077), store the fields through `nix-config-connect-item put`
+and remove the temporary files. The [CLI reference](https://www.1password.dev/cli/reference/management-commands/connect#connect-token-create)
+documents the per-vault permission suffixes.
+
+1. Issue the mini token with `nix-config-op-owner connect token create NAME
+   --server S --vault DEDICATED,r --vault RUNTIME,r --vault BACKUP`.
+   Repeat `--vault RUNTIME,r` for each vault needed to read configuration,
+   launcher and runtime items. Only the Secure Note backup vault gets the
+   server's full read/write access so setup can restore and save the note.
+   Store the token in the `access-token` field addressed by `VaultID` and
+   `ItemID`. The dedicated vault must contain only this item.
+2. Issue the bootstrap token with `nix-config-op-owner connect token create
+   NAME --server S --vault DEDICATED,r --expires-in 7d`. This token can
+   only read the dedicated vault. Save it as `BootstrapToken` in the
+   enrollment settings item outside that vault.
 
 **Managed preferences are world-readable.** Anyone able to use the bootstrap
 token and reach Connect can fetch the mini token while the grant is live.
@@ -176,7 +180,9 @@ as that account. A validated temporary sudoers rule for that UID expires
 after four hours even if a power failure prevents cleanup. The daemon
 removes it on exit. Each attempt checks the APFS container, mount point
 and volume UUID, then checks that the Nix daemon answers as the user.
-A partial Nix installation requires repair. The daemon reads the
+If the installed daemon is unloaded, setup loads its existing plist once
+and checks the store again. An unmounted store, missing plist or unresponsive
+loaded daemon stops the attempt for repair. The daemon reads the
 `org.nix-config.bootstrap` settings and uses macOS curl and plutil to
 retrieve the real token, checking the vault, item and field. A root-written
 0600 file on stdin supplies the user setup process, which validates and

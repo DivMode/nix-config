@@ -49,6 +49,9 @@ mounted and the Connect network is reachable. The travel host also needs
 Xcode delivered through Apps and Books. Use the same macOS account
 short name as on the Studio. The wizard checks it,
 the home directory and the architecture against the mini's `local.nix`.
+If the mini has no Secure Note yet, first export `SETUP_CONNECT_REFERENCE`
+as `op://<VaultID>/<ItemID>/access-token` using the mini's own token item.
+Setup refuses to create the note without it or with the Studio's item.
 In step 3, pass the host through to `scripts/setup-mac.sh --host travel-mac`.
 
 ```sh
@@ -62,8 +65,8 @@ registrations, and two release jobs could try to publish the same tag.
 
 If the mini's note is missing, setup reads the Studio note once, removes
 `githubRunners`, `ciRunnerVms` and `releaseSockets`, and sets
-`host = "travel-mac";`. Managed setup also sets the mini’s own
-`onePassword.connectReference` from its enrollment profile. Setup checks that every
+`host = "travel-mac";`. It sets the mini's `onePassword.connectReference`
+from the enrollment profile or the exported reference. Setup checks that every
 other value survived and saves the mini's note through Connect. Later setups
 restore that note unchanged. A host mismatch or any of those Studio-only
 fields on the mini stops evaluation.

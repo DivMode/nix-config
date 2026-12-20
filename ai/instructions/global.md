@@ -516,8 +516,8 @@ owner-approved commands below.
 - Touch ID, deliberately: `nix-config-connect-rotate` (Connect access to a new
   vault, or a replaced token; `--dry-run` never prompts), `nix-config-op-owner
   vault user grant --vault V --user U` (a vault the service account did not
-  create), `nix-config-op-owner connect token create NAME --server S --vault V
-  [--expires-in D]` (device or enrollment token, private stdout),
+  create), `nix-config-op-owner connect token create NAME --server S
+  --vault V[,r|w] [--vault ...] [--expires-in D]` (private stdout),
   `nix-config-op-owner connect token delete TOKEN --server S` and the
   one-time `nix-config-op-admin setup`. Each enables app integration only
   for its own calls. Run only when needed and tell the owner what the pending

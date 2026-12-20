@@ -109,7 +109,6 @@
   # onePassword.travelWarpReference = "op://ExampleVault/Travel network";
   # onePassword.travelLauncherReference = "op://ExampleVault/Travel launcher";
   # appleBusiness.travelSerial = "EXAMPLE";
-  # appleBusiness.warpTeamIdentifier = "XXXXXXXXXX";
   # appleBusiness.bootstrapSha256 = "0000000000000000000000000000000000000000000000000000000000000000";
   # appleBusiness.dropBootstrap = true; # after successful setup only
 

@@ -34,7 +34,7 @@ connect_note() {
 }
 
 export NIX_CONFIG_UNATTENDED=1
-export SETUP_CONNECT_REFERENCE='op://aaaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbbb/access-token'
+export SETUP_CONNECT_REFERENCE='op://aaaaaaaaaaaaaaaaaaaaaaaaaa/eeeeeeeeeeeeeeeeeeeeeeeeee/access-token'
 if restore_local 2>"$work_dir/error"; then
   echo "accepted a missing launcher identity" >&2
   exit 1
@@ -42,6 +42,15 @@ fi
 [[ ! -e "$work_dir/$travel_note" && ! -e "$LOCAL_FILE" ]]
 printf 'let example = import %s/local.example.nix; in example // { ciRunnerVms = {}; power.startOnPowerConnect = true; onePassword = example.onePassword // { travelLauncherReference = "op://ExampleVault/Launcher"; }; }\n' \
   "$REPO_ROOT" > "$work_dir/$studio_note"
+studio_reference=$("$NIX_BIN" eval --raw --file "$REPO_ROOT/local.example.nix" onePassword.connectReference)
+for reference in "" "$studio_reference" "op://aaaaaaaaaaaaaaaaaaaaaaaaaa/${studio_reference#op://*/}"; do
+  if NIX_CONFIG_UNATTENDED=0 SETUP_CONNECT_REFERENCE="$reference" restore_local 2>"$work_dir/error"; then
+    echo "manual recovery inherited the Studio token reference" >&2
+    exit 1
+  fi
+  [[ ! -e "$work_dir/$travel_note" && ! -e "$LOCAL_FILE" ]]
+done
+echo "PASS: manual recovery requires a distinct mini token reference before creating a note"
 restore_local
 cmp "$LOCAL_FILE" "$work_dir/$travel_note"
 NIX_CONFIG_LOCAL="$LOCAL_FILE" "$NIX_BIN" eval --impure --expr '

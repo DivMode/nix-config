@@ -9,6 +9,7 @@ rec {
     url = "https://downloads.cloudflareclient.com/v1/download/macos/version/${version}";
     hash = "6e5a3b00be447d5cf64c44ca967fcc522638e07405f38d86814c39eb0056e02d";
     identifier = "com.cloudflare.1dot1dot1dot1.macos";
+    teamIdentifier = "68WVV388M8";
   };
   xcodeId = "497799835";
 }

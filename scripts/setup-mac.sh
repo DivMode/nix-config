@@ -207,7 +207,8 @@ if [[ ${1:-} == --unattended ]]; then
   export NIX_CONFIG_UNATTENDED=1
   exec 3<&0 </dev/null
 else
-  unset SETUP_CONNECT_REFERENCE NIX_CONFIG_UNATTENDED
+  # Manual recovery can supply the mini's item reference for a missing note.
+  unset NIX_CONFIG_UNATTENDED
 fi
 if [[ $# -ne 0 && ( $# -ne 2 || "$1" != --host || -z "$2" ) ]]; then
   printf 'Usage: %s [--host example-mac|travel-mac] | --unattended --host travel-mac\n' "${0##*/}" >&2

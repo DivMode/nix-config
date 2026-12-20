@@ -44,6 +44,10 @@ restore_local() (
   notes=$(connect_note list "$title") || exit 1
   # Only a successful, empty lookup can trigger first-time derivation.
   if [[ -z "$notes" && "$host" == travel-mac ]]; then
+    if [[ -z ${SETUP_CONNECT_REFERENCE:-} ]]; then
+      echo "error: creating a travel note requires SETUP_CONNECT_REFERENCE for the mini's own Connect token item." >&2
+      exit 1
+    fi
     source_title=$(nix_config_note_title example-mac)
     notes=$(connect_note list "$source_title") || exit 1
   fi
@@ -66,7 +70,7 @@ restore_local() (
           travel = (import ./lib/host-identity.nix).forTravelSetup studio (builtins.getEnv "SETUP_CONNECT_REFERENCE");
         in lib.generators.toPretty {} travel + "\n"
       ' >"$restored" 2>/dev/null || {
-        echo "error: could not derive travel-mac local.nix from the Studio note." >&2
+        echo "error: could not derive travel-mac local.nix. Use op://<VaultID>/<ItemID>/access-token for a different item from the Studio's." >&2
         exit 1
       }
     adopt_local "$restored" "$studio" || exit 1

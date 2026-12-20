@@ -227,15 +227,25 @@ in
             case "''${1-} ''${2-} ''${3-}" in
               "vault user grant" | "connect token delete") ;;
               "connect token create")
-                if [[ ( $# == 8 || $# == 10 ) && $4 != -* && -n $4 &&
-                      $5 == --server && $6 != -* && -n $6 && $7 == --vault && $8 != -* && -n $8 &&
-                      ( $# == 8 || ( $9 == --expires-in && -n ''${10} && ''${10} != -* ) ) ]]; then
-                  if [[ -t 1 ]]; then
-                    echo "Direct the issued token to private storage." >&2
-                    exit 2
-                  fi
-                else
-                  echo "usage: nix-config-op-owner connect token create NAME --server S --vault V [--expires-in D]" >&2
+                valid_token_create() {
+                  [[ $# -ge 5 && -n $1 && $1 != -* && $2 == --server &&
+                     -n $3 && $3 != -* && $4 == --vault ]] || return 1
+                  shift 3
+                  # https://www.1password.dev/cli/reference/management-commands/connect#connect-token-create
+                  # --vault is a stringArray. To restrict access, "add a comma
+                  # and `r` or `w` after the vault specification."
+                  while [[ $# -ge 2 && $1 == --vault ]]; do
+                    [[ $2 != -* && $2 =~ ^[^,[:space:][:cntrl:]][^,[:cntrl:]]*(,[rw])?$ ]] || return 1
+                    shift 2
+                  done
+                  [[ $# == 0 || ( $# == 2 && $1 == --expires-in && -n $2 && $2 != -* ) ]]
+                }
+                if ! valid_token_create "''${@:4}"; then
+                  echo "usage: nix-config-op-owner connect token create NAME --server S --vault V[,r|w] [--vault ...] [--expires-in D]" >&2
+                  exit 2
+                fi
+                if [[ -t 1 ]]; then
+                  echo "Direct the issued token to private storage." >&2
                   exit 2
                 fi
                 ;;

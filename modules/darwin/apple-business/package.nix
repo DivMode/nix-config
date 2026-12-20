@@ -11,7 +11,6 @@
   bootstrapItem,
   warpItem,
   launcherItem,
-  warpTeamIdentifier,
   travelPrivacy,
   missing,
 }:
@@ -57,7 +56,6 @@ let
     '';
   profiles = import ./profiles.nix {
     inherit lib pkgs;
-    warpTeamIdentifier = if warpTeamIdentifier == null then "" else warpTeamIdentifier;
   };
   # Keep OpenTofu's init metadata private and ephemeral. If an interrupted
   # run or a failed move leaves unsaved state here, preserve it and stop.

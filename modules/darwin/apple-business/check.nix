@@ -40,7 +40,6 @@ let
       // {
         system = pkgs.stdenv.hostPlatform.system;
         appleBusiness.bootstrapSha256 = signedHash;
-        appleBusiness.warpTeamIdentifier = "XXXXXXXXXX";
         onePassword = settings.onePassword // {
           appleBusinessApiReference = reference;
           travelBootstrapReference = item;

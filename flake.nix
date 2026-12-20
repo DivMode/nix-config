@@ -424,6 +424,87 @@
                 throw "GitHub runner slot plists reference the Nix store: ${lib.concatStringsSep ", " storeReferences}"
               else
                 pkgs.writeText "github-runner-slot-plists" "Checked ${toString (builtins.length slots)} slot plists\n";
+            # modules/darwin/periodic-jobs.nix refuses scheduled launchd jobs
+            # that are not on its allowlist, including raw plists and jobs
+            # that share a name with an approved job of another kind.
+            no-periodic-jobs =
+              let
+                pkgs = nixpkgs.legacyPackages.${system};
+                inherit (pkgs) lib;
+                local = import ./local.example.nix;
+                program.ProgramArguments = [ "/usr/bin/true" ];
+                poller = program // {
+                  StartInterval = 60;
+                };
+                login = program // {
+                  RunAtLoad = true;
+                };
+                plist = label: job: lib.generators.toPlist { escape = true; } (job // { Label = label; });
+                plistSource = label: job: builtins.toFile "${label}.plist" (plist label job);
+                example = inputs.self.darwinConfigurations.example-mac.extendModules {
+                  specialArgs.local = local;
+                  modules = [
+                    {
+                      environment.launchDaemons."fixture-disabled.plist" = {
+                        enable = false;
+                        source = plistSource "fixture-disabled" poller;
+                      };
+                      environment.launchAgents."fixture-login.plist".source = plistSource "fixture-login" login;
+                    }
+                  ];
+                };
+                fixture = example.extendModules {
+                  modules = [
+                    {
+                      launchd.daemons.fixture-poller.serviceConfig = poller;
+                      # agy-update is approved only as a user agent and nix-gc only as a daemon.
+                      launchd.daemons.agy-update.serviceConfig = poller;
+                      launchd.agents.nix-gc.serviceConfig = poller;
+                      launchd.user.agents.fixture-user.serviceConfig = poller;
+                      environment.launchAgents."fixture-source.plist".source = plistSource "fixture-source" poller;
+                      environment.launchDaemons."fixture-override.plist" = {
+                        text = plist "fixture-override" login;
+                        source = plistSource "fixture-override" poller;
+                      };
+                      environment.userLaunchAgents."fixture-text.plist".text = plist "fixture-text" poller;
+                      home-manager.users.${local.user} = {
+                        launchd.agents.fixture-agent = {
+                          enable = true;
+                          config = program // {
+                            StartCalendarInterval = [ { Hour = 3; } ];
+                          };
+                        };
+                        home.file."Library/LaunchAgents/fixture-home.plist".text = plist "fixture-home" poller;
+                      };
+                    }
+                  ];
+                };
+                refusals =
+                  host:
+                  map (a: a.message) (
+                    builtins.filter (
+                      a: !a.assertion && lib.hasPrefix "Periodic launchd jobs are forbidden" a.message
+                    ) host.config.assertions
+                  );
+                caught = refusals fixture;
+                missed = builtins.filter (name: !(lib.hasInfix name (toString caught))) [
+                  "fixture-poller"
+                  "system daemon org.nixos.agy-update"
+                  "system agent org.nixos.nix-gc"
+                  "fixture-user"
+                  "fixture-source"
+                  "fixture-override"
+                  "fixture-text"
+                  "fixture-agent"
+                  "fixture-home"
+                ];
+              in
+              if refusals example != [ ] then
+                throw "the example host already has an unlisted periodic job: ${toString (refusals example)}"
+              else if missed != [ ] then
+                throw "periodic jobs not refused: ${toString missed}. Refusals: ${toString caught}"
+              else
+                pkgs.writeText "no-periodic-jobs" "${builtins.head caught}\n";
             codex-journal =
               let
                 pkgs = nixpkgs.legacyPackages.${system};

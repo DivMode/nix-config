@@ -23,6 +23,7 @@ in
     ./membrake.nix
     ./macos-defaults.nix
     ./nix.nix
+    ./periodic-jobs.nix
     ./power.nix
     ./release-socket.nix
     ./spotlight.nix

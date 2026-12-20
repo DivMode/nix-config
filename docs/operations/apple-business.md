@@ -275,8 +275,10 @@ Check `/var/log/nix-config-bootstrap.log` (root, 0600) and
 connected and the privacy profile matches the mini launcher. The daemon
 unloads after success and the marker prevents a second bootstrap.
 
+### After setup
+
 Retire the bootstrap grant as soon as the marker is verified. The travel Mac
-counts as ready only after all three steps. Nothing on the mini runs them; the
+counts as ready only after steps 1 to 3. Nothing on the mini runs them; the
 operator on the Studio does, in this order:
 
 1. Set `appleBusiness.dropBootstrap = true` and run `scripts/rebuild.sh`. The
@@ -292,6 +294,10 @@ operator on the Studio does, in this order:
    `nix-config-connect-item delete VAULT TITLE`, from
    `onePassword.travelBootstrapReference`. With `dropBootstrap` set, nothing
    reads it.
+4. Test Activation Lock: sign in to iCloud on the mini, turn on Find My,
+   then read `GET /v1/orgDevices/{id}/activationLockStatus`. `lockType`
+   `NONE` is a known limit: an erased mini still re-enrolls supervised and
+   lockable, and gets nothing once its WARP token is revoked.
 
 For another wipe, issue a fresh bootstrap token and item, clear
 `dropBootstrap` and rebuild before enrollment.
@@ -317,17 +323,20 @@ returns while the token is in the enrollment policy.
 Never release the device in Apple Business; release
 [cannot be undone](https://support.apple.com/guide/business/release-devices-axmec4d28461/web).
 
-1. Always lock it: in the console, open the device and choose Lock, or
-   `POST /v1/mdmCommandExecutions` with `commandType` `DEVICE_LOCK`, the
-   serial as the target and `channel` `DEVICE`
-   ([reference](https://developer.apple.com/documentation/applebusinessapi/create-a-mdmcommandexecution)).
-   The lock applies when the Mac next comes online.
-2. Only if it was taken awake and unlocked, revoke what could be copied
-   before then. Revoke only that Mac's own tokens:
-   - its Connect token:
-     `nix-config-op-owner connect token delete NAME --server S` (Touch ID);
-   - its WARP service token: remove the device from the home network
-     repository's Zero Trust `devices`, then plan and apply.
+1. Always lock it and revoke its WARP service token. An erased Mac
+   re-enrolls and receives the WARP profile again.
+   - Lock: in the console, open the device and choose Lock, or
+     `POST /v1/mdmCommandExecutions` with `commandType` `DEVICE_LOCK`, the
+     serial as the target and `channel` `DEVICE`
+     ([reference](https://developer.apple.com/documentation/applebusinessapi/create-a-mdmcommandexecution)).
+     The lock applies when the Mac next comes online.
+   - WARP: remove that Mac from the home network repository's Zero Trust
+     `devices`, then plan and apply. Issue no replacement while the Mac is
+     missing; the profile then carries a dead token. A new token would reach
+     the stolen Mac through the same blueprint.
+2. Only if it was taken awake and unlocked, also revoke that Mac's own
+   Connect token: `nix-config-op-owner connect token delete NAME --server S`
+   (Touch ID). Never revoke other tokens.
 
 Activation Lock on a supervised Mac is
 [disallowed by default](https://support.apple.com/guide/security/activation-lock-security-sec0f8dfd030/web).
@@ -336,10 +345,7 @@ An MDM server can allow it with `ActivationLockAllowedWhileSupervised` in the
 Apple Business documents only
 [turning it off](https://support.apple.com/guide/business/turn-off-activation-lock-axm812df1dd8/web).
 Its API reads `GET /v1/orgDevices/{id}/activationLockStatus` but cannot set
-it. To find out whether Find My can lock the mini under built-in management,
-sign in to iCloud on it, turn on Find My, and read that status. `lockType`
-`USER` means yes; `NONE` means a DFU-restored mini is usable by whoever holds
-it.
+it. After setup step 4 settles whether Find My can lock the mini.
 
 ## Manual operations
 

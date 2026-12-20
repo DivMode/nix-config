@@ -65,6 +65,7 @@ The first row enables Studio delivery. The remaining rows prepare the mini.
 | `onePassword.travelLauncherReference` | Dedicated mini launcher `certificate` and `private_key` in PEM format |
 | `appleBusiness.travelSerial` | Mini serial once Configurator has added it. Omit or use null until then; no travel blueprint exists without it |
 | `appleBusiness.bootstrapUrl` | Anonymous HTTPS URL of the signed release asset. Set together with the digest |
+| `appleBusiness.bootstrapRepository` | HTTPS clone URL the mini reads from its managed enrollment settings. The signed package names no repository |
 | `appleBusiness.bootstrapSha256` | SHA-256 printed when signing the versioned bootstrap package. With the API reference set, this enables travel sync. Incomplete travel settings then fail its gate. |
 
 Before the wipe, use the Studio's owner session for both tokens. The

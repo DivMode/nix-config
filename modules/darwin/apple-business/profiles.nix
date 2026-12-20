@@ -46,6 +46,7 @@ in
               BootstrapToken = "@BootstrapToken@";
               VaultID = "@VaultID@";
               ItemID = "@ItemID@";
+              Repository = "@Repository@";
             };
           }
         ];

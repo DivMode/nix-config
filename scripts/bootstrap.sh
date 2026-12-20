@@ -1,16 +1,16 @@
 #!/bin/bash
-# One command for a new Mac, run from Terminal after Setup Assistant:
-#
-#   curl -fsSL https://raw.githubusercontent.com/DivMode/nix-config/main/scripts/bootstrap.sh | bash -s -- --host example-mac
-#
-# (--host travel-mac on the Mac mini; a Mac without nix-darwin must name it.)
+# One command for a new Mac, run from Terminal after Setup Assistant; the
+# exact command is in docs/setup/new-mac.md. It passes
+# --repository <HTTPS clone URL> and --host <name>.
 #
 # Installs Apple's Command Line Tools and Nix without prompts, clones or
-# updates this repository on Data, then runs setup. The signed package
-# installs this same script for launchd with --unattended --host travel-mac.
+# updates the repository on Data, then runs setup. The signed package
+# installs this same script for launchd with --unattended --host travel-mac
+# and reads the repository from its managed enrollment settings, so the
+# package itself names no repository.
 set -euo pipefail
 
-REPO_URL="https://github.com/DivMode/nix-config.git"
+REPO_URL=""
 TARGET="/Volumes/Data/Developer/nix-config"
 
 fail() { printf '\nERROR: %s\n' "$1" >&2; exit 1; }
@@ -79,6 +79,17 @@ as_user() {
 managed() {
   /usr/bin/plutil -extract "$1" raw -expect string -o - "$2" \
     || fail "Waiting for the managed bootstrap preference $1."
+}
+
+valid_repository() {
+  [[ $1 =~ ^https://[A-Za-z0-9./_-]+$ ]]
+}
+
+managed_repository() {
+  local repository
+  repository=$(managed Repository "$1")
+  valid_repository "$repository" || fail "Invalid managed Repository setting."
+  printf '%s' "$repository"
 }
 
 # Shared with the Studio before publishing. Accept only origins, so a
@@ -220,7 +231,8 @@ unattended() {
     rule=$destination
     visudo -c
     as_user sudo -n -k /usr/bin/true
-    as_user /bin/bash "$package/bootstrap.sh" --prepare
+    repository=$(managed_repository "/Library/Managed Preferences/org.nix-config.bootstrap.plist")
+    as_user /bin/bash "$package/bootstrap.sh" --repository "$repository" --prepare
     step "Managed enrollment settings"
     enroll
     [[ $(stat -f %Su /dev/console) == "$account" ]] || fail "Console user changed."
@@ -241,6 +253,12 @@ if [[ ${1:-} == --unattended ]]; then
   unattended "$@"
   exit 0
 fi
+if [[ ${1:-} == --repository ]]; then
+  REPO_URL=${2:-}
+  shift 2 || true
+fi
+valid_repository "$REPO_URL" \
+  || fail "Pass --repository with the HTTPS clone URL, as in docs/setup/new-mac.md."
 [[ "$(id -u)" != 0 ]] || fail "Run this as your own user, not with sudo."
 [[ -d /Volumes/Data ]] || fail "The external Data drive is not mounted at /Volumes/Data. Plug it in and rerun."
 

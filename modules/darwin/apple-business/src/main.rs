@@ -31,6 +31,19 @@ fn render(kind: &str, keys: &[&str], secrets: &mut Vec<String>) -> Result<String
         // The wrapper validates both declared origins with the mini's validator.
         // The Access destination comes only from that declaration, never an item.
         profile = profile.replace("@ConnectFallbackHost@", &var("AB_FALLBACK_HOST")?);
+        // The signed package names no repository; the mini clones the one
+        // declared here. Only a plain HTTPS URL can reach the XML.
+        let repository = var("AB_REPOSITORY")?;
+        let valid = repository.strip_prefix("https://").is_some_and(|rest| {
+            !rest.is_empty()
+                && rest
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"./_-".contains(&b))
+        });
+        if !valid {
+            return Err("invalid appleBusiness.bootstrapRepository".into());
+        }
+        profile = profile.replace("@Repository@", &repository);
     }
     for &key in keys {
         let value = field(&reader, key)?;

@@ -9,6 +9,7 @@ let
   metadata = import ../../../bootstrap/metadata.nix;
   signedHash = builtins.hashString "sha256" "fixture";
   assetUrl = "https://example.invalid/nix-config-bootstrap.pkg";
+  repository = "https://example.invalid/fixture.git";
   registered = id: package: {
     inherit id;
     inherit (package) name url hash;
@@ -51,6 +52,7 @@ let
         appleBusiness = {
           bootstrapSha256 = hash;
           bootstrapUrl = if hash == null then null else assetUrl;
+          bootstrapRepository = if hash == null then null else repository;
           travelSerial = "FIXTURE";
         };
         onePassword =
@@ -145,6 +147,7 @@ let
         source ${../../../scripts/bootstrap.sh}
         work=$PWD
         prepare_enrollment prefs
+        [[ $(managed_repository prefs) == '${repository}' ]]
         [[ $(/usr/bin/stat -f %Lp header) == 600 ]]
         printf '%s\n' "Authorization: Bearer $(<../token)" \
           'CF-Access-Client-Id: fixture-ConnectFallbackClientId' \
@@ -246,6 +249,7 @@ pkgs.runCommand "apple-business-check"
     export AB_BLUEPRINT=travel AB_UNASSIGNED="" AB_TARGETS=${app.targetFile}
     export AB_BOOTSTRAP_READER=${reader} AB_BOOTSTRAP_TEMPLATE=${app.profiles.bootstrap}
     export AB_CONNECT_HOST='${primary}' AB_FALLBACK_HOST='${fallback}'
+    export AB_REPOSITORY='${repository}'
     export AB_WARP_READER=${reader} AB_WARP_TEMPLATE=${app.profiles.warp}
     export AB_LAUNCHER_READER=${reader} AB_PRIVACY_TEMPLATE="$PWD/profile"
     export AB_MAIN=${app.main} AB_LOG="$PWD/log" AB_PROVIDER=provider

@@ -43,7 +43,7 @@ Already-managed links continue through nix-darwin's existing idempotent path.
 Run the same command in Terminal as your normal macOS user:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/DivMode/nix-config/main/scripts/bootstrap.sh | bash
+curl -fsSL https://raw.githubusercontent.com/DivMode/nix-config/main/scripts/bootstrap.sh | bash -s -- --repository https://github.com/DivMode/nix-config.git
 ```
 
 After the first switch the Mac remembers its host. If setup stopped before

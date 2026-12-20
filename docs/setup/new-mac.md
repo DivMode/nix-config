@@ -189,7 +189,9 @@ On the Mac mini, replace `#example-mac` with `#travel-mac`.
 
 After the first generation, write the Connect environment by hand (or let the
 wizard do it): `~/.config/op/connect.env`, mode 600, containing
-`OP_CONNECT_HOST=<url>` and `OP_CONNECT_TOKEN=<token>`. Replace the bootstrap
+`OP_CONNECT_HOST=<url>` and `OP_CONNECT_TOKEN=<token>`. On the travel mini
+include `OP_CONNECT_PRIMARY_TUNNEL_ONLY=1` before the first Connect request
+and keep WARP connected. Replace the bootstrap
 Git/SSH placeholders in `local.nix`, run the network-share bootstrap below when
 configured, remove the install-only marker from the setup environment, and run
 the routine switch in the operations guide to apply the final identity. This distinction follows the

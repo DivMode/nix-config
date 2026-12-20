@@ -188,6 +188,15 @@ retrieve the real token, checking the vault, item and field. A root-written
 0600 file on stdin supplies the user setup process, which validates and
 atomically publishes the cache in the user's private directory.
 
+The mini keeps the same Connect primary address as the Studio. Because a
+[travel network can overlap a private route](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/private-net/cloudflared/connect-cidr/#router-configuration),
+bootstrap waits for WARP and pins curl to the selected `utun` interface.
+Setup and Home Manager set `OP_CONNECT_PRIMARY_TUNNEL_ONLY=1` so the reader
+binds the socket before connecting. If there is no tunnel route, the reader
+uses the cached HTTPS Access fallback or fails closed. The work monorepo's
+SST provider reads `OP_CONNECT_HOST` directly and is outside this repository.
+**Run deploys from the mini only while WARP is connected.**
+
 Check `/var/log/nix-config-bootstrap.log` (root, 0600) and
 `/private/var/db/nix-config-bootstrap/done`. Verify the activated host is
 `travel-mac`, the managed profiles are present, the network client is

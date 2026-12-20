@@ -99,30 +99,37 @@ access_token() {
 }
 
 enroll() {
-  local endpoint vault item token
+  local endpoint vault item token ip interface
   endpoint=$(managed ConnectHost)
   vault=$(managed VaultID)
   item=$(managed ItemID)
   token=$(managed BootstrapToken)
   [[ $endpoint =~ ^https?://[^/[:space:]@?#]+/?$ && $vault =~ ^[a-z0-9]{26}$ && $item =~ ^[a-z0-9]{26}$ \
     && $token =~ ^[a-zA-Z0-9._-]+$ ]] || fail "Invalid managed enrollment settings."
+  ip=${endpoint#*://}
+  ip=${ip%%[:/]*}
+  local octet='(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])'
+  [[ $ip =~ ^$octet\.$octet\.$octet\.$octet$ ]] || fail "The managed Connect host must use an IPv4 address."
   # As in the repository reader, require TLS outside private networks.
   if [[ $endpoint == http:* ]]; then
-    local octet='(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])'
     local private="((10|127)\\.$octet|172\\.(1[6-9]|2[0-9]|3[01])|192\\.168)\\.$octet\\.$octet"
-    [[ $endpoint =~ ^http://(localhost|$private)(:[0-9]+)?/?$ ]] || fail "Connect requires HTTPS outside private networks."
+    [[ $endpoint =~ ^http://$private(:[0-9]+)?/?$ ]] || fail "Connect requires HTTPS outside private networks."
   fi
+  interface=$(/sbin/route -n get "$ip" | awk '$1 == "interface:" {print $2}') \
+    || fail "Waiting for the WARP route to Connect."
+  [[ $interface =~ ^utun[0-9]+$ ]] || fail "Waiting for WARP: Connect requires a utun route."
   printf 'Authorization: Bearer %s\n' "$token" > "$work/header"
   unset token
   local status
   status=$(/usr/bin/curl -q --silent --show-error --globoff --noproxy '*' --max-redirs 0 \
+    --interface "if!$interface" \
     --connect-timeout 5 --max-time 20 --max-filesize 2097152 --header "@$work/header" \
     --output "$work/item" --write-out '%{http_code}' "${endpoint%/}/v1/vaults/$vault/items/$item") \
     || fail "Connect request failed."
   [[ $status == 200 ]] || fail "Connect returned HTTP $status."
   travel_reference="op://$vault/$item/access-token"
   token=$(access_token "$work/item" "$vault" "$item") || fail "Cannot read the managed Connect item."
-  printf 'OP_CONNECT_HOST=%s\nOP_CONNECT_TOKEN=%s\n' "$endpoint" "$token" > "$work/connect"
+  printf 'OP_CONNECT_HOST=%s\nOP_CONNECT_TOKEN=%s\nOP_CONNECT_PRIMARY_TUNNEL_ONLY=1\n' "$endpoint" "$token" > "$work/connect"
   unset token
 }
 

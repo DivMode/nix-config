@@ -295,6 +295,9 @@ CONNECT_ENV="$MAC_HOME/.config/op/connect.env"
 CONNECT_NOTE=(/usr/bin/python3 "$REPO_ROOT/scripts/onepassword-connect-note.py")
 connect_accepts() {
   # An authenticated read, not just /heartbeat: a wrong or revoked token fails.
+  if [[ $host == travel-mac ]] && ! /usr/bin/grep -qx 'OP_CONNECT_PRIMARY_TUNNEL_ONLY=1' "$1"; then
+    /usr/bin/python3 "$REPO_ROOT/scripts/onepassword-connect-env.py" "$1" require-tunnel || return 1
+  fi
   "${CONNECT_NOTE[@]}" "$1" check
 }
 if $unattended; then
@@ -324,6 +327,7 @@ else
   chmod 700 "$(dirname "$CONNECT_ENV")"
   connect_tmp=$(umask 077; mktemp "$CONNECT_ENV.tmp.XXXXXX")
   printf 'OP_CONNECT_HOST=%s\nOP_CONNECT_TOKEN=%s\n' "$CONNECT_HOST" "$CONNECT_TOKEN" > "$connect_tmp"
+  if [[ $host == travel-mac ]]; then printf 'OP_CONNECT_PRIMARY_TUNNEL_ONLY=1\n' >> "$connect_tmp"; fi
   unset CONNECT_TOKEN
   chmod 600 "$connect_tmp"
   # Published only after Connect accepts it, so a rerun can always replace a bad one.

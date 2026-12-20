@@ -12,8 +12,9 @@ import time
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from urllib.parse import urlsplit
 
-from onepassword_connect import Connect, ConnectError, NotFound
+from onepassword_connect import Connect, ConnectError, ConnectUnavailable, NotFound, _primary_socket
 
 
 TOKEN = "test-bearer"
@@ -103,6 +104,40 @@ class ConnectTests(unittest.TestCase):
         self.assertIn("fallback", stderr.getvalue())
         self.assertEqual([path for path, _ in requests], ["/v1/vaults"])
         self.assert_headers(requests[0], fallback=True)
+
+    def test_tunnel_only_refuses_a_reachable_lan_and_uses_fallback(self):
+        primary, direct = self.server()
+        fallback, protected = self.server()
+        self.write_env(primary, fallback)
+        subprocess.run([sys.executable, "-B", ENV_SCRIPT, self.env, "require-tunnel"], check=True)
+
+        def local_route(host: str) -> tuple[str, int]:
+            self.assertEqual(host, urlsplit(primary).hostname)
+            return "en0", 1
+
+        with contextlib.redirect_stderr(io.StringIO()) as stderr:
+            self.assertEqual(Connect(self.env, route_lookup=local_route).vault_count(), 1)
+        self.assertEqual(len(stderr.getvalue().splitlines()), 1)
+        self.assertIn("utun", stderr.getvalue())
+        self.assert_headers(protected[0], fallback=True)
+        with self.assertRaises(ConnectUnavailable):
+            Connect(self.env, primary_only=True, route_lookup=local_route).vault_count()
+        subprocess.run([sys.executable, "-B", ENV_SCRIPT, self.env, "clear-fallback"], check=True)
+        with self.assertRaises(ConnectUnavailable):
+            Connect(self.env, route_lookup=local_route).vault_count()
+        self.assertEqual(direct, [])
+        self.assertEqual(len(protected), 1)
+
+    @unittest.skipUnless(sys.platform == "darwin", "IP_BOUND_IF is a macOS socket option")
+    def test_tunnel_socket_is_bound_to_the_selected_index(self):
+        # Resolve the synthetic tunnel to loopback, then inspect the real
+        # kernel option on a connected socket without requiring a VPN.
+        primary, _ = self.server()
+        address = urlsplit(primary)
+        index = socket.if_nametoindex("lo0")
+        with _primary_socket((address.hostname, address.port), 2, None,
+                             route_lookup=lambda _: ("utun7", index)) as sock:
+            self.assertEqual(sock.getsockopt(socket.IPPROTO_IP, 25), index)
 
     def test_malformed_fallback_allows_healthy_primary(self):
         primary, requests = self.server()

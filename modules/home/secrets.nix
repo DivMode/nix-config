@@ -30,6 +30,7 @@ let
     && !(hasInfix "\r" reference);
 
   setupBootstrap = cfg.setupBootstrap;
+  travel = (local.host or "example-mac") == "travel-mac";
   fallbackHost = local.onePassword.connectFallbackHost or null;
   fallbackClientId = local.onePassword.connectFallbackClientIdReference or null;
   fallbackClientSecret = local.onePassword.connectFallbackClientSecretReference or null;
@@ -68,6 +69,7 @@ let
     name = "nix-config-connect-set-token";
     text = ''
       exec ${connectEnvCommand} ${escapeShellArg cfg.connect.envPath} replace-token \
+        ${lib.optionalString travel "--tunnel-only"} \
         ${escapeShellArg local.onePassword.connectHost} "''${1:?usage: nix-config-connect-set-token TOKEN_FILE}"
     '';
   };
@@ -275,6 +277,10 @@ in
           printf '%s\n' "ERROR: $envPath must be mode 600." >&2
           exit 1
         else
+          ${lib.optionalString travel ''
+            # Commit the route policy before even a primary-only cache refresh.
+            run ${connectEnvCommand} "$envPath" require-tunnel || exit 1
+          ''}
           ${
             if fallbackConfigured then
               ''

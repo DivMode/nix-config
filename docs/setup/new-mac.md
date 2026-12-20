@@ -15,7 +15,7 @@ The [travel Mac command](#travel-mac-mini) is a recovery fallback only.
 3. In Terminal:
 
    ```sh
-   curl -fsSL https://raw.githubusercontent.com/DivMode/nix-config/main/scripts/bootstrap.sh | bash -s -- --host example-mac
+   curl -fsSL https://raw.githubusercontent.com/DivMode/nix-config/main/scripts/bootstrap.sh | bash -s -- --repository https://github.com/DivMode/nix-config.git --host example-mac
    ```
 
    On a Mac with no nix-darwin system yet, setup stops unless `--host` names
@@ -61,7 +61,7 @@ Setup refuses to create the note without it or with the Studio's item.
 In step 3, pass the host through to `scripts/setup-mac.sh --host travel-mac`.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/DivMode/nix-config/main/scripts/bootstrap.sh | bash -s -- --host travel-mac
+curl -fsSL https://raw.githubusercontent.com/DivMode/nix-config/main/scripts/bootstrap.sh | bash -s -- --repository https://github.com/DivMode/nix-config.git --host travel-mac
 ```
 
 Both Macs use the same application settings. The Studio alone runs the MDM

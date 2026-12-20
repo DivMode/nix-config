@@ -43,11 +43,11 @@ Already-managed links continue through nix-darwin's existing idempotent path.
 Run the same command in Terminal as your normal macOS user:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/DivMode/nix-config/main/scripts/bootstrap.sh | bash
+curl -fsSL https://raw.githubusercontent.com/DivMode/nix-config/main/scripts/bootstrap.sh | bash -s -- --repository https://github.com/DivMode/nix-config.git
 ```
 
 After the first switch the Mac remembers its host. If setup stopped before
-that, add `-s -- --host example-mac` (or `travel-mac` on the Mac mini): a Mac
+that, append `--host example-mac` (or `travel-mac` on the Mac mini): a Mac
 with no nix-darwin system yet must name its host.
 
 The external Data drive must be mounted and the Connect server reachable.

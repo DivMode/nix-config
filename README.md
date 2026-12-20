@@ -58,7 +58,7 @@ On the Mac mini, use `--host travel-mac`.
 3. In Terminal, run:
 
    ```sh
-   curl -fsSL https://raw.githubusercontent.com/DivMode/nix-config/main/scripts/bootstrap.sh | bash -s -- --host example-mac
+   curl -fsSL https://raw.githubusercontent.com/DivMode/nix-config/main/scripts/bootstrap.sh | bash -s -- --repository https://github.com/DivMode/nix-config.git --host example-mac
    ```
 
    Use `--host travel-mac` on the Mac mini. A Mac with no nix-darwin system

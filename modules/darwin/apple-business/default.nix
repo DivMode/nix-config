@@ -89,6 +89,11 @@ in
       default = null;
       description = "Anonymous HTTPS URL of the signed bootstrap release asset.";
     };
+    bootstrapRepository = lib.mkOption {
+      type = lib.types.nullOr (lib.types.strMatching "https://[A-Za-z0-9.-]+/[A-Za-z0-9./_-]+");
+      default = null;
+      description = "HTTPS clone URL the mini's bootstrap reads from its managed enrollment settings, so the signed package names no repository.";
+    };
     bootstrapSha256 = lib.mkOption {
       type = lib.types.nullOr (lib.types.strMatching "[a-fA-F0-9]{64}");
       default = null;
@@ -106,6 +111,10 @@ in
           {
             assertion = (cfg.bootstrapUrl == null) == (cfg.bootstrapSha256 == null);
             message = "appleBusiness.bootstrapUrl and appleBusiness.bootstrapSha256 must be set together.";
+          }
+          {
+            assertion = !(travel && !cfg.dropBootstrap) || cfg.bootstrapRepository != null;
+            message = "appleBusiness.bootstrapRepository must be set while the travel enrollment profile is delivered.";
           }
         ]
         ++ lib.mapAttrsToList (name: reference: {

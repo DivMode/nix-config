@@ -149,6 +149,7 @@ shell.writeShellApplication {
         AB_BOOTSTRAP_READER = if cfg.dropBootstrap then "" else toString bootstrapReader;
         AB_CONNECT_HOST = toString (enrollment.connectHost or null);
         AB_FALLBACK_HOST = toString (enrollment.connectFallbackHost or null);
+        AB_REPOSITORY = toString cfg.bootstrapRepository;
         AB_WARP_READER = toString (reader warpItem);
         AB_LAUNCHER_READER = toString (reader launcherItem);
         AB_BOOTSTRAP_TEMPLATE = toString profiles.bootstrap;

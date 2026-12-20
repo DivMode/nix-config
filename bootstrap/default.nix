@@ -11,8 +11,6 @@ let
         "/bin/bash"
         "${directory}/bootstrap.sh"
         "--unattended"
-        "--host"
-        "travel-mac"
       ];
       RunAtLoad = true;
       StartInterval = 120;
@@ -58,7 +56,14 @@ rec {
           [[ $(access_token response vault item) == fixture ]]
           if (access_token response other item); then exit 1; fi
           if (access_token response vault other); then exit 1; fi
+          echo '{"Host":"travel-mac","DataVolume":"internal"}' > managed
+          [[ $(managed_host managed) == travel-mac && $(managed_data_volume managed) == internal ]]
+          plutil -replace Host -string 'mac" or 1' managed
+          if (managed_host managed); then exit 1; fi
+          plutil -replace DataVolume -string shared managed
+          if (managed_data_volume managed); then exit 1; fi
           echo "PASS: verify boot container, volume identity, item, vault and field"
+          echo "PASS: accept only a safe managed Host and a known DataVolume rule"
           echo "PASS: wait for login and never duplicate an unmounted Data volume"
         )
         /usr/bin/pkgbuild --root payload --scripts scripts --ownership recommended \

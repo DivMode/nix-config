@@ -92,6 +92,13 @@ uses only the declared HTTPS fallback origin and reads both Access fields
 through Connect at sync time. The mini needs read access to these fields
 for subsequent refreshes.
 
+The signed package is the same for every Mac and names no host or
+repository. The bootstrap profile supplies `Repository`, `Host` (a
+`darwinConfigurations` name the bootstrap checks in the cloned flake) and
+`DataVolume`: `internal` creates or verifies an APFS volume on the boot
+container, as on the mini, and `external` waits for an attached drive at
+`/Volumes/Data`. A missing or invalid value stops the run until it appears.
+
 **The world-readable bootstrap profile contains both the bootstrap token and
 the Access credentials**, which alone cannot read Connect and are removed
 from managed preferences when the profile is dropped after setup.

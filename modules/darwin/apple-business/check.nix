@@ -148,6 +148,7 @@ let
         work=$PWD
         prepare_enrollment prefs
         [[ $(managed_repository prefs) == '${repository}' ]]
+        [[ $(managed_host prefs) == travel-mac && $(managed_data_volume prefs) == internal ]]
         [[ $(/usr/bin/stat -f %Lp header) == 600 ]]
         printf '%s\n' "Authorization: Bearer $(<../token)" \
           'CF-Access-Client-Id: fixture-ConnectFallbackClientId' \

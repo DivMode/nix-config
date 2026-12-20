@@ -269,6 +269,7 @@ fn a_commit_pushed_after_the_last_release_is_fetched_and_checked_out() {
         output.contains(&format!("at {next} for {next}\n")),
         "{output}"
     );
+    assert_eq!(head(&fixture.config.repository), first);
 }
 
 #[test]

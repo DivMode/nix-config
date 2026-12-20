@@ -15,7 +15,7 @@ host=travel-mac
 LOCAL_FILE="$work_dir/local.nix"
 studio_note='nix-config local.nix'
 travel_note='nix-config local.nix (travel-mac)'
-printf 'import %s/local.example.nix // { ciRunnerVms = {}; power.startOnPowerConnect = true; }\n' \
+printf 'import %s/local.example.nix // { ciRunnerVms = {}; cloudflareTunnel.tokenReference = "op://ExampleVault/ffffffffffffffffffffffffff/token"; power.startOnPowerConnect = true; }\n' \
   "$REPO_ROOT" >"$work_dir/$studio_note"
 
 connect_note() {

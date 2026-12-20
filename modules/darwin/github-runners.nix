@@ -56,10 +56,13 @@ let
     set -euo pipefail
     refuse() { echo "GitHub runner storage: $*" >&2; exit 1; }
     mounts=$(/sbin/mount)
-    [[ $mounts =~ (^|$'\n')(/dev/disk[0-9s]+)" on ${volume} (apfs," ]] || refuse "${volume} is not mounted"
-    internal=$(/usr/sbin/diskutil info -plist "''${BASH_REMATCH[2]}" | /usr/bin/plutil -extract Internal raw -) ||
-      refuse "cannot identify the disk at ${volume}"
-    [[ $internal == false ]] || refuse "${volume} must be external"
+    [[ $mounts =~ (^|$'\n')/dev/(disk[0-9s]+)" on ${volume} (apfs," ]] || refuse "${volume} is not mounted"
+    # Look up the APFS volume under its physical device without opening
+    # a Disk Management authorization session from each listener.
+    /usr/sbin/ioreg -arl -c IOBlockStorageDevice | /usr/bin/plutil -convert json -o - - |
+      ${getExe pkgs.jq} -e --arg disk "''${BASH_REMATCH[2]}" '
+        any(.[] | select(."Protocol Characteristics"."Physical Interconnect Location" == "External")
+          | .. | objects; ."BSD Name" == $disk)' >/dev/null || refuse "${volume} must be external"
   '';
 
   # Match the mounted APFS device to the exact image, even on a restart.

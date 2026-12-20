@@ -49,6 +49,11 @@ Its five payloads grant TCC permissions, bypass the screen capture alert,
 enable notifications for seven apps, approve managed login items and
 allow Karabiner's virtual HID system extension.
 
+Never inspect background items with `sfltool`. It asks the owner for an
+administrator password, and the agent command guard refuses it. To see which
+login items run, use `launchctl print gui/<uid>` and `launchctl print system`,
+which never prompt.
+
 ## Delivery and expiry
 
 Activation runs `nix-mdm prepare` before launchd loads the daemons. It

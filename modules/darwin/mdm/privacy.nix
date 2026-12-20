@@ -35,11 +35,13 @@ let
     (bundle "com.google.Chrome" ''(identifier "com.google.Chrome" or identifier "com.google.Chrome.beta" or identifier "com.google.Chrome.dev" or identifier "com.google.Chrome.canary") and anchor apple generic and ${developerID "EQHXZ8M8AV"}'')
     # Playwright's ad-hoc chrome-headless-shell has only a cdhash and a versioned, user-writable cache path.
   ];
-  # Remapping and mouse helpers ask only for Accessibility. Their Input
-  # Monitoring (ListenEvent) cannot be granted by a profile.
+  # Remapping, mouse and screenshot helpers ask only for Accessibility here.
+  # Their Input Monitoring (ListenEvent) and Shottr's Screen Recording cannot
+  # be granted by a profile.
   accessibilityOnly = [
     (signed "org.pqrs.Karabiner-Core-Service" "G43BCU2T37")
     (bundle "com.lujjjh.LinearMouse" ''anchor apple generic and identifier "com.lujjjh.LinearMouse" and (certificate leaf[field.1.2.840.113635.100.6.1.9] /* exists */ or ${developerID "C5686NKYJ7"})'')
+    (bundle "cc.ffitch.shottr" ''anchor apple generic and identifier "cc.ffitch.shottr" and (certificate leaf[field.1.2.840.113635.100.6.1.9] /* exists */ or ${developerID ''"2Y683PRQWN"''})'')
   ];
   # Camera and Microphone are deny-only.
   # ScreenCapture and ListenEvent allow denial or standard-user approval only.

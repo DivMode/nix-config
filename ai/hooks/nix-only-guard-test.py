@@ -149,6 +149,11 @@ CASES = [
         "DENY",
     ),
     ("brew install", "brew install some-cask", "DENY"),
+    # ---- sfltool asks for an administrator password (2026-12-19). ----
+    ("background items dump", "sfltool dumpbtm", "DENY"),
+    ("by absolute path", "/usr/bin/sfltool dumpbtm", "DENY"),
+    ("reading launchd state instead", "launchctl print gui/501", "ALLOW"),
+    ("grep for the tool", "grep -rn sfltool docs", "ALLOW"),
     # ---- uv owns Python (2026-10-06): installs into an interpreter. ----
     ("pip install", PIP + " install requests", "DENY"),
     ("pip through the interpreter", "python3 -m " + PIP + " install requests", "DENY"),

@@ -171,6 +171,7 @@ mod tests {
         let mdm = by_type("com.apple.mdm");
         assert_eq!(mdm["IdentityCertificateUUID"], device["PayloadUUID"]);
         assert_eq!(mdm["ServerURL"].as_string(), Some(url));
+        // Every right Apple defines: the owner chose full rights on 2026-12-19.
         assert_eq!(mdm["AccessRights"].as_unsigned_integer(), Some(8191));
         assert_eq!(mdm["SignMessage"].as_boolean(), Some(true));
         assert_eq!(

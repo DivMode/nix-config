@@ -1823,6 +1823,10 @@ def check(segment, typed=True, heavy=True, others=True):
         return blocked("`defaults write/delete`")
     if prog == "tccutil":
         return blocked("`tccutil`")
+    if prog == "sfltool":
+        return (f"Blocked: `{raw.strip()}`\n\n`sfltool` asks the owner for an administrator "
+                "password (dumpbtm did, 2026-12-19). Background items are managed by the "
+                "MDM login-items payload; read `launchctl print` instead.")
     if prog == "launchctl" and sub in {"load", "unload", "kickstart", "bootstrap",
                                        "bootout", "enable", "disable", "start",
                                        "stop", "remove", "submit", "setenv", "unsetenv"}:

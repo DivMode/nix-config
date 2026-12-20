@@ -1,0 +1,35 @@
+#!/bin/bash
+# `sfltool`, `profiles` and `open` for every shell an agent client starts,
+# Antigravity's included, which has no command hook (see ../../../modules/home/ai/default.nix).
+# The kill guard puts this directory first on PATH (../kill-guard.sh).
+#
+# Unprivileged sfltool asked the owner for an administrator password four
+# times on 2026-12-19; profile installs and removals, and opening a
+# .mobileconfig, ask for approval. The owner allows only root reads that can
+# never draw a dialog: `sudo -n /usr/bin/<tool> <read> ...`. A run that is not
+# root, or not a read, is refused here. A path such as /usr/bin/sfltool skips
+# this file; the command hooks of Claude Code and Codex refuse that form.
+set -u
+name="${0##*/}"
+refuse() {
+  echo "agent guard: \`$name $*\` can show the owner a dialog. Use only \`sudo -n /usr/bin/$name <read> ...\`. If it fails, stop and report the exact error to your lead and the owner; never retry another way." >&2
+  exit 1
+}
+case "$name" in
+  sfltool) reads=" dumpbtm dump list-info csinfo " ;;
+  profiles) reads=" show list status " ;;
+  open)
+    for argument in "$@"; do
+      case "$argument" in
+        *.[Mm][Oo][Bb][Ii][Ll][Ee][Cc][Oo][Nn][Ff][Ii][Gg])
+          echo "agent guard: opening a configuration profile asks the owner to approve it in System Settings. Profiles are installed only by the MDM." >&2
+          exit 1 ;;
+      esac
+    done
+    exec /usr/bin/open "$@" ;;
+  *) echo "agent guard: unexpected name $name" >&2; exit 1 ;;
+esac
+if [ "$(/usr/bin/id -u)" != 0 ] || [ $# -eq 0 ] || [ "${reads#* "$1" }" = "$reads" ]; then
+  refuse "$@"
+fi
+exec "/usr/bin/$name" "$@"

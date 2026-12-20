@@ -315,6 +315,15 @@
         travel-mac = mkDarwin "travel-mac" (if localConfigured then local else identity.forTravel local);
       };
 
+      packages = nixpkgs.lib.genAttrs [ "aarch64-darwin" "x86_64-darwin" ] (system: {
+        apple-business-test = import ./modules/darwin/apple-business/package.nix {
+          inherit (nixpkgs) lib;
+          pkgs = nixpkgs.legacyPackages.${system};
+          connectEnv =
+            inputs.self.darwinConfigurations.example-mac.config.home-manager.users.${local.user}.nixConfig.secrets.onePassword.connect.envPath;
+        };
+      });
+
       checks =
         nixpkgs.lib.genAttrs
           [

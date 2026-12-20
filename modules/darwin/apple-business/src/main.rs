@@ -2,6 +2,7 @@ use sha2::{Digest, Sha256};
 use std::env::{args, var};
 use std::error::Error;
 use std::fs::{self, File};
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
@@ -63,6 +64,23 @@ fn main() -> Result<()> {
         Some(_) => return Err("the test profile path must be absolute".into()),
         None => (var("AB_MAIN")?, var("AB_PROFILE")?, "terraform.tfstate"),
     };
+    // Keep the probe and the deployment on distinct recovery paths, even
+    // when a manual probe runs in the deployment directory.
+    let recovery = directory.join(if probe.is_some() {
+        "test-errored.tfstate"
+    } else {
+        "errored.tfstate"
+    });
+    let recovery_error = || {
+        format!(
+            "Unsaved Apple Business state at {}. Recover with tofu state push against {} before retrying.",
+            recovery.display(),
+            directory.join(state).display()
+        )
+    };
+    if recovery.try_exists()? {
+        return Err(recovery_error().into());
+    }
     // No inherited CLI arguments, debug logs, workspaces or provider settings.
     let command = || {
         let mut cmd = Command::new(&tofu);
@@ -92,13 +110,13 @@ fn main() -> Result<()> {
             hash.update(&tofu);
             hash.update(var("AB_PROVIDER")?);
             let wanted = format!("{:x}\n", hash.finalize());
-            if receipt.try_exists()? {
-                if !Path::new(state).try_exists()? {
-                    return Err("Apple Business state missing. Import the existing configuration and blueprint before applying.".into());
-                }
-                if args[0] == "sync" && fs::read_to_string(receipt)? == wanted {
-                    return Ok(());
-                }
+            // Lost state needs a new plan so the exact-name imports run.
+            if args[0] == "sync"
+                && Path::new(state).try_exists()?
+                && receipt.try_exists()?
+                && fs::read_to_string(receipt)? == wanted
+            {
+                return Ok(());
             }
             digest = Some(wanted);
         }
@@ -134,7 +152,17 @@ fn main() -> Result<()> {
     } else if action == "import" {
         run.args(&args[1..]);
     }
-    let result = run.output()?;
+    let result = run.output();
+    // OpenTofu 1.11.14 internal/backend/local/backend_apply.go writes the
+    // only updated state here when the backend write fails. The run
+    // directory is on the same filesystem, so this move is atomic.
+    let unsaved = Path::new(&tmp).join("errored.tfstate");
+    if unsaved.try_exists()? {
+        fs::set_permissions(&unsaved, fs::Permissions::from_mode(0o600))?;
+        fs::rename(&unsaved, &recovery)?;
+        return Err(recovery_error().into());
+    }
+    let result = result?;
     let redact = |bytes: &[u8]| {
         let mut text = String::from_utf8_lossy(bytes).into_owned();
         for (_, secret) in &fields {

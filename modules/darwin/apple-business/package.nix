@@ -42,12 +42,18 @@ let
         if testOnly then ''"$AB_ITEM"'' else lib.escapeShellArg item
       }"/$1"
   '';
-  # internal/client/client_oauth.go caches assertions (180 days) and tokens
-  # below os.TempDir(). Keep the cache and init metadata private and ephemeral.
+  # Keep OpenTofu's init metadata private and ephemeral. If an interrupted
+  # run or a failed move leaves unsaved state here, preserve it and stop.
   run = ''
+    for pending in "$PWD"/run.*/errored.tfstate; do
+      if [[ -e "$pending" ]]; then
+        echo "Unsaved state at $pending. Recover with tofu state push before retrying." >&2
+        exit 1
+      fi
+    done
     TMPDIR=$(mktemp -d "$PWD/run.XXXXXXXX")
     export TMPDIR
-    trap 'rm -rf -- "$TMPDIR"' EXIT
+    trap '[[ -e "$TMPDIR/errored.tfstate" ]] || rm -rf -- "$TMPDIR"' EXIT
     ${lib.getExe runner} "$@"
   '';
 in

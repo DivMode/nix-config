@@ -49,3 +49,27 @@ echo sample > probe
 "$sync" test-destroy "$PWD/probe"
 [[ $(<applied.sha256) == "$before" && $(tail -1 calls) == destroy ]]
 echo 'PASS: the profile probe uses separate state and leaves the sync hash intact'
+
+mv terraform.tfstate lost.tfstate
+record
+check
+[[ -s terraform.tfstate && $(tail -1 calls) == apply ]]
+echo 'PASS: lost state triggers reconciliation despite a matching hash'
+
+# OpenTofu writes its only copy of the new state into the temporary working
+# directory when the local backend cannot save it.
+echo 'another change' > profile
+touch write-error
+record 2>error
+grep -qx 'unsaved changes' errored.tfstate
+[[ $(stat -c %a errored.tfstate) == 600 && ! -e applied.sha256 ]]
+grep -Fq "$PWD/errored.tfstate" log
+grep -Fq 'tofu state push' log
+before=$(<calls)
+mv write-error backend-fixed
+record 2>error
+if check 2>refusal || [[ $(<calls) != "$before" ]]; then
+  echo 'sync proceeded with unresolved state' >&2
+  exit 1
+fi
+echo 'PASS: unsaved state survives cleanup and blocks further syncs'

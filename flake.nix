@@ -320,7 +320,7 @@
           inherit (nixpkgs) lib;
           pkgs = nixpkgs.legacyPackages.${system};
           connectEnv =
-            inputs.self.darwinConfigurations.example-mac.config.home-manager.users.${local.user}.nixConfig.secrets.onePassword.connect.envPath;
+            inputs.self.darwinConfigurations.${local.host or "example-mac"}.config.home-manager.users.${local.user}.nixConfig.secrets.onePassword.connect.envPath;
         };
       });
 
@@ -454,7 +454,7 @@
               import ./modules/darwin/apple-business/check.nix
                 {
                   pkgs = nixpkgs.legacyPackages.${system};
-                  hosts = inputs.self.darwinConfigurations;
+                  inherit mkDarwin identity;
                 };
             github-runner-slot-plists =
               let

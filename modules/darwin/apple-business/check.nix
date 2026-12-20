@@ -1,4 +1,8 @@
-{ pkgs, hosts }:
+{
+  pkgs,
+  mkDarwin,
+  identity,
+}:
 let
   inherit (pkgs) lib;
   shell = import ../../../lib/shell.nix { inherit pkgs; };
@@ -6,14 +10,18 @@ let
   item = "op://ExampleVault/FixtureItem";
   activation =
     host: reference:
-    (hosts.${host}.extendModules {
-      specialArgs.local = example // {
+    let
+      settings = if host == "travel-mac" then identity.forTravel example else example;
+    in
+    (mkDarwin host (
+      settings
+      // {
         system = pkgs.stdenv.hostPlatform.system;
-        onePassword = example.onePassword // {
+        onePassword = settings.onePassword // {
           appleBusinessApiReference = reference;
         };
-      };
-    }).config;
+      }
+    )).config;
   travel = activation "travel-mac" item;
   post = config: config.system.activationScripts.postActivation.text;
   enabled = config: lib.hasInfix "nix-config-apple-business sync" (post config);
@@ -46,7 +54,7 @@ let
     [[ $AXM_CLIENT_ID == fixture-client_id && $AXM_KEY_ID == fixture-key_id ]]
     [[ $AXM_PRIVATE_KEY == fixture-private_key && $AXM_SCOPE == business.api ]]
     [[ $* != *fixture-* ]]
-    echo "simulated cache" > "$TMPDIR/token"
+    echo "simulated metadata" > "$TMPDIR/metadata"
     if [[ $TF_VAR_profile == */probe ]]; then
       [[ $(<backend) == "-backend-config=path=''${PWD%/*}/test.tfstate" && -z ''${TF_VAR_serial+x} ]]
       [[ $1 == apply || $1 == destroy ]]
@@ -54,6 +62,10 @@ let
     fi
     [[ $(<backend) == "-backend-config=path=''${PWD%/*}/terraform.tfstate" ]]
     [[ $1 == apply && $TF_VAR_serial == FIXTURE ]]
+    if [[ -e ../write-error ]]; then
+      echo 'unsaved changes' > errored.tfstate
+      exit 1
+    fi
     if [[ -e ../fail ]]; then
       echo "apply refused $AXM_PRIVATE_KEY" >&2
       exit 3
@@ -80,6 +92,10 @@ pkgs.runCommand "apple-business-check"
       cp "$config" "$work/main.tf.json"
       ${lib.getExe app.tofu} -chdir="$work" init -input=false -no-color
       ${lib.getExe app.tofu} -chdir="$work" validate -no-color
+      if [[ "$config" == ${app.configs.main} ]]; then
+        cp ${./guard.tftest.hcl} "$work/guard.tftest.hcl"
+        ${lib.getExe app.tofu} -chdir="$work" test -no-color
+      fi
       jq -e '.provider.axm == {"scope":"business.api"}' "$config"
     done
     jq -e '.resource | has("axm_default_device_assignment") and has("axm_blueprint")' ${app.configs.main}

@@ -62,8 +62,9 @@ These reads run as root through the passwordless sudo entry in
 `modules/darwin/sudo.nix`. `-n` makes sudo fail instead of prompting.
 Claude Code and Codex enforce this through their command hook. Every agent
 shell, Antigravity's included, also finds `sfltool`, `profiles` and `open`
-stand-ins first on PATH (`ai/shell-guard/bin/agent-privileged`). They refuse
-runs without root, write subcommands and opening a `.mobileconfig`.
+stand-ins first on PATH (`ai/shell-guard/bin/agent-privileged`). The allowed form
+names the tool by path and never reaches them, so they refuse every
+`sfltool` and `profiles` call they see, and opening a `.mobileconfig`.
 
 A failure of this path is loud, never silent (owner, 2026-12-19). If
 `sudo -n` fails, with "a password is required" or any other error, the agent

@@ -6,30 +6,30 @@
 # Unprivileged sfltool asked the owner for an administrator password four
 # times on 2026-12-19; profile installs and removals, and opening a
 # .mobileconfig, ask for approval. The owner allows only root reads that can
-# never draw a dialog: `sudo -n /usr/bin/<tool> <read> ...`. A run that is not
-# root, or not a read, is refused here. A path such as /usr/bin/sfltool skips
-# this file; the command hooks of Claude Code and Codex refuse that form.
+# never draw a dialog, typed as `sudo -n /usr/bin/<tool> <read> ...`. That
+# form names the tool by path and never reaches this file, so any call that
+# does is another form and is refused. A run of /usr/bin/sfltool without sudo
+# also skips this file; the command hooks of Claude Code and Codex refuse it.
 set -u
 name="${0##*/}"
-refuse() {
-  echo "agent guard: \`$name $*\` can show the owner a dialog. Use only \`sudo -n /usr/bin/$name <read> ...\`. If it fails, stop and report the exact error to your lead and the owner; never retry another way." >&2
-  exit 1
-}
 case "$name" in
-  sfltool) reads=" dumpbtm dump list-info csinfo " ;;
-  profiles) reads=" show list status " ;;
+  sfltool | profiles)
+    echo "agent guard: \`$name $*\` is not the allowed form and can show the owner a dialog. Use only \`sudo -n /usr/bin/$name <read> ...\`. If it fails, stop and report the exact error to your lead and the owner; never retry another way." >&2
+    exit 1
+    ;;
   open)
     for argument in "$@"; do
       case "$argument" in
         *.[Mm][Oo][Bb][Ii][Ll][Ee][Cc][Oo][Nn][Ff][Ii][Gg])
           echo "agent guard: opening a configuration profile asks the owner to approve it in System Settings. Profiles are installed only by the MDM." >&2
-          exit 1 ;;
+          exit 1
+          ;;
       esac
     done
-    exec /usr/bin/open "$@" ;;
-  *) echo "agent guard: unexpected name $name" >&2; exit 1 ;;
+    exec /usr/bin/open "$@"
+    ;;
+  *)
+    echo "agent guard: unexpected name $name" >&2
+    exit 1
+    ;;
 esac
-if [ "$(/usr/bin/id -u)" != 0 ] || [ $# -eq 0 ] || [ "${reads#* "$1" }" = "$reads" ]; then
-  refuse "$@"
-fi
-exec "/usr/bin/$name" "$@"

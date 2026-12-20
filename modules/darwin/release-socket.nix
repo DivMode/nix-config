@@ -23,12 +23,13 @@ let
   #     command = [ "/bin/bash" "scripts/release.sh" ];
   #   };
   #
-  # For each connection the service refuses anything but a full SHA on
-  # origin/<branch> (fetched fresh), refuses a second release while one runs,
-  # moves the dedicated worktree to the SHA (a dirty one, or a path that is
-  # not a worktree of that repository, fails the request instead of being
-  # overwritten) and runs `command` there with the SHA appended. The client
-  # is /run/current-system/sw/bin/release-socket.
+  # The service refuses a second release while one runs. It fetches the branch
+  # into refs/release-socket/origin/<branch> so ordinary fetches can update
+  # origin/<branch> independently. It accepts only a full SHA on the freshly
+  # fetched branch, moves the dedicated worktree to that SHA and runs `command`
+  # there with the SHA appended. A dirty worktree or a path that is not a
+  # worktree of that repository fails the request. The client is
+  # /run/current-system/sw/bin/release-socket.
   services = local.releaseSockets or { };
 
   package = pkgs.callPackage ./release-socket/package.nix { };

@@ -60,6 +60,7 @@ in
         herdrLauncherLog
         baredeckLog
       ]
+      ++ lib.optional (agents ? cloudflared-tunnel) agents.cloudflared-tunnel.config.StandardErrorPath
       ++ ciRunnerLogs
       ++ releaseSocketLogs
     )

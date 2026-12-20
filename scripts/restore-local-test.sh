@@ -15,7 +15,7 @@ host=travel-mac
 LOCAL_FILE="$work_dir/local.nix"
 studio_note='nix-config local.nix'
 travel_note='nix-config local.nix (travel-mac)'
-printf 'import %s/local.example.nix // { ciRunnerVms = {}; power.startOnPowerConnect = true; }\n' \
+printf 'import %s/local.example.nix // { ciRunnerVms = {}; cloudflareTunnel.tokenReference = "op://ExampleVault/ffffffffffffffffffffffffff/token"; power.startOnPowerConnect = true; }\n' \
   "$REPO_ROOT" >"$work_dir/$studio_note"
 
 connect_note() {
@@ -38,7 +38,7 @@ cmp "$LOCAL_FILE" "$work_dir/$travel_note"
 NIX_CONFIG_LOCAL="$LOCAL_FILE" "$NIX_BIN" eval --impure --expr '
   let local = import (builtins.toPath (builtins.getEnv "NIX_CONFIG_LOCAL")); in
   assert local.host == "travel-mac";
-  assert !(local ? githubRunners || local ? ciRunnerVms || local ? releaseSockets);
+  assert !(local ? githubRunners || local ? ciRunnerVms || local ? releaseSockets || local ? cloudflareTunnel);
   assert local.power.startOnPowerConnect;
   true
 ' >/dev/null

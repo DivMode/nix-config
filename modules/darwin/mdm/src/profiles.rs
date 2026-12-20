@@ -42,19 +42,45 @@ pub fn enrollment(
         "77E1D170-5D23-4980-A97F-A63867928981",
         "management",
     );
+    // apple/device-management, release 4247d808 (2026-12-17), com.apple.mdm.yaml:
+    // 1/2 inspect and install/remove configuration profiles, 4 lock and remove
+    // the passcode, 8 erase, 16/32 query device and network information,
+    // 64/128 inspect and install/remove provisioning profiles, 256 inspect apps,
+    // 512/1024 query restrictions and security, 2048 change settings, 4096 manage apps.
+    // The owner chose full rights on 2026-12-19. A later update cannot add rights.
+    const INSPECT_PROFILES: u32 = 1;
+    const INSTALL_REMOVE_PROFILES: u32 = 2;
+    const LOCK_AND_REMOVE_PASSCODE: u32 = 4;
+    const ERASE_DEVICE: u32 = 8;
+    const QUERY_DEVICE_INFO: u32 = 16;
+    const QUERY_NETWORK_INFO: u32 = 32;
+    const INSPECT_PROVISIONING_PROFILES: u32 = 64;
+    const INSTALL_REMOVE_PROVISIONING_PROFILES: u32 = 128;
+    const INSPECT_INSTALLED_APPS: u32 = 256;
+    const QUERY_RESTRICTIONS: u32 = 512;
+    const QUERY_SECURITY: u32 = 1024;
+    const CHANGE_SETTINGS: u32 = 2048;
+    const MANAGE_APPS: u32 = 4096;
+    let access_rights = INSPECT_PROFILES
+        | INSTALL_REMOVE_PROFILES
+        | LOCK_AND_REMOVE_PASSCODE
+        | ERASE_DEVICE
+        | QUERY_DEVICE_INFO
+        | QUERY_NETWORK_INFO
+        | INSPECT_PROVISIONING_PROFILES
+        | INSTALL_REMOVE_PROVISIONING_PROFILES
+        | INSPECT_INSTALLED_APPS
+        | QUERY_RESTRICTIONS
+        | QUERY_SECURITY
+        | CHANGE_SETTINGS
+        | MANAGE_APPS;
     mdm.extend([
         ("ServerURL".into(), Value::from(server)),
         ("Topic".into(), topic.into()),
         ("IdentityCertificateUUID".into(), DEVICE.into()),
         ("SignMessage".into(), true.into()),
         ("CheckOutWhenRemoved".into(), true.into()),
-        // Apple's MDM payload reference (AccessRights, checked 2026-12-19):
-        // 1 inspect installed profiles, 2 install and remove profiles; 1 is
-        // required with 2. The server's only command is InstallProfile and
-        // enrollment status is read locally with `profiles status`, so it
-        // needs no device (16) or security (1024) queries. Never 4 (lock and
-        // passcode removal) or 8 (erase). Rights cannot be added by update.
-        ("AccessRights".into(), (1 | 2).into()),
+        ("AccessRights".into(), access_rights.into()),
         // Apple's com.apple.mdm.yaml: per-user-connections "must be present
         // when managing Shared iPad or macOS devices" and cannot be added or
         // removed by a later update. The enrolling local user still gets a
@@ -145,7 +171,7 @@ mod tests {
         let mdm = by_type("com.apple.mdm");
         assert_eq!(mdm["IdentityCertificateUUID"], device["PayloadUUID"]);
         assert_eq!(mdm["ServerURL"].as_string(), Some(url));
-        assert_eq!(mdm["AccessRights"].as_unsigned_integer(), Some(3));
+        assert_eq!(mdm["AccessRights"].as_unsigned_integer(), Some(8191));
         assert_eq!(mdm["SignMessage"].as_boolean(), Some(true));
         assert_eq!(
             mdm["ServerCapabilities"].as_array().map(Vec::as_slice),

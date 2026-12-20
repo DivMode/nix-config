@@ -243,23 +243,37 @@ Activation writes the signed launcher's requirement into
 `/private/var/lib/nix-agent/signing/privacy.mobileconfig`. Review the
 [clients and permissions](../../modules/darwin/mdm/privacy.nix) before
 enrolling. They include **Full Disk Access** and **Accessibility** for the
-launcher and seven other clients. Only open the enrollment profile in
+launcher and nine other clients. Only open the enrollment profile in
 System Settings. macOS requires MDM delivery for the privacy profile.
 
-The local MDM is limited in two ways.
+Before approving enrollment, check what the local MDM can do.
 
-- **Rights.** The enrollment profile's `AccessRights` is `3`: inspect (1)
-  and install or remove (2) configuration profiles, per Apple's
-  [MDM payload reference](https://developer.apple.com/documentation/devicemanagement/mdm).
-  It excludes device lock and passcode removal (4), erase (8), and every
-  query. Rights cannot be added by updating the payload, only by enrolling
-  again with a new profile.
+- **Rights.** The owner chose full rights on 2026-12-19. The enrollment
+  profile's `AccessRights` is `8191`, every right in Apple's
+  [MDM payload reference](https://github.com/apple/device-management/blob/4247d808/mdm/profiles/com.apple.mdm.yaml),
+  including device lock and passcode removal (4) and erase (8). Adding
+  rights requires a new enrollment. Apple rejects updates that add rights.
 - **Reach.** NanoMDM (9440), its TLS terminator (9443) and the webhook
   (9441) listen only on `127.0.0.1`. Nothing is reachable from the LAN or
   the internet. The Mac checks in at `https://127.0.0.1:9443/mdm`, and the
   enrollment profile anchors the local CA, which is name-constrained to
   `127.0.0.1` and `localhost`. The only outbound traffic is the push to
   Apple's push service.
+- **Supervision.** This Mac is unsupervised before enrollment. On macOS 11
+  and later, [profile-based Device Enrollment also supervises the Mac](https://support.apple.com/guide/deployment/dep1d89f0bff/web).
+  None of the five [permissions payloads](https://github.com/apple/device-management/tree/4247d808/mdm/profiles)
+  requires supervision on macOS. The separate macOS 27
+  [`com.apple.configuration.app.settings` declaration](https://github.com/apple/device-management/blob/4247d808/declarative/declarations/configurations/app.settings.yaml)
+  requires supervised enrollment. Its `Privacy` defaults for camera,
+  microphone, local network and location still present one consent prompt
+  per app for permissions the user hasn't seen.
+
+  Automated Device Enrollment through Apple Business Manager is optional.
+  Apple's [Add devices using Apple Configurator](https://support.apple.com/guide/business/axm200a54d59/web)
+  says, “Before you can add a Mac that’s already been set up, you need to
+  first erase all content and settings.” This setup leaves the Mac intact.
+  Macs purchased through the organization's linked Apple business account
+  [appear automatically](https://support.apple.com/guide/business/axm6a88f692e/web).
 
 The push certificate and the MDM CSR signing certificate both expire after
 a year. To renew, sign in to the

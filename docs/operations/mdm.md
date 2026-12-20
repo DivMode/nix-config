@@ -4,7 +4,8 @@ This Mac manages only itself. Review the
 [privacy policy](../../modules/darwin/mdm/privacy.nix) before enrolling.
 It grants 19 services, including Full Disk Access, Accessibility and access
 to personal data, to the signed launch agent parent, the T3 launcher,
-Raycast, ChatGPT, its computer-use service, Fluid, BareDeck and Chrome.
+T3 Code, Ghostty, Raycast, ChatGPT, its computer-use service, Fluid,
+BareDeck and Chrome.
 All members of `staff` can run jobs under the signed parent. Keep untrusted
 accounts out of that group. Only the login user can read the enrollment
 identity.
@@ -39,9 +40,13 @@ Each inbox entry must be a regular file with no symlinks in its path.
 
 The unsigned enrollment profile contains the local TLS root, the device
 PKCS#12 identity and its password, and the MDM settings. Keep it on this
-Mac. Its access rights are 3: inspect, install and remove profiles. It cannot
-lock the Mac, remove its passcode, erase it, or query it.
-The privacy profile is sent separately by MDM after enrollment.
+Mac. The owner chose full rights on 2026-12-19. `AccessRights` is `8191`,
+granting every right, including device lock, passcode removal and erase.
+
+After enrollment, MDM sends **Local application permissions** separately.
+Its five payloads grant TCC permissions, bypass the screen capture alert,
+enable notifications for seven apps, approve managed login items and
+allow Karabiner's virtual HID system extension.
 
 ## Delivery and expiry
 
@@ -117,7 +122,7 @@ restarts ghostunnel once to load it.
 ## Verification and remaining prompts
 
 Check `profiles status -type enrollment` for user-approved MDM. Check
-Device Management for **Local application privacy permissions** and test
+Device Management for **Local application permissions** and test
 the actual jobs. An enqueue receipt alone does not confirm installation.
 The rotated logs are `/var/log/nix-mdm/server.log`,
 `/var/log/nix-mdm/tls.log` and `/var/log/nix-mdm-sync.log`. The service
@@ -126,8 +131,9 @@ user. Match a reported
 `Error` to the command UUID in the sync log. Activation also reports sync
 failures on stderr. Preparation failures stop activation.
 
-Camera and microphone permissions can only be denied by this payload.
-Screen recording and input monitoring still need interactive approval.
+The TCC payload can only deny camera and microphone access. Screen
+recording and input monitoring still need interactive approval. Bypassing
+the screen capture alert does not grant recording permission.
 Automation grants need a specific receiving application. Playwright's
 ad-hoc signed headless browser has no stable requirement or protected
 installation path. Test any of these workflows before remote operation.

@@ -9,6 +9,7 @@ import http.client
 import json
 import re
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -16,12 +17,14 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from functools import partial
-from ipaddress import ip_address
+from ipaddress import IPv4Address, ip_address
 from pathlib import Path
+from typing import Callable, Optional
 
 ID = re.compile(r"[a-z0-9]{26}")
 HOST_KEY = "OP_CONNECT_HOST"
 TOKEN_KEY = "OP_CONNECT_TOKEN"
+TUNNEL_KEY = "OP_CONNECT_PRIMARY_TUNNEL_ONLY"
 FALLBACK_KEYS = (
     "OP_CONNECT_FALLBACK_HOST",
     "OP_CONNECT_FALLBACK_CF_ACCESS_CLIENT_ID",
@@ -50,7 +53,44 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def _primary_socket(address, timeout, source_address):
+RouteLookup = Callable[[str], tuple[str, int]]
+
+
+def _route_interface(host: str) -> tuple[str, int]:
+    route = subprocess.run(
+        ["/sbin/route", "-n", "get", host], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        text=True, check=True, timeout=2,
+    )
+    match = re.search(r"^\s*interface:\s*(\S+)\s*$", route.stdout, re.MULTILINE)
+    if not match:
+        raise ConnectUnavailable("no interface for the Connect primary")
+    name = match.group(1)
+    return name, socket.if_nametoindex(name)
+
+
+def _primary_socket(address, timeout, source_address, *, route_lookup: Optional[RouteLookup] = None):
+    # A plain-HTTP bearer must never follow a local route when private ranges
+    # overlap. Bind before connect so a route change cannot redirect the socket.
+    # https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/private-net/cloudflared/connect-cidr/#router-configuration
+    if route_lookup is not None:
+        try:
+            name, index = route_lookup(str(IPv4Address(address[0])))
+            if sys.platform != "darwin" or not re.fullmatch(r"utun[0-9]+", name) or index <= 0:
+                raise ConnectUnavailable("the Connect primary requires a utun route")
+            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            try:
+                sock.settimeout(min(2.0, timeout))
+                sock.setsockopt(socket.IPPROTO_IP, 25, index)  # macOS IP_BOUND_IF
+                if source_address:
+                    sock.bind(source_address)
+                sock.connect(address)
+                sock.settimeout(timeout)
+                return sock
+            except OSError:
+                sock.close()
+                raise
+        except (ValueError, OSError, subprocess.SubprocessError):
+            raise ConnectUnavailable("the Connect primary is unreachable through the tunnel") from None
     try:
         sock = socket.create_connection(address, min(2.0, timeout), source_address)
     except OSError as error:
@@ -62,22 +102,32 @@ def _primary_socket(address, timeout, source_address):
     return sock
 
 
-def _primary_connection(connection_type, host, **kwargs):
+def _primary_connection(connection_type, host, *, route_lookup, **kwargs):
     connection = connection_type(host, **kwargs)
     # http.client shares this socket factory between HTTP and HTTPS. Classify
     # only failures here, before TLS or any request bytes can reach the peer.
-    connection._create_connection = _primary_socket
+    connection._create_connection = partial(_primary_socket, route_lookup=route_lookup)
     return connection
 
 
 class _PrimaryHTTPHandler(urllib.request.HTTPHandler):
+    def __init__(self, route_lookup):
+        super().__init__()
+        self.route_lookup = route_lookup
+
     def http_open(self, request):
-        return self.do_open(partial(_primary_connection, http.client.HTTPConnection), request)
+        return self.do_open(partial(_primary_connection, http.client.HTTPConnection,
+                                    route_lookup=self.route_lookup), request)
 
 
 class _PrimaryHTTPSHandler(urllib.request.HTTPSHandler):
+    def __init__(self, route_lookup):
+        super().__init__()
+        self.route_lookup = route_lookup
+
     def https_open(self, request):
-        return self.do_open(partial(_primary_connection, http.client.HTTPSConnection), request,
+        return self.do_open(partial(_primary_connection, http.client.HTTPSConnection,
+                                    route_lookup=self.route_lookup), request,
                             context=self._context)
 
 
@@ -86,7 +136,7 @@ def read_env(env_path):
     try:
         for line in Path(env_path).read_text().splitlines():
             name, separator, value = line.partition("=")
-            if separator and name in (HOST_KEY, TOKEN_KEY, *FALLBACK_KEYS):
+            if separator and name in (HOST_KEY, TOKEN_KEY, TUNNEL_KEY, *FALLBACK_KEYS):
                 values[name] = value.strip().strip("'\"")
     except OSError:
         raise ConnectError(f"the Connect environment {env_path} is unavailable; run scripts/setup-mac.sh") from None
@@ -126,7 +176,7 @@ def fallback_headers(primary_host, host, client_id, client_secret):
 
 
 class Connect:
-    def __init__(self, env_path, *, primary_only=False):
+    def __init__(self, env_path, *, primary_only=False, route_lookup: RouteLookup = _route_interface):
         values = read_env(env_path)
         self.host = values.get(HOST_KEY, "").rstrip("/")
         self._token = values.get(TOKEN_KEY, "")
@@ -140,6 +190,8 @@ class Connect:
                 or not (origin.scheme == "https" or (origin.scheme == "http" and private))):
             raise ConnectError("the Connect environment is invalid (https, or http on a private address, and a token)")
         self._primary_only = primary_only
+        self.tunnel_only = TUNNEL_KEY in values
+        self._route_lookup = route_lookup if self.tunnel_only else None
         self._fallback = None
         if not primary_only and all(values.get(name) for name in FALLBACK_KEYS):
             self._fallback = tuple(values[name] for name in FALLBACK_KEYS)
@@ -150,12 +202,13 @@ class Connect:
         if body is not None:
             data = json.dumps(body).encode()
             headers["Content-Type"] = "application/json"
-        if self._primary_only or self._fallback:
+        if self.tunnel_only or self._primary_only or self._fallback:
             # A proxy's connection or response cannot tell us whether the
             # primary Connect endpoint is reachable.
             try:
                 return self._request(self.host, path, limit, method, data, headers, timeout,
-                                     urllib.request.ProxyHandler({}), _PrimaryHTTPHandler, _PrimaryHTTPSHandler)
+                                     urllib.request.ProxyHandler({}), _PrimaryHTTPHandler(self._route_lookup),
+                                     _PrimaryHTTPSHandler(self._route_lookup))
             except ConnectUnavailable as primary_error:
                 if self._fallback is None:
                     raise
@@ -165,7 +218,7 @@ class Connect:
                 except ConnectError as error:
                     print(f"WARNING: ignoring invalid Connect fallback: {error}", file=sys.stderr)
                     raise primary_error from None
-                print("Connect primary is unreachable; trying the Connect fallback", file=sys.stderr)
+                print(f"{primary_error}; trying the Connect fallback", file=sys.stderr)
                 return self._request(host.rstrip("/"), path, limit, method, data, headers | access_headers, timeout,
                                      urllib.request.ProxyHandler({}))
         return self._request(self.host, path, limit, method, data, headers, timeout)

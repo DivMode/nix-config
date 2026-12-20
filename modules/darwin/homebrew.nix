@@ -4,6 +4,7 @@
   lib,
   local,
   sudoAskpass,
+  unattended,
   ...
 }:
 {
@@ -34,6 +35,20 @@
       "divmode/homebrew-tap" = inputs.homebrew-divmode-tap;
     };
   };
+
+  # nix-darwin's Homebrew activation invokes sudo without -n and only
+  # warns when brew is absent. Keep nix-homebrew's prefix setup and the
+  # generated bundle command, with a non-interactive, fatal first install.
+  system.activationScripts.homebrew.text = lib.mkIf unattended (
+    lib.mkForce ''
+      ${config.system.activationScripts.setup-homebrew.text}
+      echo >&2 "Homebrew bundle (unattended)..."
+      unset SUDO_ASKPASS
+      PATH="${config.homebrew.prefix}/bin:$PATH" \
+        /usr/bin/sudo -n --preserve-env=PATH --user=${lib.escapeShellArg config.homebrew.user} --set-home \
+        env NONINTERACTIVE=1 ${config.homebrew.onActivation.brewBundleCmd} || exit 1
+    ''
+  );
 
   homebrew = {
     enable = true;
@@ -317,7 +332,7 @@
       # keeps that dialog from being drawn is the NOPASSWD:SETENV entry in
       # ./sudo.nix; SETENV matters because the same sudo_prefix always passes
       # -E, which sudoers refuses on an entry without that tag.
-      extraEnv.SUDO_ASKPASS = "${sudoAskpass}";
+      extraEnv.SUDO_ASKPASS = lib.mkIf (!unattended) "${sudoAskpass}";
 
       # Give activation's brew the same user configuration directory as the
       # owner's shells. bin/brew picks HOMEBREW_USER_CONFIG_HOME from

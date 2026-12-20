@@ -94,6 +94,8 @@ All ongoing source checkouts on this Mac live under
 `/Volumes/Data/Developer`. Never create or use an ongoing source checkout under
 `~/Developer` or another path on the internal system volume. If the external
 volume is unavailable, stop; do not substitute an internal checkout.
+The travel host alone uses a dedicated APFS volume on its boot disk at
+the same mount point. It still requires `/Volumes/Data/Developer`.
 
 A GitHub repository that is not yet a T3 project on this Mac is onboarded,
 never left for the owner to add by hand (nix-config
@@ -498,17 +500,13 @@ The approved Connect interfaces are declarative and read the cached
 - AWS `credential_process` reads its key pair from Connect.
 - `nix-config-connect-note` saves and restores the `local.nix` backup.
 - `nix-config-connect-rotate [--add-vault VAULT]... [--dry-run]` replaces this
-  Mac's Connect token (a new vault means a new token): it issues one with
-  `op connect` administration, installs it, and updates the stored copy. It
-  never deletes the old token; that stays a separate, deliberate
-  `nix-config-op-owner connect token delete` once nothing else uses it.
+  Mac's Connect token when adding a vault or rotating. It issues, installs and
+  saves the new token. Delete the old one separately only after its last use.
 
-**Touch ID is asked for only when the owner is the one thing that can do the
-step.** Agent shells run with `OP_BIOMETRIC_UNLOCK_ENABLED=false`, so no
-command an agent runs, typed or buried in a script, can raise a prompt; the
-guard denies a typed `op` and setting, unsetting or dropping that variable.
-Each owner-approved administration step (2026-10-07/08; it touches no secret
-value) has a declared command instead:
+**Touch ID is for owner-only steps.** Agent shells set
+`OP_BIOMETRIC_UNLOCK_ENABLED=false`. The guard denies direct `op` calls and any
+change or removal of that variable, including in scripts. Use only the
+owner-approved commands below.
 
 - No prompt, any time: `nix-config-op-admin vault create NAME`,
   `nix-config-op-admin item move ITEM --current-vault A --destination-vault B`
@@ -518,11 +516,12 @@ value) has a declared command instead:
 - Touch ID, deliberately: `nix-config-connect-rotate` (Connect access to a new
   vault, or a replaced token; `--dry-run` never prompts), `nix-config-op-owner
   vault user grant --vault V --user U` (a vault the service account did not
-  create), `nix-config-op-owner connect token delete TOKEN --server S` and the
-  one-time `nix-config-op-admin setup`. Each turns the app integration back on
-  for its own `op` calls only. Run one only
-  when the work needs it; while it waits, tell the owner that a Touch ID prompt
-  is pending and for what.
+  create), `nix-config-op-owner connect token create NAME --server S
+  --vault V[,r|w] [--vault ...] [--expires-in D]` (private stdout),
+  `nix-config-op-owner connect token delete TOKEN --server S` and the
+  one-time `nix-config-op-admin setup`. Each enables app integration only
+  for its own calls. Run only when needed and tell the owner what the pending
+  Touch ID prompt is for.
 
 **Storing credentials is yours to do, through Connect** (owner, 2026-10-12).
 When the owner hands you a credential, or a task needs one stored, write it

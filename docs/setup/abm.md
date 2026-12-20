@@ -29,47 +29,48 @@ up to five business days, longer at busy times.
 
 ## Travel Mac mini
 
-For the trip, the mini enrolls in Apple Business's own
-[built-in device management](https://support.apple.com/guide/business/enrollment-methods-axma9a72e8a5/web)
-through Automated Device Enrollment (ADE). It is supervised and its management
-cannot be removed once the provisional period below ends. If it is lost or
-stolen, it can be locked or erased from Apple Business. Leave the Mac Studio
-as it is, without erasing or enrolling it. **Only the owner erases a Mac.
-Agents never do.**
+The Studio prepares the [travel blueprint](../operations/apple-business.md)
+for Apple Business's [built-in device management](https://support.apple.com/guide/business/enrollment-methods-axma9a72e8a5/web).
+The mini enrolls through Automated Device Enrollment (ADE). The Studio stays
+on NanoMDM. **Only the owner erases a Mac. Agents never do.**
 
-You need an iPhone with iOS 16 or later and
-[Apple Configurator](https://support.apple.com/guide/business/axm200a54d59/web),
-signed in with your Apple Business login.
+Before the wipe, the owner approves one Touch ID request **on the Studio**
+to issue the mini's token and the seven-day enrollment token. A service
+account cannot issue Connect tokens. The operator prepares the signed
+package, Xcode device license, network access, profiles and default assignment.
 
-1. Check your backup. On the mini, choose **System Settings → General →
-   Transfer or Reset →
-   [Erase All Content and Settings](https://support.apple.com/en-us/102664)**.
-2. When the mini restarts, choose the language in Setup Assistant.
-   **Stop at Select Your Country or Region.** If you go past it, restart the
-   mini.
-3. Connect the iPhone to Wi-Fi. In Apple Configurator on the iPhone, choose
-   **Share Wi-Fi** and set automatic assignment to **Default**. Apple Business
-   already uses built-in device management as the Mac default. **None** would
-   leave the mini unassigned. Bring the iPhone close to the mini and scan the
-   pairing image. When Configurator finishes, click **Shut Down** on the mini.
-4. In Apple Business, open the mini under **Devices**. Wait until it shows
-   that it is assigned to built-in device management. Do not start the mini
-   before then.
-5. Start the mini and continue Setup Assistant. At **Remote Management**,
-   continue; if it asks for an account, use your Apple Business login. Create
-   the macOS account with the same short name as on the Studio.
-6. Set up nix-config on the mini as in
-   [New Mac setup](new-mac.md#travel-mac-mini), with `--host travel-mac`.
+The owner has three steps on the mini.
 
-Once the Apple Business API item is configured, each rebuild keeps the
-mini's privacy profile and blueprint up to date. There is nothing to upload
-or assign by hand. [Agent operations](../operations/apple-business.md)
-cover the initial API setup and recovery.
+1. Check the backup and choose **System Settings → General → Transfer or
+   Reset → [Erase All Content and Settings](https://support.apple.com/en-us/102664)**
+   on the mini.
+2. At **Select Your Country or Region**, use
+   [Apple Configurator](https://support.apple.com/guide/business/axm200a54d59/web)
+   on a nearby iPhone signed in to Apple Business. Choose **Share Wi-Fi**
+   and automatic assignment **Default**. Scan the pairing image and select
+   **Shut Down** on the mini. Leave it off while the Studio assigns the
+   blueprint by serial and verifies built-in management.
+3. Start the mini and finish Setup Assistant, including **Remote Management**.
+   Create the account with the same short name as on the Studio and sign in.
 
-The mini then shows the profiles from its blueprint under **System Settings →
-General → Device Management**. An agent checks them with
-`sudo -n /usr/bin/profiles show -type configuration`, so you are not asked
-to do it.
+There is no Terminal command or token entry on the mini. Delivery can precede
+or follow login. The bootstrap daemon waits for the console user and network,
+installs the developer tools and Nix, and retrieves the mini's token through
+Cloudflare Access over verified HTTPS. It caches the fallback credentials
+before restoring the host configuration and running both activation stages.
+Apple Business delivers Xcode without an App Store sign-in. Setup waits for
+the toolchain before marking the Mac ready.
+The travel host alone may use a dedicated APFS volume named `Data` in the boot
+container. The checkout still lives at `/Volumes/Data/Developer/nix-config`.
+The daemon records its UUID and stops if a different volume or a symlink
+occupies the expected path. It never reformats or replaces a volume.
+
+As on any new Mac, `kubeconfigs.sh` skips projects that have yet to be
+cloned. Their kubeconfigs arrive after cloning those projects and rebuilding.
+
+The operator verifies the [completion marker and profiles](../operations/apple-business.md#completion-and-retirement)
+and retires enrollment credentials. The [typed bootstrap](new-mac.md#travel-mac-mini)
+is a recovery fallback only, with the Data volume mounted and Connect reachable.
 
 Apple supervises Macs added through Configurator when they enroll. Built-in
 device management has no separate **Mandatory** or **Prevent unenrollment**

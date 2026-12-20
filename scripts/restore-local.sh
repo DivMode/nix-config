@@ -12,15 +12,22 @@ adopt_local() (
       let
         local = import (builtins.toPath (builtins.getEnv "NIX_CONFIG_LOCAL"));
         studio = builtins.getEnv "STUDIO_LOCAL";
+        reference = builtins.getEnv "SETUP_CONNECT_REFERENCE";
+        unattended = builtins.getEnv "NIX_CONFIG_UNATTENDED" == "1";
         flake = builtins.getFlake "git+file://${toString ./.}";
       in
       assert local.user == builtins.getEnv "MAC_USER";
       assert local.system == builtins.getEnv "MAC_SYSTEM";
       assert local.homeDirectory == builtins.getEnv "MAC_HOME";
-      assert studio == "" || local == (import ./lib/host-identity.nix).forTravel (import (builtins.toPath studio));
-      builtins.seq flake.darwinConfigurations.${builtins.getEnv "SETUP_HOST"} true
+      assert studio == "" || local == (import ./lib/host-identity.nix).forTravelSetup (import (builtins.toPath studio)) reference;
+      assert !unattended || (
+        builtins.match "op://[a-z0-9]{26}/[a-z0-9]{26}/access-token" reference != null &&
+        local.onePassword.connectReference == reference &&
+        local.onePassword.vault != "" && local.git.signingKeyReference != ""
+      );
+      builtins.seq flake.darwinConfigurations.${builtins.getEnv "SETUP_HOST"}.system.drvPath true
     ' >/dev/null 2>&1 || {
-      echo "error: cannot validate local.nix for $host. Check the host, account, home, architecture and identity fields." >&2
+      echo "error: cannot validate local.nix for $host. Check the host, account, home, architecture, Connect token reference, launcher and identity fields." >&2
       exit 1
     }
 )
@@ -36,6 +43,10 @@ restore_local() (
   notes=$(connect_note list "$title") || exit 1
   # Only a successful, empty lookup can trigger first-time derivation.
   if [[ -z "$notes" && "$host" == travel-mac ]]; then
+    if [[ -z ${SETUP_CONNECT_REFERENCE:-} ]]; then
+      echo "error: creating a travel note requires SETUP_CONNECT_REFERENCE for the mini's own Connect token item." >&2
+      exit 1
+    fi
     source_title=$(nix_config_note_title example-mac)
     notes=$(connect_note list "$source_title") || exit 1
   fi
@@ -55,10 +66,10 @@ restore_local() (
         let
           inherit ((builtins.getFlake "git+file://${toString ./.}").inputs.nixpkgs) lib;
           studio = import (builtins.toPath (builtins.getEnv "NIX_CONFIG_LOCAL"));
-          travel = (import ./lib/host-identity.nix).forTravel studio;
+          travel = (import ./lib/host-identity.nix).forTravelSetup studio (builtins.getEnv "SETUP_CONNECT_REFERENCE");
         in lib.generators.toPretty {} travel + "\n"
       ' >"$restored" 2>/dev/null || {
-        echo "error: could not derive travel-mac local.nix from the Studio note." >&2
+        echo "error: could not derive travel-mac local.nix. Use op://<VaultID>/<ItemID>/access-token for a different item from the Studio's." >&2
         exit 1
       }
     adopt_local "$restored" "$studio" || exit 1

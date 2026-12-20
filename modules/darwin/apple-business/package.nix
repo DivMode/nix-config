@@ -78,7 +78,7 @@ let
   # run or a failed move leaves unsaved state here, preserve it and stop.
   run = ''
     if [[ -n "$AB_UNASSIGNED" ]]; then
-      echo "WARNING: appleBusiness.$AB_UNASSIGNED is unset. The $AB_BLUEPRINT blueprint has no recipients." >&2
+      echo "WARNING: appleBusiness.$AB_UNASSIGNED is unset. Apple Business needs a member to create the $AB_BLUEPRINT blueprint, so none exists yet." >&2
     fi
     if [[ -n "$AB_MISSING" ]]; then
       echo "Apple Business cannot sync. Missing host settings: $AB_MISSING" >&2

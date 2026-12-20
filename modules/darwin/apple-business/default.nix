@@ -82,7 +82,7 @@ in
     travelSerial = lib.mkOption {
       type = lib.types.nullOr (lib.types.strMatching "[A-Za-z0-9]+");
       default = null;
-      description = "Serial of the mini to assign, or null for an empty blueprint.";
+      description = "Serial of the mini to assign, or null to create no travel blueprint yet.";
     };
     bootstrapSha256 = lib.mkOption {
       type = lib.types.nullOr (lib.types.strMatching "[a-fA-F0-9]{64}");

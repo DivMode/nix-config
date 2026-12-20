@@ -24,7 +24,8 @@ the API reference. The travel sync also requires the signed package digest.
    from launcher activation and syncs it to the `nix-config mac-studio`
    blueprint. It carries no packages, apps or travel enrollment settings.
 
-Without a serial, sync warns and leaves the Studio blueprint unassigned.
+Apple Business rejects a blueprint without members, so without a serial the
+sync warns, keeps the configuration current and creates no blueprint.
 A configured serial must match an unreleased organization device.
 After account-driven enrollment, verify device assignment and report any
 rejection by Apple without attempting a workaround.
@@ -62,7 +63,7 @@ The first row enables Studio delivery. The remaining rows prepare the mini.
 | `onePassword.connectFallbackClientSecretReference` | Full Connect field reference for the Access client secret |
 | `onePassword.travelWarpReference` | `organization`, `auth_client_id`, `auth_client_secret` for device enrollment |
 | `onePassword.travelLauncherReference` | Dedicated mini launcher `certificate` and `private_key` in PEM format |
-| `appleBusiness.travelSerial` | Mini serial once Configurator has added it. Omit or use null to prepare an unassigned blueprint |
+| `appleBusiness.travelSerial` | Mini serial once Configurator has added it. Omit or use null until then; no travel blueprint exists without it |
 | `appleBusiness.bootstrapSha256` | SHA-256 printed when signing the versioned bootstrap package. With the API reference set, this enables travel sync. Incomplete travel settings then fail its gate. |
 
 Before the wipe, use the Studio's owner session for both tokens. The
@@ -313,7 +314,7 @@ shell variable `channel` from the table above. Use that wrapper's
 ```sh
 tool="/run/current-system/sw/bin/nix-config-${channel:?Select the failed channel}"
 sudo -n "$tool" import axm_configuration.privacy "$configuration_id"
-sudo -n "$tool" import axm_blueprint.mac "$blueprint_id"
+sudo -n "$tool" import 'axm_blueprint.mac[0]' "$blueprint_id"
 sudo -n "$tool" plan
 ```
 

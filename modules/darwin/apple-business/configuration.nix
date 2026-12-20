@@ -64,7 +64,11 @@ let
     };
     import = [
       (adopt "configurations" "axm_configuration.privacy")
-      (adopt "blueprints" "axm_blueprint.mac")
+      {
+        to = "axm_blueprint.mac[0]";
+        for_each = "\${length(local.blueprints) == 1 && var.serial != \"\" ? toset(local.blueprints) : toset([])}";
+        id = "\${each.value}";
+      }
     ]
     ++ lib.optional (!studio) {
       for_each = "\${{for key, ids in local.existing : key => ids[0] if length(ids) == 1}}";
@@ -98,6 +102,10 @@ let
         configured_for_platforms = [ "PLATFORM_MACOS" ];
       };
       axm_blueprint.mac = {
+        # POST /v1/blueprints answers 409 ENTITY_ERROR.RELATIONSHIP.INVALID.MISSING_MEMBERS
+        # without orgDevices, users or userGroups (Studio sync log, 2026-12-20).
+        # Only a serial supplies a member, so create the blueprint with it.
+        count = "\${var.serial != \"\" ? 1 : 0}";
         name = "\${local.name}";
         # Explicit empty sets clear user and group assignments on import.
         user_ids = [ ];

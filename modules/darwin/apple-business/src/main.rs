@@ -110,7 +110,7 @@ fn main() -> Result<()> {
         | "axm_configuration.travel[\"warp\"]"
         | "axm_configuration.travel[\"services\"]"
         | "axm_configuration.travel[\"notifications\"]"
-        | "axm_blueprint.mac", _] => "import",
+        | "axm_blueprint.mac[0]", _] => "import",
         _ => {
             return Err(
                 "usage: nix-config-apple-business plan|apply|destroy | import ADDRESS ID".into(),

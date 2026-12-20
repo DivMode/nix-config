@@ -126,8 +126,10 @@ APFS mount at `/Volumes/Data` and check the image backing the job volume.
 If storage is unavailable,
 launchd retries on its own.
 
-Under that mount, `mac-<slot>` is both `HOME` and `RUNNER_ROOT`, with
-process temporary files in `tmp`. Each JIT config names the physical path
+Under that mount, `mac-<slot>` is both `HOME` and `RUNNER_ROOT`. Process
+temporary files, including each test PostgreSQL data directory, stay in the
+internal `/private/tmp`: on the image, every database lane slowed past its
+limit. Each JIT config names the physical path
 `/Volumes/RunnerJobs/_work/mac-<slot>`, including the runner's
 `_temp` and `_tool` directories. The path must contain no symlinks because
 actions/checkout passes the job token to Git through `includeIf.gitdir:`,

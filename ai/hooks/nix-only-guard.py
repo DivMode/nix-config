@@ -1062,13 +1062,12 @@ def privileged_verdict(commands):
             reads = PRIVILEGED_READS[prog]
             if (lead != ["sudo", "-n"] or record.get("program") != f"/usr/bin/{prog}"
                     or len(argv) < 2 or argv[1] not in reads):
-                return (f"Blocked: `{shown}`\n\n`{prog}` can show the owner a password or "
-                        f"approval dialog. Only its reads ({', '.join(sorted(reads))}) are "
-                        f"allowed, and only as `sudo -n /usr/bin/{prog} <read> ...`, which fails "
-                        "instead of prompting. If that fails (\"a password is required\" or any "
-                        "error), stop and report the exact error to your lead and the owner; "
-                        "never retry without -n or by another route. Profiles are installed and "
-                        "removed only by the MDM.")
+                # Short enough to survive DENIAL_LIMIT whole; the end, which a long
+                # command cannot push out, holds the form to use and what to do.
+                return (f"Blocked: `{shown}`\n\nOther forms can show the owner a dialog. Use only "
+                        f"`sudo -n /usr/bin/{prog} {'|'.join(sorted(reads))}`. If it fails, stop "
+                        "and report the exact error to your lead and the owner; never retry "
+                        "another way.")
         if prog == "open" and any(a.lower().endswith(".mobileconfig") for a in argv[1:]):
             return (f"Blocked: `{shown}`\n\nOpening a configuration profile asks the owner to "
                     "approve it in System Settings. Profiles are installed only by the MDM.")

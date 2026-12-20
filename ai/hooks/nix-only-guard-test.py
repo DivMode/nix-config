@@ -1602,7 +1602,24 @@ def main():
         failures += 1
         print(f"FAIL  a source replacement of four million characters took {elapsed:.1f} s", file=sys.stderr)
 
-    total = len(CASES) + len(SCRIPT_CASES) + repository_cases + len(EDIT_CASES) + len(HOOK_CASES) + 8
+    # The privileged-read refusal, as delivered (cut to DENIAL_LIMIT), still
+    # names the form to use and says to stop and report (2026-12-19).
+    privileged_cases = 0
+    for command, form in [
+        ("sfltool dumpbtm", "sudo -n /usr/bin/sfltool csinfo|dump|dumpbtm|list-info"),
+        ("profiles show -type configuration -output stdout-xml " + "x" * 300,
+         "sudo -n /usr/bin/profiles list|show|status"),
+    ]:
+        privileged_cases += 1
+        delivered = json.loads(guard.denial(guard.command_verdict(command)))
+        reason = delivered["hookSpecificOutput"]["permissionDecisionReason"]
+        if form not in reason or "stop and report the exact error" not in reason:
+            failures += 1
+            print(f"FAIL  the delivered refusal for `{command[:40]}` lost its instructions: {reason!r}",
+                  file=sys.stderr)
+
+    total = (len(CASES) + len(SCRIPT_CASES) + repository_cases + len(EDIT_CASES) + len(HOOK_CASES)
+             + privileged_cases + 8)
     if failures:
         print(
             f"\n{failures} of {total} nix-only-guard tests failed.\n"

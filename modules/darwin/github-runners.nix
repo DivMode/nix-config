@@ -24,18 +24,18 @@ let
   logRoot = "/var/log/github-runners";
   volume = "/Volumes/Data";
   storage = "${volume}/github-runners";
-  image = "${storage}/runner-jobs.sparseimage";
-  # The image lives on Data, but its mount must be a sibling. The listener's
-  # IOUtil.ValidateExecutePermission lists every ancestor. With a nested
-  # mount it failed on /Volumes/Data/github-runners (2026-12-20).
-  root = "/Volumes/RunnerJobs";
-  # Each slot's work folder is its own image, mounted in a directory only
-  # root can write. One diskimages-helper thread serves all I/O of an image,
-  # a synchronous pread or pwrite per request (sample(1), 2026-12-20). With
-  # every slot's work folder on one image, job reads averaged 8.4 ms during
-  # a gate (fs_usage, 13,898 reads in 20 s); reads on Data itself, on the same
-  # disk, averaged 0.14 ms. The image device then queued up to nine requests
-  # and took 18 ms per read; with an empty queue it took 0.2 to 0.5 ms.
+  # Each slot is its own image on Data, mounted in a directory only root can
+  # write. The mounts must not sit under Data: the listener's
+  # IOUtil.ValidateExecutePermission lists every ancestor, and failed on
+  # /Volumes/Data/github-runners (2026-12-20).
+  # One diskimages-helper thread serves all I/O of an image, a synchronous
+  # pread or pwrite per request (sample(1), 2026-12-20). With every slot on
+  # one image, job reads averaged 8.4 ms during a gate (fs_usage, 13,898
+  # reads in 20 s); reads on Data itself, on the same disk, averaged 0.14 ms.
+  # The image device then queued up to nine requests and took 18 ms per read;
+  # with an empty queue it took 0.2 to 0.5 ms. HOME shares the slot's image
+  # with its work folder: Bun clones its cache into node_modules only within
+  # one volume. With the cache on another image, a cold install took 116 s.
   # Both ways around the helper failed. The kernel will not attach
   # an image stored on the external disk (`hdiutil attach -kernel`: Cannot
   # allocate memory), and macOS privacy protection refused the slot on a
@@ -52,8 +52,8 @@ let
     {
       inherit name;
       dir = "${slotsDir}/${index}";
-      runnerRoot = "${root}/${name}";
-      workDir = "${workRoot}/${name}";
+      # HOME, RUNNER_ROOT and the JIT work folder.
+      root = "${workRoot}/${name}";
       logDir = "${logRoot}/${name}";
     }
   );
@@ -98,13 +98,16 @@ let
     [[ $flags == *nodev* && $flags == *nosuid* && $flags != *noowners* ]] ||
       refuse "expected APFS with owners,nosuid,nodev at $2"
   '';
-  checkStorage = shell.writeShellScript "check-github-runner-storage" ''
-    exec ${checkImage} ${image} ${root}
-  '';
   # Argument: slot name.
   checkSlot = shell.writeShellScript "check-github-runner-slot-storage" ''
     [[ $1 =~ ^mac-[0-9]+$ ]] || { echo "GitHub runner storage: bad slot name $1" >&2; exit 1; }
     exec ${checkImage} "${storage}/work-$1.sparseimage" "${workRoot}/$1"
+  '';
+  checkStorage = shell.writeShellScript "check-github-runner-storage" ''
+    set -e
+    for name in ${slotNames}; do
+      ${checkSlot} "$name"
+    done
   '';
 
   # Root only. A user mount with owners made Disk Arbitration request
@@ -159,7 +162,6 @@ let
         fi
       )
     }
-    mountImage ${image} ${root} RunnerJobs 256g
     # Root alone writes the parent of the slot mounts.
     [[ ! -L ${workRoot} ]] || refuse "symlink at ${workRoot}"
     if [[ ! -e ${workRoot} ]]; then
@@ -185,12 +187,6 @@ let
         exit 1
       fi
     }
-    ${checkStorage}
-    cd -P ${root}
-    [[ $PWD == ${root} ]] || { echo "Expected physical mount at ${root}" >&2; exit 1; }
-    for name in "$@"; do
-      ensure "$name"
-    done
     for name in "$@"; do
       ${checkSlot} "$name"
       cd -P "${workRoot}/$name"
@@ -270,7 +266,6 @@ let
   # the actual listener boundary, including the slot's inherited cwd.
   startListener = shell.writeShellScript "start-github-runner-listener" ''
     set -eu
-    ${checkStorage}
     ${checkSlot} "''${RUNNER_ROOT##*/}"
     [[ . -ef $RUNNER_ROOT ]] || { echo "Lost runner directory: $RUNNER_ROOT" >&2; exit 1; }
     exec ${getExe' runner "Runner.Listener"} "$@"
@@ -366,13 +361,13 @@ lib.mkIf (cfg != null) {
       _: slot:
       lib.nameValuePair "github-runner-${slot.name}" {
         environment = rec {
-          HOME = slot.runnerRoot;
-          RUNNER_ROOT = slot.runnerRoot;
+          HOME = slot.root;
+          RUNNER_ROOT = slot.root;
           # No TMPDIR: jobs keep the internal /private/tmp. Test PostgreSQL
           # data under TMPDIR on the image took 3.6-4.2 s to set up instead of
           # 1.5-2.3 s, and every database lane timed out (2026-12-20).
-          RUNNER_TEMP = "${slot.workDir}/_temp";
-          RUNNER_TOOL_CACHE = "${slot.workDir}/_tool";
+          RUNNER_TEMP = "${slot.root}/_temp";
+          RUNNER_TOOL_CACHE = "${slot.root}/_tool";
           AGENT_TOOLSDIRECTORY = RUNNER_TOOL_CACHE;
         };
         serviceConfig = {

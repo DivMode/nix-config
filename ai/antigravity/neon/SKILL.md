@@ -61,7 +61,9 @@ For a bounded implementation or investigation Neon should carry out itself:
 
 1. Create a git worktree on its own branch for the task; never point Neon at the main checkout.
 2. Brief it like a peer: goal, acceptance criteria, files in scope, checks to run, and that it
-   must not commit or push.
+   must not commit or push: agy runs without the push and signing guards. This replaces the
+   shared assignment's commit-and-push step; the coordinator commits Neon's worktree on its
+   branch and pushes it as soon as Neon returns, so the work never stays only on this Mac.
 3. Run without the review settings, in agy's default mode (edits inside the workspace,
    sandboxed commands), with a longer limit:
 

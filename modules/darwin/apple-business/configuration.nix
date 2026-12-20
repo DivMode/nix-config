@@ -4,8 +4,7 @@
   provider,
   scope,
   manageOrganizationDefaults,
-  extraConfigurations,
-  extraPackages,
+  bootstrapSha256,
   profiles,
 }:
 let
@@ -41,19 +40,14 @@ let
     variable.bootstrap.type = "string";
     variable.warp.type = "string";
     variable.serial.type = "string";
-    variable.package_names = {
-      type = "set(string)";
-      default = [
-        bootstrap.name
-        "Cloudflare One 2026.9.3927.0"
-      ]
-      ++ extraPackages;
-    };
-    variable.extra_configurations = {
-      type = "set(string)";
-      default = extraConfigurations;
-    };
     locals = {
+      expected = {
+        ${bootstrap.name} = {
+          inherit (bootstrap) url identifier;
+          hash = if bootstrapSha256 == null then "" else lib.toLower bootstrapSha256;
+        };
+        ${bootstrap.warp.name} = { inherit (bootstrap.warp) url identifier hash; };
+      };
       name = "nix-config \${var.serial == \"\" ? \"travel-mac\" : var.serial}";
       profiles = {
         bootstrap = "\${var.bootstrap}";
@@ -66,11 +60,12 @@ let
       configurations = matches "configurations";
       blueprints = matches "blueprints";
       builtin = "\${[for s in data.axm_device_management_services.all.servers : s.id if s.server_type == \"${builtinType}\"]}";
-      packages = "\${{for name in var.package_names : name => [for p in data.axm_packages.all.packages : p.id if p.name == name]}}";
-      extras = "\${{for name in var.extra_configurations : name => [for c in data.axm_configurations.all.configurations : c.id if c.name == name && c.configuration_type == \"CUSTOM_SETTING\"]}}";
-      invalid_packages = "\${[for name, ids in local.packages : name if length(ids) != 1]}";
-      invalid_extras = "\${[for name, ids in local.extras : name if length(ids) != 1]}";
+      packages = "\${{for name in keys(local.expected) : name => [for p in data.axm_packages.all.packages : p if p.name == name]}}";
+      invalid_packages = "\${[for name, matches in local.packages : name if length(matches) != 1]}";
+      mismatched_packages = "\${[for name, want in local.expected : name if !alltrue([for p in local.packages[name] : try(p.url == want.url && lower(p.hash) == want.hash && toset(p.bundle_ids) == toset([want.identifier]), false)])]}";
+      xcode = "\${[for app in data.axm_apps.all.apps : app.id if app.name == \"Xcode\" && !app.is_custom_app]}";
     };
+    data.axm_apps.all = { };
     data.axm_packages.all = { };
     data.axm_configurations.all = { };
     data.axm_blueprints.all = { };
@@ -145,12 +140,21 @@ let
             error_message = "Missing or duplicate Apple Business packages: \${join(\", \", local.invalid_packages)}.";
           }
           {
-            condition = "\${length(local.invalid_extras) == 0}";
-            error_message = "Missing or duplicate custom configurations: \${join(\", \", local.invalid_extras)}.";
+            condition = "\${length(local.mismatched_packages) == 0}";
+            error_message = "Registered package URL, SHA-256 or bundle IDs do not match: \${join(\", \", local.mismatched_packages)}.";
+          }
+          {
+            condition = "\${length(local.xcode) == 1}";
+            error_message = "Expected one licensed Xcode app in Apple Business Apps and Books.";
           }
         ];
-        configuration_ids = "\${concat([axm_configuration.privacy.id], values(axm_configuration.travel)[*].id, flatten(values(local.extras)))}";
-        package_ids = "\${flatten(values(local.packages))}";
+        lifecycle.postcondition = {
+          condition = "\${self.app_license_deficient == false}";
+          error_message = "Apple Business reports insufficient Xcode licenses for this blueprint.";
+        };
+        app_ids = "\${local.xcode}";
+        configuration_ids = "\${concat([axm_configuration.privacy.id], values(axm_configuration.travel)[*].id)}";
+        package_ids = "\${flatten([for matches in values(local.packages) : matches[*].id])}";
         device_ids = "\${data.axm_organization_device_assigned_server_information.mac[*].device_id}";
         # Both are Optional + Computed (blueprint/resource.go). Clear any
         # recipients inherited from an imported blueprint.

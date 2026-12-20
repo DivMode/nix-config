@@ -4,8 +4,8 @@
   warpTeamIdentifier,
 }:
 let
-  inherit (import ../../../bootstrap/metadata.nix) identifier;
-  bundle = "com.cloudflare.1dot1dot1dot1.macos";
+  inherit (import ../../../bootstrap/metadata.nix) identifier warp;
+  bundle = warp.identifier;
   profile =
     name: id: outer: inner: payload:
     pkgs.writeText "${id}.mobileconfig" (

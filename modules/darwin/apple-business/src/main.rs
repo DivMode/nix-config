@@ -3,7 +3,7 @@ use std::env::{args, var};
 use std::error::Error;
 use std::fs::{self, File};
 use std::io::Write;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
@@ -66,6 +66,38 @@ fn render(kind: &str, keys: &[&str], secrets: &mut Vec<String>) -> Result<String
     Ok(profile)
 }
 
+// OpenTofu's OperationHuman.EmergencyDumpState writes one standalone
+// JSON object to stderr. Keep the original bytes, including profile values,
+// separate from diagnostics and from a potentially partial errored.tfstate.
+fn preserve_state(stderr: &mut Vec<u8>, destination: &Path) -> Result<()> {
+    for (start, byte) in stderr.iter().enumerate() {
+        if *byte != b'{' || (start != 0 && stderr[start - 1] != b'\n') {
+            continue;
+        }
+        let mut stream =
+            serde_json::Deserializer::from_slice(&stderr[start..]).into_iter::<serde_json::Value>();
+        let Some(Ok(value)) = stream.next() else {
+            continue;
+        };
+        if value["version"].is_number()
+            && value["serial"].is_number()
+            && value["resources"].is_array()
+        {
+            let end = start + stream.byte_offset();
+            let mut file = File::options()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(destination)?;
+            file.write_all(&stderr[start..end])?;
+            file.sync_all()?;
+            stderr.drain(start..end);
+            break;
+        }
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let args: Vec<_> = args().skip(1).collect();
     let args: Vec<_> = args.iter().map(String::as_str).collect();
@@ -97,14 +129,15 @@ fn main() -> Result<()> {
     let profile = var("AB_PROFILE")?;
     let state = directory.join("terraform.tfstate");
     let recovery = directory.join("errored.tfstate");
+    let emergency = directory.join("emergency.tfstate");
     let recovery_error = || {
         format!(
             "Unsaved Apple Business state at {}. Recover with tofu state push against {} before retrying.",
-            recovery.display(),
+            if emergency.exists() { emergency.display() } else { recovery.display() },
             state.display()
         )
     };
-    if recovery.try_exists()? {
+    if emergency.try_exists()? || recovery.try_exists()? {
         return Err(recovery_error().into());
     }
     let pending = Path::new("apply.pending");
@@ -210,7 +243,7 @@ fn main() -> Result<()> {
     } else if action == "import" {
         run.args(&args[1..]);
     }
-    let result = run.output()?;
+    let mut result = run.output()?;
     let redact = |bytes: &[u8]| {
         let mut text = String::from_utf8_lossy(bytes).into_owned();
         for secret in &secrets {
@@ -223,16 +256,21 @@ fn main() -> Result<()> {
         }
         text
     };
-    // OpenTofu 1.11.14 internal/backend/local/backend_apply.go:331-365
-    // can dump the only complete state to stderr even when a partial
-    // errored.tfstate exists. Log it before attempting any file operations.
-    let errors = redact(&result.stderr);
+    let saved = preserve_state(&mut result.stderr, &emergency);
+    let errors = if saved.is_ok() {
+        redact(&result.stderr)
+    } else {
+        String::from("Could not write emergency.tfstate. Suppressing the state dump.\n")
+    };
     // Even if the log is full, still move the recovery file.
     let logged = std::io::stderr().write_all(errors.as_bytes());
     let unsaved = Path::new(&tmp).join("errored.tfstate");
     if unsaved.try_exists()? {
         fs::set_permissions(&unsaved, fs::Permissions::from_mode(0o600))?;
         fs::rename(&unsaved, &recovery)?;
+    }
+    saved?;
+    if recovery.try_exists()? || emergency.try_exists()? {
         if applying {
             fs::remove_file(pending)?;
         }

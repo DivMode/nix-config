@@ -13,8 +13,22 @@ let
     else
       local;
 in
-{
+rec {
   inherit check;
   forTravel =
     studio: builtins.removeAttrs (check "example-mac" studio) studioOnly // { host = "travel-mac"; };
+  forTravelSetup =
+    studio: reference:
+    let
+      travel = forTravel studio;
+    in
+    if reference == "" then
+      travel
+    else
+      travel
+      // {
+        onePassword = travel.onePassword // {
+          connectReference = reference;
+        };
+      };
 }

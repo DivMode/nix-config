@@ -4,7 +4,6 @@ variables {
   profile       = "main.tf.json"
   bootstrap     = "main.tf.json"
   warp          = "main.tf.json"
-  package_names = ["installer", "extra"]
 }
 
 mock_provider "axm" {
@@ -35,13 +34,16 @@ mock_provider "axm" {
   mock_data "axm_blueprints" {
     defaults = { blueprints = [] }
   }
-  mock_data "axm_packages" {
+  mock_data "axm_apps" {
     defaults = {
-      packages = [for name in ["installer", "extra"] : {
-        id   = "id-${name}", name = name, type = "packages", url = "", bundle_ids = [],
-        hash = "", description = "", version = "", created_date_time = "", updated_date_time = ""
+      apps = [{
+        id = "licensed", name = "Xcode", type = "apps", app_store_url = "", bundle_id = "",
+        is_custom_app = false, supported_os = ["MAC_OS"], version = "", website_url = ""
       }]
     }
+  }
+  mock_data "axm_packages" {
+    defaults = { packages = @valid@ }
   }
 }
 
@@ -50,7 +52,8 @@ run "assigned_before_enrollment" {
   assert {
     condition = (
       axm_blueprint.mac.device_ids == toset(["FIXTURE"]) &&
-      axm_blueprint.mac.package_ids == toset(["id-installer", "id-extra"]) &&
+      axm_blueprint.mac.package_ids == toset(["id-installer", "id-warp"]) &&
+      axm_blueprint.mac.app_ids == toset(["licensed"]) &&
       toset(keys(axm_configuration.travel)) == toset(["bootstrap", "notifications", "services", "warp"]) &&
       length(axm_blueprint.mac.user_ids) == 0 &&
       length(axm_blueprint.mac.user_group_ids) == 0
@@ -79,7 +82,28 @@ run "drop_enrollment" {
 
 run "unregistered_package" {
   command = plan
-  variables { package_names = ["installer", "missing"] }
+  override_data {
+    target = data.axm_packages.all
+    values = { packages = [] }
+  }
+  expect_failures = [axm_blueprint.mac]
+}
+
+run "wrong_signed_hash" {
+  command = plan
+  override_data {
+    target = data.axm_packages.all
+    values = { packages = @stale@ }
+  }
+  expect_failures = [axm_blueprint.mac]
+}
+
+run "missing_xcode_license" {
+  command = plan
+  override_data {
+    target = data.axm_apps.all
+    values = { apps = [] }
+  }
   expect_failures = [axm_blueprint.mac]
 }
 

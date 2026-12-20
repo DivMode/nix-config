@@ -7,6 +7,7 @@
   ...
 }:
 let
+  shell = import ../../lib/shell.nix { inherit pkgs; };
   package = pkgs.callPackage ./agent-launcher/package.nix { };
   identifier = "org.nix-config.agent-launcher";
   directory = "/private/var/lib/nix-agent";
@@ -52,6 +53,23 @@ in
   # The same template and identifier, but the mini's certificate must be
   # known before enrollment. The Studio never shares its local signing key.
   system.build.travelPrivacy = { inherit profile identifier; };
+  environment.systemPackages = lib.optional (host == "example-mac") (
+    shell.writeShellApplication {
+      name = "nix-config-issue-travel-launcher";
+      runtimeInputs = [
+        pkgs.openssl
+        pkgs.jq
+      ];
+      text = ''
+        umask 077
+        [[ $# == 2 && -n $1 && -n $2 ]] || {
+          echo 'usage: nix-config-issue-travel-launcher VAULT TITLE' >&2
+          exit 2
+        }
+        exec ${package}/bin/install-agent issue "$1" "$2"
+      '';
+    }
+  );
   assertions = lib.optional preissued {
     assertion = builtins.match "op://[^/]+/[^/]+" reference != null;
     message = "travelLauncherReference must be a Connect item reference.";
@@ -68,13 +86,19 @@ in
       ${pkgs.coreutils}/bin/install -d -o root -g wheel -m 0700 ${directory}/signing
       cd ${directory}/signing
       ${lib.optionalString preissued ''
-        if [[ ! -e identity.pem ]]; then
-          trap 'rm -f identity.new certificate.pub identity.pub' EXIT
-          for field in certificate private_key; do
-            ${pkgs.python3}/bin/python3 -I ${../../scripts}/onepassword-connect-read.py \
-              ${lib.escapeShellArg connectEnv} ${lib.escapeShellArg reference}"/$field" || exit 1
-            printf '\n'
-          done > identity.new
+        trap 'rm -f identity.new certificate.pem certificate.pub identity.pub' EXIT
+        read_field() {
+          ${pkgs.python3}/bin/python3 -I ${../../scripts}/onepassword-connect-read.py \
+            ${lib.escapeShellArg connectEnv} ${lib.escapeShellArg reference}"/$1"
+        }
+        read_field certificate > certificate.pem || exit 1
+        if [[ -e identity.pem ]]; then
+          PATH=${lib.makeBinPath [ pkgs.openssl ]} \
+            ${package}/bin/install-agent check-certificate certificate.pem || exit 1
+        else
+          cat certificate.pem > identity.new || exit 1
+          printf '\n' >> identity.new
+          read_field private_key >> identity.new || exit 1
           # Never publish half a rotation or replace an existing identity.
           ${pkgs.openssl}/bin/openssl x509 -in identity.new -pubkey -noout > certificate.pub || exit 1
           ${pkgs.openssl}/bin/openssl pkey -in identity.new -passin pass: -pubout > identity.pub || exit 1

@@ -203,8 +203,11 @@ if [[ ${1:-} == --unattended ]]; then
     || { warn "Unattended setup needs the travel console user and a root-owned mode 0600 input."; exit 1; }
   unattended=true
   sudo_mode=-n
+  unset SUDO_ASKPASS
   export NIX_CONFIG_UNATTENDED=1
   exec 3<&0 </dev/null
+else
+  unset SETUP_CONNECT_REFERENCE NIX_CONFIG_UNATTENDED
 fi
 if [[ $# -ne 0 && ( $# -ne 2 || "$1" != --host || -z "$2" ) ]]; then
   printf 'Usage: %s [--host example-mac|travel-mac] | --unattended --host travel-mac\n' "${0##*/}" >&2
@@ -233,13 +236,14 @@ run_switch() {
     if [[ -e /run/current-system/etc/nix-config/activation-guard ]]; then
       switch_args=(--expect-live "$(readlink /run/current-system)" "${switch_args[@]}")
     fi
-    sudo "$sudo_mode" --preserve-env=NIX_CONFIG_LOCAL,NIX_CONFIG_REVISION,NIX_CONFIG_SETUP_BOOTSTRAP \
+    sudo "$sudo_mode" --preserve-env=NIX_CONFIG_LOCAL,NIX_CONFIG_REVISION,NIX_CONFIG_SETUP_BOOTSTRAP,NIX_CONFIG_UNATTENDED \
       /run/current-system/sw/bin/darwin-rebuild "${switch_args[@]}"
   else
     sudo ${NIX_CONFIG_UNATTENDED:+-n} env \
       NIX_CONFIG_LOCAL="$NIX_CONFIG_LOCAL" \
       NIX_CONFIG_REVISION="$NIX_CONFIG_REVISION" \
       NIX_CONFIG_SETUP_BOOTSTRAP=1 \
+      NIX_CONFIG_UNATTENDED="${NIX_CONFIG_UNATTENDED:-}" \
       NIX_CONFIG="extra-experimental-features = nix-command flakes" \
       /nix/var/nix/profiles/default/bin/nix \
       run nix-darwin/nix-darwin-26.05#darwin-rebuild -- \
@@ -349,10 +353,6 @@ else
   restore_local
   say "Restored local.nix from 1Password."
 fi
-if $unattended && [[ -z $(read_local_optional_attr onePassword.travelLauncherReference) ]]; then
-  warn "The travel note lacks the launcher identity required by its privacy profile."
-  exit 1
-fi
 
 stage "Install the declared system" 8
 # Install-only first generation: applications and tools, credential checks deferred.
@@ -391,6 +391,10 @@ fi
 
 stage "Apply the final configuration" 3
 "$REPO_ROOT/scripts/rebuild.sh" "$host"
+if $unattended; then
+  [[ -x /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild ]] && /usr/bin/xcodebuild -checkFirstLaunchStatus \
+    || { warn "Managed Xcode has not finished installation."; exit 1; }
+fi
 # GitHub pushes go through the declared Connect-backed SSH transport.
 git -C "$REPO_ROOT" remote set-url origin git@github.com:DivMode/nix-config.git
 

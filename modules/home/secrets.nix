@@ -218,19 +218,27 @@ in
           '';
         })
 
-        # The two administration steps only the owner's desktop account can
-        # take, so they ask for Touch ID: giving a person (the owner) access
-        # to a vault the service account did not create (for one it did,
-        # `nix-config-op-admin vault user grant` needs no prompt), and deleting
-        # a Connect token that nothing uses any more.
-        # Agent shells turn the app integration off so nothing else can ask;
-        # this turns it back on for these two only. Connect tokens and vault
-        # grants for Connect are `nix-config-connect-rotate`.
+        # Only the owner can issue or retire Connect tokens and grant
+        # access to vaults outside the service account's control. Keep
+        # same-machine token replacement in nix-config-connect-rotate.
         (shell.writeShellApplication {
           name = "nix-config-op-owner";
           text = ''
             case "''${1-} ''${2-} ''${3-}" in
               "vault user grant" | "connect token delete") ;;
+              "connect token create")
+                if [[ ( $# == 8 || $# == 10 ) && $4 != -* && -n $4 &&
+                      $5 == --server && $6 != -* && -n $6 && $7 == --vault && $8 != -* && -n $8 &&
+                      ( $# == 8 || ( $9 == --expires-in && -n ''${10} && ''${10} != -* ) ) ]]; then
+                  if [[ -t 1 ]]; then
+                    echo "Direct the issued token to private storage." >&2
+                    exit 2
+                  fi
+                else
+                  echo "usage: nix-config-op-owner connect token create NAME --server S --vault V [--expires-in D]" >&2
+                  exit 2
+                fi
+                ;;
               *)
                 echo "usage: nix-config-op-owner vault user grant --vault VAULT --user USER [--permissions P]" >&2
                 echo "       nix-config-op-owner connect token delete TOKEN --server SERVER" >&2

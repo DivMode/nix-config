@@ -35,8 +35,6 @@ rec {
         mkdir -p payload${directory} payload/Library/LaunchDaemons scripts
         install -m 0644 ${plist} payload${daemon}
         install -m 0644 ${../scripts/bootstrap.sh} payload${directory}/bootstrap.sh
-        install -m 0644 ${../scripts/onepassword-connect-read.py} payload${directory}/onepassword-connect-read.py
-        install -m 0644 ${../scripts/onepassword_connect.py} payload${directory}/onepassword_connect.py
         install -m 0755 ${./postinstall} scripts/postinstall
         # Preflight with Apple's plist reader. Never call the volume manager
         # or run the daemon, even on a builder with a real console session.
@@ -50,6 +48,17 @@ rec {
           allow_new_data volumes
           plutil -insert Containers.0.Volumes.1 -json '{"Name":"Data","Roles":[]}' volumes
           if (allow_new_data volumes); then exit 1; fi
+          state=$PWD work=$PWD
+          echo '{"VolumeName":"Data","MountPoint":"/Volumes/Data","FilesystemType":"apfs","APFSContainerReference":"boot","VolumeUUID":"00000000-0000-0000-0000-000000000000"}' > info
+          verify_data info boot
+          if (verify_data info other); then exit 1; fi
+          plutil -replace VolumeUUID -string '11111111-1111-1111-1111-111111111111' info
+          if (verify_data info boot); then exit 1; fi
+          echo '{"vault":{"id":"vault"},"id":"item","fields":[{"label":"unrelated","value":"wrong"},{"label":"access-token","value":"fixture"}]}' > response
+          [[ $(access_token response vault item) == fixture ]]
+          if (access_token response other item); then exit 1; fi
+          if (access_token response vault other); then exit 1; fi
+          echo "PASS: verify boot container, volume identity, item, vault and field"
           echo "PASS: wait for login and never duplicate an unmounted Data volume"
         )
         /usr/bin/pkgbuild --root payload --scripts scripts --ownership recommended \
@@ -59,7 +68,8 @@ rec {
         grep -F 'identifier="${identifier}"' expanded/PackageInfo
         grep -F 'version="${version}"' expanded/PackageInfo
         /usr/sbin/pkgutil --payload-files bootstrap.pkg > files
-        for path in ${daemon} ${directory}/{bootstrap.sh,onepassword-connect-read.py,onepassword_connect.py}; do
+        if grep -E '\.py$' files; then exit 1; fi
+        for path in ${daemon} ${directory}/bootstrap.sh; do
           grep -Fx ".$path" files
           cmp "payload$path" "expanded/Payload$path"
         done

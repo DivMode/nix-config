@@ -6,6 +6,28 @@
 let
   inherit (pkgs) lib;
   shell = import ../../../lib/shell.nix { inherit pkgs; };
+  metadata = import ../../../bootstrap/metadata.nix;
+  signedHash = builtins.hashString "sha256" "fixture";
+  registered = id: package: {
+    inherit id;
+    inherit (package) name url hash;
+    bundle_ids = [ package.identifier ];
+    type = "packages";
+    description = "";
+    version = "";
+    created_date_time = "";
+    updated_date_time = "";
+  };
+  packages =
+    hash:
+    builtins.toJSON [
+      (registered "id-installer" (metadata // { inherit hash; }))
+      (registered "id-warp" metadata.warp)
+    ];
+  plans = pkgs.replaceVars ./guard.tftest.hcl {
+    valid = packages signedHash;
+    stale = packages (builtins.hashString "sha256" "stale");
+  };
   example = import ../../../local.example.nix;
   item = "op://ExampleVault/FixtureItem";
   activation =
@@ -17,6 +39,7 @@ let
       settings
       // {
         system = pkgs.stdenv.hostPlatform.system;
+        appleBusiness.bootstrapSha256 = signedHash;
         appleBusiness.warpTeamIdentifier = "XXXXXXXXXX";
         onePassword = settings.onePassword // {
           appleBusinessApiReference = reference;
@@ -36,6 +59,16 @@ let
 
   # Only the external boundaries are stand-ins. Run the packaged sync and
   # temporary directory cleanup, including the real end-of-rebuild gate.
+  launcher = pkgs.callPackage ../agent-launcher/package.nix { };
+  itemWriter = shell.writeShellScriptBin "nix-config-connect-item" ''
+    set -eu
+    if [[ $1 == find ]]; then exit 0; fi
+    [[ $1 == put && $2 == fixture && $3 == travel && $(stat -c %a "$4") == 600 ]]
+    pwd > "$HOME/issue-dir"
+    jq -er '.fields[] | select(.label == "certificate") | .value' "$4" > "$HOME/issued.pem"
+    jq -er '.fields[] | select(.label == "private_key") | .value' "$4" > "$HOME/identity.pem"
+    cat "$HOME/issued.pem" >> "$HOME/identity.pem"
+  '';
   sync = shell.writeShellScript "sync" ''
     set -euo pipefail
     umask 077
@@ -82,7 +115,7 @@ let
     fi
     if [[ -e ../write-error ]]; then
       echo 'partial' > errored.tfstate
-      echo '{"version":4,"serial":7,"resources":[]}' >&2
+      printf '{\n  "version":4,"serial":7,\n  "resources":[{"profile":"%s"}]\n}\n' "$(<../warp-token)" >&2
       echo "Failed to save state $AXM_PRIVATE_KEY" >&2
       exit 1
     fi
@@ -109,7 +142,7 @@ pkgs.runCommand "apple-business-check"
     export HOME="$PWD" HTTP_PROXY=http://127.0.0.1:0 HTTPS_PROXY=http://127.0.0.1:0
     work=$(mktemp -d)
     cp ${app.main} "$work/main.tf.json"
-    cp ${./guard.tftest.hcl} "$work/guard.tftest.hcl"
+    cp ${plans} "$work/guard.tftest.hcl"
     ${lib.getExe app.tofu} -chdir="$work" init -input=false -no-color
     ${lib.getExe app.tofu} -chdir="$work" validate -no-color
     ${lib.getExe app.tofu} -chdir="$work" test -no-color
@@ -127,6 +160,18 @@ pkgs.runCommand "apple-business-check"
     export AB_TOFU=${tofu} AB_READER=${reader} AB_SCOPE=business.api AB_MISSING=""
     openssl req -new -x509 -newkey rsa:2048 -noenc -quiet -days 1 \
       -subj '/CN=Disposable launcher test' -keyout /dev/null -out certificate.pem
+    (
+      umask 077
+      export PATH=${itemWriter}/bin:$PATH
+      ${launcher}/bin/install-agent issue fixture travel
+      [[ ! -e $(<issue-dir) ]]
+      openssl x509 -in issued.pem -pubkey -noout > cert.pub
+      openssl pkey -in identity.pem -passin pass: -pubout > key.pub
+      cmp cert.pub key.pub
+      ${launcher}/bin/install-agent check-certificate issued.pem
+      if ${launcher}/bin/install-agent check-certificate certificate.pem; then exit 1; fi
+      echo "PASS: private launcher issuance, cleanup and mismatched certificate rejection"
+    )
     export AB_BOOTSTRAP_READER=${reader} AB_BOOTSTRAP_TEMPLATE=${app.profiles.bootstrap} AB_SERIAL=FIXTURE
     export AB_WARP_READER=${reader} AB_WARP_TEMPLATE=${app.profiles.warp}
     export AB_LAUNCHER_READER=${reader} AB_PRIVACY_TEMPLATE="$PWD/profile"

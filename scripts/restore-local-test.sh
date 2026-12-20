@@ -33,6 +33,15 @@ connect_note() {
   esac
 }
 
+export NIX_CONFIG_UNATTENDED=1
+export SETUP_CONNECT_REFERENCE='op://aaaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbbb/access-token'
+if restore_local 2>"$work_dir/error"; then
+  echo "accepted a missing launcher identity" >&2
+  exit 1
+fi
+[[ ! -e "$work_dir/$travel_note" && ! -e "$LOCAL_FILE" ]]
+printf 'let example = import %s/local.example.nix; in example // { ciRunnerVms = {}; power.startOnPowerConnect = true; onePassword = example.onePassword // { travelLauncherReference = "op://ExampleVault/Launcher"; }; }\n' \
+  "$REPO_ROOT" > "$work_dir/$studio_note"
 restore_local
 cmp "$LOCAL_FILE" "$work_dir/$travel_note"
 NIX_CONFIG_LOCAL="$LOCAL_FILE" "$NIX_BIN" eval --impure --expr '
@@ -40,9 +49,16 @@ NIX_CONFIG_LOCAL="$LOCAL_FILE" "$NIX_BIN" eval --impure --expr '
   assert local.host == "travel-mac";
   assert !(local ? githubRunners || local ? ciRunnerVms || local ? releaseSockets);
   assert local.power.startOnPowerConnect;
+  assert local.onePassword.connectReference == builtins.getEnv "SETUP_CONNECT_REFERENCE";
   true
 ' >/dev/null
 echo "PASS: missing travel note derives a private copy with the mini identity and shared power settings"
+
+if SETUP_CONNECT_REFERENCE='op://aaaaaaaaaaaaaaaaaaaaaaaaaa/cccccccccccccccccccccccccc/access-token' restore_local 2>"$work_dir/error"; then
+  echo "accepted a token reference for a different Mac" >&2
+  exit 1
+fi
+echo "PASS: incomplete or mismatched travel notes rejected before publication"
 
 # A hand-edited travel note must survive byte for byte, even without a Studio note.
 printf '# preserved edit\n' >>"$work_dir/$travel_note"

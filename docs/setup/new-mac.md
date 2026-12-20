@@ -45,7 +45,8 @@ A missing `host` field means `example-mac` for existing Studio files.
 ## Travel Mac mini
 
 If managed setup is unavailable, first ensure the dedicated `Data` volume is
-mounted and the Connect network is reachable. Use the same macOS account
+mounted and the Connect network is reachable. The travel host also needs
+Xcode delivered through Apps and Books. Use the same macOS account
 short name as on the Studio. The wizard checks it,
 the home directory and the architecture against the mini's `local.nix`.
 In step 3, pass the host through to `scripts/setup-mac.sh --host travel-mac`.
@@ -61,7 +62,8 @@ registrations, and two release jobs could try to publish the same tag.
 
 If the mini's note is missing, setup reads the Studio note once, removes
 `githubRunners`, `ciRunnerVms` and `releaseSockets`, and sets
-`host = "travel-mac";`. It reimports the private file, checks that every
+`host = "travel-mac";`. Managed setup also sets the mini’s own
+`onePassword.connectReference` from its enrollment profile. Setup checks that every
 other value survived and saves the mini's note through Connect. Later setups
 restore that note unchanged. A host mismatch or any of those Studio-only
 fields on the mini stops evaluation.
@@ -238,10 +240,11 @@ authorization failure for a vault outside the token's scope.
 reconciles them on a timer. The password is never in this repository or in
 `local.nix`; it lives in the login Keychain.
 
-On a machine with no Keychain entry yet, the human setup wizard invokes
+On a machine with no Keychain entry yet, the setup wizard invokes
 `nix-config-bootstrap-network-share-password` with the declared server,
 account and `local.networkShares.passwordReference`; it reads the password
-through Connect. Routine activation only verifies the existing Keychain entry
+through Connect and feeds it to `security` on stdin. Routine activation only
+verifies the existing Keychain entry
 and fails loudly if a configured entry is missing. Leave `passwordReference`
 null to manage the Keychain entry through Finder instead.
 

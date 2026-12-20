@@ -32,18 +32,39 @@ allow_new_data() {
   done
 }
 
+verify_data() {
+  local info=$1 container=$2 uuid
+  [[ $(plutil -extract MountPoint raw -o - "$info") == /Volumes/Data &&
+     $(plutil -extract VolumeName raw -o - "$info") == Data &&
+     $(plutil -extract FilesystemType raw -o - "$info") == apfs &&
+     $(plutil -extract APFSContainerReference raw -o - "$info") == "$container" ]] \
+    || fail "/Volumes/Data must be an APFS volume named Data in the boot container."
+  uuid=$(plutil -extract VolumeUUID raw -expect string -o - "$info") || fail "Missing Data UUID."
+  [[ $uuid =~ ^[[:xdigit:]-]{36}$ ]] || fail "Invalid Data UUID."
+  if [[ -e $state/data.uuid ]]; then
+    [[ $(<"$state/data.uuid") == "$uuid" ]] || fail "The Data volume UUID has changed."
+  else
+    printf '%s\n' "$uuid" > "$work/uuid"
+    mv "$work/uuid" "$state/data.uuid"
+  fi
+}
+
 travel_data() {
   local container
-  if [[ ! -e /Volumes/Data && ! -L /Volumes/Data ]]; then
-    container=$(diskutil info -plist / | plutil -extract APFSContainerReference raw -expect string -o - -)
-    [[ $container =~ ^disk[0-9]+$ ]] || fail "Cannot identify the boot APFS container."
+  container=$(diskutil info -plist / | plutil -extract APFSContainerReference raw -expect string -o - -) \
+    || fail "Cannot read the boot APFS container."
+  [[ $container =~ ^disk[0-9]+$ ]] || fail "Cannot identify the boot APFS container."
+  [[ ! -L /Volumes/Data ]] || fail "Refusing symlink at /Volumes/Data."
+  if [[ ! -e /Volumes/Data ]]; then
+    [[ ! -e $state/data.uuid ]] || fail "Waiting for the original Data volume to mount."
     diskutil apfs list -plist "$container" > "$work/apfs.plist"
     allow_new_data "$work/apfs.plist"
     diskutil apfs addVolume "$container" APFS Data
   fi
-  [[ -d /Volumes/Data && ! -L /Volumes/Data && $(stat -f %d /Volumes/Data) != "$(stat -f %d /Volumes)" ]] \
-    || fail "/Volumes/Data is not a mounted volume."
-  if [[ ! -e /Volumes/Data/Developer && ! -L /Volumes/Data/Developer ]]; then
+  diskutil info -plist /Volumes/Data > "$work/data.plist"
+  verify_data "$work/data.plist" "$container"
+  [[ ! -L /Volumes/Data/Developer ]] || fail "Refusing symlink at /Volumes/Data/Developer."
+  if [[ ! -e /Volumes/Data/Developer ]]; then
     install -d -m 0755 -o "$uid" -g staff /Volumes/Data/Developer
   fi
 }
@@ -60,6 +81,23 @@ managed() {
     || fail "Waiting for the managed bootstrap preference $1."
 }
 
+access_token() {
+  local response=$1 vault=$2 item=$3 count i label value=
+  [[ $(/usr/bin/plutil -extract id raw -expect string -o - "$response") == "$item" &&
+     $(/usr/bin/plutil -extract vault.id raw -expect string -o - "$response") == "$vault" ]] \
+    || fail "Connect returned a different item or vault."
+  count=$(/usr/bin/plutil -extract fields raw -expect array -o - "$response") || fail "Invalid Connect fields."
+  for ((i=0; i<count; i++)); do
+    label=$(/usr/bin/plutil -extract "fields.$i.label" raw -expect string -o - "$response") || continue
+    [[ $label == access-token ]] || continue
+    [[ -z $value ]] || fail "Duplicate access-token fields."
+    value=$(/usr/bin/plutil -extract "fields.$i.value" raw -expect string -o - "$response") || fail "Missing token value."
+    [[ $value =~ ^[a-zA-Z0-9._-]+$ ]] || fail "Invalid Connect token."
+  done
+  [[ -n $value ]] || fail "Missing access-token field."
+  printf '%s' "$value"
+}
+
 enroll() {
   local endpoint vault item token
   endpoint=$(managed ConnectHost)
@@ -68,12 +106,22 @@ enroll() {
   token=$(managed BootstrapToken)
   [[ $endpoint =~ ^https?://[^/[:space:]@?#]+/?$ && $vault =~ ^[a-z0-9]{26}$ && $item =~ ^[a-z0-9]{26}$ \
     && $token =~ ^[a-zA-Z0-9._-]+$ ]] || fail "Invalid managed enrollment settings."
-  printf 'OP_CONNECT_HOST=%s\nOP_CONNECT_TOKEN=%s\n' "$endpoint" "$token" > "$work/bootstrap"
+  # As in the repository reader, require TLS outside private networks.
+  if [[ $endpoint == http:* ]]; then
+    local octet='(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])'
+    local private="((10|127)\\.$octet|172\\.(1[6-9]|2[0-9]|3[01])|192\\.168)\\.$octet\\.$octet"
+    [[ $endpoint =~ ^http://(localhost|$private)(:[0-9]+)?/?$ ]] || fail "Connect requires HTTPS outside private networks."
+  fi
+  printf 'Authorization: Bearer %s\n' "$token" > "$work/header"
   unset token
-  # Only the package's copy of the repository reader runs as root. Never
-  # execute files from the user-writable checkout in the daemon.
-  token=$(/usr/bin/python3 -I "$package/onepassword-connect-read.py" "$work/bootstrap" "op://$vault/$item/access-token")
-  [[ $token =~ ^[a-zA-Z0-9._-]+$ ]] || fail "Invalid Connect token."
+  local status
+  status=$(/usr/bin/curl -q --silent --show-error --globoff --noproxy '*' --max-redirs 0 \
+    --connect-timeout 5 --max-time 20 --max-filesize 2097152 --header "@$work/header" \
+    --output "$work/item" --write-out '%{http_code}' "${endpoint%/}/v1/vaults/$vault/items/$item") \
+    || fail "Connect request failed."
+  [[ $status == 200 ]] || fail "Connect returned HTTP $status."
+  travel_reference="op://$vault/$item/access-token"
+  token=$(access_token "$work/item" "$vault" "$item") || fail "Cannot read the managed Connect item."
   printf 'OP_CONNECT_HOST=%s\nOP_CONNECT_TOKEN=%s\n' "$endpoint" "$token" > "$work/connect"
   unset token
 }
@@ -141,7 +189,7 @@ unattended() {
     step "Managed enrollment settings"
     enroll
     [[ $(stat -f %Su /dev/console) == "$account" ]] || fail "Console user changed."
-    as_user /bin/bash "$TARGET/scripts/setup-mac.sh" --unattended "$@" < "$work/connect"
+    as_user /usr/bin/env SETUP_CONNECT_REFERENCE="$travel_reference" /bin/bash "$TARGET/scripts/setup-mac.sh" --unattended "$@" < "$work/connect"
     cleanup
     trap - EXIT
     touch "$state/done"
@@ -184,11 +232,15 @@ else
   rm -f "$marker"
   xcode-select -p >/dev/null 2>&1 || fail "Command Line Tools did not install."
 fi
+# Apps and Books can deliver Xcode before this package. If it is already
+# the active toolchain, Git needs the same license step as xcode.nix now.
+if [[ ${1:-} == --prepare && $(xcode-select -p) == /Applications/Xcode.app/Contents/Developer ]] \
+  && ! /usr/bin/xcodebuild -license check >/dev/null 2>&1; then
+  sudo -n /usr/bin/xcodebuild -license accept
+fi
 
 step "Nix (official multi-user installer)"
-if [[ -x /nix/var/nix/profiles/default/bin/nix ]]; then
-  echo "already installed"
-else
+if [[ ! -x /nix/var/nix/profiles/default/bin/nix ]]; then
   installer=$(mktemp)
   curl --proto '=https' --tlsv1.2 -fsSL https://nixos.org/nix/install -o "$installer"
   sh "$installer" --daemon --yes --no-channel-add
@@ -196,6 +248,9 @@ else
   [[ -x /nix/var/nix/profiles/default/bin/nix ]] || fail "Nix did not install."
 fi
 export PATH="/nix/var/nix/profiles/default/bin:$PATH"
+
+nix --extra-experimental-features nix-command store info --store daemon \
+  || fail "Partial Nix install: the binary exists but the daemon did not answer. Repair Nix before retrying."
 
 step "nix-config on the Data drive"
 if [[ -d "$TARGET/.git" ]]; then

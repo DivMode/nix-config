@@ -1,5 +1,7 @@
 {
+  lib,
   local,
+  unattended,
   sudoAskpass,
   ...
 }:
@@ -42,10 +44,12 @@
   # That dialog is then removed by the NOPASSWD entry below. This paragraph
   # used to weigh a scoped entry against a blanket one; the entry is blanket
   # now, and the argument for that lives where it is declared.
-  environment.etc."sudo.conf".text = ''
-    # Path to askpass helper program
-    Path askpass ${sudoAskpass}
-  '';
+  environment.etc = lib.mkIf (!unattended) {
+    "sudo.conf".text = ''
+      # Path to askpass helper program
+      Path askpass ${sudoAskpass}
+    '';
+  };
 
   # Passwordless sudo, to root, for any command this account runs.
   #

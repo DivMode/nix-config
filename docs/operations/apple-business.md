@@ -28,13 +28,19 @@ it set, incomplete enrollment settings fail the sync before API access.
 | `onePassword.travelLauncherReference` | Dedicated mini launcher `certificate` and `private_key` in PEM format |
 | `appleBusiness.warpTeamIdentifier` | Developer team from the verified client signature |
 | `appleBusiness.travelSerial` | Mini serial once Configurator has added it. Omit or use null to prepare an unassigned blueprint |
-| `appleBusiness.extraPackages`, `appleBusiness.extraConfigurations` | Optional lists of additional registered package and custom configuration names |
+| `appleBusiness.bootstrapSha256` | SHA-256 printed when signing the versioned bootstrap package |
 
-Before the wipe, issue the tokens on the Studio with one owner Touch ID.
+Before the wipe, use the Studio's owner session for both tokens. The
+owner approves Touch ID once on the Studio. Service accounts cannot issue
+Connect tokens. Use `nix-config-op-owner connect token create NAME --server S --vault V`
+for the mini and add `--expires-in 7d` for the bootstrap grant. Capture
+stdout directly in private temporary storage (umask 077), store the fields
+through `nix-config-connect-item put` and remove the temporary files.
 Keep the real mini token in the `access-token` field of the item addressed
 by the two IDs. Use a separate read-only bootstrap grant scoped to a
 dedicated vault containing only that item. The real token must be able to
-read the configuration, launcher and runtime items and maintain the mini's
+read its own token item, the configuration, launcher and runtime items,
+and maintain the mini's
 Secure Note. Keep API and signing credentials outside the bootstrap vault.
 Keep the bootstrap and WARP settings items outside it too.
 
@@ -45,14 +51,19 @@ Limit the WARP service token to enrollment. Both profiles pass through
 Apple Business. OpenTofu state and backups contain the full profile contents
 even when the plan marks them sensitive. Keep them root-only, mode 0600.
 
-Prepare the mini's own launcher identity alongside the tokens. Use a separate
-self-signed code-signing certificate and matching unencrypted PKCS#8 key
-with the same parameters as [install-agent](../../modules/darwin/agent-launcher/src/bin/install-agent.rs).
-The Studio reads the certificate to render the privacy policy in advance.
-On its first activation the mini checks the pair and installs it in its
-root-only signing directory. Never share the Studio's launcher key. Ensure
-the mini's existing Secure Note includes this reference, or let setup derive
-the note from the updated Studio backup. Both must use the same account path.
+On the Studio, run `nix-config-issue-travel-launcher VAULT TITLE` once
+using the vault and new item title from `onePassword.travelLauncherReference`.
+[install-agent](../../modules/darwin/agent-launcher/src/bin/install-agent.rs)
+generates the mini's separate launcher key pair and stores it through Connect
+from a temporary 0600 file. A matching title blocks reissuance. The Studio
+uses the certificate for the privacy policy. The mini verifies the key pair
+on installation and rejects a different certificate on later activations.
+
+The Studio backup must include the launcher reference and use the same
+account path. When deriving a travel note, setup replaces the Studio's
+`onePassword.connectReference` with `op://<VaultID>/<ItemID>/access-token`
+from enrollment. A restored note must already match. Setup checks those
+references and evaluates the host before saving or installing a note.
 
 Connect supplies [the runner](../../modules/darwin/apple-business/src/main.rs)
 with `client_id`, `key_id` and `private_key` (the complete PEM) at runtime.
@@ -93,8 +104,21 @@ exact names, HTTPS URLs, SHA-256 values and bundle IDs.
 | `nix-config bootstrap 1.0.0` | `https://github.com/DivMode/nix-config/releases/download/bootstrap-v1.0.0/nix-config-bootstrap-1.0.0.pkg` | Signed file's printed digest | `org.nix-config.bootstrap` |
 | `Cloudflare One 2026.9.3927.0` | `https://downloads.cloudflareclient.com/v1/download/macos/version/2026.9.3927.0` | `6e5a3b00be447d5cf64c44ca967fcc522638e07405f38d86814c39eb0056e02d` | `com.cloudflare.1dot1dot1dot1.macos` |
 
-A single `axm_packages` inventory resolves names to IDs. Missing or ambiguous
-names fail the plan and are listed in the protected sync log. The WARP client
+Use the package **receipt identifier** `org.nix-config.bootstrap` for the
+bootstrap bundle ID. The package installs no app bundle. Set the signed
+digest in `appleBusiness.bootstrapSha256`. The plan uses a single
+`axm_packages` inventory and checks each unique name, URL, SHA-256 and
+bundle ID set against [the release metadata](../../bootstrap/metadata.nix).
+The protected sync log names missing, ambiguous or mismatched packages.
+
+Acquire an Xcode device license through Apps and Books before syncing.
+The plan looks up Xcode in `axm_apps` and assigns its ID to the blueprint's
+`app_ids`. A missing or ambiguous app stops the plan. The provider exposes
+no free-license count, so sync also checks the resulting blueprint's
+`app_license_deficient` flag. The mini never runs `mas` for Xcode. Setup
+waits up to 30 minutes per attempt for delivery and retries if necessary.
+
+The WARP client
 uses the [managed deployment](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/deployment/mdm-deployment/)
 settings in `com.cloudflare.warp`. The default daemon tunnel reaches Connect
 through private routing. Configure the route and enrollment policy before
@@ -137,9 +161,9 @@ activation running and fails `scripts/rebuild.sh` at the end. Inspect
 made in the console. Use a manual plan to check drift.
 
 [Upstream estimates](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/README.md#api-rate-limit-information)
-about 20 GETs per minute and 10 POSTs per hour. Budget at least seven GETs
+about 20 GETs per minute and 10 POSTs per hour. Budget at least eight GETs
 for an assigned device, its assignment, the services and service details,
-and inventories of packages, configurations and blueprints.
+and inventories of apps, packages, configurations and blueprints.
 Pagination, imports and refreshing resources add more requests. Space runs
 at least an hour apart. A `Retry-After` over 60 seconds aborts the operation.
 
@@ -150,8 +174,11 @@ administrator at the console, checks network access, prepares the travel
 volume and runs the [multi-user Nix installer](https://nix.dev/manual/nix/2.19/installation/installing-binary)
 as that account. A validated temporary sudoers rule for that UID expires
 after four hours even if a power failure prevents cleanup. The daemon
-removes it on exit. It reads the `org.nix-config.bootstrap` settings and uses
-the packaged repository reader to retrieve the real token. A root-written
+removes it on exit. Each attempt checks the APFS container, mount point
+and volume UUID, then checks that the Nix daemon answers as the user.
+A partial Nix installation requires repair. The daemon reads the
+`org.nix-config.bootstrap` settings and uses macOS curl and plutil to
+retrieve the real token, checking the vault, item and field. A root-written
 0600 file on stdin supplies the user setup process, which validates and
 atomically publishes the cache in the user's private directory.
 
@@ -215,16 +242,16 @@ The singleton has no importer in v1.16.0 and is adopted on apply as above.
 ### Failed state write
 
 If [OpenTofu cannot save an apply](https://github.com/opentofu/opentofu/blob/v1.11.14/internal/backend/local/backend_apply.go#L331-L365),
-the runner preserves any `errored.tfstate` (0600) and blocks subsequent
-syncs. Fix the storage problem and back up the state directory and
-`/var/log/nix-apple-business.log` privately. The log is root-owned, mode
-0600, and may contain the only complete state.
+the runner preserves any `errored.tfstate` and writes any emergency JSON
+from stderr separately to
+`/private/var/lib/nix-apple-business/emergency.tfstate`. Both are root-only
+0600 files and either blocks sync. The log contains redacted diagnostics.
+Fix the storage problem and back up the state directory privately.
 
-If `errored.tfstate` is missing or incomplete, take the complete JSON
-object from the log just before the failed state write diagnostic.
-Preserve any partial file separately, save the recovered JSON as
-`errored.tfstate` in the state directory (root, 0600) and verify its
-lineage, serial and resource IDs. Never push a partial file.
+Prefer the complete emergency dump when the other file is partial. Verify
+the lineage, serial and resource IDs before recovery. Never push a partial
+file. The example uses the emergency dump. Use `errored.tfstate` instead
+when that is the complete copy.
 
 On the Studio, export the usual absolute `NIX_CONFIG_LOCAL` and run
 `tofu state push` with the pinned OpenTofu and the default local backend.
@@ -234,12 +261,12 @@ tofu=$(membrake exec --label "nix-config: apple-business" -- nix build --impure 
 state=/private/var/lib/nix-apple-business
 (
   umask 077
-  sudo -n "$tofu/bin/tofu" -chdir="$state" state push errored.tfstate
+  sudo -n "$tofu/bin/tofu" -chdir="$state" state push emergency.tfstate
 )
 ```
 
 Respect [lineage and serial checks](https://opentofu.org/docs/v1.11/cli/commands/state/push/).
-After confirming the recovered state, archive the error file securely
+After confirming the recovered state, archive both recovery files securely
 outside the run directory and review a manual plan. If the log names a
 leftover `run.*/errored.tfstate`, check that copy for completeness too.
 

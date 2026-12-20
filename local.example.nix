@@ -110,8 +110,7 @@
   # onePassword.travelLauncherReference = "op://ExampleVault/Travel launcher";
   # appleBusiness.travelSerial = "EXAMPLE";
   # appleBusiness.warpTeamIdentifier = "XXXXXXXXXX";
-  # appleBusiness.extraConfigurations = [ "Example custom configuration" ];
-  # appleBusiness.extraPackages = [ "Example package" ];
+  # appleBusiness.bootstrapSha256 = "0000000000000000000000000000000000000000000000000000000000000000";
   # appleBusiness.dropBootstrap = true; # after successful setup only
 
   # A UniFi Network Integration API key (modules/home/baredeck.nix): read

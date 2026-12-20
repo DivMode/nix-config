@@ -206,15 +206,22 @@ let
         exit 1
       fi
 
-      /usr/bin/security add-internet-password \
-        -a "$account" \
-        -s "$server" \
-        -r 'smb ' \
-        -D 'Network Password' \
-        -l "$server" \
-        -T /System/Library/CoreServices/NetAuthAgent.app/Contents/MacOS/NetAuthSysAgent \
-        -w "$password"
+      # security -i reads its own command language. Keep password bytes
+      # out of argv and that parser's quoting rules with -X and stdin.
+      names=$account$server
+      if [[ $names == *\"* || $names == *\\* || $names == *$'\n'* || $names == *$'\r'* ]]; then
+        echo 'Invalid Keychain account or server' >&2
+        exit 1
+      fi
+      hex=$(printf %s "$password" | od -An -v -tx1 | tr -d ' \n')
       unset password
+      printf 'add-internet-password -a "%s" -s "%s" -r "smb " -D "Network Password" -l "%s" -T /System/Library/CoreServices/NetAuthAgent.app/Contents/MacOS/NetAuthSysAgent -X %s\n' \
+        "$account" "$server" "$server" "$hex" | /usr/bin/security -i >/dev/null 2>&1 || {
+          echo 'Failed to seed the network-share Keychain item' >&2
+          exit 1
+        }
+      unset hex
+      /usr/bin/security find-internet-password -a "$account" -s "$server" -r 'smb ' >/dev/null
     '';
   };
 in
@@ -247,11 +254,8 @@ in
       # but is a manual step that a wiped machine has to remember, and this
       # repository's whole setup path is built to avoid exactly that.
       #
-      # The secret goes Keychain-ward only. The setup wizard's explicit human
-      # bootstrap command reads it from 1Password and hands it to `security` on a
-      # command line that Nix never sees: `passwordReference` is a NAME, so the
-      # store holds the reference and never the value. Routine activation only
-      # verifies that the Keychain entry already exists.
+      # Both setup modes feed the password from Connect to security on
+      # a private pipe. Routine activation only checks that the item exists.
       home.activation.seedNetworkSharePassword = mkIf seedsKeychain (
         lib.hm.dag.entryAfter [ "writeBoundary" ] ''
           server=${escapeShellArg shares.server}

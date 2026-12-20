@@ -19,6 +19,7 @@ let
   // lib.optionalAttrs (!cfg.dropBootstrap) { travelBootstrapReference = bootstrapItem; };
   missing =
     lib.optional (cfg.warpTeamIdentifier == null) "appleBusiness.warpTeamIdentifier"
+    ++ lib.optional (cfg.bootstrapSha256 == null) "appleBusiness.bootstrapSha256"
     ++ map (name: "onePassword.${name}") (
       builtins.attrNames (lib.filterAttrs (_: value: value == null) references)
     );
@@ -36,8 +37,7 @@ let
     inherit (cfg)
       manageOrganizationDefaults
       travelSerial
-      extraConfigurations
-      extraPackages
+      bootstrapSha256
       dropBootstrap
       warpTeamIdentifier
       ;
@@ -66,15 +66,10 @@ in
       default = null;
       description = "Developer team responsible for the travel network client's background services.";
     };
-    extraConfigurations = lib.mkOption {
-      type = lib.types.listOf lib.types.nonEmptyStr;
-      default = [ ];
-      description = "Exact names of additional registered custom configurations.";
-    };
-    extraPackages = lib.mkOption {
-      type = lib.types.listOf lib.types.nonEmptyStr;
-      default = [ ];
-      description = "Exact names of additional registered packages.";
+    bootstrapSha256 = lib.mkOption {
+      type = lib.types.nullOr (lib.types.strMatching "[a-fA-F0-9]{64}");
+      default = null;
+      description = "SHA-256 of the signed bootstrap release asset.";
     };
     dropBootstrap = lib.mkEnableOption "removing the enrollment profile after setup";
   };

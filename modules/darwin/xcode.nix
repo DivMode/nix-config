@@ -1,4 +1,5 @@
 {
+  host,
   lib,
   local,
   pkgs,
@@ -7,7 +8,8 @@
 let
   # Xcode's Mac App Store id. `mas lookup 497799835` answered "Xcode 27.1,
   # By: Apple Inc." on 2026-10-17.
-  xcodeId = "497799835";
+  inherit (import ../../bootstrap/metadata.nix) xcodeId;
+  travel = host == "travel-mac";
   xcode = "/Applications/Xcode.app";
   developer = "${xcode}/Contents/Developer";
 
@@ -15,7 +17,7 @@ let
   # download daemons answer that session, not root's (mas-cli/mas#1221, where
   # every masApps install failed under activation but worked from a terminal).
   # Same construction as dock.nix.
-  asUser = ''launchctl asuser "$(id -u -- ${lib.escapeShellArg local.user})" sudo --set-home --user=${lib.escapeShellArg local.user} --'';
+  asUser = ''launchctl asuser "$(id -u -- ${lib.escapeShellArg local.user})" sudo -n --set-home --user=${lib.escapeShellArg local.user} --'';
 in
 {
   # Xcode, for iOS development, from the Mac App Store.
@@ -46,7 +48,7 @@ in
   # package to /usr/sbin/installer, re-executing itself through
   # `sudo MAS_NO_AUTO_INDEX=1 mas ...` (Sources/mas/Utilities/Sudo.swift at
   # v6.0.1). The NOPASSWD:SETENV entry in sudo.nix lets that run unattended.
-  environment.systemPackages = [ pkgs.mas ];
+  environment.systemPackages = lib.optional (!travel) pkgs.mas;
 
   # The asc CLI (./homebrew.nix) sends command telemetry by default and, once a
   # day, runs `npx skills check` in the background. Skills here are vendored
@@ -58,13 +60,31 @@ in
 
   # postActivation runs after Homebrew in the pinned activation-scripts.nix.
   system.activationScripts.postActivation.text = lib.mkAfter ''
-    if [ ! -d ${xcode} ]; then
-      echo >&2 "installing Xcode from the Mac App Store (about 3 GB)..."
-      # A missing App Store sign-in is something only the account owner can
-      # fix, so it warns rather than failing every unrelated rebuild.
-      ${asUser} ${lib.getExe pkgs.mas} install ${xcodeId} \
-        || echo >&2 "warning: Xcode was not installed; sign in to the App Store and rebuild"
-    fi
+    ${
+      if travel then
+        ''
+          # The device license is assigned before enrollment. Delivery can
+          # finish later than the bootstrap package, even across a relaunch.
+          deadline=$((SECONDS + 1800))
+          while [ ! -x ${developer}/usr/bin/xcodebuild ]; do
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo >&2 "ERROR: timed out waiting for Xcode from Apple Business."
+              exit 1
+            fi
+            sleep 10
+          done
+        ''
+      else
+        ''
+          if [ ! -d ${xcode} ]; then
+            echo >&2 "installing Xcode from the Mac App Store (about 3 GB)..."
+            # A missing App Store sign-in is something only the account owner can
+            # fix, so it warns rather than failing every unrelated rebuild.
+            ${asUser} ${lib.getExe pkgs.mas} install ${xcodeId} \
+              || echo >&2 "warning: Xcode was not installed; sign in to the App Store and rebuild"
+          fi
+        ''
+    }
 
     if [ -d ${xcode} ]; then
       if [ "$(/usr/bin/xcode-select --print-path 2>/dev/null)" != ${developer} ]; then

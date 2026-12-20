@@ -6,8 +6,7 @@
   connectEnv,
   manageOrganizationDefaults,
   travelSerial,
-  extraConfigurations,
-  extraPackages,
+  bootstrapSha256,
   dropBootstrap,
   bootstrapItem,
   warpItem,
@@ -30,8 +29,7 @@ let
       provider
       scope
       manageOrganizationDefaults
-      extraConfigurations
-      extraPackages
+      bootstrapSha256
       profiles
       ;
   };
@@ -71,8 +69,8 @@ let
       echo "Apple Business cannot sync. Missing host settings: $AB_MISSING" >&2
       exit 1
     fi
-    # OpenTofu's last recovery copy can be on stderr. Match the root:wheel
-    # state directory and repair existing log permissions before writing.
+    # Match the private state directory's ownership and repair permissions
+    # on existing diagnostic logs before writing.
     : >> "$AB_LOG"
     chown --reference=. "$AB_LOG"
     chmod 0600 "$AB_LOG"

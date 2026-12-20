@@ -283,6 +283,7 @@
           nix-darwin.lib.darwinSystem {
             inherit (local) system;
             specialArgs = {
+              unattended = builtins.getEnv "NIX_CONFIG_UNATTENDED" == "1";
               inherit
                 inputs
                 local

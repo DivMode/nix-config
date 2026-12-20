@@ -34,30 +34,35 @@ for Apple Business's [built-in device management](https://support.apple.com/guid
 The mini enrolls through Automated Device Enrollment (ADE). The Studio stays
 on NanoMDM. **Only the owner erases a Mac. Agents never do.**
 
-The owner's part is four steps.
+Before the wipe, the owner approves one Touch ID request **on the Studio**
+to issue the mini's token and the seven-day enrollment token. A service
+account cannot issue Connect tokens. The operator prepares the signed
+package, Xcode device license, network access, profiles and default assignment.
 
-1. Approve one Touch ID request on the Studio when the enrollment tokens
-   are issued. The operator prepares the signed package, network access,
-   profiles and default assignment before the wipe.
-2. Check the backup and choose **System Settings → General → Transfer or
+The owner has three steps on the mini.
+
+1. Check the backup and choose **System Settings → General → Transfer or
    Reset → [Erase All Content and Settings](https://support.apple.com/en-us/102664)**
    on the mini.
-3. At **Select Your Country or Region**, use
+2. At **Select Your Country or Region**, use
    [Apple Configurator](https://support.apple.com/guide/business/axm200a54d59/web)
    on a nearby iPhone signed in to Apple Business. Choose **Share Wi-Fi**
    and automatic assignment **Default**. Scan the pairing image and select
    **Shut Down** on the mini. Leave it off while the Studio assigns the
    blueprint by serial and verifies built-in management.
-4. Start the mini and finish Setup Assistant, including **Remote Management**.
+3. Start the mini and finish Setup Assistant, including **Remote Management**.
    Create the account with the same short name as on the Studio and sign in.
 
 There is no Terminal command or token entry on the mini. Delivery can precede
 or follow login. The bootstrap daemon waits for the console user and network,
 installs the developer tools and Nix, and uses WARP to reach the usual Connect
-host. It restores the host configuration, then runs both activation stages.
+host. It restores the host configuration and runs both activation stages.
+Apple Business delivers Xcode without an App Store sign-in. Setup waits for
+the toolchain before marking the Mac ready.
 The travel host alone may use a dedicated APFS volume named `Data` in the boot
 container. The checkout still lives at `/Volumes/Data/Developer/nix-config`.
-An existing volume is never reformatted or replaced.
+The daemon records its UUID and stops if a different volume or a symlink
+occupies the expected path. It never reformats or replaces a volume.
 
 The operator verifies the [completion marker and profiles](../operations/apple-business.md#completion-and-retirement)
 and retires enrollment credentials. The [typed bootstrap](new-mac.md#travel-mac-mini)

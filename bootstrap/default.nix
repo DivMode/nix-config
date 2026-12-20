@@ -115,8 +115,18 @@ rec {
           echo "Set onePassword.installerSigningReference and run with NIX_CONFIG_LOCAL and --impure" >&2
           exit 1
         }
-        ${pkgs.python3}/bin/python3 -I ${../scripts}/onepassword-connect-read.py \
-          "$HOME/.config/op/connect.env" "$reference/identity" > "$pem"
+        # The key was generated and stored first; the public certificate is
+        # added beside it once issued, so the key never leaves Connect.
+        for field in certificate private_key; do
+          ${pkgs.python3}/bin/python3 -I ${../scripts}/onepassword-connect-read.py \
+            "$HOME/.config/op/connect.env" "$reference/$field" > "$tmp/$field.pem"
+        done
+        if ! cmp -s <(openssl x509 -in "$tmp/certificate.pem" -noout -pubkey) \
+          <(openssl pkey -in "$tmp/private_key.pem" -pubout); then
+          echo "The stored certificate does not match the stored private key" >&2
+          exit 1
+        fi
+        cat "$tmp/certificate.pem" "$tmp/private_key.pem" > "$pem"
       fi
       rcodesign sign -C /dev/null "''${timestamp[@]}" --pem-file "$pem" \
         ${travel-bootstrap} "$output"

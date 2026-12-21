@@ -3,9 +3,10 @@
 - Status: accepted
 - Date: 2026-12-20
 - Read this before changing anything under `modules/darwin/apple-business/`,
-  `bootstrap/`, `scripts/bootstrap.sh` or the setup guides. The step-by-step
-  runbook is [operations/apple-business.md](../operations/apple-business.md).
-  When the two disagree, this record is the intent and the runbook gets fixed.
+  `bootstrap/`, `scripts/bootstrap.sh` or the setup guides. The owner's steps
+  are [Set up a Mac](../setup/abm.md#set-up-a-mac); the agents' runbook is
+  [operations/apple-business.md](../operations/apple-business.md). When they
+  disagree with this record, this record is the intent and they get fixed.
 
 ## Words used here
 
@@ -59,54 +60,29 @@ These are decisions. Do not reopen them.
 
 ## How a Mac gets set up
 
-### A new, used or reset Mac (any Apple silicon Mac)
+The owner's steps are in one place only:
+[Set up a Mac](../setup/abm.md#set-up-a-mac). They cover which Macs work, every
+step, what each progress-window message means, resets and a stolen Mac. This
+record does not repeat them; it gives the decisions those steps rest on.
 
-1. **First time only:** on the Mac's first setup screen, add it to Apple
-   Business with Apple Configurator on the iPhone. (Macs bought from Apple
-   as the business arrive in Apple Business by themselves once the company's
-   Apple Customer Number is linked.)
-2. **First time only:** in Apple Business on the phone, open Devices, open the
-   new Mac and add it to the **"nix-config travel-mac"** Blueprint. One tap.
-   Apple has no setting that does this automatically (see below).
-3. Go through the setup screens. Sign in with the **personal** Apple Account
-   as usual.
-4. Apple installs Cloudflare One, swiftDialog, Xcode, our installer and the
-   Mac's settings. The progress window opens and runs to "ready".
-
-After the first time, a reset needs only steps 3 and 4. The Mac stays in
-Apple Business and on its Blueprint.
-
-### The very first Mac (the travel mini), once
-
-The "nix-config travel-mac" Blueprint does not exist yet, and Apple refuses
-to save a Blueprint with no Macs in it. So the first Mac completes it:
-
-1. Add the mini with Apple Configurator (choose **Default** for management).
-2. With the owner signed in to Apple Business once, an agent prepares
-   everything except devices: the API key permission, the new installer,
-   swiftDialog, Xcode automatic install, and the Blueprint's contents. If
-   Apple won't save the Blueprint without a Mac, the agent stops at the
-   device picker without saving.
-3. The owner picks the mini in the Blueprint and saves: the same one tap as
-   for every Mac.
-4. Go through the setup screens with the personal Apple Account and log in.
-   The progress window runs to "ready".
-
-**No agent ever adds a Mac to a Blueprint, the first mini included.** The
-owner always does that tap.
-
-Step 4 can happen before or after steps 2 and 3. Apple delivers a Blueprint to a
-Mac that is already set up, and the installer waits for the first login
-anyway. Nothing has to be held or waited for.
-
-### Configurator's "Shut Down" button
-
-Every Configurator add on a Mac ends the same way, by Apple's design, not
-ours: Configurator works on the first setup screen ("Select Your Country or
-Region"), and when it finishes, the Mac shows a **Shut Down** button
-([Apple's steps 5–7](https://support.apple.com/guide/business/axm200a54d59/web)).
-Press it, then turn the Mac straight back on and continue setup. The Mac
-joins management on that next start. There is nothing to wait for.
+- **The owner adds each new Mac to the "nix-config travel-mac" Blueprint,
+  once.** It is one tap in Apple Business, because Apple has no setting that
+  does it automatically (see the facts below). **No agent ever adds a Mac to a
+  Blueprint, the first mini included.**
+- **Agents do nothing while a Mac is being set up.** Apple Business delivers
+  everything; nothing on the Studio or in the cloud takes part.
+- **A reset needs no re-adding.** The Mac stays in Apple Business and on its
+  Blueprint.
+- **The very first Mac.** Apple refuses to save a Blueprint with no Macs in
+  it. In the one Apple Business visit, an agent prepares everything except
+  devices: the API key permission, the new installer, swiftDialog, Xcode
+  automatic install and the Blueprint's contents. If Apple won't save the
+  Blueprint without a Mac, the agent stops at the device picker without
+  saving, and the owner picks the mini and saves.
+- **Configurator's "Shut Down" button is Apple's design.** Every Configurator
+  add on a Mac ends with it
+  ([Apple's steps 5–7](https://support.apple.com/guide/business/axm200a54d59/web)).
+  The Mac is turned straight back on; nothing is waited for.
 
 ### What the installer does
 

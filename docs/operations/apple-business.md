@@ -173,14 +173,15 @@ The protected sync log names missing, ambiguous or mismatched packages.
 
 Xcode comes through Apps and Books, which licenses even free apps only after
 the organization's [tax status](https://support.apple.com/guide/business/axmb43b66449/web)
-is approved (**Settings → Organization → Apps and Books → Edit**). The plan
-looks up Xcode in `axm_apps` and assigns its ID to the blueprint's `app_ids`.
-Two matches stop the plan. With none, a `check` warns in a manual `plan` and
-the blueprint applies without apps. Licensing changes no sync input, so
-after Apps and Books licenses Xcode run the travel wrapper's manual `apply`
-once (see [Manual operations](#manual-operations)); it adds Xcode. The
-provider exposes no free-license count, so sync also checks the resulting
-blueprint's `app_license_deficient` flag. The mini never runs `mas` for
+is approved (**Settings → Organization → Apps and Books → Edit**). The API
+role cannot read `GET /v1/apps`, because any Apps and Books permission also
+grants the subscription's billing settings. So the blueprint's `app_ids`
+carries Xcode's pinned App Store ID, `xcodeId` in
+[the release metadata](../../bootstrap/metadata.nix). Apple's
+[add apps to a blueprint](https://developer.apple.com/documentation/applebusinessapi/add-apps-to-a-blueprint)
+example uses App Store IDs. The provider exposes no license count, so sync
+checks the resulting blueprint's `app_license_deficient` flag and fails when
+Xcode cannot be licensed. The mini never runs `mas` for
 Xcode. Until delivery it keeps the Command Line Tools, and the first
 activation after delivery selects Xcode and runs its first-launch tasks.
 
@@ -195,7 +196,7 @@ for both `com.cloudflare.1dot1dot1dot1.macos.warp.daemon` and
 ## Rebuild
 
 For the travel mini, prepare the default assignment on the Studio before Configurator runs.
-Without a serial, sync warns, keeps the configurations, package and Xcode
+Without a serial, sync warns, keeps the configurations and package
 checks and organization default current, and creates no blueprint: Apple
 Business rejects one without members. Removing a serial later fails the sync
 rather than deleting a live blueprint.

@@ -35,14 +35,6 @@ mock_provider "axm" {
   mock_data "axm_blueprints" {
     defaults = { blueprints = [] }
   }
-  mock_data "axm_apps" {
-    defaults = {
-      apps = [{
-        id = "licensed", name = "Xcode", type = "apps", app_store_url = "", bundle_id = "",
-        is_custom_app = false, supported_os = ["MAC_OS"], version = "", website_url = ""
-      }]
-    }
-  }
   mock_data "axm_packages" {
     defaults = { packages = @valid@ }
   }
@@ -54,7 +46,7 @@ run "assigned_before_enrollment" {
     condition = (
       axm_blueprint.mac[0].device_ids == toset(["FIXTURE"]) &&
       axm_blueprint.mac[0].package_ids == toset(["id-installer", "id-warp"]) &&
-      axm_blueprint.mac[0].app_ids == toset(["licensed"]) &&
+      length(axm_blueprint.mac[0].app_ids) == 1 &&
       toset(keys(axm_configuration.travel)) == toset(["bootstrap", "notifications", "services", "warp"]) &&
       length(axm_blueprint.mac[0].user_ids) == 0 &&
       length(axm_blueprint.mac[0].user_group_ids) == 0
@@ -116,19 +108,6 @@ run "wrong_signed_hash" {
     values = { packages = @stale@ }
   }
   expect_failures = [axm_configuration.privacy]
-}
-
-run "missing_xcode_license" {
-  command = plan
-  override_data {
-    target = data.axm_apps.all
-    values = { apps = [] }
-  }
-  expect_failures = [check.xcode_license]
-  assert {
-    condition     = length(axm_blueprint.mac[0].app_ids) == 0 && axm_blueprint.mac[0].device_ids == toset(["FIXTURE"])
-    error_message = "A missing Xcode license must warn and still assign the mini without apps."
-  }
 }
 
 run "unassigned" {

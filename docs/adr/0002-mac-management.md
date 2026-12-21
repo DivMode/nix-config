@@ -157,9 +157,12 @@ Apple's free built-in management, which requirement 1 rules out.
 
 ## Open questions
 
-- **Connect from outside the home network only.** Using the cloud copy of
-  Connect (behind Cloudflare Access) as the travel Mac's only route would
-  remove Cloudflare One from setup. Recommended, not yet decided.
+- **Dropping Cloudflare One from the travel Mac.** The installer's first
+  Connect lookup already goes to the cloud copy of Connect behind Cloudflare
+  Access (`scripts/bootstrap.sh`), with no Oracle admin or SSH key.
+  Cloudflare One stays for now because the private route home, and the
+  tools that use it, still need it. Removing it would mean moving those
+  off the home route first. Not decided.
 - **Activation Lock** on a Mac under built-in management: test on the mini.
 - **Rejoining after an erase:** Apple strongly implies a Mac in Apple Business
   rejoins and gets its Blueprint back, but doesn't say it outright. Confirm on

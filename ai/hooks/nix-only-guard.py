@@ -1996,6 +1996,38 @@ def repository_script(full):
         return False
 
 
+# A store file in the active system's closure is the repository's own
+# mechanism for the same reason a committed script is: only a rebuild puts
+# it there. Its declared commands embed the Connect environment path for
+# their loader, so judged as agent text they read as an agent reaching into
+# ~/.config/op; on 2026-12-20 that refused the documented
+# `sudo -n /run/current-system/sw/bin/nix-config-apple-business plan`.
+# The closure query takes under 0.1 s (912 paths, measured 2026-12-20).
+SYSTEM_PROFILE = "/run/current-system"
+STORE_DIR = "/nix/store"
+_system_closure = None
+
+
+def system_script(full):
+    """True when the file lies inside a store path of the active system."""
+    global _system_closure
+    if not full.startswith(STORE_DIR + "/"):
+        return False
+    root = STORE_DIR + "/" + full[len(STORE_DIR) + 1:].split("/", 1)[0]
+    if _system_closure is None:
+        try:
+            listed = subprocess.run([SYSTEM_PROFILE + "/sw/bin/nix-store", "--query", "--requisites",
+                                     SYSTEM_PROFILE], capture_output=True, text=True, timeout=5)
+            _system_closure = set(listed.stdout.split()) if listed.returncode == 0 else set()
+        except (OSError, subprocess.TimeoutExpired):
+            _system_closure = set()
+    return root in _system_closure
+
+
+def own_mechanism(full):
+    return repository_script(full) or system_script(full)
+
+
 def script_verdict(path, kind, cwd, depth, seen):
     """The denial reason for a file a command runs as shell, or None.
 
@@ -2044,12 +2076,12 @@ def script_verdict(path, kind, cwd, depth, seen):
     except OSError:
         return None
     if len(data) > SCRIPT_MAX_BYTES:
-        if repository_script(full):
+        if own_mechanism(full):
             return None
         return UNREAD_SCRIPT.format(what=f"the script {os.path.basename(path)} is larger than "
                                          f"{SCRIPT_MAX_BYTES >> 20} MB, too large")
     text = expand_assignments(data.decode("utf-8", "replace"))
-    if repository_script(full):
+    if own_mechanism(full):
         # Its own lines pass, but not the files it runs: on 2026-11-11 the
         # typed script and the one below it were unchanged, and the edited
         # file was the one they sourced. The privileged-read rule holds even
@@ -2219,7 +2251,7 @@ def source_verdict(path, cwd, seen):
     except OSError:
         return None
     seen[full] = len(data)
-    if repository_script(full):
+    if own_mechanism(full):
         return None
     found = terminator_literals(data.decode("utf-8", "replace"), full)
     return found and (f"Blocked: the program {os.path.basename(path)} would run `{found[0]}`.\n\n"

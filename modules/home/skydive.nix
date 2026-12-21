@@ -19,9 +19,10 @@ let
   # sandboxed, so its settings sit in its container and app group, which
   # macOS privacy protection keeps from every other process. Skydive offers
   # to borrow whatever Spotlight or Raycast uses (it reads Spotlight's
-  # symbolic hotkey and Raycast's raycastGlobalHotkey), which is how it
-  # landed on Raycast's key. Keeping it out of the background means it holds
-  # no global shortcut unless it is opened on purpose.
+  # symbolic hotkey and Raycast's raycastGlobalHotkey). Which key it held on
+  # 2026-12-20 was not read back, because it sits in that same protected
+  # storage. Keeping Skydive out of the background means it holds no global
+  # shortcut unless it is opened on purpose.
   label = "com.openai.sky.dive.agent";
 in
 {

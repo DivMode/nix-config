@@ -37,8 +37,11 @@ let
   # Hyper-Space opens Ghostty (./karabiner.nix), and a synthetic
   # Command-Shift-Space opened macOS's screencaptureui on 2026-12-20. A
   # synthetic Control-Option-Command-Space with Skydive closed opened no
-  # window at all. Verify it after a change by starting Skydive with
-  # `open codex://skydive` and pressing the key.
+  # window at all. With Skydive started through `open codex://skydive`, an
+  # exclusive Carbon RegisterEventHotKey probe for that key returned -9878
+  # (already held), and with Skydive closed it registered freely, so
+  # Skydive registers the key. A synthetic press with Skydive running
+  # showed no new on-screen window; a real key press was not tested.
   launcherShortcut = pkgs.writeText "skydive-launcher-shortcut.json" ''{"keyCode":49,"modifiers":1835008,"key":"Space"}'';
 in
 {

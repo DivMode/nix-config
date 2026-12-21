@@ -1996,17 +1996,19 @@ def repository_script(full):
         return False
 
 
-# Declared Connect commands hand their loader the env path under ~/.config/op,
-# which policy allows: the loader reads it, the agent does not. Read as agent
-# text, that path refused the documented
-# `sudo -n /run/current-system/sw/bin/nix-config-apple-business plan` on
-# 2026-12-20. Only in a store path of the active system's closure, which only
-# a rebuild changes, is the path itself not judged; every other rule still
-# reads the script's lines and what it runs. The closure query takes under
-# 0.1 s (912 paths, measured 2026-12-20); a failed query trusts nothing.
+# The documented manual Apple Business run, typed exactly as
+# `sudo -n /run/current-system/sw/bin/nix-config-apple-business plan` (or
+# apply, or the -studio wrapper), is the repository's own mechanism: its
+# scripts hand the Connect loader the env path under ~/.config/op, which
+# policy allows, and it keeps every secret away from the agent's output.
+# Read as agent text that path refused it on 2026-12-20. Only this exact form
+# skips reading the scripts it runs, and only when the wrapper resolves into
+# the active system's closure, which only a rebuild changes. Anything else,
+# such as calling an internal field reader directly or tracing the wrapper
+# with `bash -x`, is judged as before. The closure query takes under 0.1 s
+# (912 paths, measured 2026-12-20); a failed query trusts nothing.
 SYSTEM_PROFILE = "/run/current-system"
 STORE_DIR = "/nix/store"
-CONNECT_ENV_PLACEHOLDER = "/connect-env-of-a-declared-loader/"
 _system_closure = None
 
 
@@ -2024,6 +2026,13 @@ def system_script(full):
         except (OSError, subprocess.TimeoutExpired):
             _system_closure = set()
     return root in _system_closure
+
+
+def declared_entry(command):
+    """True when the typed command is exactly a documented manual run."""
+    match = re.fullmatch(r"sudo -n (" + re.escape(SYSTEM_PROFILE)
+                         + r"/sw/bin/nix-config-apple-business(?:-studio)?) (?:plan|apply)", command.strip())
+    return bool(match) and system_script(os.path.realpath(match.group(1)))
 
 
 def script_verdict(path, kind, cwd, depth, seen):
@@ -2079,8 +2088,6 @@ def script_verdict(path, kind, cwd, depth, seen):
         return UNREAD_SCRIPT.format(what=f"the script {os.path.basename(path)} is larger than "
                                          f"{SCRIPT_MAX_BYTES >> 20} MB, too large")
     text = expand_assignments(data.decode("utf-8", "replace"))
-    if system_script(full):
-        text = OP_CONFIG_RE.sub(CONNECT_ENV_PLACEHOLDER, text)
     if repository_script(full):
         # Its own lines pass, but not the files it runs: on 2026-11-11 the
         # typed script and the one below it were unchanged, and the edited
@@ -2336,6 +2343,8 @@ def read_command(command, cwd, depth, seen, typed, prompts):
               or interpreter_verdict(command, commands, cwd, seen))
     if reason:
         return reason
+    if typed and declared_entry(command):
+        scripts = []
     for path, kind in scripts:
         reason = script_verdict(path, kind, cwd, depth, seen)
         if reason:

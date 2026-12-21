@@ -41,12 +41,14 @@
   # generated bundle command, with a non-interactive, fatal first install.
   system.activationScripts.homebrew.text = lib.mkIf unattended (
     lib.mkForce ''
+      echo >&2 "@setup apps"
       ${config.system.activationScripts.setup-homebrew.text}
       echo >&2 "Homebrew bundle (unattended)..."
       unset SUDO_ASKPASS
       PATH="${config.homebrew.prefix}/bin:$PATH" \
         /usr/bin/sudo -n --preserve-env=PATH --user=${lib.escapeShellArg config.homebrew.user} --set-home \
-        env NONINTERACTIVE=1 ${config.homebrew.onActivation.brewBundleCmd} || exit 1
+        env NONINTERACTIVE=1 ${config.homebrew.onActivation.brewBundleCmd} --verbose || exit 1
+      echo >&2 "@setup xcode"
     ''
   );
 

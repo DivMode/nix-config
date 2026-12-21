@@ -401,11 +401,10 @@ it on purpose.
 
 ## Stopping processes
 
-**Never signal what your own command did not start.** On 2026-11-11 a script
-written by a delegated worker walked the process table, collected every
-process group on this Mac and signalled each one. Every application the owner
-had open was terminated, in every session (nix-config issue #270). The cleanup
-it was written for was not needed.
+**Never signal what your own command did not start.** On 2026-11-11 a
+delegated worker's script signalled every process group on this Mac and
+terminated every application the owner had open, in every session (nix-config
+issue #270). The cleanup it was written for was not needed.
 
 - Stop only process ids your own command started and recorded when it started
   them (`cmd & pid=$!`, later `kill "$pid"` and `wait "$pid"`).
@@ -418,9 +417,9 @@ it was written for was not needed.
   boundary. A job whose leftovers must go runs as
   `membrake exec --reap --label "<repo>: <what>" -- <command>`, the one tested
   path: when the command ends, it stops what the command left in the process
-  group it created for it, and nothing else. To stop the job early, signal the
-  `membrake exec` process you started, by the pid you recorded, and `wait`
-  for it; it passes the signal to the job and then stops what is left.
+  group it created for it, and nothing else. To stop it early, signal the
+  `membrake exec` pid you recorded and `wait`; it passes the signal on and
+  stops what is left.
 - Never test process-termination code against the live machine. A target that
   must not be signalled goes only to a function that returns a verdict and
   sends nothing; a real signal goes only to a process the test itself started.
@@ -433,9 +432,8 @@ clients' hooks refuse such code, and process ids taken from `ps`, `lsof`,
 `pgrep` or `fuser`, when it is typed, run from a script, or written into a
 file, and a group signal written in another language (`os.killpg`,
 `process.kill(-pid)`). Agents and the owner's applications run as one user,
-so the system delivers any signal that is sent: `/bin/kill` by full path and
-a program that makes the system call itself are stopped by this rule and by
-nothing else.
+so the system delivers any signal sent: `/bin/kill` by full path and a
+program making the system call itself are stopped by this rule and nothing else.
 
 ## Credentials
 
@@ -454,20 +452,28 @@ then report" (owner, 2026-11-08, 2026-11-10, 2026-11-29):
   waits on that permission. Storing a key in the vault through the Connect
   procedure below, including its temporary staging file, is neither a use nor
   a copy and needs no further permission.
-- **Signed-in accounts.** Never end the owner's own signed-in session, or
-  replace it by signing in as someone else, through any interface: browser,
-  computer use, CLI or API. Ending a session you opened yourself (a headless
-  proof browser, say) is fine when it leaves the owner's sessions untouched.
-  Before acting in a signed-in account, directly or through a brief, check
-  which account it is; when it is not the one the task expects, named or
-  not, stop and report.
+- **Signed-in accounts and website sign-in.** Standing authorization (owner,
+  2026-12-21): sign in to any website for the owner's own account on
+  authorized work, in their normal browser, again after a session expires.
+  Never ask whether you may, or which account when the task or open session
+  names it; a blocker is a stated fact, not a request. Reuse the open
+  session; else use the account's Connect login item
+  (`nix-config-connect-item find`) through an approved Connect-backed path,
+  never reading, printing or typing a secret into a plaintext field. Item
+  access is not a protected browser-field fill: with no such path, or when only
+  the owner's hands serve (SMS or device code, passkey, CAPTCHA), state what is
+  missing and continue other work. Never end the owner's session or replace it
+  by signing in as someone else (re-signing in to the same account is not
+  that), create accounts, or work around a tool's per-action safeguards. A
+  different account than expected stops the task, stated as fact.
 
 The owner's credentials are not the repository's. Never invoke the 1Password
 CLI (`op`) directly or through an improvised wrapper; the owner-approved
-administration below runs only through its declared commands. Never unset, strip or
-override an `OP_*` variable, never read `~/.config/op/`, and never reach for the
-desktop app, biometric, or signed-in session. Secrets come only through the repository's
-own loader, which uses the self-hosted Connect server; if that loader fails
+administration below runs only through its declared commands. Never unset,
+strip or override an `OP_*` variable, never read `~/.config/op/`, and never
+reach for 1Password's desktop app, biometric prompt or signed-in session.
+Secrets come only through the repository's own loader, which uses the
+self-hosted Connect server; if that loader fails
 for any reason, including a quota or rate limit, stop and report. Do not find
 another credential, do not write a wrapper that reads secrets another way. The
 hook guard denies these commands before they run; a denial here is never a
@@ -556,7 +562,7 @@ A hook or guard that blocks you is reporting a problem, not obstructing you.
 Fix the underlying cause or ask.
 
 Never disable, bypass, or work around it. That silently breaks the protection
-for every future run, and the damage is invisible until much later. This
+for every future run. This
 includes skipping verification (`--no-verify`, `-n`), disabling a runner
 through the environment (`SKIP=`, `LEFTHOOK=0`, `HUSKY=0`), redirecting or
 editing the hook path, and uninstalling the hooks.
@@ -566,12 +572,11 @@ doing something different is not.
 
 **But most blocks are false positives, and treating them as violations wastes
 the user's time.** Guards match the text of a command, not its effect, so they
-fire on reading about a forbidden thing as readily as on doing it. Measured
-across this machine's session history: eleven of sixteen blocks were triggered
-by commands that changed nothing — listing a directory, grepping a hook's own
-source, `git check-ignore`, `readlink`, `git config --get`, and twice by a
-commit message that merely *named* the forbidden mechanisms while explaining
-the rule against them.
+fire on reading about a forbidden thing as readily as on doing it. Eleven of
+sixteen blocks on this machine came from commands that changed nothing:
+listing a directory, grepping a hook's source, `git check-ignore`, `readlink`,
+`git config --get`, and twice a commit message that merely *named* the
+forbidden mechanisms.
 
 So separate the two cases before reacting:
 
@@ -588,7 +593,7 @@ sentence from "a guard stopped me, here is what I was about to do".
 ## Reporting
 
 Report outcomes faithfully. If a check failed, say so and show the output. If a
-step was skipped, say that. When something is verified, say so plainly. Do not
+step was skipped, say that. Do not
 describe work as complete when only part of it is.
 
 Correct an earlier statement only when the error changes what the user should

@@ -51,7 +51,7 @@ fn generate(key: &str, certificate: &str) -> io::Result<()> {
 
 fn issue(vault: &str, title: &str) -> io::Result<()> {
     // put is an upsert. Refuse even an ambiguous title before generating
-    // anything: reissuing would invalidate the mini's existing PPPC grants.
+    // anything: reissuing would invalidate existing travel privacy grants.
     if !run("nix-config-connect-item", &["find", title])?
         .trim()
         .is_empty()
@@ -114,6 +114,10 @@ fn requirement(identifier: &str) -> io::Result<String> {
         fs::rename("identity.new", "identity.pem")?;
     }
     fs::set_permissions("identity.pem", Permissions::from_mode(0o600))?;
+    certificate_requirement(identifier, "identity.pem")
+}
+
+fn certificate_requirement(identifier: &str, certificate: &str) -> io::Result<String> {
     // Apple's certificate leaf syntax takes the SHA-1 fingerprint of the
     // certificate. rcodesign signs the code itself with SHA-256.
     let output = run(
@@ -121,7 +125,7 @@ fn requirement(identifier: &str) -> io::Result<String> {
         &[
             "x509",
             "-in",
-            "identity.pem",
+            certificate,
             "-noout",
             "-fingerprint",
             "-sha1",
@@ -158,6 +162,28 @@ fn main() -> io::Result<()> {
         [_, action, vault, title] if action == "issue" => return issue(vault, title),
         [_, action, certificate] if action == "check-certificate" => {
             return check_certificate(certificate)
+        }
+        [_, action, certificate, identifier, settings] if action == "check-delivery" => {
+            let expected = certificate_requirement(identifier, certificate)?;
+            let installed = run(
+                "/usr/bin/plutil",
+                &[
+                    "-extract",
+                    "LauncherRequirement",
+                    "raw",
+                    "-expect",
+                    "string",
+                    "-o",
+                    "-",
+                    settings,
+                ],
+            )?;
+            if installed.trim_end() != expected {
+                return Err(io::Error::other(
+                    "travel privacy profile does not match the launcher certificate",
+                ));
+            }
+            return Ok(());
         }
         _ => {}
     }

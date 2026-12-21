@@ -44,7 +44,10 @@ until individual configurations are available. Check [readiness](../operations/a
 first. Only the owner erases a Mac. [Apple requires a previously configured
 Mac to be erased first](https://support.apple.com/guide/business/axm200a54d59/web).
 Back it up before erasure. A new Mac already at setup can start there.
-The operator handles the assignment once using Apple's inventory.
+An agent assigns each new Mac once using Apple's inventory. Every travel
+Mac gets the same credentials. They remain available across resets.
+[Separate credentials per Mac](../operations/apple-business.md#host-and-api-setup)
+are a future improvement.
 
 1. Add the Mac with [Apple Configurator on iPhone](https://support.apple.com/guide/business/axm200a54d59/web).
 2. Follow Configurator’s completion screen and continue through setup.

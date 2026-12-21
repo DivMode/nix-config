@@ -47,11 +47,12 @@ in
     '';
   };
 
-  # Older backups may still contain the two former selection inputs.
+  # Older backups may still contain the former selection and retirement inputs.
   appleBusiness =
     builtins.removeAttrs (local.appleBusiness or { }) [
       "studioSerial"
       "travelSerial"
+      "dropBootstrap"
     ]
     // {
       enable = isStudio;

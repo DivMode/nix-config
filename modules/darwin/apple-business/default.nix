@@ -12,7 +12,7 @@ let
   bootstrapItem = local.onePassword.travelBootstrapReference or null;
   warpItem = local.onePassword.travelWarpReference or null;
   launcherItem = local.onePassword.travelLauncherReference or null;
-  enrollment = lib.optionalAttrs (travel && !cfg.dropBootstrap) {
+  enrollment = lib.optionalAttrs travel {
     connectHost = local.onePassword.connectHost;
     connectFallbackHost = local.onePassword.connectFallbackHost or null;
     connectFallbackClientIdReference = local.onePassword.connectFallbackClientIdReference or null;
@@ -23,7 +23,7 @@ let
     appleBusinessApiReference = item;
   }
   // lib.optionalAttrs travel { travelLauncherReference = launcherItem; }
-  // lib.optionalAttrs (travel && !cfg.dropBootstrap) {
+  // lib.optionalAttrs travel {
     travelBootstrapReference = bootstrapItem;
     travelWarpReference = warpItem;
   };
@@ -80,7 +80,6 @@ in
       default = null;
       description = "SHA-256 of the signed bootstrap release asset.";
     };
-    dropBootstrap = lib.mkEnableOption "retiring both credential profiles after setup";
   };
 
   config = lib.mkIf (cfg.enable && item != null) (
@@ -94,7 +93,7 @@ in
             message = "appleBusiness.bootstrapUrl and appleBusiness.bootstrapSha256 must be set together.";
           }
           {
-            assertion = !(travel && !cfg.dropBootstrap) || cfg.bootstrapRepository != null;
+            assertion = !travel || cfg.bootstrapRepository != null;
             message = "appleBusiness.bootstrapRepository must be set while the travel enrollment profile is delivered.";
           }
         ]

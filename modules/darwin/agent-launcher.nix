@@ -4,6 +4,7 @@
   lib,
   local,
   pkgs,
+  unattended,
   ...
 }:
 let
@@ -99,6 +100,13 @@ in
             ${lib.escapeShellArg connectEnv} ${lib.escapeShellArg reference}"/$1"
         }
         read_field certificate > certificate.pem || exit 1
+        ${lib.optionalString unattended ''
+          # Check the actual certificate selected by the restored settings
+          # before committing a new key or allowing Home Manager to start.
+          PATH=${lib.makeBinPath [ pkgs.openssl ]} \
+            ${package}/bin/install-agent check-delivery certificate.pem ${identifier} \
+              "/Library/Managed Preferences/${identifier}.privacy.plist" || exit 1
+        ''}
         if [[ -e identity.pem ]]; then
           PATH=${lib.makeBinPath [ pkgs.openssl ]} \
             ${package}/bin/install-agent check-certificate certificate.pem || exit 1

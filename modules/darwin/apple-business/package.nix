@@ -57,6 +57,7 @@ let
     reference: fields:
     shell.writeShellScript "apple-business-field" ''
       case "$1" in
+        ${lib.optionalString (fields != { }) "op://*/*/access-token) field=$1 ;;"}
         ${lib.concatStringsSep "\n" (
           lib.mapAttrsToList (key: ref: ''
             ${key}) field=${lib.escapeShellArg (toString ref)} ;;
@@ -97,12 +98,10 @@ let
     export TMPDIR
     trap '[[ -e "$TMPDIR/errored.tfstate" ]] || rm -rf -- "$TMPDIR"' EXIT
     ${lib.optionalString (!studio) ''
-      if [[ -n "$AB_BOOTSTRAP_READER" ]]; then
-        (
-          source ${endpoints}
-          validate_endpoints "$AB_CONNECT_HOST" "$AB_FALLBACK_HOST"
-        )
-      fi
+      (
+        source ${endpoints}
+        validate_endpoints "$AB_CONNECT_HOST" "$AB_FALLBACK_HOST"
+      )
       # install-agent.rs pins a leaf fingerprint generated separately on each
       # machine. Render the travel Mac's requirement from its public certificate.
       fingerprint=$("$AB_LAUNCHER_READER" certificate | ${pkgs.openssl}/bin/openssl x509 -noout -sha1 -fingerprint)
@@ -110,8 +109,7 @@ let
       fingerprint=''${fingerprint//:/}
       [[ $fingerprint =~ ^[0-9A-Fa-f]{40}$ ]] || { echo "Invalid launcher fingerprint" >&2; exit 1; }
       export AB_PROFILE="$TMPDIR/privacy.mobileconfig"
-      export AB_LAUNCHER_REQUIREMENT="identifier \"${agentPrivacy.identifier}\" and certificate leaf = H\"''${fingerprint,,}\""
-      ${pkgs.gnused}/bin/sed "s/@REQUIREMENT@/$AB_LAUNCHER_REQUIREMENT/g" \
+      ${pkgs.gnused}/bin/sed "s/@REQUIREMENT@/identifier \"${agentPrivacy.identifier}\" and certificate leaf = H\"''${fingerprint,,}\"/g" \
         "$AB_PRIVACY_TEMPLATE" > "$AB_PROFILE"
     ''}
     if ! ${lib.getExe runner} "$@" 2>>"$AB_LOG"; then
@@ -141,11 +139,11 @@ shell.writeShellApplication {
       }
     else
       {
-        AB_BOOTSTRAP_READER = if cfg.dropBootstrap then "" else toString bootstrapReader;
+        AB_BOOTSTRAP_READER = toString bootstrapReader;
         AB_CONNECT_HOST = toString (enrollment.connectHost or null);
         AB_FALLBACK_HOST = toString (enrollment.connectFallbackHost or null);
         AB_REPOSITORY = toString cfg.bootstrapRepository;
-        AB_WARP_READER = if cfg.dropBootstrap then "" else toString (reader warpItem);
+        AB_WARP_READER = toString (reader warpItem);
         AB_LAUNCHER_READER = toString (reader launcherItem);
         AB_PRIVACY_TEMPLATE = toString agentPrivacy.profile;
         AB_BOOTSTRAP_TEMPLATE = toString profiles.bootstrap;

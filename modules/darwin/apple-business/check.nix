@@ -144,7 +144,7 @@ let
       VaultID|ItemID) printf '%026d' 1 ;;
       ConnectHost) printf %s '${primary}' ;;
       certificate) cat certificate.pem ;;
-      BootstrapToken) printf %s "$(<token)" ;;
+      op://00000000000000000000000001/00000000000000000000000001/access-token) printf %s "$(<token)" ;;
       auth_client_secret) printf %s "$(<warp-token)" ;;
       *) printf 'fixture-%s' "$1" ;;
     esac
@@ -173,55 +173,46 @@ let
       exit
     fi
     cp "$TF_VAR_profile" ../rendered.mobileconfig
-    if [[ -z $TF_VAR_warp ]]; then
-      [[ -z $TF_VAR_bootstrap && ! -e warp.mobileconfig && ! -e bootstrap.mobileconfig ]]
-      exit
-    fi
     [[ $(<"$TF_VAR_warp") == *"$(<../warp-token)"* && $(<"$TF_VAR_warp") == *com.cloudflare.warp* ]]
     # Apple Business accepts only Apple payload types; WARP reads its domain.
     /usr/bin/plutil -convert json -o - "$TF_VAR_warp" |
       ${lib.getExe pkgs.jq} -e --arg secret "$(<../warp-token)" '.PayloadContent[0] | .PayloadType == "com.apple.ManagedClient.preferences" and
         (.PayloadContent["com.cloudflare.warp"].Forced[0].mcx_preference_settings | .auth_client_secret == $secret and .service_mode == "warp")' >/dev/null
     echo "diagnostic $(<../warp-token)" >&2
-    if [[ -n $TF_VAR_bootstrap ]]; then
-      [[ $(<"$TF_VAR_bootstrap") == *com.apple.ManagedClient.preferences* ]]
-      # Feed the actual rendered preferences to the packaged Mac's preflight.
-      # No network, launchd or system preference writes.
-      /usr/bin/plutil -convert json -o - "$TF_VAR_bootstrap" |
-        ${lib.getExe pkgs.jq} -e '.PayloadContent[0].PayloadContent["${metadata.identifier}"].Forced[0].mcx_preference_settings' > prefs
-      /usr/bin/plutil -convert json -o - "$TF_VAR_profile" |
-        ${lib.getExe pkgs.jq} -e '
-          .PayloadContent[0].Services.SystemPolicyAllFiles[0].CodeRequirement as $grant |
-          .PayloadContent[].PayloadContent["${app.agentPrivacy.identifier}.privacy"].Forced[0].mcx_preference_settings |
-          select(.LauncherRequirement == $grant)' > privacy
-      (
-        source ${../../../scripts/bootstrap.sh}
-        work=$PWD
-        if (require_privacy prefs absent); then exit 1; fi
-        require_privacy prefs privacy
-        /usr/bin/plutil -replace LauncherRequirement -string stale privacy
-        if (require_privacy prefs privacy); then exit 1; fi
-        prepare_enrollment prefs
-        [[ $(managed_repository prefs) == '${repository}' ]]
-        [[ $(managed_host prefs) == travel-mac && $(managed_data_volume prefs) == internal ]]
-        [[ $(/usr/bin/stat -f %Lp header) == 600 ]]
-        printf '%s\n' "Authorization: Bearer $(<../token)" \
-          'CF-Access-Client-Id: fixture-ConnectFallbackClientId' \
-          'CF-Access-Client-Secret: fixture-ConnectFallbackClientSecret' | cmp - header
-        cat header >&2
-        printf '{"vault":{"id":"%s"},"id":"%s","fields":[{"label":"access-token","value":"fixture-travel"}]}' \
-          "$vault" "$item" > item
-        finish_enrollment
-        [[ $(/usr/bin/stat -f %Lp connect) == 600 ]]
-        printf '%s\n' 'OP_CONNECT_HOST=${primary}' 'OP_CONNECT_TOKEN=fixture-travel' \
-          'OP_CONNECT_PRIMARY_TUNNEL_ONLY=1' 'OP_CONNECT_FALLBACK_HOST=${fallback}' \
-          'OP_CONNECT_FALLBACK_CF_ACCESS_CLIENT_ID=fixture-ConnectFallbackClientId' \
-          'OP_CONNECT_FALLBACK_CF_ACCESS_CLIENT_SECRET=fixture-ConnectFallbackClientSecret' \
-          | sort | cmp - <(sort connect)
-      )
-    else
-      [[ ! -e bootstrap.mobileconfig ]]
-    fi
+    [[ $(<"$TF_VAR_bootstrap") == *com.apple.ManagedClient.preferences* ]]
+    # Feed the actual rendered preferences to the packaged Mac's preflight.
+    # No network, launchd or system preference writes.
+    /usr/bin/plutil -convert json -o - "$TF_VAR_bootstrap" |
+      ${lib.getExe pkgs.jq} -e '.PayloadContent[0].PayloadContent["${metadata.identifier}"].Forced[0].mcx_preference_settings' > prefs
+    /usr/bin/plutil -convert json -o - "$TF_VAR_profile" |
+      ${lib.getExe pkgs.jq} -e '
+        .PayloadContent[0].Services.SystemPolicyAllFiles[0].CodeRequirement as $grant |
+        .PayloadContent[].PayloadContent["${app.agentPrivacy.identifier}.privacy"].Forced[0].mcx_preference_settings |
+        select(.LauncherRequirement == $grant)' > privacy
+    (
+      source ${../../../scripts/bootstrap.sh}
+      work=$PWD
+      if ${launcher}/bin/install-agent check-delivery ../certificate.pem ${app.agentPrivacy.identifier} absent; then exit 1; fi
+      ${launcher}/bin/install-agent check-delivery ../certificate.pem ${app.agentPrivacy.identifier} privacy
+      if ${launcher}/bin/install-agent check-delivery ../issued.pem ${app.agentPrivacy.identifier} privacy; then exit 1; fi
+      prepare_enrollment prefs
+      [[ $(managed_repository prefs) == '${repository}' ]]
+      [[ $(managed_host prefs) == travel-mac && $(managed_data_volume prefs) == internal ]]
+      [[ $(/usr/bin/stat -f %Lp header) == 600 ]]
+      printf '%s\n' "Authorization: Bearer $(<../token)" \
+        'CF-Access-Client-Id: fixture-ConnectFallbackClientId' \
+        'CF-Access-Client-Secret: fixture-ConnectFallbackClientSecret' | cmp - header
+      cat header >&2
+      printf '{"vault":{"id":"%s"},"id":"%s","fields":[{"label":"access-token","value":"fixture-travel"}]}' \
+        "$vault" "$item" > item
+      finish_enrollment
+      [[ $(/usr/bin/stat -f %Lp connect) == 600 ]]
+      printf '%s\n' 'OP_CONNECT_HOST=${primary}' 'OP_CONNECT_TOKEN=fixture-travel' \
+        'OP_CONNECT_PRIMARY_TUNNEL_ONLY=1' 'OP_CONNECT_FALLBACK_HOST=${fallback}' \
+        'OP_CONNECT_FALLBACK_CF_ACCESS_CLIENT_ID=fixture-ConnectFallbackClientId' \
+        'OP_CONNECT_FALLBACK_CF_ACCESS_CLIENT_SECRET=fixture-ConnectFallbackClientSecret' \
+        | sort | cmp - <(sort connect)
+    )
     if [[ -e ../write-error ]]; then
       echo 'partial' > errored.tfstate
       printf '{\n  "version":4,"serial":7,\n  "resources":[{"profile":"%s"}]\n}\n' "$(<../warp-token)" >&2

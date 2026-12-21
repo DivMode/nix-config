@@ -112,7 +112,6 @@
   # appleBusiness.bootstrapUrl = "https://example.invalid/nix-config-bootstrap-1.1.0.pkg";
   # appleBusiness.bootstrapRepository = "https://example.invalid/nix-config.git";
   # appleBusiness.bootstrapSha256 = "0000000000000000000000000000000000000000000000000000000000000000";
-  # appleBusiness.dropBootstrap = true; # retire after setup or a reported skip
 
   # A UniFi Network Integration API key (modules/home/baredeck.nix): read
   # through Connect at login and written, mode 0600, to the file BareDeck's

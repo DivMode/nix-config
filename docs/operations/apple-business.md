@@ -22,7 +22,7 @@ is copied into the host configuration.
    Keep the output private. Verify the actual [permissions](mdm.md) on the Mac.
 
 Apple [associates user settings with that user's devices](https://support.apple.com/guide/business/axm0d43737a4/web).
-The travel Mac has no work sign-in. Its list has exactly one device and empty
+The travel Mac has no work sign-in. Its list contains only devices, with empty
 user and group sets. The Studio never receives the travel credentials,
 network policy or software through its account. Adding a work sign-in on
 the travel Mac later could make it eligible for the Studio settings too. Apple's
@@ -42,7 +42,7 @@ The first row enables the Studio command. The remaining rows prepare the travel 
 | --- | --- |
 | `onePassword.appleBusinessApiReference` | `client_id`, `key_id`, `private_key` |
 | `onePassword.installerSigningReference` | `certificate` (the Developer ID Installer certificate) and `private_key` (its unencrypted PKCS#8 key), each in PEM format, for signing only. The signer checks that they match |
-| `onePassword.travelBootstrapReference` | `ConnectHost` (the unchanged `onePassword.connectHost`), `BootstrapToken`, `VaultID` and `ItemID` for the travel Mac token item |
+| `onePassword.travelBootstrapReference` | `ConnectHost` (the unchanged `onePassword.connectHost`), `VaultID` and `ItemID` for the travel Mac token item |
 | `onePassword.connectFallbackHost` | HTTPS origin of the Connect replica behind Cloudflare Access |
 | `onePassword.connectFallbackClientIdReference` | Full Connect field reference for the Access client ID |
 | `onePassword.connectFallbackClientSecretReference` | Full Connect field reference for the Access client secret |
@@ -52,38 +52,29 @@ The first row enables the Studio command. The remaining rows prepare the travel 
 | `appleBusiness.bootstrapRepository` | HTTPS clone URL the travel Mac reads from its managed enrollment settings. The signed package names no repository |
 | `appleBusiness.bootstrapSha256` | SHA-256 printed when signing the versioned bootstrap package. With the API reference set, this enables the travel command. |
 
-Before the wipe, use the Studio's owner session for both tokens. The
-owner approves Touch ID once on the Studio. Service accounts cannot issue
-Connect tokens. For each issuance, capture stdout in private temporary
-storage (umask 077), store the fields through `nix-config-connect-item put`
-and remove the temporary files. The [CLI reference](https://www.1password.dev/cli/reference/management-commands/connect#connect-token-create)
-documents the per-vault permission suffixes.
+The Studio's existing Connect identity needs read access to the travel
+token item. The travel token needs read access to that dedicated item,
+the launcher, configuration and runtime items, and read/write access to
+the backup note. The manual command validates the two item identifiers
+and reads `access-token` directly through its Connect field reader. On
+the travel Mac that same token authorizes the first read of its own item
+through the HTTPS fallback. This verifies access before the first switch.
+No new token is issued during a reset or when adding another Mac.
 
-1. Issue the travel Mac token with `nix-config-op-owner connect token create NAME
-   --server S --vault DEDICATED,r --vault RUNTIME,r --vault BACKUP`.
-   Repeat `--vault RUNTIME,r` for each vault needed to read configuration,
-   launcher and runtime items. Only the Secure Note backup vault gets the
-   server's full read/write access so setup can restore and save the note.
-   Store the token in the `access-token` field addressed by `VaultID` and
-   `ItemID`. The dedicated vault must contain only this item.
-2. Issue the bootstrap token with `nix-config-op-owner connect token create
-   NAME --server S --vault DEDICATED,r --expires-in 7d`. This token can
-   only read the dedicated vault. Save it as `BootstrapToken` in the
-   enrollment settings item outside that vault.
-
-The Studio checks that `ConnectHost` exactly matches `onePassword.connectHost`,
+The Studio checks that `ConnectHost` matches `onePassword.connectHost`,
 uses only the declared HTTPS fallback origin and reads both Access fields
-through Connect at command time. The travel Mac needs read access to these fields
-for subsequent refreshes.
+at command time. The travel Mac needs read access to those fields for
+subsequent refreshes.
 
-**Temporary exposure.** During setup, local processes can read these
-managed preferences and Apple Business users with permission to inspect
-the payload can see their contents. The installer copies inputs into a
-private directory. That cannot protect Apple's original copy. The temporary
-grant can retrieve the travel Mac's permanent Connect token. Treat that token,
-the Access service credential and WARP enrollment credential as exposed
-until [retirement](#after-setup). Never put them in Git, logs or Nix values.
-Keep the state and recovery copies private even after rotation.
+**Ongoing exposure.** Apple keeps delivering these settings after setup
+and across erases. All travel Macs share the same Connect token, Access
+credentials and WARP enrollment credentials. Local processes on those
+Macs and anyone able to inspect the Apple Business payload can read them
+for as long as the settings remain installed. The installer works from a
+root-only copy. This does not protect Apple's original. Someone who copies
+the credentials may retain access after profile removal. See [loss or
+theft](#loss-or-theft). Separate credentials per Mac are a future change.
+Keep settings, logs and state private.
 
 On the Studio, run `nix-config-issue-travel-launcher VAULT TITLE` once
 using the vault and new item title from `onePassword.travelLauncherReference`.
@@ -93,10 +84,10 @@ from a temporary 0600 file. A matching title blocks reissuance. The Studio
 uses the certificate for the privacy policy. The travel Mac verifies the key pair
 on installation and rejects a different certificate on later activations.
 The travel privacy profile carries the launcher's signing requirement in
-a managed preference alongside the grants. Setup waits for that value to
-match the enrollment settings before it starts installing software. This
-checks delivery of the matching profile. Verify the actual permissions on
-the enrolled Mac separately.
+a managed preference alongside the grants. Setup waits for that profile.
+Before any unattended launch, activation checks the certificate selected
+by the restored Mac configuration against the delivered requirement.
+Verify the permissions on the enrolled Mac separately.
 
 The Studio backup must include the launcher reference and use the same
 account path. When deriving a travel note, setup replaces the Studio's
@@ -179,7 +170,7 @@ for both `com.cloudflare.1dot1dot1dot1.macos.warp.daemon` and
 ## Rebuild
 
 Before allowing an erase, verify the built-in Apple Business service is the
-default for new Macs, the private Connect grant is current, the network
+default for new Macs, the travel token can read its own item, the network
 policy is ready, all three packages match, Xcode is licensed and a clean
 build is installed. Use `./scripts/rebuild.sh`. A rebuild installs the
 commands without running them. A travel plan with no new Mac must show
@@ -199,19 +190,23 @@ system, then checks the actual processor before installing anything or
 reading setup preferences. A skipped installation records a non-secret
 reason in the installer log and the private setup log. **Setup Your Mac**
 shows it if a console session exists. Apple can deliver credentials and WARP
-independently even in these cases. Start [retirement](#after-setup)
-immediately on either skip.
+independently even in these cases. A skip stops the installer only.
+Confirm the list still contains only intended Macs.
 
 ### One-time operator assignment
 
-Run the travel plan immediately after Configurator adds the travel Mac. The Mac
-must already be assigned to Apple's built-in management service, but
-outside every settings list. The command looks for a single Mac
-added in the preceding 24 hours, checks its current record for release
-and confirms the actual service. No match leaves the list absent. Two
-matches stop the plan. An existing member stays selected on later runs.
-Review the plan, then apply once when it shows that one eligible Mac.
-Recheck the plan and Apple inventory after applying. There is no poller.
+Run the travel plan once immediately after each Configurator add. Existing
+recipients must still be assigned to Apple's built-in management and
+unreleased. One additional Mac from the past 24 hours can join if it
+meets those checks and belongs to no other list. Two new Macs stop the
+plan. No new Mac leaves existing membership intact. Review the plan, then
+apply once for that addition. Recheck the plan and Apple inventory after
+applying. Reconcile a renamed list manually before retrying. No poller runs.
+
+Any Apple silicon Mac added this way, including another Mac mini, receives
+the same settings and keys automatically after the agent assigns it.
+A reset of an existing member needs no new assignment. The Studio can be
+headless throughout. No one needs to be at the Studio.
 
 In the signed-in Apple Business session, at confirmation of the travel
 list, select **Approve recently added devices for management without manual
@@ -233,7 +228,7 @@ hold, an Apple Account pane skip or a permanent lock. Configurator adds a
 [30-day release period](https://support.apple.com/guide/business/axm200a54d59/web)
 starting at assignment and successful enrollment.
 
-## Completion and retirement
+## Completion
 
 The package runs at load and retries every two minutes. It waits for an
 administrator at the console, checks network access, prepares the travel
@@ -275,74 +270,47 @@ and fixed descriptions from the private log. If Xcode is waiting for
 Apple, the remaining setup can finish. Rebuild after delivery to complete
 its license and component checks.
 
-### After setup
-
-The operator runs this once after the completion marker and first real
-Connect read are verified, or immediately on a report that setup skipped a
-configured Mac, rejected Intel or otherwise cannot proceed. In a skipped
-setup, do not wait for a success marker. Retire issued credentials without
-installing any replacements on that Mac.
-
-1. Set `appleBusiness.dropBootstrap = true` in private host settings,
-   rebuild, review the travel plan and apply. This detaches both credential
-   profiles and replaces their saved contents with harmless completion
-   flags. It preserves Apple objects, permissions, packages and membership.
-   Verify both original settings are gone on the travel Mac. Check the WARP
-   connection and the HTTPS fallback again after policy removal.
-2. Revoke the bootstrap grant using `nix-config-op-owner connect token delete
-   NAME --server S` on the Studio. This requires the owner's Touch ID.
-   Delete the retired enrollment item with `nix-config-connect-item delete
-   VAULT TITLE`. Never delete the travel Mac's dedicated token item.
-3. The exposed travel Mac token can read its own dedicated item. Revoke
-   that token and confirm revocation **before** storing a replacement in
-   the item. During a successful setup, issue the replacement into a private
-   temporary file through the owner procedure above. Verify the new token
-   independently, then publish it only once the old token is revoked.
-   Update the travel Mac's cache with `nix-config-connect-set-token TOKEN_FILE`
-   and verify access. Remove the temporary file. Owner token operations
-   require Touch ID. On a skipped Mac, issue no replacement. Rotate
-   the exposed Access and WARP enrollment credentials through their owning
-   configurations. Update their Connect fields, refresh any consumers,
-   verify routing and authentication, then revoke the superseded values.
-   Check the Studio independently before revoking shared credentials.
-4. After personal sign-in, verify Find My and read
-   [Activation Lock status](https://developer.apple.com/documentation/applebusinessapi/get-the-activation-lock-status-information-for-an-orgdevice).
-   Do not assume the Mac is locked. Issue fresh credentials and clear
-   `dropBootstrap` only for another authorized setup.
-
 ## Loss or theft
 
-Never release the device in Apple Business; release
-[cannot be undone](https://support.apple.com/guide/business/release-devices-axmec4d28461/web).
+Act immediately from the remote agent. Never [release a device](https://support.apple.com/guide/business/release-devices-axmec4d28461/web)
+or erase it. Suspend routine travel assignments until the response is
+complete and the missing Mac is outside the new-device selection window.
 
-1. Always lock it and revoke its WARP service token.
-   - Lock: in the console, open the device and choose Protect, Lock,
-     Confirm, or
-     `POST /v1/mdmCommandExecutions` with `commandType` `DEVICE_LOCK`, the
-     serial as the target and `channel` `DEVICE`
-     ([reference](https://developer.apple.com/documentation/applebusinessapi/create-a-mdmcommandexecution)).
-     The lock applies when the Mac next comes online.
-   - WARP: remove that Mac from the home network repository's Zero Trust
-     `devices`, then plan and apply. Then delete its existing device
-     registration, which
-     [otherwise stays connected](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/device-registration/).
-     Issue no replacement while the Mac is missing, and keep the enrollment
-     item's fields as they are: the profile then carries a dead token. A new
-     token would reach the stolen Mac through the same settings list.
-2. Only if it was taken awake and unlocked, also revoke that Mac's own
-   Connect token: `nix-config-op-owner connect token delete NAME --server S`
-   (Touch ID). Never revoke other tokens.
+**Assume an erased Mac can enroll again.** Apple [disallows Activation
+Lock by default on supervised Macs](https://support.apple.com/guide/security/sec0f8dfd030/web).
+A management service can send [a Settings command](https://github.com/apple/device-management/blob/release/mdm/commands/settings.yaml#L693-L704)
+with `MDMOptions.ActivationLockAllowedWhileSupervised`. This is a command,
+not a [restriction a profile can apply](https://github.com/apple/device-management/blob/release/mdm/profiles/com.apple.applicationaccess.yaml).
+Apple Business documents [turning the lock off](https://support.apple.com/guide/business/axm812df1dd8/web)
+and [reading its status](https://developer.apple.com/documentation/applebusinessapi/get-the-activation-lock-status-information-for-an-orgdevice).
+There is no documented control to enable it through the built-in service.
+Personal Find My alone is insufficient evidence. Between theft and removal
+from the settings list, a thief could erase the Mac, enroll it again and
+receive the shared keys.
 
-Activation Lock on a supervised Mac is
-[disallowed by default](https://support.apple.com/guide/security/activation-lock-security-sec0f8dfd030/web).
-An MDM server can allow it with `ActivationLockAllowedWhileSupervised` in the
-[Settings command](https://github.com/apple/device-management/blob/release/mdm/commands/settings.yaml).
-Apple Business documents only
-[turning it off](https://support.apple.com/guide/business/turn-off-activation-lock-axm812df1dd8/web).
-Its API documents a read, the
-[Activation Lock status](https://developer.apple.com/documentation/applebusinessapi/get-the-activation-lock-status-information-for-an-orgdevice),
-and no way to set it. After setup step 4 settles whether Find My can lock the
-travel Mac.
+1. Identify only the reported Mac from the existing inventory and verify
+   its current membership. Through the approved Apple Business credentials,
+   [request a remote lock](https://developer.apple.com/documentation/applebusinessapi/create-a-mdmcommandexecution)
+   with `POST /v1/mdmCommandExecutions`, `DEVICE_LOCK` and channel `DEVICE`.
+   Keep the returned status private. An offline Mac cannot receive it yet.
+2. Immediately [remove that device from the travel list](https://developer.apple.com/documentation/applebusinessapi/remove-org-devices-from-a-blueprint)
+   using `DELETE /v1/blueprints/{id}/relationships/orgDevices` with only its
+   inventory reference in the request body. Preserve the list, other members,
+   management service and organization ownership. Read back membership.
+   If Apple refuses the last removal, treat enrollment as still possible.
+3. Independently of lock delivery and removal, use the network repository's
+   declared Connect-backed loader and Cloudflare API to revoke the shared
+   WARP enrollment token and [revoke existing registrations](https://developers.cloudflare.com/api/zero-trust/devices/methods/revoke/)
+   for the missing Mac. [Delete the Access service token](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/)
+   protecting the HTTPS fallback and invalidate associated sessions. Prevent
+   the owning configuration from recreating either token. Check that both
+   routes to Connect are closed. Shared credentials mean other travel Macs
+   and fallback consumers can lose access too.
+4. Never distribute replacements while the missing device can receive
+   them. Once both remote routes are confirmed closed, deleting the
+   shared Connect token can wait until the owner returns home. This
+   containment assumes no other route to Connect. It cannot undo earlier
+   access or recover secrets already copied.
 
 ## Manual operations
 

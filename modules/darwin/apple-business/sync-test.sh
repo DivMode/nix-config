@@ -4,7 +4,7 @@ command=$1
 apply() {
   "$command" apply
 }
-echo fixture-bootstrap > token
+echo fixture-travel > token
 echo fixture-network > warp-token
 if AB_MISSING=onePassword.travelWarpReference apply 2>incomplete; then exit 1; fi
 grep -Fq "onePassword.travelWarpReference" incomplete
@@ -25,8 +25,7 @@ if apply 2>error; then exit 1; fi
 grep -q 'apply refused' log
 if grep -q 'fixture-' log error; then exit 1; fi
 mv fail recovered
-AB_BOOTSTRAP_READER= AB_WARP_READER= apply
-echo 'PASS: manual only, private diagnostics, no credential files on retirement'
+echo 'PASS: manual only, private diagnostics, standing travel access'
 
 # A failed backup can leave an incomplete file and the only complete
 # recovery copy on stderr. Keep it intact for recovery, outside the log.

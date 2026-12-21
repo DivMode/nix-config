@@ -164,20 +164,20 @@ access_token() {
 }
 
 prepare_enrollment() {
-  local settings=$1 bootstrap
+  local settings=$1 travel_token
   endpoint=$(managed ConnectHost "$settings")
   fallback=$(managed ConnectFallbackHost "$settings")
   validate_endpoints "$endpoint" "$fallback"
   vault=$(managed VaultID "$settings")
   item=$(managed ItemID "$settings")
-  bootstrap=$(managed BootstrapToken "$settings")
+  travel_token=$(managed TravelToken "$settings")
   client_id=$(managed ConnectFallbackClientId "$settings")
   client_secret=$(managed ConnectFallbackClientSecret "$settings")
-  [[ $vault =~ ^[a-z0-9]{26}$ && $item =~ ^[a-z0-9]{26}$ && $bootstrap =~ ^[a-zA-Z0-9._-]+$ \
+  [[ $vault =~ ^[a-z0-9]{26}$ && $item =~ ^[a-z0-9]{26}$ && $travel_token =~ ^[a-zA-Z0-9._-]+$ \
     && $client_id =~ ^[a-zA-Z0-9._-]+$ && $client_secret =~ ^[a-zA-Z0-9._-]+$ ]] \
     || fail "Invalid managed enrollment settings."
   printf 'Authorization: Bearer %s\nCF-Access-Client-Id: %s\nCF-Access-Client-Secret: %s\n' \
-    "$bootstrap" "$client_id" "$client_secret" > "$work/header"
+    "$travel_token" "$client_id" "$client_secret" > "$work/header"
 }
 
 finish_enrollment() {
@@ -211,15 +211,6 @@ read_settings() {
   repository=$(managed_repository "$settings") || return 1
   prepare_enrollment "$settings"
   if [[ $settings == "$work/settings" ]]; then mv "$settings" "$state/settings"; fi
-}
-
-require_privacy() {
-  local expected delivered
-  managed_file "$2" || fail "Waiting for the privacy profile."
-  expected=$(managed LauncherRequirement "$1") || fail "Waiting for device settings."
-  delivered=$(managed LauncherRequirement "$2") || fail "Waiting for the privacy profile."
-  [[ $expected == 'identifier "'*' and certificate leaf = H"'*'"' && $expected == "$delivered" ]] \
-    || fail "Waiting for the privacy profile."
 }
 
 enroll() {
@@ -325,7 +316,8 @@ unattended() {
       launchctl kickstart system/org.nix-config.bootstrap.progress || true
     fi
     read_settings "/Library/Managed Preferences/org.nix-config.bootstrap.plist"
-    require_privacy "$state/settings" "/Library/Managed Preferences/org.nix-config.agent-launcher.privacy.plist"
+    managed_file "/Library/Managed Preferences/org.nix-config.agent-launcher.privacy.plist" \
+      || fail "Waiting for the privacy profile."
     curl -fsS --max-time 20 -o /dev/null https://github.com/ || fail "Waiting for network."
     prepare_data "$data_volume"
 

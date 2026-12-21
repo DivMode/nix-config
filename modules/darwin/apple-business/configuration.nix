@@ -64,6 +64,11 @@ let
       axm_configuration.privacy = {
         name = "\${local.name}";
         lifecycle.prevent_destroy = true;
+        lifecycle.ignore_changes = [ "name" ];
+        lifecycle.postcondition = {
+          condition = "\${self.name == local.name}";
+          error_message = "The privacy configuration was renamed. Reconcile it before changing permissions.";
+        };
         lifecycle.precondition = [
           (unique "configurations")
           (unique "blueprints")
@@ -74,11 +79,11 @@ let
         }
         ++ lib.optionals (!studio) [
           {
-            condition = "\${length(local.current) == 0 || (length(local.bound) == 1 && length(local.target) == 1 && alltrue([for b in local.current : length(b.user_ids) + length(b.user_group_ids) == 0]))}";
+            condition = "\${length(local.current) == 0 || (length(local.bound) > 0 && length(setsubtract(local.bound, local.target)) == 0 && alltrue([for b in local.current : length(b.user_ids) + length(b.user_group_ids) == 0]))}";
             error_message = "An existing travel assignment cannot be changed or removed automatically.";
           }
           {
-            condition = "\${length(local.candidates) <= 1 && (var.bootstrap == \"\") == (var.warp == \"\")}";
+            condition = "\${length(local.candidates) <= 1 && var.bootstrap != \"\" && var.warp != \"\"}";
             error_message = "Ambiguous Mac selection or incomplete credential profiles.";
           }
           {
@@ -100,9 +105,16 @@ let
       };
       axm_blueprint.mac = {
         # Apple rejects creation without a member. Keep the original state address.
-        count = if studio then 1 else "\${length(local.target) == 1 ? 1 : 0}";
+        count = if studio then 1 else "\${length(local.target) > 0 ? 1 : 0}";
         name = "\${local.name}";
+        # Do not silently retarget an object renamed in Apple Business.
+        # Keep its refreshed name visible in the plan and fail on drift.
         lifecycle.prevent_destroy = true;
+        lifecycle.ignore_changes = [ "name" ];
+        lifecycle.postcondition = {
+          condition = "\${self.name == local.name && self.app_license_deficient != true}";
+          error_message = "The managed settings list was renamed or has insufficient app licenses.";
+        };
         user_group_ids = [ ];
       };
     };
@@ -122,16 +134,15 @@ let
     variable.bootstrap.type = "string";
     variable.warp.type = "string";
     # Inspect at plan time, never on a timer or at activation. Keep the
-    # original member on later runs. Refuse a second Mac or another bundle.
+    # existing members and add at most one newly eligible Mac per run.
     data.axm_organization_devices.all = { };
     data.axm_device_management_services.all = { };
     locals = {
       bound = "\${flatten([for b in local.current : tolist(b.device_ids)])}";
       elsewhere = "\${flatten([for b in data.axm_blueprint.members : tolist(b.device_ids) if b.name != local.name])}";
       other_configs = "\${flatten([for b in data.axm_blueprint.members : tolist(b.configuration_ids) if b.name != local.name])}";
-      retiring = "\${var.bootstrap == \"\" && var.warp == \"\"}";
-      candidates = "\${[for d in data.axm_organization_devices.all.devices : d if upper(d.product_family) == \"MAC\" && (length(local.current) > 0 ? contains(local.bound, d.id) : !local.retiring && try(timecmp(d.added_to_org_date_time, timeadd(plantimestamp(), \"-24h\")) >= 0 && timecmp(d.added_to_org_date_time, plantimestamp()) <= 0, false))]}";
-      target = "\${[for d in local.candidates : d.id if d.status == \"ASSIGNED\" && !contains(local.elsewhere, d.id)]}";
+      candidates = "\${[for d in data.axm_organization_devices.all.devices : d if upper(d.product_family) == \"MAC\" && !contains(local.bound, d.id) && try(timecmp(d.added_to_org_date_time, timeadd(plantimestamp(), \"-24h\")) >= 0 && timecmp(d.added_to_org_date_time, plantimestamp()) <= 0, false)]}";
+      target = "\${[for d in data.axm_organization_devices.all.devices : d.id if upper(d.product_family) == \"MAC\" && (contains(local.bound, d.id) || contains(local.candidates[*].id, d.id)) && d.status == \"ASSIGNED\" && !contains(local.elsewhere, d.id)]}";
       expected = {
         ${bootstrap.name} = {
           inherit (bootstrap) identifier;
@@ -141,13 +152,11 @@ let
         ${bootstrap.dialog.name} = { inherit (bootstrap.dialog) url identifier hash; };
         ${bootstrap.warp.name} = { inherit (bootstrap.warp) url identifier hash; };
       };
-      # Overwrite retired profiles with harmless data and detach them. Never
-      # delete remote objects or leave credentials in an unassigned profile.
-      retired = "\${length(local.target) == 0 || local.retiring}";
-      attached = "\${[for key in keys(local.profiles) : key if !local.retired || !contains([\"bootstrap\", \"warp\"], key)]}";
+      # Keep the pre-assignment objects free of credentials. Once assigned,
+      # both settings remain available across erases and new installations.
       profiles = {
-        bootstrap = "\${local.retired ? \"${profiles.retired}\" : var.bootstrap}";
-        warp = "\${local.retired ? \"${profiles.retiredWarp}\" : var.warp}";
+        bootstrap = "\${length(local.target) == 0 ? \"${profiles.unassigned}\" : var.bootstrap}";
+        warp = "\${length(local.target) == 0 ? \"${profiles.unassignedWarp}\" : var.warp}";
         notifications = profiles.notifications;
         services = profiles.services;
       };
@@ -173,10 +182,10 @@ let
     # The list cannot report release reliably. Re-read the selected record
     # and its current service before making it a recipient.
     data.axm_organization_device.mac = {
-      count = "\${length(local.target) == 1 ? 1 : 0}";
-      id = "\${local.target[0]}";
+      count = "\${length(local.candidates) <= 1 ? length(local.target) : 0}";
+      id = "\${local.target[count.index]}";
       lifecycle.postcondition = {
-        condition = "\${self.id == local.target[0] && self.status == \"ASSIGNED\" && self.released_from_org_date_time == null && upper(self.product_family) == \"MAC\"}";
+        condition = "\${self.id == local.target[count.index] && self.status == \"ASSIGNED\" && self.released_from_org_date_time == null && upper(self.product_family) == \"MAC\"}";
         error_message = "The current Mac record must still be assigned and unreleased.";
       };
     };
@@ -197,6 +206,11 @@ let
         for_each = "\${local.profiles}";
         name = "\${local.name} \${each.key}";
         lifecycle.prevent_destroy = true;
+        lifecycle.ignore_changes = [ "name" ];
+        lifecycle.postcondition = {
+          condition = "\${self.name == format(\"%s %s\", local.name, each.key)}";
+          error_message = "A travel configuration was renamed. Reconcile it before distributing settings.";
+        };
         lifecycle.precondition = {
           condition = "\${length(local.existing[each.key]) <= 1 && length(setintersection(local.existing[each.key], local.other_configs)) == 0}";
           error_message = "Duplicate or shared configuration named \${local.name} \${each.key}.";
@@ -207,11 +221,7 @@ let
       };
       # docs/resources/blueprint.md, internal/resources/blueprint/crud.go.
       axm_blueprint.mac = {
-        lifecycle.postcondition = {
-          condition = "\${self.app_license_deficient != true}";
-          error_message = "Apple Business reports insufficient Xcode licenses for this blueprint.";
-        };
-        configuration_ids = "\${concat([axm_configuration.privacy.id], [for k in local.attached : axm_configuration.travel[k].id])}";
+        configuration_ids = "\${concat([axm_configuration.privacy.id], [for k in keys(local.profiles) : axm_configuration.travel[k].id])}";
         app_ids = "\${local.xcode}";
         user_ids = [ ];
         package_ids = "\${flatten([for matches in values(local.packages) : matches[*].id])}";

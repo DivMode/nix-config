@@ -30,14 +30,14 @@ let
 in
 {
   # Keep the original payload identities, with no connection settings.
-  retired =
+  unassigned =
     profile "Travel setup" identifier "4A787F0D-C251-4093-90AB-7E6C2612AC23"
       "FFE99203-AD3F-47DE-BEFD-C5093848B190"
       {
         PayloadType = "com.apple.ManagedClient.preferences";
         PayloadContent.${identifier}.Forced = [ { mcx_preference_settings.SetupComplete = true; } ];
       };
-  retiredWarp =
+  unassignedWarp =
     profile "Travel network" "org.nix-config.warp" "86858F46-5148-4704-8051-71F70CDAD383"
       "8B236369-5430-4985-A587-2DC65DB10923"
       {
@@ -58,11 +58,10 @@ in
               ConnectFallbackHost = "@ConnectFallbackHost@";
               ConnectFallbackClientId = "@ConnectFallbackClientId@";
               ConnectFallbackClientSecret = "@ConnectFallbackClientSecret@";
-              BootstrapToken = "@BootstrapToken@";
+              TravelToken = "@TravelToken@";
               VaultID = "@VaultID@";
               ItemID = "@ItemID@";
               Repository = "@Repository@";
-              LauncherRequirement = "@REQUIREMENT@";
               # The travel blueprint's Mac. Host names are public flake
               # attributes; only the per-Mac mapping would be private.
               Host = "travel-mac";

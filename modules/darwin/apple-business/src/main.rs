@@ -14,7 +14,12 @@ fn field(reader: &str, label: &str) -> Result<String> {
         .stderr(Stdio::inherit())
         .output()?;
     if !output.status.success() || output.stdout.is_empty() {
-        return Err(format!("Connect could not supply the Apple Business {label}").into());
+        let field = if label.starts_with("op://") {
+            "travel token"
+        } else {
+            label
+        };
+        return Err(format!("Connect could not supply the Apple Business {field}").into());
     }
     Ok(String::from_utf8(output.stdout)
         .map_err(|_| "invalid Apple Business credential encoding")?)
@@ -22,9 +27,6 @@ fn field(reader: &str, label: &str) -> Result<String> {
 
 fn render(kind: &str, keys: &[&str], secrets: &mut Vec<String>) -> Result<String> {
     let reader = var(format!("AB_{kind}_READER"))?;
-    if reader.is_empty() {
-        return Ok(String::new());
-    }
     let mut profile = fs::read_to_string(var(format!("AB_{kind}_TEMPLATE"))?)?;
     if kind == "BOOTSTRAP" {
         // The wrapper validates both declared origins with the travel Mac's validator.
@@ -51,7 +53,31 @@ fn render(kind: &str, keys: &[&str], secrets: &mut Vec<String>) -> Result<String
             return Err("invalid appleBusiness.bootstrapRepository".into());
         }
         profile = profile.replace("@Repository@", &repository);
-        profile = profile.replace("@REQUIREMENT@", &var("AB_LAUNCHER_REQUIREMENT")?);
+        // Fetch only the existing travel token, through the same reader. The
+        // enrollment item supplies the two IDs, never the credential itself.
+        let vault = field(&reader, "VaultID")?;
+        let item = field(&reader, "ItemID")?;
+        for id in [&vault, &item] {
+            if id.len() != 26
+                || !id
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+            {
+                return Err("invalid travel token reference".into());
+            }
+        }
+        let token = field(&reader, &format!("op://{vault}/{item}/access-token"))?;
+        if !token
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+        {
+            return Err("invalid travel token format".into());
+        }
+        profile = profile
+            .replace("@VaultID@", &vault)
+            .replace("@ItemID@", &item)
+            .replace("@TravelToken@", &token);
+        secrets.push(token);
     }
     for &key in keys {
         let value = field(&reader, key)?;
@@ -59,12 +85,6 @@ fn render(kind: &str, keys: &[&str], secrets: &mut Vec<String>) -> Result<String
         // placeholders or environment-file newlines can come from an item.
         let valid = match key {
             "ConnectHost" => value == var("AB_CONNECT_HOST")?,
-            "VaultID" | "ItemID" => {
-                value.len() == 26
-                    && value
-                        .bytes()
-                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
-            }
             _ => value
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)),
@@ -75,8 +95,7 @@ fn render(kind: &str, keys: &[&str], secrets: &mut Vec<String>) -> Result<String
         profile = profile.replace(&format!("@{key}@"), &value);
         if matches!(
             key,
-            "BootstrapToken"
-                | "ConnectFallbackClientId"
+            "ConnectFallbackClientId"
                 | "ConnectFallbackClientSecret"
                 | "auth_client_secret"
                 | "auth_client_id"
@@ -166,14 +185,11 @@ fn main() -> Result<()> {
     };
     let mut secrets = Vec::new();
     run.env("TF_VAR_profile", &profile);
-    let (bootstrap, warp) = if travel {
+    if travel {
         let bootstrap = render(
             "BOOTSTRAP",
             &[
                 "ConnectHost",
-                "VaultID",
-                "ItemID",
-                "BootstrapToken",
                 "ConnectFallbackClientId",
                 "ConnectFallbackClientSecret",
             ],
@@ -184,31 +200,9 @@ fn main() -> Result<()> {
             &["organization", "auth_client_id", "auth_client_secret"],
             &mut secrets,
         )?;
-        run.env(
-            "TF_VAR_bootstrap",
-            if bootstrap.is_empty() {
-                ""
-            } else {
-                "bootstrap.mobileconfig"
-            },
-        )
-        .env(
-            "TF_VAR_warp",
-            if warp.is_empty() {
-                ""
-            } else {
-                "warp.mobileconfig"
-            },
-        );
-        (bootstrap, warp)
-    } else {
-        (String::new(), String::new())
-    };
-
-    if !bootstrap.is_empty() {
+        run.env("TF_VAR_bootstrap", "bootstrap.mobileconfig")
+            .env("TF_VAR_warp", "warp.mobileconfig");
         fs::write(Path::new(&tmp).join("bootstrap.mobileconfig"), bootstrap)?;
-    }
-    if !warp.is_empty() {
         fs::write(Path::new(&tmp).join("warp.mobileconfig"), warp)?;
     }
     fs::copy(config, Path::new(&tmp).join("main.tf.json"))?;

@@ -56,7 +56,6 @@ run "assigned_before_enrollment" {
       axm_blueprint.mac[0].device_ids == toset(["FIXTURE"]) &&
       axm_blueprint.mac[0].package_ids == toset(["id-installer", "id-warp", "id-dialog"]) &&
       axm_blueprint.mac[0].app_ids == toset(["licensed"]) &&
-      toset(local.attached) == toset(["bootstrap", "notifications", "services", "warp"]) &&
       length(axm_blueprint.mac[0].user_ids) == 0 &&
       length(axm_blueprint.mac[0].user_group_ids) == 0
     )
@@ -73,18 +72,6 @@ run "no_device_yet" {
   assert {
     condition     = length(axm_blueprint.mac) == 0 && length(data.axm_organization_device.mac) == 0
     error_message = "Apple Business rejects a blueprint without members, so old records and other product families must create none."
-  }
-}
-
-run "retirement_without_assignment" {
-  command = plan
-  variables {
-    bootstrap = ""
-    warp = ""
-  }
-  assert {
-    condition     = length(axm_blueprint.mac) == 0 && length(data.axm_organization_device.mac) == 0
-    error_message = "Retiring credentials must never select a newly added Mac."
   }
 }
 
@@ -124,7 +111,7 @@ run "first_assignment" {
   command = apply
 }
 
-run "existing_member_stays_after_a_day" {
+run "one_new_mac_gets_existing_settings" {
   command = plan
   override_data {
     target = data.axm_organization_devices.all
@@ -144,38 +131,17 @@ run "existing_member_stays_after_a_day" {
     values = { name = "nix-config travel-mac", device_ids = ["FIXTURE"], user_ids = [], user_group_ids = [] }
   }
   assert {
-    condition = axm_blueprint.mac[0].device_ids == toset(["FIXTURE"])
-    error_message = "A new travel Mac must not displace the current recipient."
-  }
-}
-
-run "drop_enrollment" {
-  command = plan
-  override_data {
-    target = data.axm_blueprints.all
-    values = {
-      blueprints = [{
-        id = "existing", name = "nix-config travel-mac", type = "", status = "",
-        description = "", app_license_deficient = false, created_date_time = "", updated_date_time = ""
-      }]
-    }
-  }
-  override_data {
-    target = data.axm_blueprint.members
-    values = { name = "nix-config travel-mac", device_ids = ["FIXTURE"], user_ids = [], user_group_ids = [] }
-  }
-  variables {
-    bootstrap = ""
-    warp = ""
-  }
-  assert {
     condition = (
-      toset(local.attached) == toset(["notifications", "services"]) &&
-      !strcontains(axm_configuration.travel["warp"].configuration_profile, "auth_client_secret") &&
-      !strcontains(axm_configuration.travel["bootstrap"].configuration_profile, "BootstrapToken") &&
-      axm_blueprint.mac[0].device_ids == toset(["FIXTURE"])
+      axm_blueprint.mac[0].device_ids == toset(["FIXTURE", "second"]) &&
+      axm_blueprint.mac[0].configuration_ids == toset([
+        axm_configuration.privacy.id,
+        axm_configuration.travel["warp"].id,
+        axm_configuration.travel["bootstrap"].id,
+        axm_configuration.travel["services"].id,
+        axm_configuration.travel["notifications"].id
+      ])
     )
-    error_message = "Dropping enrollment must leave the device attached."
+    error_message = "Add the new Mac without displacing the original or losing either enrollment profile."
   }
 }
 

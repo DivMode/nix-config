@@ -8,10 +8,10 @@ scripts=$(dirname "$0")
 # shellcheck source=scripts/bootstrap.sh
 source "$scripts/bootstrap.sh"
 # Apple delivers profiles independently. Make a skipped installation visible
-# for immediate credential retirement, without installing services or reading
+# without installing services or reading
 # preferences. Installer captures stderr even before a console session exists.
 skip_setup() {
-  local uid message="Setup Your Mac: $1 Retire setup credentials now."
+  local uid message="Setup Your Mac: $1"
   printf '%s\n' "$message" >&2
   umask 077
   if [[ ! -L $log && ( ! -e $log || ( -f $log && $(stat -f '%u:%Lp' "$log") == 0:600 ) ) ]]; then

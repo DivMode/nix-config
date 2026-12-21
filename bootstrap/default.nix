@@ -119,11 +119,11 @@ rec {
             if (read_settings missing); then exit 1; fi
             if (read_settings managed); then exit 1; fi
             [[ ! -e $state/settings ]]
-            echo '{"Host":"travel-mac","DataVolume":"internal","Repository":"https://example.invalid/setup.git","ConnectHost":"http://10.0.0.1:8091","ConnectFallbackHost":"https://fallback.example.invalid","VaultID":"aaaaaaaaaaaaaaaaaaaaaaaaaa","ItemID":"bbbbbbbbbbbbbbbbbbbbbbbbbb","BootstrapToken":"fixture","ConnectFallbackClientId":"fixture","ConnectFallbackClientSecret":"fixture"}' > device
+            echo '{"Host":"travel-mac","DataVolume":"internal","Repository":"https://example.invalid/setup.git","ConnectHost":"http://10.0.0.1:8091","ConnectFallbackHost":"https://fallback.example.invalid","VaultID":"aaaaaaaaaaaaaaaaaaaaaaaaaa","ItemID":"bbbbbbbbbbbbbbbbbbbbbbbbbb","TravelToken":"fixture","ConnectFallbackClientId":"fixture","ConnectFallbackClientSecret":"fixture"}' > device
             read_settings device
             [[ $(stat -f %Lp "$state/settings") == 600 ]]
             cmp device "$state/settings"
-            plutil -replace BootstrapToken -string renewed device
+            plutil -replace TravelToken -string renewed device
             read_settings device
             grep -q 'Bearer renewed' "$work/header" || { echo "Stale credentials after profile correction"; exit 1; }
             read_settings missing

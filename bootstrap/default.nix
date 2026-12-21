@@ -21,7 +21,7 @@ let
         "/bin/bash"
         "${directory}/bootstrap.sh"
         "--progress"
-        ''=anchor apple generic and identifier "${dialog.identifier}" and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = "${dialog.teamIdentifier}"''
+        ''=anchor apple generic and identifier "${dialog.identifier}" and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = "${dialog.teamIdentifier}" and info[CFBundleShortVersionString] = "${dialog.version}" and info[CFBundleVersion] = "${dialog.build}"''
         (toString interval)
       ];
       ProcessType = "Background";

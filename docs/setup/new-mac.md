@@ -85,8 +85,8 @@ The travel Mac inherits `power.startOnPowerConnect = true` on first setup.
 [Activation](../../modules/darwin/power.nix) enables
 [automatic startup when power returns](https://support.apple.com/125517),
 including after a power failure. If `pmset -g cap` lacks
-`autorestartatconnect`, activation reports that and enables restart after
-power failure alone.
+`autorestartatconnect`, activation enables restart after power failure
+only if the Mac supports `autorestart`. Otherwise it skips both settings.
 
 For automatic setup, see [Set up a Mac](abm.md#set-up-a-mac).
 Apple Business (the MDM) sends the permissions profile.

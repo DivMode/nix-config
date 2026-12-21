@@ -45,7 +45,7 @@ in
     #
     # With the opt-in, activation chooses one setting at runtime. Always
     # covers power failures too (support.apple.com/125517). Where pmset
-    # lacks Always, activation sets autorestart instead.
+    # lacks Always, activation sets autorestart if pmset supports it.
     #
     # Setting autorestartatconnect 1 cleared autorestart on the Studio:
     # autorestart read 1 before an activation on 2026-12-12 that ran just

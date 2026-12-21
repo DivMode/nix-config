@@ -80,7 +80,9 @@ The first row enables the Studio command. The remaining rows prepare the travel 
 The Studio's existing Connect identity needs read access to the travel
 token item. The command rejects the Studio's own item before fetching
 the travel token. It verifies that the stored Studio token matches the
-active one and rejects a copy in the travel item before writing settings.
+active one. It compares the active token ID from that same check with the
+ID in the exact travel credential it will deliver. A match or a missing
+identity stops the operation. The Studio token stays in the Connect loader.
 It refuses to edit a privacy profile shared with another
 settings list. The travel token needs read access to that dedicated item,
 the launcher, configuration and runtime items, and read/write access to

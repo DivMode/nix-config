@@ -1,3 +1,4 @@
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use std::env::{args, var};
 use std::error::Error;
 use std::fs::{self, File};
@@ -23,6 +24,40 @@ fn field(reader: &str, label: &str) -> Result<String> {
     }
     Ok(String::from_utf8(output.stdout)
         .map_err(|_| "invalid Apple Business credential encoding")?)
+}
+
+// Compare only the JWT ID of the exact credential about to be delivered.
+// This excludes a copy of the Studio token. Connect authenticates the
+// travel credential when the Mac fetches its own item during setup.
+fn check_travel_token(token: &str, report: &str) -> Result<()> {
+    let valid_id = |id: &&str| {
+        !id.is_empty()
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
+    };
+    let mut active = report.lines().filter_map(|l| l.strip_prefix("in use:"));
+    let studio = active
+        .next()
+        .and_then(|l| l.split_whitespace().next())
+        .and_then(|f| f.strip_prefix("jti="))
+        .filter(valid_id)
+        .filter(|_| active.next().is_none())
+        .ok_or("cannot establish the Studio token identity")?;
+    let payload = token
+        .split('.')
+        .nth(1)
+        .and_then(|part| URL_SAFE_NO_PAD.decode(part).ok())
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .ok_or("invalid travel token payload")?;
+    let travel = payload["jti"]
+        .as_str()
+        .filter(valid_id)
+        .ok_or("invalid travel token identity")?;
+    if travel == studio {
+        return Err("Refusing to use the Studio token identity for travel enrollment".into());
+    }
+    Ok(())
 }
 
 fn render(kind: &str, keys: &[&str], secrets: &mut Vec<String>) -> Result<String> {
@@ -69,15 +104,13 @@ fn render(kind: &str, keys: &[&str], secrets: &mut Vec<String>) -> Result<String
             return Err("Refusing to use the Studio token item for travel enrollment".into());
         }
         let token = field(&reader, &format!("op://{vault}/{item}/access-token"))?;
-        if token == field(&reader, "StudioToken")? {
-            return Err("Refusing to use the Studio token value for travel enrollment".into());
-        }
         if !token
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
         {
             return Err("invalid travel token format".into());
         }
+        check_travel_token(&token, &field(&reader, "StudioTokenIds")?)?;
         profile = profile
             .replace("@VaultID@", &vault)
             .replace("@ItemID@", &item)

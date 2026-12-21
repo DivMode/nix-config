@@ -118,6 +118,7 @@ let
     case $1 in
       VaultID|ItemID) printf '%026d' 1 ;;
       ConnectHost) printf %s '${primary}' ;;
+      StudioTokenIds) printf '%s\n' 'stored copy: jti=studio issued=?' 'in use:      jti=studio issued=?' 'stored copy matches the token in use' ;;
       certificate) cat certificate.pem ;;
       op://00000000000000000000000001/00000000000000000000000001/access-token) printf %s "$(<token)" ;;
       auth_client_secret) printf %s "$(<warp-token)" ;;
@@ -186,11 +187,11 @@ let
         exit 1
       fi
       [[ ! -e connect ]]
-      printf '{"vault":{"id":"%s"},"id":"%s","fields":[{"label":"access-token","value":"fixture-travel"}]}' \
-        "$vault" "$item" > item
+      printf '{"vault":{"id":"%s"},"id":"%s","fields":[{"label":"access-token","value":"%s"}]}' \
+        "$vault" "$item" "$(<../token)" > item
       finish_enrollment
       [[ $(/usr/bin/stat -f %Lp connect) == 600 ]]
-      printf '%s\n' 'OP_CONNECT_HOST=${primary}' 'OP_CONNECT_TOKEN=fixture-travel' \
+      printf '%s\n' 'OP_CONNECT_HOST=${primary}' "OP_CONNECT_TOKEN=$(<../token)" \
         'OP_CONNECT_PRIMARY_TUNNEL_ONLY=1' 'OP_CONNECT_FALLBACK_HOST=${fallback}' \
         'OP_CONNECT_FALLBACK_CF_ACCESS_CLIENT_ID=fixture-ConnectFallbackClientId' \
         'OP_CONNECT_FALLBACK_CF_ACCESS_CLIENT_SECRET=fixture-ConnectFallbackClientSecret' \

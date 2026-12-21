@@ -57,10 +57,11 @@ let
     reference: fields:
     shell.writeShellScript "apple-business-field" ''
       ${lib.optionalString (fields != { }) ''
-        # Refuse a stale Studio copy before using it for the value comparison.
-        if [[ $1 == StudioToken ]]; then
-          ${pkgs.python3}/bin/python3 -I ${../../../scripts}/connect-store-token.py \
-            ${lib.escapeShellArg connectEnv} ${lib.escapeShellArg enrollment.studioTokenReference} ids >/dev/null || exit 1
+        # Only the Connect loader sees the Studio credential. Use the identity
+        # it verified in the same invocation, without another item lookup.
+        if [[ $1 == StudioTokenIds ]]; then
+          exec ${pkgs.python3}/bin/python3 -I ${../../../scripts}/connect-store-token.py \
+            ${lib.escapeShellArg connectEnv} ${lib.escapeShellArg enrollment.studioTokenReference} ids
         fi
       ''}
       case "$1" in
@@ -77,7 +78,6 @@ let
     '';
   reader = reference: fieldReader reference { };
   bootstrapReader = fieldReader bootstrapItem {
-    StudioToken = enrollment.studioTokenReference;
     ConnectFallbackClientId = enrollment.connectFallbackClientIdReference;
     ConnectFallbackClientSecret = enrollment.connectFallbackClientSecretReference;
   };

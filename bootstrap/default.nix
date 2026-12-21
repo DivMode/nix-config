@@ -133,11 +133,14 @@ rec {
             (
               state=$PWD/mismatch
               mkdir "$state"
-              warning=$(check_login expected privacy)
-              [[ -z $warning ]]
+              check_login expected privacy
               setup_owned "$state"
-              warning=$(check_login other privacy)
-              [[ $warning == "This Mac's login is named \"other\", but the setup expects \"expected\". Erase the Mac and create the login with the expected name." ]]
+              check_login other privacy
+              [[ $(<"$state/wrong-login") == "This Mac's login is named \"other\", but the setup expects \"expected\". Erase the Mac and create the login with the expected name." ]]
+              [[ $(stat -f %Lp "$state/wrong-login") == 600 ]]
+              if setup_owned "$state"; then exit 1; fi
+              # Acknowledging the correction clears the names but still blocks setup.
+              : > "$state/wrong-login"
               if setup_owned "$state"; then exit 1; fi
             )
             echo "PASS: mismatched logins receive the local correction and stop retries"

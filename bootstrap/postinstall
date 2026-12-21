@@ -19,7 +19,7 @@ skip_setup() {
   fi
   uid=$(/usr/bin/stat -f %u /dev/console) || exit 0
   if [[ $uid -ge 501 ]]; then
-    show_setup_message "$uid" "$1"
+    show_setup_message "$uid" "$1" skip || true
   fi
   exit 0
 }

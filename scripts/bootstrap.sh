@@ -278,18 +278,32 @@ check_login() {
   expected=$(managed ExpectedLogin "$2") || return 1
   [[ -n $expected ]] || fail "Missing configured login."
   if [[ $actual != "$expected" ]]; then
-    touch "$state/wrong-login" || return 1
-    printf "This Mac's login is named \"%s\", but the setup expects \"%s\". Erase the Mac and create the login with the expected name." "$actual" "$expected"
+    printf "This Mac's login is named \"%s\", but the setup expects \"%s\". Erase the Mac and create the login with the expected name." \
+      "$actual" "$expected" > "$state/wrong-login.new"
+    mv "$state/wrong-login.new" "$state/wrong-login"
   fi
 }
 
 # Deliver private text as one argument in the console session, outside
 # sudo's recorded command, the bootstrap log and Dialog's shared file.
 show_setup_message() {
+  local timeout=
+  if [[ ${3:-} == skip ]]; then timeout=' giving up after 60'; fi
   printf '%s\0' "$2" | /bin/launchctl asuser "$1" /usr/bin/sudo -n -H -u "#$1" -- \
     /usr/bin/xargs -0 /usr/bin/osascript -e 'on run argv' \
-      -e 'display dialog (item 1 of argv) with title "Setup Your Mac" buttons {"OK"} default button "OK" giving up after 60' \
-      -e 'end run' >/dev/null 2>&1 || true
+      -e 'display dialog (item 1 of argv) with title "Setup Your Mac" buttons {"OK"} default button "OK"'"$timeout" \
+      -e 'end run' >/dev/null 2>&1
+}
+
+# A full marker means the original administrator has not yet acknowledged
+# the message. An empty marker still stops setup, including after a reboot.
+show_login_correction() {
+  local console
+  console=$(stat -f '%u:%Su' /dev/console) || return 0
+  [[ $console == "$(<"$state/account")" ]] || return 0
+  if show_setup_message "${console%%:*}" "$(<"$state/wrong-login")"; then
+    : > "$state/wrong-login"
+  fi
 }
 
 # A first switch can succeed before the rest of setup fails. The private
@@ -319,10 +333,14 @@ setup_owned() {
     can_bootstrap "$1/run/current-system" "$1/etc/nix-config/host" "$state/host"
 }
 
-eligible() {
-  skip_reason="Setup was skipped because the installation state is unavailable."
+trusted_state() {
   [[ $EUID == 0 && ! -L $state ]] || return 1
   if [[ -e $state && ( ! -d $state || $(stat -f '%u:%Lp' "$state") != 0:700 ) ]]; then return 1; fi
+}
+
+eligible() {
+  skip_reason="Setup was skipped because the installation state is unavailable."
+  trusted_state || return 1
   skip_reason="This Mac is already configured. Setup was skipped."
   setup_owned "" || return 1
   skip_reason="This Mac uses an Intel processor. The setup supports Apple silicon Macs only."
@@ -355,6 +373,12 @@ unattended() {
   [[ $EUID == 0 && $# == 0 ]] || fail "Expected root and no arguments."
   export PATH=/usr/bin:/bin:/usr/sbin:/sbin
   umask 077
+  # If the login session was unavailable, retry only the local message.
+  if trusted_state && [[ -s $state/wrong-login && ! -e $state/done ]] &&
+    can_bootstrap /run/current-system /etc/nix-config/host "$state/host"; then
+    show_login_correction
+    return 0
+  fi
   # Unload only this job, including on later boots with a completion
   # marker. The separate progress job stays alive for the Done button.
   if ! eligible; then
@@ -389,17 +413,17 @@ unattended() {
       fi
     fi
     local preferences="/Library/Managed Preferences/org.nix-config.bootstrap.plist"
-    local privacy="/Library/Managed Preferences/org.nix-config.agent-launcher.privacy.plist" warning
+    local privacy="/Library/Managed Preferences/org.nix-config.agent-launcher.privacy.plist"
     if ! wait_for_settings "$preferences" "$privacy" "" ||
       ! eligible; then
       if [[ -n ${offset:-} ]]; then progress_state stopped; fi
       return 0
     fi
-    warning=$(check_login "$account" "$privacy")
-    if [[ -n $warning ]]; then
+    check_login "$account" "$privacy"
+    if [[ -s $state/wrong-login ]]; then
       if [[ -n ${offset:-} ]]; then progress_state stopped; fi
       echo "Login mismatch. Automatic setup stopped."
-      show_setup_message "$uid" "$warning"
+      show_login_correction
       return 0
     fi
     read_settings "$preferences"

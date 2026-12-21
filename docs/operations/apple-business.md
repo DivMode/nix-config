@@ -294,8 +294,11 @@ After a minute the window suggests checking list membership. The local
 administrator and window use the same console session. Personal iCloud is
 optional. If the account name differs from `ExpectedLogin`, a local alert
 shows the correction and the private `wrong-login` marker stops retries
-before disk changes or network access. The two-minute retry schedule
-handles other failures. It unloads after success.
+before disk changes or network access. If the session is unavailable,
+only the message is retried for the original login. It stays until
+acknowledged. That clears the names from the marker and leaves setup
+stopped. The two-minute retry schedule handles other failures. The setup
+job unloads after success.
 If the window app arrives late, the
 progress helper can still show completion during the same login. A retry
 can resume an activated system only when the installed generation carries

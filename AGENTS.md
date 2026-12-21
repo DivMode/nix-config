@@ -88,6 +88,10 @@ today and is intentionally structured to add NixOS servers later.
   only from the MDM privacy profile; never automate TCC approval any other way.
   Manage the complete Karabiner config directory, never only a
   `karabiner.json` symlink.
+- Mac management and first setup follow
+  [ADR 0002](docs/adr/0002-mac-management.md): the owner's requirements, the
+  Apple facts behind them and every rejected approach. Read it before
+  changing Apple Business, the bootstrap installer or the setup guides.
 
 ## Development
 

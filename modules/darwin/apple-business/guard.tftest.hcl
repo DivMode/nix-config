@@ -1,8 +1,8 @@
 # Exercise the generated plan without credentials or an Apple API connection.
 variables {
-  profile   = "main.tf.json"
-  bootstrap = "main.tf.json"
-  warp      = "guard.tftest.hcl"
+  profile   = "@privacy@"
+  bootstrap = "@bootstrap@"
+  warp      = "@warp@"
 }
 
 mock_provider "axm" {
@@ -59,6 +59,14 @@ run "before_first_list" {
   }
 }
 
+run "duplicate_notifications" {
+  command = plan
+  variables {
+    warp = "@privacy@"
+  }
+  expect_failures = [axm_configuration.privacy]
+}
+
 run "duplicate_blueprints" {
   command = plan
   override_data {
@@ -97,11 +105,10 @@ run "sync_contents" {
         axm_configuration.privacy.id,
         axm_configuration.travel["warp"].id,
         axm_configuration.travel["bootstrap"].id,
-        axm_configuration.travel["services"].id,
-        axm_configuration.travel["notifications"].id
+        axm_configuration.travel["services"].id
       ])
     )
-    error_message = "Preserve both Macs while syncing five configurations, packages and Xcode without users or groups."
+    error_message = "Preserve both Macs while syncing only permissions, bootstrap, WARP, services, packages and Xcode without users or groups."
   }
 }
 

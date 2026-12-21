@@ -205,7 +205,8 @@ The WARP client
 uses the [managed deployment](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/deployment/mdm-deployment/)
 settings in `com.cloudflare.warp`. The default daemon tunnel reaches Connect
 through private routing. Configure the route and enrollment policy before
-the wipe. The two static profiles allow alerts and register the signing team
+the wipe. The travel permissions profile enables Cloudflare One alerts
+alongside the other apps. The `services` profile registers the signing team
 for both `com.cloudflare.1dot1dot1dot1.macos.warp.daemon` and
 `com.cloudflare.warp.updater`.
 
@@ -238,7 +239,7 @@ Confirm the list still contains only intended Macs.
 ### Preparing the list once
 
 After package registration, review the [travel plan](#manual-operations).
-Stage all five configurations in advance with the authorized travel apply.
+Stage all four configurations in advance with the authorized travel apply.
 The bootstrap and WARP settings contain the standing credentials even
 before the first list exists. Check that they are unshared and that no
 recipient or default changes. Confirm the next plan has no changes.
@@ -248,8 +249,10 @@ In the same signed-in session open
 On a phone the [menu is at the top left](https://support.apple.com/guide/business/aside/axm44a94a33e/1/web/1).
 If the list is missing, choose **Add → Custom Blueprint → Continue**.
 Name it `nix-config travel-mac`. Leave **People** empty. Include the
-configuration of that name plus its `bootstrap`, `warp`, `notifications`
-and `services` configurations, the three packages above and Xcode.
+configuration of that name plus its `bootstrap`, `warp` and `services`
+configurations, the three packages above and Xcode. Leave any old
+`nix-config travel-mac notifications` setting unassigned. Selecting it
+would replace the permissions setting because both provide notifications.
 Apple rejected creating a list without recipients through the API. The
 guide does not confirm that the web form accepts an empty list.
 Stop at the device-selection step without selecting a device or saving.
@@ -262,7 +265,7 @@ Only the owner chooses Macs, including the first one. See
 [Configurator](https://support.apple.com/guide/business/axm200a54d59/web)
 and login. No sync runs during setup. At the next maintenance window,
 check that the plan imports the existing list by exact name and preserves
-all recipients. Confirm the three packages, Xcode and five configurations.
+all recipients. Confirm the three packages, Xcode and four configurations.
 After an authorized import, verify a second plan has no changes.
 
 OpenTofu ignores travel device changes, including removals. It checks
@@ -417,6 +420,12 @@ State lives in `/private/var/lib/nix-apple-business-studio` and
 After an ambiguous creation or lost state, review a fresh plan. Unique
 names allow automatic import. Duplicates require reconciliation before
 applying. Never destroy a remote object to repair local state.
+
+On the first sync after combining notifications, expect an update to
+the travel permissions profile. If the old `notifications` setting is in
+state, OpenTofu moves just that entry to `axm_configuration.retired_notifications`
+and forgets it. The setting remains in Apple Business. Verify that it is
+unassigned and that the plan shows no deletions or recipient changes.
 
 ### Failed state write
 

@@ -155,8 +155,15 @@ disables timestamping and checks for the expected untrusted signer.
 ```sh
 membrake exec --label "nix-config: unsigned package" -- nix build --no-link --print-out-paths .#travel-bootstrap
 membrake exec --label "nix-config: signature test" -- nix run .#sign-travel-bootstrap -- --self-test
-membrake exec --label "nix-config: sign package" -- nix run --impure .#sign-travel-bootstrap -- nix-config-bootstrap-1.1.0.pkg
+membrake exec --label "nix-config: sign package" -- nix run --impure .#sign-travel-bootstrap -- nix-config-bootstrap-1.1.1.pkg
 ```
+
+The builder wraps the scripts in a product archive. In the first macOS 15
+deployment, the Mac downloaded the signed component and stopped with
+`Could not create PKProduct` because `Distribution` was missing. Before
+signing, the build checks that this file references the versioned component
+and verifies its scripts. Verify delivery from the Mac's installer log
+and the setup job after publishing. A download alone does not run setup.
 
 The signer uses nixpkgs `rcodesign`, Connect and a private temporary
 directory. It prints the signed package's SHA-256 and checks the signature
@@ -175,7 +182,7 @@ older installer.
 
 | Name | URL | SHA-256 | Bundle ID |
 | --- | --- | --- | --- |
-| `nix-config bootstrap 1.1.0` | `appleBusiness.bootstrapUrl` | `appleBusiness.bootstrapSha256` | `org.nix-config.bootstrap` |
+| `nix-config bootstrap 1.1.1` | `appleBusiness.bootstrapUrl` | `appleBusiness.bootstrapSha256` | `org.nix-config.bootstrap` |
 | `swiftDialog 3.1.1` | `https://github.com/swiftDialog/swiftDialog/releases/download/v3.1.1/dialog-3.1.1-5000.pkg` | `58a77a5e963099c04e545c27f5b3abd8c2dbfdb6394101f31477a78242726c93` | `au.csiro.dialog` |
 | `Cloudflare One 2026.9.3927.0` | `https://downloads.cloudflareclient.com/v1/download/macos/version/2026.9.3927.0` | `6e5a3b00be447d5cf64c44ca967fcc522638e07405f38d86814c39eb0056e02d` | `com.cloudflare.1dot1dot1dot1.macos` |
 

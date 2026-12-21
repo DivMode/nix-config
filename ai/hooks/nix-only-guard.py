@@ -1996,6 +1996,45 @@ def repository_script(full):
         return False
 
 
+# The documented manual Apple Business run, typed exactly as
+# `sudo -n /run/current-system/sw/bin/nix-config-apple-business plan` (or
+# apply, or the -studio wrapper), is the repository's own mechanism: its
+# scripts hand the Connect loader the env path under ~/.config/op, which
+# policy allows, and it keeps every secret away from the agent's output.
+# Read as agent text that path refused it on 2026-12-20. Only this exact form
+# skips reading the scripts it runs, and only when the wrapper resolves into
+# the active system's closure, which only a rebuild changes. Anything else,
+# such as calling an internal field reader directly or tracing the wrapper
+# with `bash -x`, is judged as before. The closure query takes under 0.1 s
+# (912 paths, measured 2026-12-20); a failed query trusts nothing.
+SYSTEM_PROFILE = "/run/current-system"
+STORE_DIR = "/nix/store"
+_system_closure = None
+
+
+def system_script(full):
+    """True when the file lies inside a store path of the active system."""
+    global _system_closure
+    if not full.startswith(STORE_DIR + "/"):
+        return False
+    root = STORE_DIR + "/" + full[len(STORE_DIR) + 1:].split("/", 1)[0]
+    if _system_closure is None:
+        try:
+            listed = subprocess.run([SYSTEM_PROFILE + "/sw/bin/nix-store", "--query", "--requisites",
+                                     SYSTEM_PROFILE], capture_output=True, text=True, timeout=5)
+            _system_closure = set(listed.stdout.split()) if listed.returncode == 0 else set()
+        except (OSError, subprocess.TimeoutExpired):
+            _system_closure = set()
+    return root in _system_closure
+
+
+def declared_entry(command):
+    """True when the typed command is exactly a documented manual run."""
+    match = re.fullmatch(r"sudo -n (" + re.escape(SYSTEM_PROFILE)
+                         + r"/sw/bin/nix-config-apple-business(?:-studio)?) (?:plan|apply)", command.strip())
+    return bool(match) and system_script(os.path.realpath(match.group(1)))
+
+
 def script_verdict(path, kind, cwd, depth, seen):
     """The denial reason for a file a command runs as shell, or None.
 
@@ -2304,6 +2343,8 @@ def read_command(command, cwd, depth, seen, typed, prompts):
               or interpreter_verdict(command, commands, cwd, seen))
     if reason:
         return reason
+    if typed and declared_entry(command):
+        scripts = []
     for path, kind in scripts:
         reason = script_verdict(path, kind, cwd, depth, seen)
         if reason:

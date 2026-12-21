@@ -1388,6 +1388,40 @@ def main():
                 failures += 1
                 print(f"FAIL  expected {expected:<5} got {got:<5}  {name}", file=sys.stderr)
 
+        # The documented manual Apple Business run, typed exactly, from the
+        # active system (2026-12-20). Its scripts hand the Connect loader the
+        # env path; calling that reader directly, tracing the wrapper, adding
+        # to the command or a wrapper outside the closure is still read.
+        store = os.path.realpath(tempfile.mkdtemp(dir=d))
+        profile = os.path.realpath(tempfile.mkdtemp(dir=d))
+        connect_env = os.path.expanduser("~") + "/.config/" + "op/connect.env"
+        for root, text in {"aaa-wrapper": f"#!/bin/bash\nbash {store}/bbb-field/bin/tool apiKey\n",
+                           "bbb-field": f"#!/bin/bash\nexec reader {connect_env} \"$1\"\n"}.items():
+            os.makedirs(os.path.join(store, root, "bin"))
+            with open(os.path.join(store, root, "bin", "tool"), "w") as handle:
+                handle.write(text)
+        os.makedirs(os.path.join(profile, "sw", "bin"))
+        entry = os.path.join(profile, "sw", "bin", "nix-config-apple-business")
+        os.symlink(f"{store}/aaa-wrapper/bin/tool", entry)
+        saved = (guard.STORE_DIR, guard.SYSTEM_PROFILE, guard._system_closure)
+        guard.STORE_DIR, guard.SYSTEM_PROFILE = store, profile
+        active = {f"{store}/aaa-wrapper", f"{store}/bbb-field"}
+        for name, expected, command, closure in [
+            ("the documented plan", "ALLOW", f"sudo -n {entry} plan", active),
+            ("the documented apply", "ALLOW", f"sudo -n {entry} apply", active),
+            ("the field reader called directly", "DENY", f"sudo -n {store}/bbb-field/bin/tool apiKey", active),
+            ("the wrapper traced", "DENY", f"sudo -n bash -x {entry} plan", active),
+            ("the documented plan with more appended", "DENY", f"sudo -n {entry} plan; true", active),
+            ("a wrapper outside the active system", "DENY", f"sudo -n {entry} plan", set()),
+        ]:
+            guard._system_closure = closure
+            repository_cases += 1
+            got = verdict(command, cwd=d)
+            if got != expected:
+                failures += 1
+                print(f"FAIL  expected {expected:<5} got {got:<5}  {name}", file=sys.stderr)
+        guard.STORE_DIR, guard.SYSTEM_PROFILE, guard._system_closure = saved
+
         # An unchanged script that runs its edited child from inside an
         # unquoted heredoc's substitution.
         for file, text in {"report.sh": "#!/bin/bash\ncat <<EOF\n$(bash child.sh)\nEOF\n",

@@ -199,7 +199,11 @@ Confirm the list still contains only intended Macs.
 
 Add the Mac with Configurator first. Apple's [instructions](https://support.apple.com/guide/business/axm200a54d59/web)
 end with **Shut Down**. Turn the Mac straight back on, finish setup and
-log in. The web session can happen independently any time after the Mac
+log in. Personal Apple Account sign-in is optional, including during setup.
+The [installer](../../scripts/bootstrap.sh) waits for a local administrator
+at the console. The [window](../../bootstrap/progress/src/main.rs) checks
+the same local user and runs in that login session. Neither checks iCloud.
+The web session can happen independently any time after the Mac
 appears in Apple Business, including after login.
 
 **First Mac only.** In the same signed-in session as package registration,
@@ -237,10 +241,7 @@ See [Apple's device enrollment rules](https://support.apple.com/guide/business/a
 Apple allows approval after enrollment. It [documents automatic queuing](https://support.apple.com/guide/business/axmeeed343b0/web)
 when packages are added for associated online Macs. It gives no deadline
 or explicit reverse-order guarantee. Check delivery if the Mac is added
-later. A normal desktop may appear before the setup window. Apple's
-[general setup controls](https://support.apple.com/guide/deployment/depdeff4a547/web)
-depend on the management service. The built-in guide does not document a
-hold, an Apple Account pane skip or a permanent lock. Configurator adds a
+later. A normal desktop may appear before the setup window. Configurator adds a
 [30-day release period](https://support.apple.com/guide/business/axm200a54d59/web)
 starting at assignment and successful enrollment.
 

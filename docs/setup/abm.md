@@ -52,9 +52,9 @@ are a future improvement.
 1. Add the Mac with [Apple Configurator on iPhone](https://support.apple.com/guide/business/axm200a54d59/web).
    Choose **Default** for device management. At the end, click **Shut Down**
    and turn the Mac straight back on.
-2. Continue setup immediately. Create the local account with the usual short
-   name, choose **Set Up Later** on the Apple Account screen and log in.
-3. Sign in to your personal Apple Account in System Settings whenever you like.
+2. Continue setup immediately. You can sign in to your personal Apple Account
+   whenever you like, including on the Apple Account screen during setup.
+   Create the local account with the usual short name and log in.
 
 The [first Mac](../operations/apple-business.md#choosing-travel-macs)
 is added to the travel settings list during the one-time Apple Business
@@ -77,9 +77,9 @@ After 60 seconds the window adds this line.
 Setup continues automatically through **Your Mac is ready**. Xcode can finish
 downloading separately.
 
-[Apple allows personal sign-in after enrollment](https://support.apple.com/guide/business/axma9a72e8a5/web)
-when the travel Mac gets its settings directly. There is no work-account login on
-this Mac. Keep it enrolled during Apple's [30-day provisional period](https://support.apple.com/guide/deployment/depb5ae24c4a/web).
+[Apple requires no work account](https://support.apple.com/guide/business/axma9a72e8a5/web)
+when the travel Mac gets its settings directly. Keep it enrolled during
+Apple's [30-day provisional period](https://support.apple.com/guide/deployment/depb5ae24c4a/web).
 
 The [manual recovery procedure](new-mac.md#travel-mac) assumes the
 travel host's dedicated APFS volume named `Data` is mounted. Its checkout

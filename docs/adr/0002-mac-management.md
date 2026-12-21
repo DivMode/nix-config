@@ -41,8 +41,12 @@ These are decisions. Do not reopen them.
 4. **Nothing watches for new Macs:** no poller on the Studio, no webhook
    receiver, no Cloudflare Worker, no scheduled cloud job.
 5. **No secrets typed or pasted during setup.**
-6. **The personal Apple Account works normally.** The business login is never
-   used on a Mac's first setup screens.
+6. **The personal Apple Account works normally.** Sign in to it whenever you
+   like, including on the setup screens' Apple Account step. Nothing in this
+   setup requires skipping it; with management attached to the Mac, Apple
+   says "No Managed Apple Account is required"
+   ([Enrollment methods](https://support.apple.com/guide/business/enrollment-methods-axma9a72e8a5/web)).
+   The business login is never used on a Mac's first setup screens.
 7. **Any Apple silicon Mac works**, any model, new or used. Intel Macs are not
    supported.
 8. **Setup shows real progress**: a swiftDialog window naming every step and

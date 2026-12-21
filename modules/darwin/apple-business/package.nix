@@ -21,6 +21,13 @@ let
   # init -plugin-dir, disabling registry discovery.
   tofu = pkgs.opentofu.withPlugins (_: [ provider ]);
   scope = "business.api";
+  # The wrapper needs only the origin check. Sourcing the whole bootstrap
+  # would also load its Data volume steps, which the agent command guard
+  # refuses to run, blocking the manual plan and apply.
+  endpoints = pkgs.runCommand "connect-endpoints.sh" { } ''
+    sed -n '/^fail() {/p; /^validate_endpoints() {/,/^}/p' ${../../../scripts/bootstrap.sh} > $out
+    ${pkgs.bash}/bin/bash -c 'source "$1"; declare -F fail validate_endpoints >/dev/null' _ $out
+  '';
   targets = {
     serial = toString (if studio then cfg.studioSerial else cfg.travelSerial);
     peer_serial = toString (if studio then cfg.travelSerial else cfg.studioSerial);
@@ -102,7 +109,7 @@ let
     ${lib.optionalString (!studio) ''
       if [[ -n "$AB_BOOTSTRAP_READER" ]]; then
         (
-          source ${../../../scripts/bootstrap.sh}
+          source ${endpoints}
           validate_endpoints "$AB_CONNECT_HOST" "$AB_FALLBACK_HOST"
         )
       fi

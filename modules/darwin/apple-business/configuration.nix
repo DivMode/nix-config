@@ -258,4 +258,7 @@ let
   };
   plan = if studio then studioPlan else lib.recursiveUpdate travelPlan defaults;
 in
-pkgs.writeText "main.tf.json" (builtins.toJSON (lib.recursiveUpdate common plan))
+# One value per line: OpenTofu quotes the source line in every diagnostic,
+# and a single-line file put the whole configuration, the private package
+# URL included, into plan output (provider migration notice, 2026-12-20).
+(pkgs.formats.json { }).generate "main.tf.json" (lib.recursiveUpdate common plan)

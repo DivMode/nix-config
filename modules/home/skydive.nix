@@ -29,12 +29,16 @@ let
   #   {"keyCode":49,"modifiers":1048576,"key":"Space"}
   # keyCode 49 is Space and 1048576 is NSEvent.ModifierFlags.command. With
   # that value, a synthetic Command-Space opened the "Skydive Launcher"
-  # window instead of Raycast. The declared value keeps those bytes and adds
-  # .shift (131072): Command-Shift-Space, which an exclusive Carbon
-  # RegisterEventHotKey probe found free. OpenAI documents the setting as
-  # ChatGPT → Settings → Keyboard shortcuts → Skydive → Open Skydive. A
-  # running Skydive reads it at launch, so a changed value applies the next
-  # time Skydive starts.
+  # window instead of Raycast. The declared value keeps that shape and adds
+  # .shift (131072), meaning Command-Shift-Space, which an exclusive Carbon
+  # RegisterEventHotKey probe found free. It was not captured from Skydive's
+  # own settings UI (ChatGPT → Settings → Keyboard shortcuts → Skydive → Open
+  # Skydive, per OpenAI). Observed after writing it, with Skydive started
+  # through ChatGPT's codex://skydive link: Command-Space opened Raycast,
+  # the stored value stayed as declared, and neither Command-Shift-Space nor
+  # Control-Space opened a Skydive window. So Skydive no longer takes
+  # Command-Space; whether it accepts the new key was not established, and
+  # nothing here depends on it.
   launcherShortcut = pkgs.writeText "skydive-launcher-shortcut.json" ''{"keyCode":49,"modifiers":1179648,"key":"Space"}'';
 in
 {

@@ -1,7 +1,19 @@
-{ local, ... }:
+{
+  host,
+  lib,
+  local,
+  unattended,
+  ...
+}:
+let
+  travel = host == "travel-mac";
+  firstSetup = travel && unattended;
+in
 {
   system.defaults = {
     NSGlobalDomain = {
+      AppleInterfaceStyle = lib.mkIf travel "Dark";
+      AppleInterfaceStyleSwitchesAutomatically = lib.mkIf travel false;
       ApplePressAndHoldEnabled = false;
       InitialKeyRepeat = 15;
       KeyRepeat = 2;
@@ -23,11 +35,13 @@
 
     loginwindow.GuestEnabled = false;
 
-    # Never install macOS updates automatically. An unattended major-version
-    # upgrade reboots the machine and can break the toolchain without warning.
-    # Checking and downloading are left at their defaults, so updates are still
-    # offered — installing them stays a deliberate act.
-    SoftwareUpdate.AutomaticallyInstallMacOSUpdates = false;
+    # Local preferences only. Keep installation manual on the Studio.
+    SoftwareUpdate.AutomaticallyInstallMacOSUpdates = travel;
+    CustomSystemPreferences."/Library/Preferences/com.apple.SoftwareUpdate" = lib.mkIf travel {
+      AutomaticDownload = true;
+      ConfigDataInstall = true;
+      CriticalUpdateInstall = true;
+    };
 
     # No `screensaver` block. askForPassword/askForPasswordDelay are not what
     # macOS 27 reads: on 2026-10-06 the domain held askForPasswordDelay = 60
@@ -50,5 +64,21 @@
     # had stored DialogType = none, and removing a CustomUserPreferences entry
     # does not delete the stored key.
     CustomUserPreferences."com.apple.CrashReporter".DialogType = "basic";
+    CustomUserPreferences.NSGlobalDomain.AppleLocale = lib.mkIf travel "en_US";
+
+    # Seed the new login only. Replacing either array on later rebuilds
+    # would remove languages and keyboards added in System Settings.
+    CustomUserPreferences.NSGlobalDomain.AppleLanguages = lib.mkIf firstSetup [ "en-US" ];
+    CustomUserPreferences."com.apple.HIToolbox".AppleEnabledInputSources = lib.mkIf firstSetup [
+      {
+        InputSourceKind = "Keyboard Layout";
+        "KeyboardLayout ID" = 0;
+        "KeyboardLayout Name" = "U.S.";
+      }
+      {
+        InputSourceKind = "Non Keyboard Input Method";
+        "Bundle ID" = "com.apple.CharacterPaletteIM";
+      }
+    ];
   };
 }

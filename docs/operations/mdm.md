@@ -26,6 +26,36 @@ carry the launcher's signing requirement, expected login, setup keys and
 WARP settings. Keep profile output private. The Studio profile contains
 none of these travel preferences.
 
+## Travel setup choices
+
+The same setting requests [Setup Assistant skips](https://developer.apple.com/documentation/devicemanagement/skipkeys)
+on macOS 15 and later. Only screens still ahead when it arrives can be
+affected. The initial language and region can precede enrollment. On
+macOS 15.4 and later the transfer screen can remain visible even with
+migration restricted. The accessibility skip is for additional users.
+[Auto Advance](https://support.apple.com/guide/deployment/dep73069dd57/web)
+requires separate enrollment support and Ethernet. A custom settings file
+alone cannot enable it.
+
+Leave Location Services and Screen Time visible so the owner can turn them
+on. Tracking also requires Find My Mac. Keep the personal Apple Account,
+security and update choices available. After login, the travel configuration
+requests Dark appearance, US region, automatic downloads and installation
+of macOS updates. Only unattended setup seeds English and the U.S. keyboard.
+Verify dictation language and update status on the Mac. These local defaults
+cannot select earlier questions.
+
+Travel disables automatic diagnostic submissions and skips the analytics
+and Apple Intelligence screens. [Apple documents automatic enablement](https://support.apple.com/en-gb/121011)
+if the Intelligence pane is shown. Skipping it later cannot turn off a
+previously enabled switch. Check **System Settings → Apple Intelligence &
+Siri** on an existing login. The profile also restricts writing and image
+tools, Genmoji, Mail summaries and replies, Notes transcription and summaries,
+Safari summaries and external intelligence integrations. These are individual
+[restrictions](https://developer.apple.com/documentation/devicemanagement/restrictions)
+that Apple deprecated in macOS 26.4. Verify effective behavior on the target
+release. There is no global off switch in this profile.
+
 ## Agent checks
 
 Agents may run only read subcommands of `sfltool` and `profiles`, always as

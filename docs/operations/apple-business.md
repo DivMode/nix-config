@@ -1,11 +1,9 @@
 # Apple Business delivery
 
 For owner instructions, see [Set up a Mac](../setup/abm.md#set-up-a-mac).
-Apple Business (the MDM) sends apps, permissions and settings. Agents do
-nothing during setup and never add a Mac to a list.
-
-Apple calls a list of recipients, apps and settings a **Blueprint**. The
-owner chooses travel Macs in Apple Business. Two manual OpenTofu commands
+Apple Business sends apps, permissions and settings to a list of recipients
+called a **Blueprint**. The owner selects the travel Mac or authorizes an
+agent to select that specific Mac. Two manual OpenTofu commands
 on the Studio maintain the settings in separate local state. Neither
 command chooses travel Macs. No machine identifier goes in the host configuration.
 
@@ -254,39 +252,86 @@ Name it `nix-config travel-mac` and leave **People** empty. Select only
 the setting of that exact name, the three current packages in the table
 and Xcode. Leave all older settings and installers unselected.
 
-Stop in Chrome with the form filled in and unsaved. Never add a temporary
-recipient. The owner selects the first Mac under **Devices** and clicks
-**Create Blueprint**. For later Macs the owner opens the existing list,
-adds the Mac and selects **Save**.
+The first list needs a recipient before it can be saved. Without an
+authorized Mac, leave the draft unsaved. Never use a temporary recipient,
+**All Users** or a work account to make the form save. A user assignment
+can send the travel keys and permissions to other Macs.
 
-Only the owner chooses Macs, including the first one. See
-[Set up a Mac](../setup/abm.md#set-up-a-mac) for
-[Configurator](https://support.apple.com/guide/business/axm200a54d59/web)
-and login. No sync runs during setup. At the next maintenance window,
-check that the plan imports the existing list by exact name and preserves
-all recipients. Confirm the one setting, three packages and Xcode.
-After an authorized import, verify a second plan has no changes.
+### Check the Mac before continuing setup
 
-OpenTofu ignores travel device changes, including removals. It checks
-for direct device overlap with the Studio list and rejects users or groups
-on the travel list. These checks run at sync time. They cannot prevent
-the portal from sending settings immediately after a mistaken selection
-or detect indirect membership through a work account. Keep personal
-Apple Accounts separate from the Studio work sign-in.
+Use the owner's signed-in regular browser. Check the organization and
+account first. Only act on the specific Mac the owner authorized. Keep
+device identifiers, account details and keys out of chat, logs and Git.
+Leave the Studio, default assignment and all unrelated records alone.
 
-At confirmation of the travel list, only the owner can select **Approve recently added devices for management without manual
-review** if offered. Only first-time approvals qualify. The provider does
-not expose this switch. If Apple requires review after enrollment, use
-**Devices → Inventory**, review the enrollment details and match the Mac
-certificate fingerprint before approval. Do not buy a subscription.
-See [Apple's device enrollment rules](https://support.apple.com/guide/business/axma9a72e8a5/web).
+1. After [Configurator](https://support.apple.com/guide/business/axm200a54d59/web)
+   says **Mac Added**, find the Mac in **Devices → Inventory**. On the
+   first enrollment, **Devices Added by Apple Configurator 2** held the
+   Mac while **Built-in device management** had zero Macs, even though
+   the default for Macs was correct. **Add devices** was disabled. The
+   inventory did not show which option was used on the phone.
+2. If that same Mac is still in the Configurator holding list, use **Assign
+   Device Management → Built-in device management → Continue → Confirm**.
+   Check that the activity completed and reopen the device to verify the
+   service. The first Mac became selectable after that move. If it already
+   has the right service, skip the move. Stop on an ambiguous match or any
+   different active service. Never release a device.
+3. Under **Devices → Blueprints**, check the saved list before creating
+   anything. The first list was saved as **Custom Blueprint** with **All
+   Users**. The plan correctly refused to share the travel setting with
+   another list. Verify the exact contents and ownership before repairing
+   the existing list. Remove the unintended group under **People → Edit
+   user groups → Save → Save new changes**. Confirm zero users and groups,
+   then use **Edit name** to restore the exact name. Never create a
+   duplicate or delete the original to resolve a name mismatch.
+4. Under **Devices → Add devices**, select just the authorized Mac.
+   Select **Add → Save new changes** on an existing list or **Create
+   Blueprint** for a new one. Reopen it and verify the exact devices, no
+   people, one travel setting and four apps (the three installers and Xcode).
+   Leave automatic approval unchanged. Only the owner can change **Approve
+   recently added devices for management without manual review**. It may
+   already be selected. If review is required, the owner checks the
+   enrollment details and certificate fingerprint in **Devices → Inventory**
+   before approving. See [Apple's enrollment rules](https://support.apple.com/guide/business/axma9a72e8a5/web).
+5. After restart, verify **Managed** and **Automated Device Enrollment**
+   (Apple recognized the Mac during setup). **User → Unassigned** is
+   expected for a device-only list. The normal local login is independent.
+   [Configurator's 30-day release period](https://support.apple.com/guide/business/axm200a54d59/web)
+   starts at assignment and successful enrollment.
 
-Apple allows approval after enrollment. It [documents automatic queuing](https://support.apple.com/guide/business/axmeeed343b0/web)
-when packages are added for associated online Macs. It gives no deadline
-or explicit reverse-order guarantee. Verify timing on first use and
-check membership and re-enrollment after the first reset. A normal desktop may appear before the setup window. Configurator adds a
-[30-day release period](https://support.apple.com/guide/business/axm200a54d59/web)
-starting at assignment and successful enrollment.
+No Studio sync is needed for these steps. At maintenance time the first
+[travel plan](#manual-operations) should import the existing list by exact
+name with zero adds, changes or destroys. After the authorized import,
+verify a second plan has no changes. OpenTofu ignores travel device changes,
+including removals. It rejects users, groups and direct overlap with the
+Studio list. Those checks run at sync time, after a mistaken selection
+could already have delivered settings. They cannot detect indirect
+membership through a work account.
+
+### Check delivery after login
+
+**Managed** confirms enrollment. A clean plan confirms the saved configuration.
+Neither proves that a package ran. In the first setup, the Mac reported the
+configuration installed while two packages still showed **Installing** and
+the setup package had no status row.
+
+- In **Inventory**, check **Last Seen**, **Apps** and **Configurations** on
+  the same Mac. Verify **Configurations → nix-config travel-mac → Install
+  Status** separately. Check **macOS Packages → each installer → Install
+  Status** for that Mac and the last update time. Check Xcode under
+  **Managed Apps**. [Apple queues packages](https://support.apple.com/guide/business/axmeeed343b0/web)
+  independently and gives no delivery deadline.
+- [Apple tracks application bundle IDs](https://support.apple.com/guide/business/axmeeed343b0/web).
+  The scripts-only installer has a receipt identifier and no app bundle.
+  An empty report cannot establish whether it ran. Check the registered
+  downloads, hashes and signatures without exposing the URLs. Never
+  broaden the recipients or remove the configuration to retry delivery.
+- On the Mac, the setup installer stages `/Library/Management/nix-config/bootstrap.sh`
+  and `/Library/LaunchDaemons/org.nix-config.bootstrap.plist`. The window
+  requires `/Library/Application Support/Dialog/Dialog.app`. Check the
+  installer log and the private setup log locally if needed. Never publish
+  raw logs or managed preferences. Keep the first administrator logged in
+  and online. A Cloudflare prompt alone proves neither setup nor connectivity.
 
 ## Completion
 

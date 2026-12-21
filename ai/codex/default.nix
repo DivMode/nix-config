@@ -22,9 +22,9 @@ let
     #
     # Declaring it fixes the symptom whatever the mechanism turns out to be,
     # because activation now re-asserts the value after the upgrade that
-    # disturbs it. If the desktop application still shows a lower effort after a
-    # rebuild while this file reads "xhigh", the effort the UI uses is stored
-    # somewhere other than config.toml and that is the next thing to find.
+    # disturbs it. If the desktop application shows a different model or effort
+    # after a rebuild than the one declared below, the value the UI uses is
+    # stored somewhere other than config.toml and that is the next thing to find.
     #
     # "xhigh", by the owner's decision on 2026-10-03, replacing "ultra". The
     # ultra value (2026-08-30) only mirrored what the live file had been set
@@ -36,11 +36,12 @@ let
     # Effort is NOT independent of the model: cheaper models stop lower
     # (gpt-6-luna at max, gpt-5.5 at xhigh), and Codex rejects a stored effort
     # its model does not support. So the model is declared beside it, as the
-    # owner's default, "Sol, extra high", moved from 6.1 to 6.2 on 2026-11-17 after a
-    # review comparison the owner delegated. `codex debug models` lists xhigh
-    # among gpt-6.2-sol's supported efforts.
-    model = "gpt-6.2-sol";
-    model_reasoning_effort = "xhigh";
+    # owner's default: "6.3 Astra, medium", by the owner's decision on
+    # 2026-12-21, replacing "6.2 Sol, extra high". `codex debug models` lists
+    # medium among gpt-6.3-astra's supported efforts, and as its default.
+    # Delegated Codex workers are unaffected: they pass their effort explicitly.
+    model = "gpt-6.3-astra";
+    model_reasoning_effort = "medium";
 
     approval_policy = "never";
     approvals_reviewer = "auto_review";

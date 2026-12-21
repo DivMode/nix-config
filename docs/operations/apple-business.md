@@ -300,7 +300,7 @@ operator on the Studio does, in this order:
    An unlocked status is a known limit. An erased mini still re-enrolls,
    supervised and lockable, once the 30-day
    [provisional period](https://support.apple.com/guide/business/add-devices-using-apple-configurator-axm200a54d59/web)
-   after Configurator has passed. It receives the blueprint below, but no
+   after successful assignment and enrollment has passed. It receives the blueprint below, but no
    1Password secret. It loses home network access once its WARP token is
    revoked and its registration deleted.
 

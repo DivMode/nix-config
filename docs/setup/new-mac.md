@@ -307,8 +307,7 @@ unwritable configuration directory, which produce identical symptoms.
 ### Launch agents on an unattended Mac
 
 On the Studio, [enroll through Apple Business](abm.md#mac-studio). The owner
-signs in through Device Management. After the operator assigns the Studio
-and rebuilds, Apple Business delivers the privacy profile.
+signs in through Device Management. After the operator assigns the account, Apple Business delivers the privacy profile.
 On either Mac, run the jobs that need protected
 resources before leaving it unattended. Without enrollment, approve access
 to removable and network volumes for **nix-agent-launcher** when prompted.

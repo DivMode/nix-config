@@ -1,61 +1,42 @@
-# Apple Business profile delivery
+# Apple Business delivery
 
-The [Darwin module](../../modules/darwin/apple-business) uses OpenTofu and
-[axm v1.16.0](https://github.com/neilmartin83/terraform-provider-axm/tree/v1.16.0)
-to manage [custom configurations and blueprints](https://developer.apple.com/documentation/applebusinessapi).
-Both syncs run on the Studio (`example-mac`). The Studio needs only its
-own generated privacy profile and the API reference. The travel sync also
-requires the signed package digest.
-
-**Do not erase the mini.** The [travel setup](../setup/abm.md#travel-mac-mini)
-has no approved delivery path. Leave travel settings unassigned. The
-travel package and enrollment procedures below are reference material only.
+Apple calls a list of recipients, apps and settings a **Blueprint**. The
+Studio runs two manual OpenTofu commands with separate local state. Neither
+activation nor a background service assigns a Mac. No machine identifier
+is copied into the host configuration.
 
 ## Studio enrollment
 
-1. Before sign-in, the operator selects **Devices → Management Services →
-   Device Enrollment → Enroll as an organization-owned device** for Mac in
-   Apple Business. [Account-driven Device Enrollment](https://support.apple.com/guide/business/axma9a72e8a5/web)
-   supervises an existing Mac running macOS 14.1 or later without erasing
-   it. Personal-device enrollment leaves it unsupervised.
-2. **The owner's only step** is to [sign in](https://support.apple.com/guide/deployment/dep4d9e9cd26/web)
-   with the business Managed Apple Account under **System Settings →
-   General → Device Management → Sign In to Work or School Account**.
-3. Once the Studio appears in Apple Business, the operator sets
-   `appleBusiness.studioSerial` in the Studio's ignored `local.nix` to the
-   serial in the organization device list and runs `./scripts/rebuild.sh`.
-   This takes the Studio's own `/private/var/lib/nix-agent/signing/privacy.mobileconfig`
-   from launcher activation and syncs it to the `nix-config mac-studio`
-   blueprint. It carries no packages, apps or travel enrollment settings.
+1. In the signed-in Apple Business session, select **Devices → Management
+   Services → Device Enrollment → Mac → Enroll as an organization-owned
+   device**. The Mac must support [account-driven device enrollment](https://support.apple.com/guide/business/axma9a72e8a5/web)
+   (macOS 14.1 or later).
+2. Review the Studio plan and apply it once. It requires one active internal
+   administrator with a work account. The Studio list has one user, no
+   groups or devices, no apps or packages and just the locally generated
+   permissions profile. Unexpected existing recipients stop the plan.
+3. On the Studio, use **System Settings → General → Device Management →
+   Sign In to Work or School Account**. Personal iCloud stays available.
+   Verify enrollment with `sudo -n /usr/bin/profiles status -type enrollment`
+   and installed settings with `sudo -n /usr/bin/profiles show -type configuration`.
+   Keep the output private. Verify the actual [permissions](mdm.md) on the Mac.
 
-Apple Business rejects a blueprint without members, so without a serial the
-sync warns, keeps the configuration current and creates no blueprint.
-A configured serial must match an unreleased organization device.
-After account-driven enrollment, verify device assignment and report any
-rejection by Apple without attempting a workaround.
-
-Verify delivery on the Studio with `sudo -n /usr/bin/profiles show -type configuration`.
-Look for `org.nix-config.agent-launcher.privacy`, the launcher requirement
-and the [Apple Events](https://developer.apple.com/documentation/devicemanagement/privacypreferencespolicycontrol/services-data.dictionary)
-[sender and receiver](https://developer.apple.com/documentation/devicemanagement/privacypreferencespolicycontrol/services-data.dictionary/identity)
-from the T3 launcher to `com.openai.sky.CUAService`. Exercise the protected
-workflow before leaving the Studio headless.
-
-For **each** blueprint ID, page through
-[`GET /v1/blueprints/{id}/relationships/orgDevices`](https://developer.apple.com/documentation/applebusinessapi/get-all-orgdevice-ids-for-a-blueprint).
-Check that each Mac appears only in its own blueprint. Before assigning a
-device, each plan looks up the other blueprint by its fixed name and checks
-its current devices, even if a serial change has yet to sync. Both plans
-reject matching serials or overlapping devices. Recheck after enrollment
-or reassignment.
+Apple [associates user settings with that user's devices](https://support.apple.com/guide/business/axm0d43737a4/web).
+The mini has no work sign-in. Its list has exactly one device and empty
+user and group sets. The Studio never receives the travel credentials,
+network policy or software through its account. Adding a work sign-in on
+the mini later could make it eligible for the Studio settings too. Apple's
+[privacy payload](https://support.apple.com/guide/deployment/dep38df53c2a/web)
+requires device delivery. The enrollment table confirms Mac supervision,
+but does not prove installation of this particular payload. Check both Macs.
 
 ## Host and API setup
 
 Set the following in the Studio's ignored `local.nix` using the
 [template](../../local.example.nix). Use item references without a field
 suffix except for the two Access field references. Keep all credential
-values out of Nix. An absent or null API reference disables both syncs.
-The first row enables Studio delivery. The remaining rows prepare the mini.
+values out of Nix. An absent or null API reference disables both commands.
+The first row enables the Studio command. The remaining rows prepare the mini.
 
 | Setting | Required value or Connect item fields |
 | --- | --- |
@@ -66,10 +47,10 @@ The first row enables Studio delivery. The remaining rows prepare the mini.
 | `onePassword.connectFallbackClientIdReference` | Full Connect field reference for the Access client ID |
 | `onePassword.connectFallbackClientSecretReference` | Full Connect field reference for the Access client secret |
 | `onePassword.travelWarpReference` | `organization`, `auth_client_id`, `auth_client_secret` for device enrollment |
-| `onePassword.travelLauncherReference` | Dedicated mini launcher `certificate` and `private_key` in PEM format |
+| `onePassword.travelLauncherReference` | The mini’s preissued launcher `certificate` and `private_key` in PEM format |
 | `appleBusiness.bootstrapUrl` | Anonymous HTTPS URL of the signed release asset. Set together with the digest |
 | `appleBusiness.bootstrapRepository` | HTTPS clone URL the mini reads from its managed enrollment settings. The signed package names no repository |
-| `appleBusiness.bootstrapSha256` | SHA-256 printed when signing the versioned bootstrap package. With the API reference set, this enables travel sync. Incomplete travel settings then fail its gate. |
+| `appleBusiness.bootstrapSha256` | SHA-256 printed when signing the versioned bootstrap package. With the API reference set, this enables the travel command. |
 
 Before the wipe, use the Studio's owner session for both tokens. The
 owner approves Touch ID once on the Studio. Service accounts cannot issue
@@ -92,24 +73,17 @@ documents the per-vault permission suffixes.
 
 The Studio checks that `ConnectHost` exactly matches `onePassword.connectHost`,
 uses only the declared HTTPS fallback origin and reads both Access fields
-through Connect at sync time. The mini needs read access to these fields
+through Connect at command time. The mini needs read access to these fields
 for subsequent refreshes.
 
-The signed package is the same for every Mac and names no host or
-repository. The bootstrap profile supplies `Repository`, `Host` (a
-`darwinConfigurations` name the bootstrap checks in the cloned flake) and
-`DataVolume`: `internal` creates or verifies an APFS volume on the boot
-container, as on the mini, and `external` waits for an attached drive at
-`/Volumes/Data`. A missing or invalid value stops the run until it appears.
-
-**The world-readable bootstrap profile contains both the bootstrap token and
-the Access credentials**, which alone cannot read Connect and are removed
-from managed preferences when the profile is dropped after setup.
-Anyone with both can fetch the mini token while the grant is live.
-Use a trusted single-user enrollment environment and a short-lived grant.
-Limit the WARP service token to enrollment. Both profiles pass through
-Apple Business. OpenTofu state and backups contain the full profile contents
-even when the plan marks them sensitive. Keep them root-only, mode 0600.
+**Temporary exposure.** During setup, local processes can read these
+managed preferences and Apple Business users with permission to inspect
+the payload can see their contents. The installer copies inputs into a
+private directory. That cannot protect Apple's original copy. The temporary
+grant can retrieve the mini's permanent Connect token. Treat that token,
+the Access service credential and WARP enrollment credential as exposed
+until [retirement](#after-setup). Never put them in Git, logs or Nix values.
+Keep the state and recovery copies private even after rotation.
 
 On the Studio, run `nix-config-issue-travel-launcher VAULT TITLE` once
 using the vault and new item title from `onePassword.travelLauncherReference`.
@@ -125,8 +99,7 @@ account path. When deriving a travel note, setup replaces the Studio's
 from enrollment. A restored note must already match. Setup checks those
 references and evaluates the host before saving or installing a note.
 
-Connect supplies [the runner](../../modules/darwin/apple-business/src/main.rs)
-with `client_id`, `key_id` and `private_key` (the complete PEM) at runtime.
+Only the manual command reads Apple API credentials through Connect.
 Only the OpenTofu command and its provider receive those values in their
 environment, with scope
 `business.api`. See [provider authentication](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/internal/provider/provider.go#L54-L58).
@@ -146,7 +119,7 @@ disables timestamping and checks for the expected untrusted signer.
 ```sh
 membrake exec --label "nix-config: unsigned package" -- nix build --no-link --print-out-paths .#travel-bootstrap
 membrake exec --label "nix-config: signature test" -- nix run .#sign-travel-bootstrap -- --self-test
-membrake exec --label "nix-config: sign package" -- nix run --impure .#sign-travel-bootstrap -- nix-config-bootstrap-1.0.0.pkg
+membrake exec --label "nix-config: sign package" -- nix run --impure .#sign-travel-bootstrap -- nix-config-bootstrap-1.1.0.pkg
 ```
 
 The signer uses nixpkgs `rcodesign`, Connect and a private temporary
@@ -158,12 +131,13 @@ organization, which this public repository must not. Keep each URL immutable
 and anonymously downloadable, and set it in `appleBusiness.bootstrapUrl`.
 Bump [the version](../../bootstrap/metadata.nix) for a new asset.
 
-The API lists packages. Register both in the portal before sync using these
+The API lists packages. In the signed-in session, use **Devices → Managed Apps → Packages** to register the two new packages in one pass. Keep the existing Cloudflare One entry. Use these
 exact names, HTTPS URLs, SHA-256 values and bundle IDs.
 
 | Name | URL | SHA-256 | Bundle ID |
 | --- | --- | --- | --- |
-| `nix-config bootstrap 1.0.0` | `appleBusiness.bootstrapUrl` | Signed file's printed digest | `org.nix-config.bootstrap` |
+| `nix-config bootstrap 1.1.0` | `appleBusiness.bootstrapUrl` | Signed file's printed digest | `org.nix-config.bootstrap` |
+| `swiftDialog 3.1.1` | `https://github.com/swiftDialog/swiftDialog/releases/download/v3.1.1/dialog-3.1.1-5000.pkg` | `58a77a5e963099c04e545c27f5b3abd8c2dbfdb6394101f31477a78242726c93` | `au.csiro.dialog` |
 | `Cloudflare One 2026.9.3927.0` | `https://downloads.cloudflareclient.com/v1/download/macos/version/2026.9.3927.0` | `6e5a3b00be447d5cf64c44ca967fcc522638e07405f38d86814c39eb0056e02d` | `com.cloudflare.1dot1dot1dot1.macos` |
 
 Use the package **receipt identifier** `org.nix-config.bootstrap` for the
@@ -172,7 +146,12 @@ digest in `appleBusiness.bootstrapSha256`. The plan uses a single
 `axm_packages` inventory and checks each unique name, URL, SHA-256 and
 bundle ID set against [the release metadata](../../bootstrap/metadata.nix)
 and the two local settings.
-The protected sync log names missing, ambiguous or mismatched packages.
+The protected log names missing, ambiguous or mismatched packages.
+
+In **Devices → Managed Apps → Xcode → Configuration**, choose automatic
+installation when assigned to a user and save. [Apple describes this setting](https://support.apple.com/guide/business/axmf6ab5d3eb/web)
+for users. Verify actual download on the device. The provider can attach a
+licensed app but cannot set this switch. Keep the existing Xcode license.
 
 Xcode comes through Apps and Books, which licenses even free apps only after
 the organization's [tax status](https://support.apple.com/guide/business/axmb43b66449/web)
@@ -191,43 +170,43 @@ for both `com.cloudflare.1dot1dot1dot1.macos.warp.daemon` and
 
 ## Rebuild
 
-The travel sync can verify the Mac default, publish configurations and
-check the registered packages and Xcode license with no recipients. Apple
-rejects an empty settings bundle. The [travel plan](../../modules/darwin/apple-business/configuration.nix)
-therefore creates none in this state. Adding the mini in Configurator alone
-does not deliver those items.
+Before allowing an erase, verify the built-in Apple Business service is the
+default for new Macs, the private Connect grant is current, the network
+policy is ready, all three packages match, Xcode is licensed and a clean
+build is installed. Use `./scripts/rebuild.sh`. A rebuild installs the
+commands without running them. A travel plan with no new Mac must show
+no device assignment. No operation here writes the default or releases a Mac.
 
-[Apple's enrollment guide](https://support.apple.com/guide/business/axma9a72e8a5/web)
-says that signing in with a managed account during Setup Assistant excludes
-personal iCloud. A [group assignment](https://support.apple.com/guide/business/axm0d43737a4/web)
-also reaches every associated device. See [travel mini readiness](../setup/abm.md#travel-mac-mini).
+### One-time operator assignment
 
-The organization's default for future Macs is set in the Apple Business
-portal. The API role cannot edit device management services, so the travel
-sync only verifies that the built-in service lists `MAC` in its default
-product families. Otherwise it fails and asks for the portal setting.
-Earlier releases managed the assignment; a `removed` block forgets it from
-state without changing it in Apple Business.
+Run the travel plan immediately after Configurator adds the mini. The Mac
+must already be assigned to Apple's built-in management service, but
+outside every settings list. The command looks for a single Mac mini
+added in the preceding 24 hours, checks its current record for release
+and confirms the actual service. No match leaves the list absent. Two
+matches stop the plan. An existing member stays selected on later runs.
+Review the plan, then apply once when it shows that one eligible Mac.
+Recheck the plan and Apple inventory after applying. There is no poller.
 
-The Studio sync reads its local profile. The travel sync reads the mini's
-launcher certificate and active profile fields through Connect. Each has
-its own state, receipt and rebuild check. With state present, an unchanged
-SHA-256 over the generated JSON, rendered profiles, recipient inputs and
-tool paths skips API credentials and OpenTofu. Rotation changes the digest.
-A change runs offline `tofu init` from the Nix provider mirror and then `tofu apply`. Only a
-successful apply records the digest. A failed sync leaves the other sync
-and activation running. Both checks report failures at the end of
-`scripts/rebuild.sh`. Inspect `/var/log/nix-apple-business-studio.log` for
-the Studio and `/var/log/nix-apple-business.log` for travel. The hash gate does not detect changes
-made in the console. Use a manual plan to check drift.
+In the signed-in Apple Business session, at confirmation of the travel
+list, select **Approve recently added devices for management without manual
+review** if offered. Only first-time approvals qualify. The provider does
+not expose this switch. If Apple requires review after enrollment, use
+**Devices → Inventory**, review the enrollment details and match the Mac
+certificate fingerprint before approval. Do not buy a subscription.
+See [Apple's device enrollment rules](https://support.apple.com/guide/business/axma9a72e8a5/web).
 
-[Upstream estimates](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/README.md#api-rate-limit-information)
-about 20 GETs per minute and 10 POSTs per hour. Budget at least eight GETs
-for an assigned device, its assignment, the services and service details,
-and inventories of apps, packages, configurations and blueprints.
-Reading an existing peer blueprint adds seven GETs for its metadata and
-relationships. Pagination, imports and resource refreshes add more requests.
-Space runs at least an hour apart. A `Retry-After` over 60 seconds aborts the operation.
+Aim to assign before setup finishes. The owner continues through the
+[normal screens](../setup/abm.md#travel-mac-mini). Apple allows approval
+after enrollment. It [documents automatic queuing](https://support.apple.com/guide/business/axmeeed343b0/web)
+when packages are added for associated online Macs. It gives no deadline
+or explicit reverse-order guarantee. Check delivery if the Mac is added
+later. A normal desktop may appear before the setup window. Apple's
+[general setup controls](https://support.apple.com/guide/deployment/depdeff4a547/web)
+depend on the management service. The built-in guide does not document a
+hold, an Apple Account pane skip or a permanent lock. Configurator adds a
+[30-day release period](https://support.apple.com/guide/business/axm200a54d59/web)
+starting at assignment and successful enrollment.
 
 ## Completion and retirement
 
@@ -262,64 +241,47 @@ directly and is outside this repository.
 Check `/var/log/nix-config-bootstrap.log` (root, 0600) and
 `/private/var/db/nix-config-bootstrap/done`. Verify the activated host is
 `travel-mac`, the managed profiles are present, the network client is
-connected and the privacy profile matches the mini launcher. The daemon
-unloads after success and the marker prevents a second bootstrap.
+connected and the privacy settings match the mini’s launcher certificate. The marker
+prevents a second bootstrap. The setup window reads only progress counts
+and fixed descriptions from the private log. If Xcode is waiting for
+Apple, the remaining setup can finish. Rebuild after delivery to complete
+its license and component checks.
 
 ### After setup
 
-Retire the bootstrap grant as soon as the marker is verified. The travel Mac
-counts as ready only after steps 1 to 3. Nothing on the mini runs them; the
-operator on the Studio does, in this order:
+As soon as the completion marker and first real Connect read are verified,
+the operator retires the temporary credentials.
 
-1. Set `appleBusiness.dropBootstrap = true` and run `scripts/rebuild.sh`. The
-   sync removes the bootstrap profile from the blueprint, and with it the
-   bootstrap token, the Access fallback credentials and the enrollment IDs in
-   managed preferences. Confirm with the travel `plan` that no bootstrap
-   configuration remains. The option defaults to false, and it keeps the
-   other profiles and both packages.
-2. Delete the bootstrap token on the server, not only at its expiry:
-   `nix-config-op-owner connect token delete NAME --server S`, with the name
-   used at issuance. This needs the owner's Touch ID.
-3. Delete the enrollment settings item:
-   `nix-config-connect-item delete VAULT TITLE`, from
-   `onePassword.travelBootstrapReference`. With `dropBootstrap` set, nothing
-   reads it.
-4. Test Activation Lock: sign in to iCloud on the mini, turn on Find My,
-   then read `isLocked` and `lockType` from
-   [`GET /v1/orgDevices/{id}/activationLockStatus`](https://developer.apple.com/documentation/applebusinessapi/get-the-activation-lock-status-information-for-an-orgdevice).
-   An unlocked status is a known limit. An erased mini still re-enrolls,
-   supervised and lockable, once the 30-day
-   [provisional period](https://support.apple.com/guide/business/add-devices-using-apple-configurator-axm200a54d59/web)
-   after successful assignment and enrollment has passed. It receives the blueprint below, but no
-   1Password secret. It loses home network access once its WARP token is
-   revoked and its registration deleted.
-
-For another wipe, issue a fresh bootstrap token and item, clear
-`dropBootstrap` and rebuild before enrollment.
-
-After retirement, a Mac that is erased and re-enrolls into the travel blueprint
-receives:
-
-- the privacy, notification and service-management profiles;
-- the WARP profile, whose service token is useless once revoked;
-- both packages and, when licensed, Xcode.
-
-None of them carries a 1Password secret. The launcher key reaches the mini only
-through Connect during setup. The bootstrap package waits indefinitely, because
-its managed settings are gone.
-
-The WARP profile's per-device service token still registers that Mac on the
-home Servers network. Connect refuses it without a token, but other servers
-there answer. A [registration](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/device-registration/)
-returns while the token is in the enrollment policy.
+1. Set `appleBusiness.dropBootstrap = true` in private host settings,
+   rebuild, review the travel plan and apply. This detaches both credential
+   profiles and replaces their saved contents with harmless completion
+   flags. It preserves Apple objects, permissions, packages and membership.
+   Verify both original settings are gone on the mini. Check the WARP
+   connection and the HTTPS fallback again after policy removal.
+2. Revoke the bootstrap grant using `nix-config-op-owner connect token delete
+   NAME --server S` on the Studio. This requires the owner's Touch ID.
+   Delete the retired enrollment item with `nix-config-connect-item delete
+   VAULT TITLE`. Never delete the mini's dedicated token item.
+3. Replace the exposed mini Connect token through the existing owner
+   issuance procedure above, update its dedicated item and the mini's
+   cache with `nix-config-connect-set-token TOKEN_FILE` using a private
+   temporary file. Verify access, then
+   revoke the old token. Owner token operations require Touch ID. Rotate
+   the exposed Access and WARP enrollment credentials through their owning
+   configurations. Update their Connect fields, refresh any consumers,
+   verify routing and authentication, then revoke the superseded values.
+   Check the Studio independently before revoking shared credentials.
+4. After personal sign-in, verify Find My and read
+   [Activation Lock status](https://developer.apple.com/documentation/applebusinessapi/get-the-activation-lock-status-information-for-an-orgdevice).
+   Do not assume the Mac is locked. Issue fresh credentials and clear
+   `dropBootstrap` only for another authorized setup.
 
 ## Loss or theft
 
 Never release the device in Apple Business; release
 [cannot be undone](https://support.apple.com/guide/business/release-devices-axmec4d28461/web).
 
-1. Always lock it and revoke its WARP service token. An erased Mac
-   re-enrolls and receives the WARP profile again.
+1. Always lock it and revoke its WARP service token.
    - Lock: in the console, open the device and choose Protect, Lock,
      Confirm, or
      `POST /v1/mdmCommandExecutions` with `commandType` `DEVICE_LOCK`, the
@@ -332,8 +294,7 @@ Never release the device in Apple Business; release
      [otherwise stays connected](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/device-registration/).
      Issue no replacement while the Mac is missing, and keep the enrollment
      item's fields as they are: the profile then carries a dead token. A new
-     token would reach the stolen Mac through the same blueprint, and a
-     missing or invalid field fails the travel sync and the Studio rebuild.
+     token would reach the stolen Mac through the same settings list.
 2. Only if it was taken awake and unlocked, also revoke that Mac's own
    Connect token: `nix-config-op-owner connect token delete NAME --server S`
    (Touch ID). Never revoke other tokens.
@@ -351,74 +312,34 @@ mini.
 
 ## Manual operations
 
-Use `sudo -n /run/current-system/sw/bin/nix-config-apple-business-studio plan`
-for the Studio or `sudo -n /run/current-system/sw/bin/nix-config-apple-business plan`
-for travel. Replace `plan` with `apply` to reconcile deliberately.
-Both bypass the hash gate. `destroy` auto-approves deletion of the managed
-blueprint and configurations. Before this release's first apply, it also plans
-the legacy default assignment's deletion; the pinned provider's delete only
-forgets it from state and leaves the assignment in Apple Business. The next enabled rebuild
-will recreate managed objects.
+Use only the pair for the intended target. Run each command separately.
+Keep plan details private. Do not apply a surprise removal or a change
+to an existing recipient.
+
+```sh
+sudo -n /run/current-system/sw/bin/nix-config-apple-business-studio plan
+sudo -n /run/current-system/sw/bin/nix-config-apple-business-studio apply
+```
+
+```sh
+sudo -n /run/current-system/sw/bin/nix-config-apple-business plan
+sudo -n /run/current-system/sw/bin/nix-config-apple-business apply
+```
 
 ## Recovery and upgrades
 
-Recover only the channel that failed. Match its rebuild check to the state
-directory and pinned OpenTofu derivation in the same row. Run recovery on
-the Studio, which owns both backends.
-
-| Blueprint | Channel | State directory | OpenTofu derivation |
-| --- | --- | --- | --- |
-| Studio | `apple-business-studio` | `/private/var/lib/nix-apple-business-studio` | `.#darwinConfigurations.example-mac.config.system.build.apple-business-studio.tofu` |
-| Travel | `apple-business` | `/private/var/lib/nix-apple-business` | `.#darwinConfigurations.example-mac.config.system.build.apple-business.tofu` |
-
-Each directory holds its own `terraform.tfstate`, backups and `applied.sha256`
-(0600 in a root-only 0700 directory). Old backups can contain retired credentials.
-
-### Lost state or interrupted creation
-
-An interrupted apply or a failure after creation starts leaves
-`apply.pending` and blocks automatic retries. Check the root-only log for
-a failed state write first. After recovering any unsaved state, run a
-manual plan and verify the IDs before applying. A successful manual apply
-clears the marker.
-
-If state alone is missing, the next sync runs even when the digest matches.
-Only this code creates objects with these fixed names, so it can recover
-them by name after state loss, and the first manual `apply` reports what it
-created or imported (automatic `sync` suppresses this output).
-The Studio plan matches `nix-config mac-studio`. Travel looks for the exact
-base name `nix-config travel-mac` and the active `bootstrap`, `warp`, `services`
-and `notifications` suffixes in the
-[configurations](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/docs/data-sources/configurations.md)
-and [blueprints](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/docs/data-sources/blueprints.md).
-For an object missing from state, OpenTofu [imports](https://opentofu.org/docs/v1.11/language/import/)
-a single match by ID or creates the object if none exists. This also recovers
-when [creation succeeds but the following read fails](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/internal/resources/configuration/crud.go).
-Multiple matches stop the plan. Resolve the duplicate
-names before retrying.
-
-Only use the settings bundle import below for an already assigned Studio.
-
-If an object was renamed, identify it before the next rebuild. Set the
-shell variable `channel` from the table above. Use that wrapper's
-`tofu import` for each missing address, then review the plan.
-
-```sh
-tool="/run/current-system/sw/bin/nix-config-${channel:?Select the failed channel}"
-sudo -n "$tool" import axm_configuration.privacy "$configuration_id"
-sudo -n "$tool" import 'axm_blueprint.mac[0]' "$blueprint_id"
-sudo -n "$tool" plan
-```
-
-The Mac default assignment is not in state and needs no import: sync only
-reads it, and a failed check is fixed in the Apple Business portal.
+State lives in `/private/var/lib/nix-apple-business-studio` and
+`/private/var/lib/nix-apple-business`. Treat both as credentials.
+After an ambiguous creation or lost state, review a fresh plan. Unique
+names allow automatic import. Duplicates require reconciliation before
+applying. Never destroy a remote object to repair local state.
 
 ### Failed state write
 
 If [OpenTofu cannot save an apply](https://github.com/opentofu/opentofu/blob/v1.11.14/internal/backend/local/backend_apply.go#L331-L365),
 the runner preserves any `errored.tfstate` and writes any emergency JSON
 from stderr to `emergency.tfstate` in the failed channel's state directory.
-Both are root-only 0600 files and either blocks that channel's sync.
+Both are root-only 0600 files and either blocks that channel's command.
 The log contains redacted diagnostics.
 Fix the storage problem and back up the state directory privately.
 

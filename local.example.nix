@@ -103,16 +103,13 @@
   # Optional Apple Business API item (no field suffix). Omit or set to null
   # to leave the integration dormant even on a host that enables it.
   # onePassword.appleBusinessApiReference = "op://ExampleVault/Apple Business API";
-  # Studio serial once it appears in Apple Business; no Studio blueprint exists before.
-  # appleBusiness.studioSerial = "EXAMPLESTUDIO";
   # Studio only. Item references without a field suffix, never the credentials.
   # onePassword.installerSigningReference = "op://ExampleVault/Installer signing";
   # onePassword.travelBootstrapReference = "op://ExampleVault/Travel enrollment";
   # onePassword.travelWarpReference = "op://ExampleVault/Travel network";
-  # Required on the Studio for delivery and on the mini before its first switch.
+  # The Studio renders the privacy profile before the mini signs its first launcher.
   # onePassword.travelLauncherReference = "op://ExampleVault/Travel launcher";
-  # appleBusiness.travelSerial = "EXAMPLE";
-  # appleBusiness.bootstrapUrl = "https://example.invalid/nix-config-bootstrap-1.0.0.pkg";
+  # appleBusiness.bootstrapUrl = "https://example.invalid/nix-config-bootstrap-1.1.0.pkg";
   # appleBusiness.bootstrapRepository = "https://example.invalid/nix-config.git";
   # appleBusiness.bootstrapSha256 = "0000000000000000000000000000000000000000000000000000000000000000";
   # appleBusiness.dropBootstrap = true; # after successful setup only

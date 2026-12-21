@@ -198,9 +198,10 @@ unattended=false
 sudo_mode=-A
 if [[ ${1:-} == --unattended ]]; then
   shift
-  [[ $EUID != 0 && $# == 2 && $1 == --host && -n $2 && ! -t 0 \
+  [[ $EUID != 0 && $# == 2 && $1 == --host && $2 == travel-mac && ! -t 0 \
     && $(stat -f %u /dev/console) == "$EUID" && $(stat -f '%u:%Lp') == 0:600 ]] \
     || { warn "Unattended setup needs the console user, --host and a root-owned mode 0600 input."; exit 1; }
+  /usr/bin/sudo -n /bin/bash /Library/Management/nix-config/bootstrap.sh --check
   unattended=true
   sudo_mode=-n
   unset SUDO_ASKPASS
@@ -231,9 +232,11 @@ NIX_CONFIG="extra-experimental-features = nix-command flakes" "$REPO_ROOT/script
 
 run_switch() {
   local flake="path:$1#$host"
+  shift
+  if $unattended; then set -- --log-format internal-json; fi
   export NIX_CONFIG_LOCAL="$LOCAL_FILE"
   if [[ -x /run/current-system/sw/bin/darwin-rebuild ]]; then
-    local -a switch_args=(switch --impure --flake "$flake")
+    local -a switch_args=(switch --impure --flake "$flake" "$@")
     if [[ -e /run/current-system/etc/nix-config/activation-guard ]]; then
       switch_args=(--expect-live "$(readlink /run/current-system)" "${switch_args[@]}")
     fi
@@ -247,14 +250,28 @@ run_switch() {
       NIX_CONFIG_UNATTENDED="${NIX_CONFIG_UNATTENDED:-}" \
       NIX_CONFIG="extra-experimental-features = nix-command flakes" \
       /nix/var/nix/profiles/default/bin/nix \
-      run nix-darwin/nix-darwin-26.05#darwin-rebuild -- \
-      switch --impure --flake "$flake"
+      "$@" run nix-darwin/nix-darwin-26.05#darwin-rebuild -- \
+      switch --impure --flake "$flake" "$@"
   fi
 }
 
 run_nix() {
+  if $unattended; then set -- --log-format internal-json "$@"; fi
   NIX_CONFIG="extra-experimental-features = nix-command flakes" \
     NIX_CONFIG_LOCAL="$LOCAL_FILE" "$NIX_BIN" "$@"
+}
+
+# Delivery can race either activation. Check the results of xcode.nix before
+# reporting readiness, including the two separately downloaded components.
+report_xcode() {
+  local developer=/Applications/Xcode.app/Contents/Developer
+  if $unattended && [[ -x $developer/usr/bin/xcodebuild && $(/usr/bin/xcode-select -p) == "$developer" ]] \
+    && /usr/bin/xcodebuild -license check >/dev/null 2>&1 \
+    && /usr/bin/xcodebuild -checkFirstLaunchStatus >/dev/null 2>&1 \
+    && /usr/bin/xcrun simctl list runtimes iOS 2>/dev/null | grep -q '^iOS ' \
+    && /usr/bin/xcodebuild -showComponent metalToolchain 2>/dev/null | grep -q 'Status: installed'; then
+    echo '@setup xcode-ready'
+  fi
 }
 
 read_local_attr() {
@@ -340,6 +357,7 @@ else
   say "Connect accepted the token; wrote $CONNECT_ENV (mode 600)."
 fi
 
+if $unattended; then echo '@setup secrets'; fi
 stage "Restore local.nix from 1Password" 1
 # shellcheck source=scripts/restore-local.sh
 . "$REPO_ROOT/scripts/restore-local.sh"
@@ -359,6 +377,7 @@ else
   say "Restored local.nix from 1Password."
 fi
 
+if $unattended; then echo '@setup build'; fi
 stage "Install the declared system" 8
 # Install-only first generation: applications and tools, credential checks deferred.
 cd "$REPO_ROOT"
@@ -373,8 +392,10 @@ run_nix build --no-link --impure "path:$source_path#darwinConfigurations.${host}
 checked_revision=$("$source_path/scripts/require-pushed.sh" "$REPO_ROOT")
 [[ "$checked_revision" == "$NIX_CONFIG_REVISION" ]] || { warn "Checkout changed during build. Rerun setup."; exit 1; }
 run_switch "$source_path"
+report_xcode
 unset NIX_CONFIG_SETUP_BOOTSTRAP NIX_CONFIG_REVISION
 
+if $unattended; then echo '@setup final'; fi
 stage "Bootstrap runtime credentials" 1
 PROFILE_BIN="/etc/profiles/per-user/$MAC_USER/bin"
 # A daemon inherits no login shell. The first generation just installed
@@ -396,6 +417,7 @@ fi
 
 stage "Apply the final configuration" 3
 "$REPO_ROOT/scripts/rebuild.sh" "$host"
+report_xcode
 if $unattended && [[ ! -x /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild ]]; then
   warn "Apple Business has not delivered Xcode yet; the next rebuild after delivery sets it up."
 fi

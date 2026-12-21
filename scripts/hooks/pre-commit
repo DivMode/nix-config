@@ -46,9 +46,7 @@ if [[ "$repository_common_dir" == "$nix_config_common_dir" ]]; then
     bash "$repository/scripts/gh-private-names-guard-test.sh" >/dev/null
   fi
 
-  if ! git diff --cached --quiet -- 'scripts/require-*.sh' scripts/rebuild.sh scripts/setup-mac.sh scripts/hooks/ \
-    'modules/darwin/mdm/sync-gate*.sh'; then
-    bash "$repository/modules/darwin/mdm/sync-gate-test.sh" >/dev/null
+  if ! git diff --cached --quiet -- 'scripts/require-*.sh' scripts/rebuild.sh scripts/setup-mac.sh scripts/hooks/; then
     bash "$repository/scripts/require-pushed-test.sh" >/dev/null
     bash "$repository/scripts/require-passwordless-sudo-test.sh" >/dev/null
     bash "$repository/scripts/require-live-ancestor-test.sh" >/dev/null

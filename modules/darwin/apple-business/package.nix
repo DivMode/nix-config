@@ -28,12 +28,6 @@ let
     sed -n '/^fail() {/p; /^validate_endpoints() {/,/^}/p' ${../../../scripts/bootstrap.sh} > $out
     ${lib.getExe shell.bash} -c 'source "$1"; declare -F fail validate_endpoints >/dev/null' _ $out
   '';
-  targets = {
-    serial = toString (if studio then cfg.studioSerial else cfg.travelSerial);
-    peer_serial = toString (if studio then cfg.travelSerial else cfg.studioSerial);
-  };
-  targetFile = pkgs.writeText "targets.auto.tfvars.json" (builtins.toJSON targets);
-  targetSetting = if studio then "studioSerial" else "travelSerial";
   main = import ./configuration.nix {
     inherit
       lib
@@ -43,7 +37,6 @@ let
       studio
       profiles
       ;
-    assigned = targets.serial != "";
     inherit (cfg) manageOrganizationDefaults bootstrapUrl bootstrapSha256;
   };
   runner = pkgs.rustPlatform.buildRustPackage {
@@ -85,11 +78,8 @@ let
   # Keep OpenTofu's init metadata private and ephemeral. If an interrupted
   # run or a failed move leaves unsaved state here, preserve it and stop.
   run = ''
-    if [[ -n "$AB_UNASSIGNED" ]]; then
-      echo "WARNING: appleBusiness.$AB_UNASSIGNED is unset. Apple Business needs a member to create the $AB_BLUEPRINT blueprint, so none exists yet." >&2
-    fi
     if [[ -n "$AB_MISSING" ]]; then
-      echo "Apple Business cannot sync. Missing host settings: $AB_MISSING" >&2
+      echo "Apple Business cannot run. Missing host settings: $AB_MISSING" >&2
       exit 1
     fi
     # Match the private state directory's ownership and repair permissions
@@ -136,13 +126,10 @@ shell.writeShellApplication {
   runtimeInputs = [ pkgs.coreutils ];
   runtimeEnv = {
     AB_TOFU = lib.getExe tofu;
-    AB_PROVIDER = toString provider;
     AB_LOG = log;
     AB_MISSING = if studio then "" else lib.concatStringsSep ", " missing;
     AB_READER = toString (reader item);
     AB_BLUEPRINT = if studio then "Studio" else "travel";
-    AB_TARGETS = toString targetFile;
-    AB_UNASSIGNED = if targets.serial == "" then targetSetting else "";
     AB_SCOPE = scope;
     AB_MAIN = toString main;
   }
@@ -157,11 +144,11 @@ shell.writeShellApplication {
         AB_CONNECT_HOST = toString (enrollment.connectHost or null);
         AB_FALLBACK_HOST = toString (enrollment.connectFallbackHost or null);
         AB_REPOSITORY = toString cfg.bootstrapRepository;
-        AB_WARP_READER = toString (reader warpItem);
+        AB_WARP_READER = if cfg.dropBootstrap then "" else toString (reader warpItem);
         AB_LAUNCHER_READER = toString (reader launcherItem);
+        AB_PRIVACY_TEMPLATE = toString agentPrivacy.profile;
         AB_BOOTSTRAP_TEMPLATE = toString profiles.bootstrap;
         AB_WARP_TEMPLATE = toString profiles.warp;
-        AB_PRIVACY_TEMPLATE = toString agentPrivacy.profile;
       }
   );
   passthru = {
@@ -171,7 +158,6 @@ shell.writeShellApplication {
       run
       profiles
       agentPrivacy
-      targetFile
       ;
   };
   text = ''

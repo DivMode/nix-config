@@ -76,8 +76,6 @@ revision=$("$repository/scripts/require-pushed.sh" "$repository")
 live_system="$(readlink /run/current-system)"
 NIX_CONFIG_CHECKOUT_ID="$checkout_id" "$repository/scripts/require-live-ancestor.sh" "$repository" ${replace_live:+"$replace_live"}
 "$repository/scripts/require-passwordless-sudo.sh"
-# Profile sync checks accept only a success recorded during this rebuild.
-rebuild_started=$(date +%s)
 
 if [[ "$(git rev-parse HEAD)" != "$revision" || "${NIX_CONFIG_EXPECTED_REVISION:-$revision}" != "$revision" ]]; then
   echo "Checkout changed before build. Rerun ./scripts/rebuild.sh from the pushed commit." >&2
@@ -178,12 +176,3 @@ if ! "/etc/profiles/per-user/$(id -un)/bin/nix-config-connect-store-token" ids >
   fi
   echo "warning: the stored Connect token copy is not the token in use; run: nix-config-connect-store-token store" >&2
 fi
-
-# Report every failed profile sync, after the steps above have run.
-status=0
-for check in /run/current-system/sw/bin/nix-config-{apple-business-studio,apple-business}-sync-check; do
-  if [[ -x "$check" ]]; then
-    "$check" "$rebuild_started" || status=1
-  fi
-done
-exit "$status"

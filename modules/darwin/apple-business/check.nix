@@ -31,8 +31,48 @@ let
         }
       ))
       (registered "id-warp" metadata.warp)
+      (registered "id-dialog" metadata.dialog)
     ];
+  device =
+    overrides:
+    builtins.toJSON (
+      {
+        id = "FIXTURE";
+        type = "orgDevices";
+        serial_number = "FIXTURE";
+        status = "ASSIGNED";
+        product_family = "MAC";
+        device_model = "Mac mini";
+        added_to_org_date_time = "RECENT";
+        released_from_org_date_time = null;
+        bluetooth_mac_address = "";
+        color = "";
+        device_capacity = "";
+        eid = "";
+        ethernet_mac_address = [ ];
+        imei = [ ];
+        is_mdm_migration_capable = false;
+        mdm_migration_deadline_date_time = "";
+        mdm_migration_status = "";
+        meid = [ ];
+        order_date_time = "";
+        order_number = "";
+        part_number = "";
+        product_type = "";
+        purchase_source_id = "";
+        purchase_source_type = "";
+        releaser_entity_type = "";
+        releaser_id = "";
+        updated_date_time = "";
+        wifi_mac_address = "";
+      }
+      // overrides
+    );
   plans = pkgs.replaceVars ./guard.tftest.hcl {
+    mini = device { };
+    second = device { id = "second"; };
+    old = device { added_to_org_date_time = "2001-01-01T00:00:00Z"; };
+    studio = device { device_model = "Mac Studio"; };
     valid = packages signedHash;
     stale = packages (builtins.hashString "sha256" "stale");
   };
@@ -53,7 +93,6 @@ let
           bootstrapSha256 = hash;
           bootstrapUrl = if hash == null then null else assetUrl;
           bootstrapRepository = if hash == null then null else repository;
-          travelSerial = "FIXTURE";
         };
         onePassword =
           settings.onePassword
@@ -74,15 +113,12 @@ let
   studio = activation "example-mac" item signedHash;
   beforeTravel = activation "example-mac" item null;
   post = config: config.system.activationScripts.postActivation.text;
-  enabled = name: config: lib.hasInfix "nix-config-apple-business${name} sync" (post config);
   app = studio.system.build.apple-business;
   studioApp = beforeTravel.system.build.apple-business-studio;
   script = pkgs.writeText "studio-post-activation" (
     builtins.unsafeDiscardStringContext (post studio)
   );
 
-  # Only the external boundaries are stand-ins. Run the packaged sync and
-  # temporary directory cleanup, including the real end-of-rebuild gate.
   launcher = pkgs.callPackage ../agent-launcher/package.nix { };
   itemWriter = shell.writeShellScriptBin "nix-config-connect-item" ''
     set -eu
@@ -104,8 +140,8 @@ let
     case $1 in
       VaultID|ItemID) printf '%026d' 1 ;;
       ConnectHost) printf %s '${primary}' ;;
-      BootstrapToken) printf %s "$(<token)" ;;
       certificate) cat certificate.pem ;;
+      BootstrapToken) printf %s "$(<token)" ;;
       auth_client_secret) printf %s "$(<warp-token)" ;;
       *) printf 'fixture-%s' "$1" ;;
     esac
@@ -133,8 +169,11 @@ let
       echo '{}' > ../terraform.tfstate
       exit
     fi
-    ${lib.getExe pkgs.jq} -e '.serial == "FIXTURE"' targets.auto.tfvars.json >/dev/null
     cp "$TF_VAR_profile" ../rendered.mobileconfig
+    if [[ -z $TF_VAR_warp ]]; then
+      [[ -z $TF_VAR_bootstrap && ! -e warp.mobileconfig && ! -e bootstrap.mobileconfig ]]
+      exit
+    fi
     [[ $(<"$TF_VAR_warp") == *"$(<../warp-token)"* && $(<"$TF_VAR_warp") == *com.cloudflare.warp* ]]
     # Apple Business accepts only Apple payload types; WARP reads its domain.
     /usr/bin/plutil -convert json -o - "$TF_VAR_warp" |
@@ -171,11 +210,6 @@ let
     else
       [[ ! -e bootstrap.mobileconfig ]]
     fi
-    if [[ -e ../create-error ]]; then
-      echo 'axm_configuration.privacy: Creating...'
-      echo 'Failed to read Configuration' >&2
-      exit 1
-    fi
     if [[ -e ../write-error ]]; then
       echo 'partial' > errored.tfstate
       printf '{\n  "version":4,"serial":7,\n  "resources":[{"profile":"%s"}]\n}\n' "$(<../warp-token)" >&2
@@ -190,19 +224,23 @@ let
   '';
 in
 assert lib.assertMsg (
-  enabled "" studio
-  && enabled "-studio" studio
-  && enabled "-studio" beforeTravel
-  && !(enabled "" beforeTravel)
-  && lib.all (config: !(enabled "" config) && !(enabled "-studio" config)) [
-    (activation "travel-mac" item signedHash)
-    (activation "example-mac" null signedHash)
-  ]
-) "Only a configured Studio should synchronize Apple Business";
+  studio.system.build ? apple-business
+  && studio.system.build ? apple-business-studio
+  && !(beforeTravel.system.build ? apple-business)
+  && !(lib.hasInfix "nix-config-apple-business" (post studio))
+  &&
+    lib.all
+      (config: !(config.system.build ? apple-business || config.system.build ? apple-business-studio))
+      [
+        (activation "travel-mac" item signedHash)
+        (activation "example-mac" null signedHash)
+      ]
+) "Only the configured Studio may offer manual Apple Business commands";
 pkgs.runCommand "apple-business-check"
   {
     nativeBuildInputs = [
       pkgs.jq
+      pkgs.coreutils
       pkgs.openssl
     ];
   }
@@ -212,7 +250,7 @@ pkgs.runCommand "apple-business-check"
       local work
       work=$(mktemp -d)
       cp "$1" "$work/main.tf.json"
-      cp "$2" "$work/guard.tftest.hcl"
+      sed "s/RECENT/$(date -u '+%Y-%m-%dT%H:%M:%SZ')/g" "$2" > "$work/guard.tftest.hcl"
       ${lib.getExe app.tofu} -chdir="$work" init -input=false -no-color
       ${lib.getExe app.tofu} -chdir="$work" validate -no-color
       ${lib.getExe app.tofu} -chdir="$work" test -no-color
@@ -222,9 +260,8 @@ pkgs.runCommand "apple-business-check"
     jq -e '.resource | (keys == ["axm_blueprint","axm_configuration"]) and
       (.axm_configuration | keys == ["privacy"]) and
       .axm_blueprint.mac.configuration_ids == ["''${axm_configuration.privacy.id}"] and
-      # Without a serial, a sync must refuse to delete a live blueprint.
       .axm_blueprint.mac.lifecycle.prevent_destroy == true' ${studioApp.main}
-    jq -e '.resource.axm_blueprint.mac.lifecycle.prevent_destroy == false' ${app.main}
+    jq -e '.resource.axm_blueprint.mac.lifecycle.prevent_destroy == true' ${app.main}
     jq -e '.provider.axm == {"scope":"business.api"}' ${app.main}
     # The mock provider invents empty sets for omitted computed attributes.
     # Only explicit empty sets clear recipients on import.
@@ -252,18 +289,18 @@ pkgs.runCommand "apple-business-check"
       if ${launcher}/bin/install-agent check-certificate certificate.pem; then exit 1; fi
       echo "PASS: private launcher issuance, cleanup and mismatched certificate rejection"
     )
-    export AB_BLUEPRINT=travel AB_UNASSIGNED="" AB_TARGETS=${app.targetFile}
+    export AB_BLUEPRINT=travel
     export AB_BOOTSTRAP_READER=${reader} AB_BOOTSTRAP_TEMPLATE=${app.profiles.bootstrap}
     export AB_CONNECT_HOST='${primary}' AB_FALLBACK_HOST='${fallback}'
     export AB_REPOSITORY='${repository}'
     export AB_WARP_READER=${reader} AB_WARP_TEMPLATE=${app.profiles.warp}
     export AB_LAUNCHER_READER=${reader} AB_PRIVACY_TEMPLATE="$PWD/profile"
-    export AB_MAIN=${app.main} AB_LOG="$PWD/log" AB_PROVIDER=provider
-    export SYNC_NAME=nix-apple-business
+    export AB_MAIN=${app.main} AB_LOG="$PWD/log"
     cp ${app.agentPrivacy.profile} profile
     chmod u+w profile
-    bash ${./sync-test.sh} ${../mdm/sync-gate.sh} ${sync app} || { cat log; exit 1; }
+    bash ${./sync-test.sh} ${sync app} || { cat log; exit 1; }
     /usr/bin/plutil -lint rendered.mobileconfig
+    grep -q 'nix-agent-launcher' rendered.mobileconfig
     /usr/bin/plutil -convert json -o - rendered.mobileconfig | jq -e --arg home '${example.homeDirectory}' '
       .PayloadContent[0].Services.AppleEvents == [{
         Identifier: ($home + "/.t3/runtime/launcher/t3"),
@@ -276,22 +313,14 @@ pkgs.runCommand "apple-business-check"
       }]'
     echo 'PASS: rendered PPPC grants Apple Events to exactly the signed T3 sender and Computer Use receiver'
 
-    # The failed travel sync left unsaved state. The Studio must still sync
-    # with only its locally rendered profile and the API reader.
+    # The Studio needs only its own locally rendered profile and the API reader.
     mkdir studio
     cp rendered.mobileconfig studio/privacy.mobileconfig
     cd studio
     unset AB_LAUNCHER_READER AB_BOOTSTRAP_READER AB_WARP_READER
     export AB_MAIN=${studioApp.main} AB_LOG="$PWD/log" AB_PROFILE="$PWD/privacy.mobileconfig"
-    export AB_BLUEPRINT=Studio AB_UNASSIGNED=studioSerial AB_TARGETS=${studioApp.targetFile}
-    export SYNC_NAME=nix-apple-business-studio
-    for attempt in 1 2; do
-      since=$(date +%s)
-      bash ${../mdm/sync-gate.sh} record stamp log ${sync studioApp} sync
-      bash ${../mdm/sync-gate.sh} check stamp log "$since" || { cat log; exit 1; }
-    done
-    grep -q 'studioSerial is unset' log
+    export AB_BLUEPRINT=Studio
+    bash ${sync studioApp} apply
     [[ $(<calls) == $'init\napply' ]]
-    echo 'PASS: an unassigned Studio syncs and skips unchanged inputs independently of travel failure'
     touch "$out"
   ''

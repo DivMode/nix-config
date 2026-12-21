@@ -1,15 +1,16 @@
 # Exercise the generated plan without credentials or an Apple API connection.
 variables {
-  serial        = "FIXTURE"
-  peer_serial   = "STUDIO"
   profile       = "main.tf.json"
   bootstrap     = "main.tf.json"
   warp          = "main.tf.json"
 }
 
 mock_provider "axm" {
+  mock_data "axm_organization_devices" {
+    defaults = { devices = [@mini@] }
+  }
   mock_data "axm_organization_device" {
-    defaults = { serial_number = "FIXTURE", status = "ASSIGNED", released_from_org_date_time = null }
+    defaults = { product_family = "MAC", device_model = "Mac mini", status = "ASSIGNED", released_from_org_date_time = null }
   }
   mock_data "axm_device_management_services" {
     defaults = {
@@ -53,9 +54,9 @@ run "assigned_before_enrollment" {
   assert {
     condition = (
       axm_blueprint.mac[0].device_ids == toset(["FIXTURE"]) &&
-      axm_blueprint.mac[0].package_ids == toset(["id-installer", "id-warp"]) &&
+      axm_blueprint.mac[0].package_ids == toset(["id-installer", "id-warp", "id-dialog"]) &&
       axm_blueprint.mac[0].app_ids == toset(["licensed"]) &&
-      toset(keys(axm_configuration.travel)) == toset(["bootstrap", "notifications", "services", "warp"]) &&
+      toset(local.attached) == toset(["bootstrap", "notifications", "services", "warp"]) &&
       length(axm_blueprint.mac[0].user_ids) == 0 &&
       length(axm_blueprint.mac[0].user_group_ids) == 0
     )
@@ -65,11 +66,23 @@ run "assigned_before_enrollment" {
 
 run "no_device_yet" {
   command = plan
-  variables { serial = "" }
+  override_data {
+    target = data.axm_organization_devices.all
+    values = { devices = [@old@, @studio@] }
+  }
   assert {
     condition     = length(axm_blueprint.mac) == 0 && length(data.axm_organization_device.mac) == 0
-    error_message = "Apple Business rejects a blueprint without members, so an unset serial must create none."
+    error_message = "Apple Business rejects a blueprint without members, so old records and other models must create none."
   }
+}
+
+run "two_new_minis" {
+  command = plan
+  override_data {
+    target = data.axm_organization_devices.all
+    values = { devices = [@mini@, @second@] }
+  }
+  expect_failures = [axm_configuration.privacy]
 }
 
 run "mini_already_in_studio_blueprint" {
@@ -84,24 +97,65 @@ run "mini_already_in_studio_blueprint" {
     }
   }
   override_data {
-    target = data.axm_blueprint.peer
-    values = { device_ids = ["FIXTURE"] }
+    target = data.axm_blueprint.members
+    values = { name = "nix-config mac-studio", device_ids = ["FIXTURE"], configuration_ids = [] }
   }
-  expect_failures = [axm_blueprint.mac]
+  assert {
+    condition = length(axm_blueprint.mac) == 0
+    error_message = "Never take a member from another bundle."
+  }
+}
+
+# The test provider cannot import remote resources. Exercise a refresh with
+# the association already in state, as it is after a successful first apply.
+run "first_assignment" {
+  command = apply
+}
+
+run "existing_member_stays_after_a_day" {
+  command = plan
+  override_data {
+    target = data.axm_organization_devices.all
+    values = { devices = [@old@, @second@] }
+  }
+  override_data {
+    target = data.axm_blueprints.all
+    values = {
+      blueprints = [{
+        id = "existing", name = "nix-config travel-mac", type = "", status = "",
+        description = "", app_license_deficient = false, created_date_time = "", updated_date_time = ""
+      }]
+    }
+  }
+  override_data {
+    target = data.axm_blueprint.members
+    values = { name = "nix-config travel-mac", device_ids = ["FIXTURE"], user_ids = [], user_group_ids = [] }
+  }
+  assert {
+    condition = axm_blueprint.mac[0].device_ids == toset(["FIXTURE"])
+    error_message = "A new mini must not displace the current recipient."
+  }
 }
 
 run "drop_enrollment" {
   command = plan
-  variables { bootstrap = "" }
+  variables {
+    bootstrap = ""
+    warp = ""
+  }
   assert {
-    condition     = toset(keys(axm_configuration.travel)) == toset(["notifications", "services", "warp"]) && axm_blueprint.mac[0].device_ids == toset(["FIXTURE"])
+    condition = (
+      toset(local.attached) == toset(["notifications", "services"]) &&
+      !strcontains(axm_configuration.travel["warp"].configuration_profile, "auth_client_secret") &&
+      !strcontains(axm_configuration.travel["bootstrap"].configuration_profile, "BootstrapToken") &&
+      axm_blueprint.mac[0].device_ids == toset(["FIXTURE"])
+    )
     error_message = "Dropping enrollment must leave the device attached."
   }
 }
 
 run "unregistered_package" {
   command = plan
-  variables { serial = "" }
   override_data {
     target = data.axm_packages.all
     values = { packages = [] }
@@ -136,6 +190,15 @@ run "unassigned" {
   override_data {
     target = data.axm_organization_device.mac
     values = { serial_number = "FIXTURE", status = "UNASSIGNED", released_from_org_date_time = null }
+  }
+  expect_failures = [data.axm_organization_device.mac]
+}
+
+run "released_since_listing" {
+  command = plan
+  override_data {
+    target = data.axm_organization_device.mac
+    values = { status = "ASSIGNED", device_model = "Mac mini", product_family = "MAC", released_from_org_date_time = "2026-01-01T00:00:00Z" }
   }
   expect_failures = [data.axm_organization_device.mac]
 }
@@ -193,7 +256,7 @@ run "duplicate_blueprints" {
       }]
     }
   }
-  expect_failures = [axm_blueprint.mac]
+  expect_failures = [axm_configuration.privacy]
 }
 
 run "mac_default_elsewhere" {

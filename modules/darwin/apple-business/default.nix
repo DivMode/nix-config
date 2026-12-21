@@ -22,15 +22,15 @@ let
   references = {
     appleBusinessApiReference = item;
   }
-  // lib.optionalAttrs travel {
-    travelLauncherReference = launcherItem;
+  // lib.optionalAttrs travel { travelLauncherReference = launcherItem; }
+  // lib.optionalAttrs (travel && !cfg.dropBootstrap) {
+    travelBootstrapReference = bootstrapItem;
     travelWarpReference = warpItem;
-  }
-  // lib.optionalAttrs (travel && !cfg.dropBootstrap) { travelBootstrapReference = bootstrapItem; };
+  };
   missing = map (name: "onePassword.${name}") (
     builtins.attrNames (lib.filterAttrs (_: value: value == null) (references // enrollment))
   );
-  # Preserve the travel command, addresses and backend across the split.
+  # Separate manual commands retain both backends. Rebuilds never select a recipient.
   channel =
     studio:
     let
@@ -54,19 +54,10 @@ let
         inherit (config.system.build) agentPrivacy;
         connectEnv = config.home-manager.users.${local.user}.nixConfig.secrets.onePassword.connect.envPath;
       };
-      gate = import ../sync-gate.nix {
-        inherit pkgs log name;
-        stamp = "/var/run/nix-${name}-sync-succeeded";
-        command = "${lib.getExe command} sync";
-      };
     in
     {
-      system.activationScripts.postActivation.text = gate.record;
       system.build.${name} = command;
-      environment.systemPackages = [
-        command
-        gate.check
-      ];
+      environment.systemPackages = [ command ];
       environment.etc."newsyslog.d/nix-config.conf".text = "${log}  root:wheel  600  3  1024  *  N\n";
     };
 in
@@ -74,16 +65,6 @@ in
   options.appleBusiness = {
     enable = lib.mkEnableOption "delivery of the Studio and travel blueprints through Apple Business";
     manageOrganizationDefaults = lib.mkEnableOption "verification, on this host alone, that new Macs default to built-in Apple Business management";
-    studioSerial = lib.mkOption {
-      type = lib.types.nullOr (lib.types.strMatching "[A-Za-z0-9]+");
-      default = null;
-      description = "Serial of the Studio's organization device.";
-    };
-    travelSerial = lib.mkOption {
-      type = lib.types.nullOr (lib.types.strMatching "[A-Za-z0-9]+");
-      default = null;
-      description = "Serial of the mini to assign, or null to create no travel blueprint yet.";
-    };
     bootstrapUrl = lib.mkOption {
       type = lib.types.nullOr (lib.types.strMatching "https://[^[:space:]]+");
       default = null;
@@ -99,7 +80,7 @@ in
       default = null;
       description = "SHA-256 of the signed bootstrap release asset.";
     };
-    dropBootstrap = lib.mkEnableOption "removing the enrollment profile after setup";
+    dropBootstrap = lib.mkEnableOption "retiring both credential profiles after setup";
   };
 
   config = lib.mkIf (cfg.enable && item != null) (

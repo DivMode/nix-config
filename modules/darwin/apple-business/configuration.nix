@@ -4,7 +4,6 @@
   provider,
   scope,
   studio,
-  assigned,
   manageOrganizationDefaults,
   bootstrapUrl,
   bootstrapSha256,
@@ -27,82 +26,61 @@ let
   };
   unique = kind: {
     condition = "\${length(local.${kind}) <= 1}";
-    error_message = "Multiple Apple Business ${kind} named \${local.name} have IDs \${join(\", \", local.${kind})}. Resolve duplicates before applying.";
+    error_message = "Multiple Apple Business ${kind} named \${local.name}. Resolve duplicates before applying.";
   };
-  # Each plan must find the other blueprint's current recipients even when
-  # its new serial has not been applied yet.
-  studioName = "nix-config mac-studio";
-  travelName = "nix-config travel-mac";
   common = {
     terraform = {
       required_providers.axm = {
         source = provider.provider-source-address;
         version = provider.version;
       };
-      # init supplies the absolute path on the Studio.
       backend.local = { };
     };
     provider.axm = { inherit scope; };
     variable.profile.type = "string";
-    variable.serial.type = "string";
-    variable.peer_serial.type = "string";
     locals = {
-      name = if studio then studioName else travelName;
-      peer_name = if studio then travelName else studioName;
+      name = if studio then "nix-config mac-studio" else "nix-config travel-mac";
       configurations = matches "configurations";
       blueprints = matches "blueprints";
-      peer_devices = "\${flatten([for bp in data.axm_blueprint.peer : tolist(bp.device_ids)])}";
-      # Organization devices are keyed by serial. Compare the returned ID as
-      # well, including when the other state still has an older assignment.
-      own_devices = "\${concat(compact([var.serial]), data.axm_organization_device.mac[*].id)}";
+      current = "\${[for b in data.axm_blueprint.members : b if b.name == local.name]}";
     };
     data.axm_configurations.all = { };
     data.axm_blueprints.all = { };
-    # The list endpoint omits recipients. A detail lookup costs seven GETs
-    # (blueprint/data_source.go), so skip it when assigning nobody.
-    data.axm_blueprint.peer = {
-      for_each = "\${toset([for b in data.axm_blueprints.all.blueprints : b.id if b.name == local.peer_name && var.serial != \"\"])}";
+    # The list endpoint omits recipients. Never move an existing assignment.
+    data.axm_blueprint.members = {
+      for_each = "\${toset([for b in data.axm_blueprints.all.blueprints : b.id${lib.optionalString studio " if b.name == local.name"}])}";
       id = "\${each.key}";
     };
     import = [
       (adopt "configurations" "axm_configuration.privacy")
-      {
-        to = "axm_blueprint.mac[0]";
-        for_each = "\${length(local.blueprints) == 1 && var.serial != \"\" ? toset(local.blueprints) : toset([])}";
-        id = "\${each.value}";
-      }
+      (adopt "blueprints" "axm_blueprint.mac[0]")
     ]
     ++ lib.optional (!studio) {
       for_each = "\${{for key, ids in local.existing : key => ids[0] if length(ids) == 1}}";
       to = "axm_configuration.travel[each.key]";
       id = "\${each.value}";
     };
-    # docs/data-sources/organization_device.md uses the serial as the GET
-    # key. Check the returned identity before assigning this blueprint.
-    data.axm_organization_device.mac = {
-      count = "\${var.serial != \"\" ? 1 : 0}";
-      id = "\${var.serial}";
-      lifecycle.postcondition = [
-        {
-          condition = "\${self.serial_number == var.serial && self.released_from_org_date_time == null}";
-          error_message = "The Mac must belong to Apple Business and match the configured serial number.";
-        }
-      ]
-      ++ lib.optional (!studio) {
-        condition = "\${self.status == \"ASSIGNED\"}";
-        error_message = "The travel Mac's assignment status is \${self.status}. Assign it to built-in Apple Business management.";
-      };
-    };
     resource = {
-      # docs/resources/configuration.md and internal/resources/configuration/crud.go
-      # take raw XML in customSettingsValues.
       axm_configuration.privacy = {
         name = "\${local.name}";
-        # Travel prerequisites are checked before the mini has a serial too.
+        lifecycle.prevent_destroy = true;
         lifecycle.precondition = [
           (unique "configurations")
+          (unique "blueprints")
         ]
+        ++ lib.optional studio {
+          condition = "\${length(local.owners) == 1 && alltrue([for b in local.current : length(b.device_ids) == 0 && length(b.user_group_ids) == 0 && b.user_ids == toset(local.owners)])}";
+          error_message = "Expected one active internal administrator and no other Studio recipients.";
+        }
         ++ lib.optionals (!studio) [
+          {
+            condition = "\${length(local.current) == 0 || (length(local.bound) == 1 && length(local.target) == 1 && alltrue([for b in local.current : length(b.user_ids) + length(b.user_group_ids) == 0]))}";
+            error_message = "An existing travel assignment cannot be changed or removed automatically.";
+          }
+          {
+            condition = "\${length(local.target) <= 1 && (var.bootstrap == \"\") == (var.warp == \"\")}";
+            error_message = "Ambiguous Mac mini selection or incomplete credential profiles.";
+          }
           {
             condition = "\${length(local.invalid_packages) == 0}";
             error_message = "Missing or duplicate Apple Business packages: \${join(\", \", local.invalid_packages)}.";
@@ -121,36 +99,21 @@ let
         configured_for_platforms = [ "PLATFORM_MACOS" ];
       };
       axm_blueprint.mac = {
-        # POST /v1/blueprints answers 409 ENTITY_ERROR.RELATIONSHIP.INVALID.MISSING_MEMBERS
-        # without orgDevices, users or userGroups (Studio sync log, 2026-12-20).
-        # Only a serial supplies a member, so create the blueprint with it.
-        count = "\${var.serial != \"\" ? 1 : 0}";
+        # Apple rejects creation without a member. Keep the original state address.
+        count = if studio then 1 else "\${length(local.target) == 1 ? 1 : 0}";
         name = "\${local.name}";
-        # Explicit empty sets clear user and group assignments on import.
-        user_ids = [ ];
+        lifecycle.prevent_destroy = true;
         user_group_ids = [ ];
-        lifecycle.precondition = [
-          (unique "blueprints")
-          {
-            condition = "\${var.serial == \"\" || upper(var.serial) != upper(var.peer_serial)}";
-            error_message = "The Studio and travel Mac cannot share a serial number.";
-          }
-          {
-            condition = "\${length(setintersection(local.own_devices, local.peer_devices)) == 0}";
-            error_message = "A device of \${local.name} already belongs to \${local.peer_name}. Remove the overlap before applying.";
-          }
-        ];
-        # A serial dropped from local.nix, for example by restoring an older
-        # backup, would otherwise delete the live blueprint during sync.
-        lifecycle.prevent_destroy = !assigned;
       };
     };
   };
   studioPlan = {
-    # These Optional + Computed sets must be cleared explicitly on import.
+    data.axm_users.all = { };
+    locals.owners = "\${[for u in data.axm_users.all.users : u.id if u.status == \"ACTIVE\" && u.is_external_user == false && try(length(u.managed_apple_account) > 0, false) && anytrue([for r in u.role_ou_list : contains([\"administrator\", \"organization administrator\"], lower(r.role_name))])]}";
     resource.axm_blueprint.mac = {
       configuration_ids = [ "\${axm_configuration.privacy.id}" ];
-      device_ids = "\${data.axm_organization_device.mac[*].id}";
+      user_ids = "\${local.owners}";
+      device_ids = [ ];
       app_ids = [ ];
       package_ids = [ ];
     };
@@ -158,23 +121,35 @@ let
   travelPlan = {
     variable.bootstrap.type = "string";
     variable.warp.type = "string";
+    # Inspect at plan time, never on a timer or at activation. Keep the
+    # original member on later runs. Refuse a second Mac or another bundle.
+    data.axm_organization_devices.all = { };
+    data.axm_device_management_services.all = { };
     locals = {
+      bound = "\${flatten([for b in local.current : tolist(b.device_ids)])}";
+      elsewhere = "\${flatten([for b in data.axm_blueprint.members : tolist(b.device_ids) if b.name != local.name])}";
+      other_configs = "\${flatten([for b in data.axm_blueprint.members : tolist(b.configuration_ids) if b.name != local.name])}";
+      target = "\${[for d in data.axm_organization_devices.all.devices : d.id if upper(d.product_family) == \"MAC\" && can(regex(\"^Mac mini( |$)\", d.device_model)) && d.status == \"ASSIGNED\" && !contains(local.elsewhere, d.id) && (length(local.current) > 0 ? contains(local.bound, d.id) : try(timecmp(d.added_to_org_date_time, timeadd(plantimestamp(), \"-24h\")) >= 0 && timecmp(d.added_to_org_date_time, plantimestamp()) <= 0, false))]}";
       expected = {
         ${bootstrap.name} = {
           inherit (bootstrap) identifier;
           url = if bootstrapUrl == null then "" else bootstrapUrl;
           hash = if bootstrapSha256 == null then "" else lib.toLower bootstrapSha256;
         };
+        ${bootstrap.dialog.name} = { inherit (bootstrap.dialog) url identifier hash; };
         ${bootstrap.warp.name} = { inherit (bootstrap.warp) url identifier hash; };
       };
+      # Overwrite retired profiles with harmless data and detach them. Never
+      # delete remote objects or leave credentials in an unassigned profile.
+      retired = "\${length(local.target) == 0 || (var.bootstrap == \"\" && var.warp == \"\")}";
+      attached = "\${[for key in keys(local.profiles) : key if !local.retired || !contains([\"bootstrap\", \"warp\"], key)]}";
       profiles = {
-        bootstrap = "\${var.bootstrap}";
-        warp = "\${var.warp}";
+        bootstrap = "\${local.retired ? \"${profiles.retired}\" : var.bootstrap}";
+        warp = "\${local.retired ? \"${profiles.retiredWarp}\" : var.warp}";
         notifications = profiles.notifications;
         services = profiles.services;
       };
-      active = "\${{for key, path in local.profiles : key => path if path != \"\"}}";
-      existing = "\${{for key in keys(local.active) : key => [for obj in data.axm_configurations.all.configurations : obj.id if obj.name == format(\"%s %s\", local.name, key)]}}";
+      existing = "\${{for key in keys(local.profiles) : key => [for obj in data.axm_configurations.all.configurations : obj.id if obj.name == format(\"%s %s\", local.name, key)]}}";
       builtin = "\${[for s in data.axm_device_management_services.all.servers : s.id if s.server_type == \"${builtinType}\"]}";
       packages = "\${{for name in keys(local.expected) : name => [for p in data.axm_packages.all.packages : p if p.name == name]}}";
       invalid_packages = "\${[for name, matches in local.packages : name if length(matches) != 1]}";
@@ -193,9 +168,16 @@ let
       }
     ];
     data.axm_packages.all = { };
-    # docs/data-sources/organization_device_assigned_server_information.md
-    # reports the ADE assignment, which exists before enrollment.
-    data.axm_device_management_services.all = { };
+    # The list cannot report release reliably. Re-read the selected record
+    # and its current service before making it a recipient.
+    data.axm_organization_device.mac = {
+      count = "\${length(local.target) == 1 ? 1 : 0}";
+      id = "\${local.target[0]}";
+      lifecycle.postcondition = {
+        condition = "\${self.id == local.target[0] && self.status == \"ASSIGNED\" && self.released_from_org_date_time == null && upper(self.product_family) == \"MAC\" && can(regex(\"^Mac mini( |$)\", self.device_model))}";
+        error_message = "The current Mac mini record must still be assigned and unreleased.";
+      };
+    };
     data.axm_organization_device_assigned_server_information.mac = {
       count = "\${length(data.axm_organization_device.mac)}";
       device_id = "\${data.axm_organization_device.mac[count.index].id}";
@@ -205,16 +187,17 @@ let
       };
       lifecycle.postcondition = {
         condition = "\${self.server_type == \"${builtinType}\" && self.server_id == local.builtin[0]}";
-        error_message = "The travel Mac is assigned to \${self.server_name} (\${self.server_type}, ID \${self.server_id}). Expected built-in Apple Business management (ID \${local.builtin[0]}).";
+        error_message = "The mini must use built-in Apple Business management.";
       };
     };
     resource = {
       axm_configuration.travel = {
-        for_each = "\${local.active}";
+        for_each = "\${local.profiles}";
         name = "\${local.name} \${each.key}";
+        lifecycle.prevent_destroy = true;
         lifecycle.precondition = {
-          condition = "\${length(local.existing[each.key]) <= 1}";
-          error_message = "Multiple configurations named \${local.name} \${each.key}.";
+          condition = "\${length(local.existing[each.key]) <= 1 && length(setintersection(local.existing[each.key], local.other_configs)) == 0}";
+          error_message = "Duplicate or shared configuration named \${local.name} \${each.key}.";
         };
         configuration_profile = "\${sensitive(file(each.value))}";
         filename = "\${each.key}.mobileconfig";
@@ -226,8 +209,9 @@ let
           condition = "\${self.app_license_deficient != true}";
           error_message = "Apple Business reports insufficient Xcode licenses for this blueprint.";
         };
+        configuration_ids = "\${concat([axm_configuration.privacy.id], [for k in local.attached : axm_configuration.travel[k].id])}";
         app_ids = "\${local.xcode}";
-        configuration_ids = "\${concat([axm_configuration.privacy.id], values(axm_configuration.travel)[*].id)}";
+        user_ids = [ ];
         package_ids = "\${flatten([for matches in values(local.packages) : matches[*].id])}";
         device_ids = "\${data.axm_organization_device_assigned_server_information.mac[*].device_id}";
       };
@@ -248,15 +232,15 @@ let
         error_message = "New Macs do not default to built-in Apple Business management. Set the Mac default assignment to it in the Apple Business portal.";
       };
     };
-    # Earlier releases managed the assignment. Forget it without a PATCH.
-    removed = [
-      {
-        from = "axm_default_device_assignment.org";
-        lifecycle.destroy = false;
-      }
-    ];
   };
-  plan = if studio then studioPlan else lib.recursiveUpdate travelPlan defaults;
+  # Forget the old assignment resource without changing the Mac default.
+  retired.removed = [
+    {
+      from = "axm_default_device_assignment.org";
+      lifecycle.destroy = false;
+    }
+  ];
+  plan = if studio then studioPlan else lib.recursiveUpdate travelPlan (defaults // retired);
 in
 # One value per line: OpenTofu quotes the source line in every diagnostic,
 # and a single-line file put the whole configuration, the private package

@@ -1,4 +1,3 @@
-use sha2::{Digest, Sha256};
 use std::env::{args, var};
 use std::error::Error;
 use std::fs::{self, File};
@@ -23,7 +22,7 @@ fn field(reader: &str, label: &str) -> Result<String> {
 
 fn render(kind: &str, keys: &[&str], secrets: &mut Vec<String>) -> Result<String> {
     let reader = var(format!("AB_{kind}_READER"))?;
-    if reader.is_empty() && kind == "BOOTSTRAP" {
+    if reader.is_empty() {
         return Ok(String::new());
     }
     let mut profile = fs::read_to_string(var(format!("AB_{kind}_TEMPLATE"))?)?;
@@ -122,24 +121,9 @@ fn preserve_state(stderr: &mut Vec<u8>, destination: &Path) -> Result<()> {
 fn main() -> Result<()> {
     let args: Vec<_> = args().skip(1).collect();
     let args: Vec<_> = args.iter().map(String::as_str).collect();
-    let action = match args.as_slice() {
-        ["sync" | "apply"] => "apply",
-        ["plan"] => "plan",
-        ["destroy"] => "destroy",
-        ["import", "axm_configuration.privacy"
-        | "axm_configuration.travel[\"bootstrap\"]"
-        | "axm_configuration.travel[\"warp\"]"
-        | "axm_configuration.travel[\"services\"]"
-        | "axm_configuration.travel[\"notifications\"]"
-        | "axm_blueprint.mac[0]", _] => "import",
-        _ => {
-            return Err(
-                "usage: nix-config-apple-business plan|apply|destroy | import ADDRESS ID".into(),
-            )
-        }
+    let [action @ ("plan" | "apply")] = args.as_slice() else {
+        return Err("expected plan or apply".into());
     };
-
-    // Serialize the hash check and update too, beyond OpenTofu's state lock.
     let directory = std::env::current_dir()?;
     let lock = File::create("sync.lock")?;
     lock.try_lock()
@@ -161,11 +145,6 @@ fn main() -> Result<()> {
     if emergency.try_exists()? || recovery.try_exists()? {
         return Err(recovery_error().into());
     }
-    let pending = Path::new("apply.pending");
-    let was_pending = pending.try_exists()?;
-    if was_pending && args[0] == "sync" {
-        return Err("Unfinished apply. Check the log for unsaved state and review a manual plan before applying.".into());
-    }
     // No inherited CLI arguments, debug logs, workspaces or provider settings.
     let command = || {
         let mut cmd = Command::new(&tofu);
@@ -178,7 +157,6 @@ fn main() -> Result<()> {
         cmd
     };
     let mut run = command();
-    let targets = fs::read(var("AB_TARGETS")?)?;
     let blueprint = var("AB_BLUEPRINT")?;
     let travel = match blueprint.as_str() {
         "travel" => true,
@@ -213,47 +191,23 @@ fn main() -> Result<()> {
                 "bootstrap.mobileconfig"
             },
         )
-        .env("TF_VAR_warp", "warp.mobileconfig");
+        .env(
+            "TF_VAR_warp",
+            if warp.is_empty() {
+                ""
+            } else {
+                "warp.mobileconfig"
+            },
+        );
         (bootstrap, warp)
     } else {
         (String::new(), String::new())
     };
 
-    let receipt = Path::new("applied.sha256");
-    let mut digest = None;
-    if action == "apply" {
-        let mut hash = Sha256::new();
-        hash.update(fs::read(&config)?);
-        hash.update(fs::read(&profile).map_err(|error| {
-            format!("cannot read the generated privacy profile at {profile}: {error}")
-        })?);
-        hash.update(&targets);
-        hash.update(&bootstrap);
-        hash.update(&warp);
-        hash.update(&tofu);
-        hash.update(var("AB_PROVIDER")?);
-        let wanted = format!("{:x}\n", hash.finalize());
-        // Lost state needs a new plan so the exact-name imports run.
-        if args[0] == "sync"
-            && state.try_exists()?
-            && receipt.try_exists()?
-            && fs::read_to_string(receipt)? == wanted
-        {
-            return Ok(());
-        }
-        digest = Some(wanted);
-    }
-    // A partial apply or a manual destroy/import invalidates the old
-    // result even when the next generation rolls back to its inputs.
-    if action != "plan" && receipt.try_exists()? {
-        fs::remove_file(receipt)?;
-    }
-
-    fs::write(Path::new(&tmp).join("targets.auto.tfvars.json"), targets)?;
     if !bootstrap.is_empty() {
         fs::write(Path::new(&tmp).join("bootstrap.mobileconfig"), bootstrap)?;
     }
-    if travel {
+    if !warp.is_empty() {
         fs::write(Path::new(&tmp).join("warp.mobileconfig"), warp)?;
     }
     fs::copy(config, Path::new(&tmp).join("main.tf.json"))?;
@@ -276,15 +230,9 @@ fn main() -> Result<()> {
     ];
     run.envs(fields.iter().map(|(key, value)| (key, value)))
         .env("AXM_SCOPE", var("AB_SCOPE")?)
-        .args([action, "-input=false", "-no-color"]);
-    let applying = matches!(action, "apply" | "destroy");
-    if applying {
+        .args([*action, "-input=false", "-no-color"]);
+    if *action == "apply" {
         run.arg("-auto-approve");
-        // Reserve this before making changes. A full disk may prevent
-        // OpenTofu from creating even its emergency state file.
-        File::create(pending)?;
-    } else if action == "import" {
-        run.args(&args[1..]);
     }
     let mut result = run.output()?;
     let redact = |bytes: &[u8]| {
@@ -314,37 +262,12 @@ fn main() -> Result<()> {
     }
     saved?;
     if recovery.try_exists()? || emergency.try_exists()? {
-        if applying {
-            fs::remove_file(pending)?;
-        }
         return Err(recovery_error().into());
     }
     logged?;
-    if args[0] != "sync" {
-        print!("{}", redact(&result.stdout));
-    }
-    if applying {
-        // internal/command/views/hook_ui.go emits Creating... before the
-        // POST. A failed read afterwards may leave no resource ID in state.
-        let started_create = String::from_utf8_lossy(&result.stdout)
-            .lines()
-            .any(|line| line.starts_with("axm_") && line.contains(": Creating..."));
-        if result.status.success()
-            || !(was_pending || started_create || errors.contains("Failed to save state"))
-        {
-            fs::remove_file(pending)?;
-        }
-    }
+    print!("{}", redact(&result.stdout));
     if !result.status.success() {
-        if errors.contains("Unable to Read Organization Device") {
-            eprintln!(
-                "Verify the Mac targeted by the {blueprint} blueprint has been added to Apple Business and is visible to the API key."
-            );
-        }
         return Err(format!("tofu {action} failed ({})", result.status).into());
-    }
-    if let Some(hash) = digest {
-        fs::write(receipt, hash)?;
     }
     Ok(())
 }

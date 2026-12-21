@@ -31,7 +31,7 @@ let
   # that value, a synthetic Command-Space opened the "Skydive Launcher"
   # window instead of Raycast. The declared value keeps that shape with
   # Control (262144), Option (524288) and Command (1048576):
-  # Control-Option-Command-Space. Every nearer choice is taken on this Mac:
+  # Control-Option-Command-Space. The nearer choices checked are taken:
   # Control-Space and Control-Option-Space switch input sources (symbolic
   # hotkeys 60 and 61), Control-Command-Space is the character viewer,
   # Hyper-Space (Control-Option-Command-Shift, ./karabiner.nix) opens T3

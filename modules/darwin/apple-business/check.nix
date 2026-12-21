@@ -165,8 +165,11 @@ let
     cp "$TF_VAR_profile" ../rendered.mobileconfig
     /usr/bin/plutil -convert json -o ../travel.json "$TF_VAR_profile"
     ${lib.getExe pkgs.jq} -e '
-      .PayloadContent[] | select(.PayloadType == "com.apple.ManagedClient.preferences") |
-      .PayloadContent | map_values(.Forced[0].mcx_preference_settings)' ../travel.json > domains
+      [.PayloadContent[] | select(.PayloadType == "com.apple.ManagedClient.preferences")] |
+      select(length == 3 and all(.[]; (.PayloadContent | length) == 1)
+        and (map(.PayloadIdentifier) | unique | length) == 3
+        and (map(.PayloadUUID) | unique | length) == 3) |
+      map(.PayloadContent) | add | map_values(.Forced[0].mcx_preference_settings)' ../travel.json > domains
     ${lib.getExe pkgs.jq} -e --rawfile secret ../warp-token '
       .["com.cloudflare.warp"] == {
         organization: "fixture-organization", auth_client_id: "fixture-auth_client_id",
@@ -339,7 +342,7 @@ pkgs.runCommand "apple-business-check"
       } as $travelOnly |
       $studio == ["com.apple.TCC.configuration-profile-policy", "com.apple.applicationaccess",
         "com.apple.notificationsettings", "com.apple.servicemanagement", "com.apple.system-extension-policy"] and
-      $travel == ($studio + ["com.apple.ManagedClient.preferences", $setup] | sort) and
+      $travel == ($studio + [range(3) | "com.apple.ManagedClient.preferences"] + [$setup] | sort) and
       (.[1].PayloadContent[] | select(.PayloadType == $setup) | .SkipSetupItems | sort) == [
         "Accessibility", "AppStore", "Appearance", "Diagnostics", "Intelligence", "Keyboard", "Payment", "Privacy",
         "Restore", "TapToSetup", "TermsOfAddress", "UpdateCompleted", "Welcome", "iCloudDiagnostics"
@@ -350,7 +353,7 @@ pkgs.runCommand "apple-business-check"
       all(.[0] | rules[]; .RuleValue != $team) and
       (.[1] | rules) == ((.[0] | rules) + [{RuleType: "TeamIdentifier", RuleValue: $team}] | sort)
     ' studio.json travel.json
-    echo 'PASS: one payload of each type, with Setup Assistant skips, enrollment preferences and the WARP background rule only on travel'
+    echo 'PASS: separate preference domains in one travel profile, setup skips and the WARP background rule only on travel'
     jq -es --arg bundle '${metadata.warp.identifier}' '
       def alerts: [.PayloadContent[] | select(.PayloadType == "com.apple.notificationsettings") | .NotificationSettings[]];
       (.[0] | alerts) as $studio | (.[1] | alerts) as $travel |

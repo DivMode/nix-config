@@ -8,7 +8,8 @@
   enrollment ? { },
 }:
 let
-  inherit (import ../../../bootstrap/metadata.nix) warp;
+  metadata = import ../../../bootstrap/metadata.nix;
+  inherit (metadata) warp;
   displayName = "Local application permissions";
   client = IdentifierType: Identifier: CodeRequirement: {
     inherit IdentifierType Identifier CodeRequirement;
@@ -78,6 +79,14 @@ let
 
   rule = RuleType: RuleValue: Comment: {
     inherit RuleType RuleValue Comment;
+  };
+  preferences = uuid: suffix: name: domain: settings: {
+    PayloadType = "com.apple.ManagedClient.preferences";
+    PayloadVersion = 1;
+    PayloadUUID = uuid;
+    PayloadIdentifier = "${identifier}.privacy.${suffix}";
+    PayloadDisplayName = name;
+    PayloadContent.${domain} = settings;
   };
 in
 pkgs.writeText "agent-privacy.plist" (
@@ -202,24 +211,31 @@ pkgs.writeText "agent-privacy.plist" (
         AllowedSystemExtensions.G43BCU2T37 = [ "org.pqrs.Karabiner-DriverKit-VirtualHIDDevice" ];
       }
     ]
-    ++ lib.optional travel {
-      # A separate profile could arrive before these permissions. Deliver
-      # the actual launcher requirement in the same profile as its grants.
-      PayloadType = "com.apple.ManagedClient.preferences";
-      PayloadVersion = 1;
-      PayloadUUID = "67927E84-9CC5-48ED-B9C3-18A895DA2B76";
-      PayloadIdentifier = "${identifier}.privacy.delivery";
-      PayloadContent = enrollment // {
-        "${identifier}.privacy".Forced = [
-          {
-            mcx_preference_settings = {
-              LauncherRequirement = launcherClient.CodeRequirement;
-              ExpectedLogin = local.user;
-            };
-          }
-        ];
-      };
-    }
+    # On the first enrollment only the launcher plist appeared on disk.
+    # Keep one profile, with a distinct payload for each preference domain.
+    ++ lib.optional travel (
+      preferences "67927E84-9CC5-48ED-B9C3-18A895DA2B76" "delivery" "Launcher settings"
+        "${identifier}.privacy"
+        {
+          Forced = [
+            {
+              mcx_preference_settings = {
+                LauncherRequirement = launcherClient.CodeRequirement;
+                ExpectedLogin = local.user;
+              };
+            }
+          ];
+        }
+    )
+    ++ lib.optionals (travel && enrollment != { }) [
+      (preferences "D96781EC-0930-4AAC-B3BC-6380545AC9BA" "bootstrap" "Setup settings" metadata.identifier
+        enrollment.${metadata.identifier}
+      )
+      (preferences "A1C53A3F-B726-4337-A5A7-0A275F925001" "warp" "Cloudflare One settings"
+        "com.cloudflare.warp"
+        enrollment."com.cloudflare.warp"
+      )
+    ]
     ++ lib.optional travel {
       PayloadType = "com.apple.SetupAssistant.managed";
       PayloadVersion = 1;

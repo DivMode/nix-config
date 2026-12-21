@@ -10,6 +10,7 @@ enum Step {
     Nix,
     Clone,
     Enrollment,
+    Warp,
     Secrets,
     Build,
     Apps,
@@ -17,11 +18,12 @@ enum Step {
     Final,
 }
 
-const STEPS: [(Step, &str); 9] = [
+const STEPS: [(Step, &str); 10] = [
     (Step::Tools, "Command Line Tools"),
     (Step::Nix, "Nix install"),
     (Step::Clone, "Repository clone"),
-    (Step::Enrollment, "WARP/Connect enrollment"),
+    (Step::Enrollment, "Connect enrollment"),
+    (Step::Warp, "Cloudflare WARP"),
     (Step::Secrets, "Secrets"),
     (Step::Build, "nix-darwin build"),
     (Step::Apps, "Homebrew apps"),
@@ -33,8 +35,8 @@ pub fn titles() -> impl ExactSizeIterator<Item = &'static str> {
     STEPS.into_iter().map(|(_, title)| title)
 }
 
-// Xcode delivery is optional. The bar counts only required setup steps.
-pub const REQUIRED: usize = STEPS.len() - 1;
+// Apple delivers WARP and Xcode independently of setup.
+pub const REQUIRED: usize = STEPS.len() - 2;
 
 // Only the private root state can finish or fail an attempt.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -46,6 +48,7 @@ pub enum Outcome {
 
 #[derive(Default)]
 pub struct Progress {
+    pub warp_delivered: bool,
     step: Step,
     nix: Nix,
     apps: u64,
@@ -140,6 +143,16 @@ impl Progress {
             }
             let (status, text) = if step == self.step && matches!(outcome, Outcome::Failed(_)) {
                 ("fail", "Interrupted")
+            } else if step == Step::Warp {
+                // The HTTPS Connect request proves nothing about the tunnel.
+                (
+                    "pending",
+                    if self.warp_delivered {
+                        "Delivered"
+                    } else {
+                        "Waiting"
+                    },
+                )
             } else if step == Step::Xcode {
                 if delivered && self.ready {
                     ("success", "Ready")

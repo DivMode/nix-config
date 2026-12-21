@@ -54,19 +54,37 @@ fn partial_log_lines_and_cask_output_cannot_inject_commands_or_finish_setup() {
 }
 
 #[test]
+fn connect_via_fallback_does_not_confirm_warp_enrollment() {
+    let mut progress = Progress::default();
+    progress.observe("@setup enrollment");
+    progress.observe("@setup secrets");
+    let view = progress.commands(false, 0, Outcome::Done);
+    let rows: Vec<_> = progress::titles().zip(view.iter()).collect();
+    assert!(rows
+        .iter()
+        .any(|(name, row)| *name == "Connect enrollment" && row.contains("success")));
+    assert!(rows
+        .iter()
+        .any(|(name, row)| *name == "Cloudflare WARP" && row.contains("pending")));
+    progress.warp_delivered = true;
+    let view = progress.commands(false, 0, Outcome::Done);
+    assert!(view[4].contains("pending, statustext: Delivered"));
+}
+
+#[test]
 fn xcode_delivery_alone_is_not_readiness_and_never_blocks_completion() {
     let mut progress = Progress::default();
     progress.observe("@setup xcode");
     let view = progress.commands(false, 0, Outcome::Done).join("\n");
-    assert!(view.contains("index: 7, status: pending, statustext: Waiting"));
+    assert!(view.contains("index: 8, status: pending, statustext: Waiting"));
     assert!(view.contains("progress: 8\nprogresstext: Your Mac is ready"));
     assert!(view.ends_with("button1text: Done\nbutton1: enable"));
-    assert!(progress.commands(true, 0, Outcome::Running)[7].contains("Delivered"));
+    assert!(progress.commands(true, 0, Outcome::Running)[8].contains("Delivered"));
     progress.observe("@setup xcode-ready");
     progress.observe("@setup final");
     progress.observe("@setup apps");
     let view = progress.commands(true, 0, Outcome::Running);
-    assert!(view[7].contains("Ready") && view[8].contains("Working"));
+    assert!(view[8].contains("Ready") && view[9].contains("Working"));
 }
 
 #[test]

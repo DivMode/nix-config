@@ -11,6 +11,13 @@ if AB_STUDIO_TOKEN_ITEM=00000000000000000000000001 apply 2>error; then
   exit 1
 fi
 grep -Fq 'Studio token item' log
+echo fixture-StudioToken > token
+if apply 2>error; then
+  echo 'Accepted a copy of the Studio token in a different item' >&2
+  exit 1
+fi
+grep -Fq 'Studio token value' log
+echo fixture-travel > token
 if AB_MISSING=onePassword.travelWarpReference apply 2>incomplete; then exit 1; fi
 grep -Fq "onePassword.travelWarpReference" incomplete
 if AB_CONNECT_HOST=https://other.example.invalid apply 2>error; then exit 1; fi

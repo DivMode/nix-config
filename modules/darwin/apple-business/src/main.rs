@@ -53,8 +53,7 @@ fn render(kind: &str, keys: &[&str], secrets: &mut Vec<String>) -> Result<String
             return Err("invalid appleBusiness.bootstrapRepository".into());
         }
         profile = profile.replace("@Repository@", &repository);
-        // Fetch only the existing travel token, through the same reader. The
-        // enrollment item supplies the two IDs, never the credential itself.
+        // The enrollment item supplies the two IDs, never the credential itself.
         let vault = field(&reader, "VaultID")?;
         let item = field(&reader, "ItemID")?;
         for id in [&vault, &item] {
@@ -70,6 +69,9 @@ fn render(kind: &str, keys: &[&str], secrets: &mut Vec<String>) -> Result<String
             return Err("Refusing to use the Studio token item for travel enrollment".into());
         }
         let token = field(&reader, &format!("op://{vault}/{item}/access-token"))?;
+        if token == field(&reader, "StudioToken")? {
+            return Err("Refusing to use the Studio token value for travel enrollment".into());
+        }
         if !token
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))

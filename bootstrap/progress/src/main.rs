@@ -17,6 +17,7 @@ const LOG: &str = "/var/log/nix-config-bootstrap.log";
 const COMMANDS: &str = "/Library/Management/nix-config/ui/commands";
 const DIALOG: &str = "/Library/Application Support/Dialog/Dialog.app/Contents/MacOS/Dialog";
 const XCODE: &str = "/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild";
+const WARP: &str = "/Applications/Cloudflare WARP.app/Contents/Resources/CloudflareWARP";
 
 struct Attempt {
     uid: u32,
@@ -179,7 +180,7 @@ impl Window {
             "--width",
             "780",
             "--height",
-            "620",
+            "660",
         ]);
         for title in progress::titles() {
             command.args(["--listitem", title]);
@@ -258,8 +259,14 @@ fn main() -> io::Result<()> {
             next_probe = Instant::now() + Duration::from_secs(10);
         }
         if let Some(ui) = &mut window {
-            let delivered = fs::metadata(XCODE).is_ok_and(|m| m.is_file() && m.mode() & 0o111 != 0);
-            ui.update(reader.progress.commands(delivered, idle, attempt.outcome))?;
+            let delivered =
+                |path| fs::metadata(path).is_ok_and(|m| m.is_file() && m.mode() & 0o111 != 0);
+            reader.progress.warp_delivered = delivered(WARP);
+            ui.update(
+                reader
+                    .progress
+                    .commands(delivered(XCODE), idle, attempt.outcome),
+            )?;
         } else if attempt.outcome == Outcome::Done {
             // Apple delivers Dialog independently. Keep the completion
             // message available until it arrives or the console user leaves.

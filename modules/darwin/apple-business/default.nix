@@ -13,6 +13,7 @@ let
   warpItem = local.onePassword.travelWarpReference or null;
   launcherItem = local.onePassword.travelLauncherReference or null;
   enrollment = lib.optionalAttrs travel {
+    studioTokenReference = local.onePassword.connectReference;
     studioTokenItem = (import ../../../lib/host-identity.nix).connectItemId local.onePassword.connectReference;
     connectHost = local.onePassword.connectHost;
     connectFallbackHost = local.onePassword.connectFallbackHost or null;

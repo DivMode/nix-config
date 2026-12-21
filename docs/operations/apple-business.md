@@ -79,7 +79,9 @@ The first row enables the Studio command. The remaining rows prepare the travel 
 
 The Studio's existing Connect identity needs read access to the travel
 token item. The command rejects the Studio's own item before fetching
-the travel token and refuses to edit a privacy profile shared with another
+the travel token. It verifies that the stored Studio token matches the
+active one and rejects a copy in the travel item before writing settings.
+It refuses to edit a privacy profile shared with another
 settings list. The travel token needs read access to that dedicated item,
 the launcher, configuration and runtime items, and read/write access to
 the backup note. The manual command validates the two item identifiers
@@ -334,7 +336,9 @@ Check `/var/log/nix-config-bootstrap.log` (root, 0600) and
 `travel-mac`, the managed profiles are present, the network client is
 connected and the privacy settings match the travel Mac’s launcher certificate. The marker
 prevents a second bootstrap. The setup window reads only progress counts
-and fixed descriptions from the private log. If Xcode is waiting for
+and fixed descriptions from the private log. Connect enrollment uses the
+HTTPS fallback. The separate WARP row reports only whether its executable
+has arrived. Verify the tunnel separately. If Xcode is waiting for
 Apple, the remaining setup can finish. An optional simulator or Metal
 download can also finish on a later rebuild. Rebuild after delivery to
 complete the license and component checks.

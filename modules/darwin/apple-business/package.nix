@@ -56,6 +56,13 @@ let
   fieldReader =
     reference: fields:
     shell.writeShellScript "apple-business-field" ''
+      ${lib.optionalString (fields != { }) ''
+        # Refuse a stale Studio copy before using it for the value comparison.
+        if [[ $1 == StudioToken ]]; then
+          ${pkgs.python3}/bin/python3 -I ${../../../scripts}/connect-store-token.py \
+            ${lib.escapeShellArg connectEnv} ${lib.escapeShellArg enrollment.studioTokenReference} ids >/dev/null || exit 1
+        fi
+      ''}
       case "$1" in
         ${lib.optionalString (fields != { }) "op://*/*/access-token) field=$1 ;;"}
         ${lib.concatStringsSep "\n" (
@@ -70,6 +77,7 @@ let
     '';
   reader = reference: fieldReader reference { };
   bootstrapReader = fieldReader bootstrapItem {
+    StudioToken = enrollment.studioTokenReference;
     ConnectFallbackClientId = enrollment.connectFallbackClientIdReference;
     ConnectFallbackClientSecret = enrollment.connectFallbackClientSecretReference;
   };

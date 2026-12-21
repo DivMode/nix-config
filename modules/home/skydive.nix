@@ -29,17 +29,17 @@ let
   #   {"keyCode":49,"modifiers":1048576,"key":"Space"}
   # keyCode 49 is Space and 1048576 is NSEvent.ModifierFlags.command. With
   # that value, a synthetic Command-Space opened the "Skydive Launcher"
-  # window instead of Raycast. The declared value keeps that shape and adds
-  # .shift (131072), meaning Command-Shift-Space, which an exclusive Carbon
-  # RegisterEventHotKey probe found free. It was not captured from Skydive's
-  # own settings UI (ChatGPT → Settings → Keyboard shortcuts → Skydive → Open
-  # Skydive, per OpenAI). Observed after writing it, with Skydive started
-  # through ChatGPT's codex://skydive link: Command-Space opened Raycast,
-  # the stored value stayed as declared, and neither Command-Shift-Space nor
-  # Control-Space opened a Skydive window. So Skydive no longer takes
-  # Command-Space; whether it accepts the new key was not established, and
-  # nothing here depends on it.
-  launcherShortcut = pkgs.writeText "skydive-launcher-shortcut.json" ''{"keyCode":49,"modifiers":1179648,"key":"Space"}'';
+  # window instead of Raycast. The declared value keeps that shape with
+  # Control (262144), Option (524288) and Command (1048576):
+  # Control-Option-Command-Space. Every nearer choice is taken on this Mac:
+  # Control-Space and Control-Option-Space switch input sources (symbolic
+  # hotkeys 60 and 61), Control-Command-Space is the character viewer,
+  # Hyper-Space opens Ghostty (./karabiner.nix), and a synthetic
+  # Command-Shift-Space opened macOS's screencaptureui on 2026-12-20. A
+  # synthetic Control-Option-Command-Space with Skydive closed opened no
+  # window at all. Verify it after a change by starting Skydive with
+  # `open codex://skydive` and pressing the key.
+  launcherShortcut = pkgs.writeText "skydive-launcher-shortcut.json" ''{"keyCode":49,"modifiers":1835008,"key":"Space"}'';
 in
 {
   targets.darwin.defaults."com.openai.sky.dive"."skydive.startWithChatGPT" = false;

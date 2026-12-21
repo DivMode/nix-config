@@ -104,7 +104,8 @@ read-only store symlink. The Claude desktop cask is not installed.
 
 Codex's declarative MCP TOML is rendered to a review artifact, not linked over
 its mutable `~/.codex/config.toml`. A separate TomlKit adapter atomically merges
-only the generic approval, sandbox, and app defaults into that live file while
+only the default model and effort and the generic approval, sandbox, and app
+defaults into that live file while
 preserving its unknown application-owned state. Claude's user-scoped MCP state
 is likewise not overwritten because it is mixed with mutable client state; the
 generated MCP registry remains review-only for both clients.

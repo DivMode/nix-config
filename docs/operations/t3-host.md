@@ -19,6 +19,15 @@ The reopened app attached through T3 Connect. Within one second of each other,
 the app wrote its connection catalog, the server approved a "T3 Code Desktop"
 Connect device, and a "T3 Connect" desktop session connected.
 
+## Studio remote desktop
+
+After FileVault unlock, open Screen Sharing on another Mac on the same
+network. Connect to the Studio's address as its primary local user and
+confirm you can see and control the desktop. Repeat after a restart.
+
+The Studio also installs UniFi Endpoint. [UniFi Remote Desktop](https://community.ui.com/releases/Site-Manager-5-13-1/73b10cd2-65df-41a9-9982-d32e4d3d76ca)
+requires separate pairing with a code from **Site Manager → Clients**.
+
 ## Travel Mac mini
 
 Start with [Set up a Mac](../setup/abm.md#set-up-a-mac).

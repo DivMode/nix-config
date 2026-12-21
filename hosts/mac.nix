@@ -10,7 +10,7 @@
   ...
 }:
 let
-  # Only the Studio owns the shared GitHub runner names and release sockets.
+  # Only the Studio hosts CI, release sockets and remote desktop access.
   isStudio = host == "example-mac";
 in
 {
@@ -29,9 +29,10 @@ in
   ++ lib.optionals isStudio [
     ../modules/darwin/github-runners.nix
     ../modules/darwin/release-socket.nix
+    ../modules/darwin/screen-sharing.nix
   ];
 
-  homebrew.casks = lib.optional isStudio "unified-remote";
+  homebrew.casks = lib.optional isStudio "unifi-identity-endpoint";
 
   # The flake output name is independent of the computer name managed by macOS.
   environment.etc."nix-config/host".text = "${host}\n";

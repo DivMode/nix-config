@@ -194,9 +194,9 @@ for both `com.cloudflare.1dot1dot1dot1.macos.warp.daemon` and
 
 ## Rebuild
 
-For the travel mini, prepare the default assignment on the Studio before Configurator runs.
+For the travel mini, rebuild the Studio before Configurator runs so sync confirms the Mac default.
 Without a serial, sync warns, keeps the configurations, package and Xcode
-checks and organization default current, and creates no blueprint: Apple
+checks current, verifies the organization default, and creates no blueprint: Apple
 Business rejects one without members. Removing a serial later fails the sync
 rather than deleting a live blueprint.
 After Configurator finishes, keep the mini powered off, set the serial
@@ -366,8 +366,9 @@ Use `sudo -n /run/current-system/sw/bin/nix-config-apple-business-studio plan`
 for the Studio or `sudo -n /run/current-system/sw/bin/nix-config-apple-business plan`
 for travel. Replace `plan` with `apply` to reconcile deliberately.
 Both bypass the hash gate. `destroy` auto-approves deletion of the managed
-blueprint and configurations. In this release it drops the default assignment
-from state without clearing it in Apple Business. The next enabled rebuild
+blueprint and configurations. Before this release's first apply, it also plans
+the legacy default assignment's deletion; the pinned provider's delete only
+forgets it from state and leaves the assignment in Apple Business. The next enabled rebuild
 will recreate managed objects.
 
 ## Recovery and upgrades
@@ -420,7 +421,8 @@ sudo -n "$tool" import 'axm_blueprint.mac[0]' "$blueprint_id"
 sudo -n "$tool" plan
 ```
 
-The travel default assignment has no importer in v1.16.0 and is adopted on apply.
+The Mac default assignment is not in state and needs no import: sync only
+reads it, and a failed check is fixed in the Apple Business portal.
 
 ### Failed state write
 

@@ -138,8 +138,8 @@ let
     [[ $(<"$TF_VAR_warp") == *"$(<../warp-token)"* && $(<"$TF_VAR_warp") == *com.cloudflare.warp* ]]
     # Apple Business accepts only Apple payload types; WARP reads its domain.
     /usr/bin/plutil -convert json -o - "$TF_VAR_warp" |
-      ${lib.getExe pkgs.jq} -e '.PayloadContent[0] | .PayloadType == "com.apple.ManagedClient.preferences" and
-        (.PayloadContent["com.cloudflare.warp"].Forced[0].mcx_preference_settings | .auth_client_secret != "" and .service_mode == "warp")' >/dev/null
+      ${lib.getExe pkgs.jq} -e --arg secret "$(<../warp-token)" '.PayloadContent[0] | .PayloadType == "com.apple.ManagedClient.preferences" and
+        (.PayloadContent["com.cloudflare.warp"].Forced[0].mcx_preference_settings | .auth_client_secret == $secret and .service_mode == "warp")' >/dev/null
     echo "diagnostic $(<../warp-token)" >&2
     if [[ -n $TF_VAR_bootstrap ]]; then
       [[ $(<"$TF_VAR_bootstrap") == *com.apple.ManagedClient.preferences* ]]

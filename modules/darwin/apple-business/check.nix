@@ -178,6 +178,14 @@ let
         'CF-Access-Client-Id: fixture-ConnectFallbackClientId' \
         'CF-Access-Client-Secret: fixture-ConnectFallbackClientSecret' | cmp - header
       cat header >&2
+      # The same item can be edited after Apple received the settings.
+      printf '{"vault":{"id":"%s"},"id":"%s","fields":[{"label":"access-token","value":"fixture-StudioToken"}]}' \
+        "$vault" "$item" > item
+      if (finish_enrollment); then
+        echo "Accepted a replacement credential during enrollment" >&2
+        exit 1
+      fi
+      [[ ! -e connect ]]
       printf '{"vault":{"id":"%s"},"id":"%s","fields":[{"label":"access-token","value":"fixture-travel"}]}' \
         "$vault" "$item" > item
       finish_enrollment

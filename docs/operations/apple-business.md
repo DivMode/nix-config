@@ -313,7 +313,8 @@ loaded daemon stops the attempt for repair. The daemon reads the
 `org.nix-config.bootstrap` settings and uses macOS curl to fetch the travel Mac's
 token through Access over verified HTTPS without redirects. A private
 0600 header file holds the bearer and both Access headers. Setup verifies
-the returned vault and item IDs before selecting `access-token`. A root-written
+the returned vault and item IDs. The returned `access-token` must match
+the credential delivered by Apple before setup can cache it. A root-written
 0600 file on stdin supplies the user setup process, which validates and
 atomically publishes the token and fallback cache before the first activation.
 Each attempt prefers the latest settings from Apple so a corrected grant

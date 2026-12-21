@@ -164,7 +164,7 @@ access_token() {
 }
 
 prepare_enrollment() {
-  local settings=$1 travel_token
+  local settings=$1
   endpoint=$(managed ConnectHost "$settings")
   fallback=$(managed ConnectFallbackHost "$settings")
   validate_endpoints "$endpoint" "$fallback"
@@ -183,9 +183,12 @@ prepare_enrollment() {
 finish_enrollment() {
   local token
   token=$(access_token "$work/item" "$vault" "$item") || fail "Cannot read the managed Connect item."
+  # Prove the staged credential still matches. Never adopt a replacement
+  # that has not passed the Studio's checks and arrived through Apple.
+  [[ $token == "$travel_token" ]] || fail "The travel credential changed after setup settings were issued."
   connect_reference="op://$vault/$item/access-token"
   {
-    printf 'OP_CONNECT_HOST=%s\nOP_CONNECT_TOKEN=%s\nOP_CONNECT_PRIMARY_TUNNEL_ONLY=1\n' "$endpoint" "$token"
+    printf 'OP_CONNECT_HOST=%s\nOP_CONNECT_TOKEN=%s\nOP_CONNECT_PRIMARY_TUNNEL_ONLY=1\n' "$endpoint" "$travel_token"
     printf 'OP_CONNECT_FALLBACK_HOST=%s\n' "$fallback"
     printf 'OP_CONNECT_FALLBACK_CF_ACCESS_CLIENT_ID=%s\n' "$client_id"
     printf 'OP_CONNECT_FALLBACK_CF_ACCESS_CLIENT_SECRET=%s\n' "$client_secret"
@@ -348,7 +351,7 @@ progress_state() {
 }
 
 unattended() {
-  local endpoint fallback vault item client_id client_secret
+  local endpoint fallback vault item travel_token client_id client_secret
   [[ $EUID == 0 && $# == 0 ]] || fail "Expected root and no arguments."
   export PATH=/usr/bin:/bin:/usr/sbin:/sbin
   umask 077

@@ -46,7 +46,7 @@ run "assigned_before_enrollment" {
     condition = (
       axm_blueprint.mac[0].device_ids == toset(["FIXTURE"]) &&
       axm_blueprint.mac[0].package_ids == toset(["id-installer", "id-warp"]) &&
-      length(axm_blueprint.mac[0].app_ids) == 1 &&
+      axm_blueprint.mac[0].app_ids == toset(["@xcode@"]) &&
       toset(keys(axm_configuration.travel)) == toset(["bootstrap", "notifications", "services", "warp"]) &&
       length(axm_blueprint.mac[0].user_ids) == 0 &&
       length(axm_blueprint.mac[0].user_group_ids) == 0

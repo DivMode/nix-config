@@ -233,9 +233,9 @@ the Studio and `/var/log/nix-apple-business.log` for travel. The hash gate does 
 made in the console. Use a manual plan to check drift.
 
 [Upstream estimates](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/README.md#api-rate-limit-information)
-about 20 GETs per minute and 10 POSTs per hour. Budget at least eight GETs
+about 20 GETs per minute and 10 POSTs per hour. Budget at least seven GETs
 for an assigned device, its assignment, the services and service details,
-and inventories of apps, packages, configurations and blueprints.
+and inventories of packages, configurations and blueprints.
 Reading an existing peer blueprint adds seven GETs for its metadata and
 relationships. Pagination, imports and resource refreshes add more requests.
 Space runs at least an hour apart. A `Retry-After` over 60 seconds aborts the operation.

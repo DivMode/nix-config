@@ -37,7 +37,7 @@ in
 
     # Local preferences only. Keep installation manual on the Studio.
     SoftwareUpdate.AutomaticallyInstallMacOSUpdates = travel;
-    CustomSystemPreferences."com.apple.SoftwareUpdate" = lib.mkIf travel {
+    CustomSystemPreferences."/Library/Preferences/com.apple.SoftwareUpdate" = lib.mkIf travel {
       AutomaticDownload = true;
       ConfigDataInstall = true;
       CriticalUpdateInstall = true;

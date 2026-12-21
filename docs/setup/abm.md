@@ -63,6 +63,11 @@ still be pending.
 
 - **No window** or **Waiting for Apple** — check [delivery for this Mac](../operations/apple-business.md#check-delivery-after-login)
   before changing anything. Avoid erasing the Mac or starting another installer.
+  The window's “step 10” refers to the assignment check in step 3 above.
+  To check without typing, open **Finder**, press **Command-Shift-C** and
+  open the startup disk. Look in **Library → Management → nix-config** for
+  the setup files and **Library → Application Support → Dialog** for the
+  window app. Neither is expected in the regular Applications folder.
 - **Wrong login** — automatic setup stopped before making disk changes.
   Check the short account name against the expected login privately.
 - **Intel processor** — this setup requires Apple silicon.

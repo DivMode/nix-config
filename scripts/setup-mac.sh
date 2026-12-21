@@ -261,19 +261,6 @@ run_nix() {
     NIX_CONFIG_LOCAL="$LOCAL_FILE" "$NIX_BIN" "$@"
 }
 
-# Delivery can race either activation. Check the results of xcode.nix before
-# reporting readiness, including the two separately downloaded components.
-report_xcode() {
-  local developer=/Applications/Xcode.app/Contents/Developer
-  if $unattended && [[ -x $developer/usr/bin/xcodebuild && $(/usr/bin/xcode-select -p) == "$developer" ]] \
-    && /usr/bin/xcodebuild -license check >/dev/null 2>&1 \
-    && /usr/bin/xcodebuild -checkFirstLaunchStatus >/dev/null 2>&1 \
-    && /usr/bin/xcrun simctl list runtimes iOS 2>/dev/null | grep -q '^iOS ' \
-    && /usr/bin/xcodebuild -showComponent metalToolchain 2>/dev/null | grep -q 'Status: installed'; then
-    echo '@setup xcode-ready'
-  fi
-}
-
 read_local_attr() {
   local attr="$1"
   SETUP_LOCAL="$LOCAL_FILE" \
@@ -392,7 +379,6 @@ run_nix build --no-link --impure "path:$source_path#darwinConfigurations.${host}
 checked_revision=$("$source_path/scripts/require-pushed.sh" "$REPO_ROOT")
 [[ "$checked_revision" == "$NIX_CONFIG_REVISION" ]] || { warn "Checkout changed during build. Rerun setup."; exit 1; }
 run_switch "$source_path"
-report_xcode
 unset NIX_CONFIG_SETUP_BOOTSTRAP NIX_CONFIG_REVISION
 
 if $unattended; then echo '@setup final'; fi
@@ -417,7 +403,6 @@ fi
 
 stage "Apply the final configuration" 3
 "$REPO_ROOT/scripts/rebuild.sh" "$host"
-report_xcode
 if $unattended && [[ ! -x /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild ]]; then
   warn "Apple Business has not delivered Xcode yet; the next rebuild after delivery sets it up."
 fi

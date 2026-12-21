@@ -104,14 +104,30 @@ in
         echo >&2 "running Xcode first-launch tasks..."
         /usr/bin/xcodebuild -runFirstLaunch
       fi
-      # Xcode ships the iOS SDK but not the iOS Simulator runtime: after the
-      # 27.1 install on 2026-10-17, `xcodebuild -showsdks` listed
-      # iphonesimulator27.1 while `simctl list runtimes` was empty. Without it
-      # nothing runs in the simulator. The runtime is about 8 GB, once.
-      if ! ${asUser} /usr/bin/xcrun simctl list runtimes iOS 2>/dev/null | grep -q '^iOS '; then
-        echo >&2 "downloading the iOS Simulator runtime (about 8 GB)..."
-        /usr/bin/xcodebuild -downloadPlatform iOS${deferDownload}
-      fi
+      # App Store updates can leave only older runtimes installed. Match the
+      # Simulator SDK and check availability in the user's CoreSimulator session.
+      ios_runtime_available() {
+        ${asUser} /usr/bin/xcrun simctl list runtimes -j | \
+          ${lib.getExe pkgs.jq} -r --arg sdk "$ios_sdk" '
+            any(.runtimes[]; .platform == "iOS" and .version == $sdk and .isAvailable == true)
+          '
+      }
+      ensure_ios_runtime() {
+        ios_sdk=$(${asUser} /usr/bin/xcrun --sdk iphonesimulator --show-sdk-version) || return 1
+        [ -n "$ios_sdk" ] || { echo >&2 "missing iOS Simulator SDK version"; return 1; }
+        ios_available=$(ios_runtime_available) || return 1
+        if [ "$ios_available" = false ]; then
+          echo >&2 "downloading the iOS $ios_sdk Simulator runtime..."
+          ${asUser} /usr/bin/xcodebuild -downloadPlatform iOS -buildVersion "$ios_sdk" || return 1
+          ios_available=$(ios_runtime_available) || return 1
+        fi
+        if [ "$ios_available" != true ]; then
+          echo >&2 "iOS $ios_sdk Simulator runtime is unavailable"
+          return 1
+        fi
+      }
+      ios_available=false
+      ensure_ios_runtime${deferDownload}
 
       # Xcode 27 ships without the Metal shader compiler, so any project with a
       # .metal file fails with "cannot execute tool 'metal' due to missing
@@ -120,6 +136,14 @@ in
         echo >&2 "downloading the Metal Toolchain..."
         /usr/bin/xcodebuild -downloadComponent MetalToolchain${deferDownload}
       fi
+      ${lib.optionalString (travel && unattended) ''
+        if [ "$ios_available" = true ] &&
+          /usr/bin/xcodebuild -license check >/dev/null 2>&1 &&
+          /usr/bin/xcodebuild -checkFirstLaunchStatus >/dev/null 2>&1 &&
+          /usr/bin/xcodebuild -showComponent metalToolchain 2>/dev/null | grep -q 'Status: installed'; then
+          echo >&2 '@setup xcode-ready'
+        fi
+      ''}
     fi
   '';
 }

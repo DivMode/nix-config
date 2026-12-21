@@ -106,6 +106,11 @@ let
       settings.autoResumeLimitedThreads = unlocked true;
       settings.sidebarAutoSettleKeepPullRequests = unlocked true;
       settings.githubStarPromptDismissed = unlocked true;
+      # Keep agents on the regular browser instead of T3's shared browser.
+      settings.enableAgentBrowserAccess = {
+        value = false;
+        locked = true;
+      };
       # Device hub: iOS Simulators in T3's Device panel, and agent access to
       # them through the device tools (device_list, device_open,
       # device_screenshot) driving Callstack's agent-device, which T3 installs

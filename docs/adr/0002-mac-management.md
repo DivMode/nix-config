@@ -79,16 +79,23 @@ Apple Business and on its Blueprint.
 ### The very first Mac (the travel mini), once
 
 The "nix-config travel-mac" Blueprint does not exist yet, and Apple refuses
-to create a Blueprint with no Macs in it. So the first Mac creates it:
+to save a Blueprint with no Macs in it. So the first Mac completes it:
 
 1. Add the mini with Apple Configurator (choose **Default** for management).
-2. With the owner signed in to Apple Business once, an agent does everything
-   in one sitting: the API key permission, the new installer, swiftDialog,
-   Xcode automatic install, and creating the Blueprint with the mini in it.
-3. Go through the setup screens with the personal Apple Account and log in.
+2. With the owner signed in to Apple Business once, an agent prepares
+   everything except devices: the API key permission, the new installer,
+   swiftDialog, Xcode automatic install, and the Blueprint's contents. If
+   Apple won't save the Blueprint without a Mac, the agent stops at the
+   device picker without saving.
+3. The owner picks the mini in the Blueprint and saves: the same one tap as
+   for every Mac.
+4. Go through the setup screens with the personal Apple Account and log in.
    The progress window runs to "ready".
 
-Steps 2 and 3 can happen in either order. Apple delivers a Blueprint to a
+**No agent ever adds a Mac to a Blueprint, the first mini included.** The
+owner always does that tap.
+
+Step 4 can happen before or after steps 2 and 3. Apple delivers a Blueprint to a
 Mac that is already set up, and the installer waits for the first login
 anyway. Nothing has to be held or waited for.
 

@@ -2,14 +2,10 @@
 
 ## The three things involved
 - **Apple Business** (business.apple.com) is Apple's free service that manages your Macs. People call it the "MDM". It sends your Macs their apps and settings.
-- **The list** is called "nix-config travel-mac" in Apple Business. Apple calls lists like this "Blueprints". Every Mac on the list gets everything on it:
-  1. the setup package, which installs your whole configuration;
-  2. the progress window, which shows each step;
-  3. Cloudflare WARP, your private network;
-  4. WARP's settings;
-  5. Xcode;
-  6. app permissions, so apps don't ask you to click "Allow";
-  7. the setup keys, so the Mac can reach your passwords.
+- **The list** is called "nix-config travel-mac" in Apple Business. Apple calls it a "Blueprint". It contains one setting, three packages and Xcode.
+  - The **nix-config travel-mac** setting includes the setup keys, network settings and app permissions. macOS may still ask for some permissions.
+  - The three packages are **nix-config bootstrap 1.1.0** for setup, **swiftDialog 3.1.1** for the progress window and **Cloudflare One 2026.9.3927.0** for your private network (WARP).
+  - **Xcode** may not install automatically when the list contains only devices. Setup can finish without it.
 - **Agents** do nothing while you set up a Mac. They never add a Mac to the list.
 
 ## Which Macs work
@@ -38,7 +34,7 @@ You do this once per Mac.
 
 **In Apple Business**
 
-10. Add the Mac to the list. This tells Apple Business to send this Mac everything on the list. Until you do it, the Mac gets nothing.
+10. Add the Mac to the list so Apple Business can send it the setup package and settings. You only need to choose the Mac.
 
     **First Mac only.** An agent leaves the list filled in but unsaved in Chrome. Under **Devices**, click **Add devices**, tick the new Mac and confirm. Click **Create Blueprint** to save the list.
 

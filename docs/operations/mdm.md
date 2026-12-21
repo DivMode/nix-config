@@ -20,8 +20,11 @@ accounts out of that group.
 
 Both profiles bypass the screen capture alert, enable notifications for
 seven apps, approve managed login items and allow Karabiner's virtual HID
-system extension. The travel profile also enables Cloudflare One alerts
-and delivers the launcher's signing requirement and expected login.
+system extension. The single **nix-config travel-mac** setting also enables
+Cloudflare One alerts and background services. Its managed preferences
+carry the launcher's signing requirement, expected login, setup keys and
+WARP settings. Keep profile output private. The Studio profile contains
+none of these travel preferences.
 
 ## Agent checks
 

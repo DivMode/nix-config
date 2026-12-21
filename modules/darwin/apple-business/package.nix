@@ -35,7 +35,6 @@ let
       provider
       scope
       studio
-      profiles
       ;
     inherit (cfg) manageOrganizationDefaults bootstrapUrl bootstrapSha256;
   };
@@ -81,9 +80,6 @@ let
     ConnectFallbackClientId = enrollment.connectFallbackClientIdReference;
     ConnectFallbackClientSecret = enrollment.connectFallbackClientSecretReference;
   };
-  profiles = import ./profiles.nix {
-    inherit lib pkgs;
-  };
   # Keep OpenTofu's init metadata private and ephemeral. If an interrupted
   # run or a failed move leaves unsaved state here, preserve it and stop.
   run = ''
@@ -116,9 +112,7 @@ let
       fingerprint=''${fingerprint#*=}
       fingerprint=''${fingerprint//:/}
       [[ $fingerprint =~ ^[0-9A-Fa-f]{40}$ ]] || { echo "Invalid launcher fingerprint" >&2; exit 1; }
-      export AB_PROFILE="$TMPDIR/privacy.mobileconfig"
-      ${pkgs.gnused}/bin/sed "s/@REQUIREMENT@/identifier \"${agentPrivacy.identifier}\" and certificate leaf = H\"''${fingerprint,,}\"/g" \
-        "$AB_PRIVACY_TEMPLATE" > "$AB_PROFILE"
+      export AB_REQUIREMENT="identifier \"${agentPrivacy.identifier}\" and certificate leaf = H\"''${fingerprint,,}\""
     ''}
     if ! ${lib.getExe runner} "$@" 2>>"$AB_LOG"; then
       echo "Apple Business command failed, see $AB_LOG" >&2
@@ -155,8 +149,6 @@ shell.writeShellApplication {
         AB_WARP_READER = toString (reader warpItem);
         AB_LAUNCHER_READER = toString (reader launcherItem);
         AB_PRIVACY_TEMPLATE = toString agentPrivacy.profile;
-        AB_BOOTSTRAP_TEMPLATE = toString profiles.bootstrap;
-        AB_WARP_TEMPLATE = toString profiles.warp;
       }
   );
   passthru = {
@@ -164,7 +156,6 @@ shell.writeShellApplication {
       main
       tofu
       run
-      profiles
       agentPrivacy
       ;
   };

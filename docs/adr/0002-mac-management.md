@@ -72,6 +72,25 @@ These are decisions. Do not reopen them.
 After the first time, a reset needs only steps 3 and 4. The Mac stays in
 Apple Business and on its Blueprint.
 
+### The very first Mac (the travel mini), once
+
+The "nix-config travel-mac" Blueprint does not exist yet, and Apple refuses
+to create a Blueprint with no Macs in it. So the first Mac creates it:
+
+1. Add the mini with Apple Configurator (choose **Default** for management).
+   At Configurator's completion screen choose **Shut Down**. That is Apple's
+   own Configurator step
+   ([Add devices with Apple Configurator](https://support.apple.com/guide/business/axm200a54d59/web)).
+2. With the owner signed in to Apple Business once, an agent does everything
+   in one sitting: the API key permission, the new installer, swiftDialog,
+   Xcode automatic install, and creating the Blueprint with the mini in it.
+3. Turn the mini on, go through the setup screens with the personal Apple
+   Account, and log in. The progress window runs to "ready".
+
+If the mini is turned on before step 2 is saved, leave it on the language
+screen until it is; Apple has no way to hold setup. Every Mac after this one
+uses the normal steps above, with no waiting.
+
 ### What the installer does
 
 - Skips any Mac that already has nix-config set up, and stops with a plain

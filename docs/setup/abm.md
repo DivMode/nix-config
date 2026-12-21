@@ -47,8 +47,9 @@ Back it up before erasure. A new Mac already at setup can start there.
 The operator handles the assignment once using Apple's inventory.
 
 1. Add the Mac with [Apple Configurator on iPhone](https://support.apple.com/guide/business/axm200a54d59/web).
-2. Follow Configurator’s completion screen and continue through setup. Create the local account with the usual short
-   name. Choose **Set Up Later** on the Apple Account screen.
+2. Follow Configurator’s completion screen and continue through setup.
+   Create the local account with the usual short name. Choose **Set Up
+   Later** on the Apple Account screen.
 3. Log in. The desktop may appear first. When Apple delivers the installer,
    **Setup Your Mac** opens and shows progress through **Your Mac is ready**.
    Xcode can finish downloading separately.

@@ -90,6 +90,9 @@ let
       // {
         system = pkgs.stdenv.hostPlatform.system;
         appleBusiness = {
+          # Existing backups may contain obsolete selection keys.
+          studioSerial = "old";
+          travelSerial = "old";
           bootstrapSha256 = hash;
           bootstrapUrl = if hash == null then null else assetUrl;
           bootstrapRepository = if hash == null then null else repository;
@@ -186,9 +189,18 @@ let
       # No network, launchd or system preference writes.
       /usr/bin/plutil -convert json -o - "$TF_VAR_bootstrap" |
         ${lib.getExe pkgs.jq} -e '.PayloadContent[0].PayloadContent["${metadata.identifier}"].Forced[0].mcx_preference_settings' > prefs
+      /usr/bin/plutil -convert json -o - "$TF_VAR_profile" |
+        ${lib.getExe pkgs.jq} -e '
+          .PayloadContent[0].Services.SystemPolicyAllFiles[0].CodeRequirement as $grant |
+          .PayloadContent[].PayloadContent["${app.agentPrivacy.identifier}.privacy"].Forced[0].mcx_preference_settings |
+          select(.LauncherRequirement == $grant)' > privacy
       (
         source ${../../../scripts/bootstrap.sh}
         work=$PWD
+        if (require_privacy prefs absent); then exit 1; fi
+        require_privacy prefs privacy
+        /usr/bin/plutil -replace LauncherRequirement -string stale privacy
+        if (require_privacy prefs privacy); then exit 1; fi
         prepare_enrollment prefs
         [[ $(managed_repository prefs) == '${repository}' ]]
         [[ $(managed_host prefs) == travel-mac && $(managed_data_volume prefs) == internal ]]

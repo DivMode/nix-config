@@ -76,6 +76,18 @@ run "no_device_yet" {
   }
 }
 
+run "retirement_without_assignment" {
+  command = plan
+  variables {
+    bootstrap = ""
+    warp = ""
+  }
+  assert {
+    condition     = length(axm_blueprint.mac) == 0 && length(data.axm_organization_device.mac) == 0
+    error_message = "Retiring credentials must never select a newly added Mac."
+  }
+}
+
 run "two_new_macs" {
   command = plan
   override_data {
@@ -139,6 +151,19 @@ run "existing_member_stays_after_a_day" {
 
 run "drop_enrollment" {
   command = plan
+  override_data {
+    target = data.axm_blueprints.all
+    values = {
+      blueprints = [{
+        id = "existing", name = "nix-config travel-mac", type = "", status = "",
+        description = "", app_license_deficient = false, created_date_time = "", updated_date_time = ""
+      }]
+    }
+  }
+  override_data {
+    target = data.axm_blueprint.members
+    values = { name = "nix-config travel-mac", device_ids = ["FIXTURE"], user_ids = [], user_group_ids = [] }
+  }
   variables {
     bootstrap = ""
     warp = ""

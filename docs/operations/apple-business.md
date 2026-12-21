@@ -92,6 +92,11 @@ generates the travel Mac's separate launcher key pair and stores it through Conn
 from a temporary 0600 file. A matching title blocks reissuance. The Studio
 uses the certificate for the privacy policy. The travel Mac verifies the key pair
 on installation and rejects a different certificate on later activations.
+The travel privacy profile carries the launcher's signing requirement in
+a managed preference alongside the grants. Setup waits for that value to
+match the enrollment settings before it starts installing software. This
+checks delivery of the matching profile. Verify the actual permissions on
+the enrolled Mac separately.
 
 The Studio backup must include the launcher reference and use the same
 account path. When deriving a travel note, setup replaces the Studio's
@@ -131,8 +136,11 @@ organization, which this public repository must not. Keep each URL immutable
 and anonymously downloadable, and set it in `appleBusiness.bootstrapUrl`.
 Bump [the version](../../bootstrap/metadata.nix) for a new asset.
 
-The API lists packages. In the signed-in session, use **Devices → Managed Apps → Packages** to register the two new packages in one pass. Keep the existing Cloudflare One entry. Use these
-exact names, HTTPS URLs, SHA-256 values and bundle IDs.
+The API lists packages. In the signed-in session, use
+[**Devices → macOS Packages**](https://support.apple.com/guide/business/axm8e397e77d/web)
+to register the two new packages in one pass. Keep the existing Cloudflare
+One entry. For each new package, fill in Name, URL, Hash and Bundle ID
+from this table, then select **Save**.
 
 | Name | URL | SHA-256 | Bundle ID |
 | --- | --- | --- | --- |
@@ -189,8 +197,8 @@ Apple's inventory exposes the Mac family and model, without a processor
 field. No model list limits assignment. The installer checks for an existing
 system, then checks the actual processor before installing anything or
 reading setup preferences. A skipped installation records a non-secret
-reason in the installer log and the private setup log and shows it in **Setup Your Mac**
-if a console session exists. Apple can deliver credentials and WARP
+reason in the installer log and the private setup log. **Setup Your Mac**
+shows it if a console session exists. Apple can deliver credentials and WARP
 independently even in these cases. Start [retirement](#after-setup)
 immediately on either skip.
 
@@ -243,6 +251,9 @@ token through Access over verified HTTPS without redirects. A private
 the returned vault and item IDs before selecting `access-token`. A root-written
 0600 file on stdin supplies the user setup process, which validates and
 atomically publishes the token and fallback cache before the first activation.
+Each attempt prefers the latest settings from Apple so a corrected grant
+can replace an expired one. The private copy covers a missing settings file
+and is removed after successful setup.
 
 The travel Mac keeps the same Connect primary address as the Studio. Because a
 [travel network can overlap a private route](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/private-net/cloudflared/connect-cidr/#router-configuration),
@@ -282,11 +293,14 @@ installing any replacements on that Mac.
    NAME --server S` on the Studio. This requires the owner's Touch ID.
    Delete the retired enrollment item with `nix-config-connect-item delete
    VAULT TITLE`. Never delete the travel Mac's dedicated token item.
-3. Replace the exposed travel Mac Connect token through the existing owner
-   issuance procedure above, update its dedicated item and the travel Mac's
-   cache with `nix-config-connect-set-token TOKEN_FILE` using a private
-   temporary file. Verify access, then
-   revoke the old token. Owner token operations require Touch ID. Rotate
+3. The exposed travel Mac token can read its own dedicated item. Revoke
+   that token and confirm revocation **before** storing a replacement in
+   the item. During a successful setup, issue the replacement into a private
+   temporary file through the owner procedure above. Verify the new token
+   independently, then publish it only once the old token is revoked.
+   Update the travel Mac's cache with `nix-config-connect-set-token TOKEN_FILE`
+   and verify access. Remove the temporary file. Owner token operations
+   require Touch ID. On a skipped Mac, issue no replacement. Rotate
    the exposed Access and WARP enrollment credentials through their owning
    configurations. Update their Connect fields, refresh any consumers,
    verify routing and authentication, then revoke the superseded values.

@@ -110,7 +110,8 @@ let
       fingerprint=''${fingerprint//:/}
       [[ $fingerprint =~ ^[0-9A-Fa-f]{40}$ ]] || { echo "Invalid launcher fingerprint" >&2; exit 1; }
       export AB_PROFILE="$TMPDIR/privacy.mobileconfig"
-      ${pkgs.gnused}/bin/sed "s/@REQUIREMENT@/identifier \"${agentPrivacy.identifier}\" and certificate leaf = H\"''${fingerprint,,}\"/g" \
+      export AB_LAUNCHER_REQUIREMENT="identifier \"${agentPrivacy.identifier}\" and certificate leaf = H\"''${fingerprint,,}\""
+      ${pkgs.gnused}/bin/sed "s/@REQUIREMENT@/$AB_LAUNCHER_REQUIREMENT/g" \
         "$AB_PRIVACY_TEMPLATE" > "$AB_PROFILE"
     ''}
     if ! ${lib.getExe runner} "$@" 2>>"$AB_LOG"; then

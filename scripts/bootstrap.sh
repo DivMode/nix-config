@@ -192,13 +192,17 @@ finish_enrollment() {
   } > "$work/connect"
 }
 
-# Device delivery can precede login or arrive on a later attempt. Save only a
-# complete profile, in the root-only state directory, before doing any work.
+managed_file() {
+  [[ -f $1 && ! -L $1 && $(stat -f %u "$1") == "$EUID" &&
+     $(stat -f %Lp "$1") =~ ^[46][04][04]$ ]]
+}
+
+# Prefer corrections from Apple on each attempt. Only fall back to the
+# private, validated copy while the preference file is absent.
 read_settings() {
   local source=$1 settings=$state/settings
-  if [[ ! -f $settings ]]; then
-    [[ -f $source && ! -L $source && $(stat -f %u "$source") == "$EUID" &&
-       $(stat -f %Lp "$source") =~ ^[46][04][04]$ ]] || fail "Waiting for device settings."
+  if [[ -e $source || -L $source || ! -f $settings ]]; then
+    managed_file "$source" || fail "Waiting for device settings."
     install -m 0600 "$source" "$work/settings"
     settings=$work/settings
   fi
@@ -207,6 +211,15 @@ read_settings() {
   repository=$(managed_repository "$settings") || return 1
   prepare_enrollment "$settings"
   if [[ $settings == "$work/settings" ]]; then mv "$settings" "$state/settings"; fi
+}
+
+require_privacy() {
+  local expected delivered
+  managed_file "$2" || fail "Waiting for the privacy profile."
+  expected=$(managed LauncherRequirement "$1") || fail "Waiting for device settings."
+  delivered=$(managed LauncherRequirement "$2") || fail "Waiting for the privacy profile."
+  [[ $expected == 'identifier "'*' and certificate leaf = H"'*'"' && $expected == "$delivered" ]] \
+    || fail "Waiting for the privacy profile."
 }
 
 enroll() {
@@ -312,6 +325,7 @@ unattended() {
       launchctl kickstart system/org.nix-config.bootstrap.progress || true
     fi
     read_settings "/Library/Managed Preferences/org.nix-config.bootstrap.plist"
+    require_privacy "$state/settings" "/Library/Managed Preferences/org.nix-config.agent-launcher.privacy.plist"
     curl -fsS --max-time 20 -o /dev/null https://github.com/ || fail "Waiting for network."
     prepare_data "$data_volume"
 

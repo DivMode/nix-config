@@ -129,7 +129,8 @@ let
       bound = "\${flatten([for b in local.current : tolist(b.device_ids)])}";
       elsewhere = "\${flatten([for b in data.axm_blueprint.members : tolist(b.device_ids) if b.name != local.name])}";
       other_configs = "\${flatten([for b in data.axm_blueprint.members : tolist(b.configuration_ids) if b.name != local.name])}";
-      candidates = "\${[for d in data.axm_organization_devices.all.devices : d if upper(d.product_family) == \"MAC\" && (length(local.current) > 0 ? contains(local.bound, d.id) : try(timecmp(d.added_to_org_date_time, timeadd(plantimestamp(), \"-24h\")) >= 0 && timecmp(d.added_to_org_date_time, plantimestamp()) <= 0, false))]}";
+      retiring = "\${var.bootstrap == \"\" && var.warp == \"\"}";
+      candidates = "\${[for d in data.axm_organization_devices.all.devices : d if upper(d.product_family) == \"MAC\" && (length(local.current) > 0 ? contains(local.bound, d.id) : !local.retiring && try(timecmp(d.added_to_org_date_time, timeadd(plantimestamp(), \"-24h\")) >= 0 && timecmp(d.added_to_org_date_time, plantimestamp()) <= 0, false))]}";
       target = "\${[for d in local.candidates : d.id if d.status == \"ASSIGNED\" && !contains(local.elsewhere, d.id)]}";
       expected = {
         ${bootstrap.name} = {
@@ -142,7 +143,7 @@ let
       };
       # Overwrite retired profiles with harmless data and detach them. Never
       # delete remote objects or leave credentials in an unassigned profile.
-      retired = "\${length(local.target) == 0 || (var.bootstrap == \"\" && var.warp == \"\")}";
+      retired = "\${length(local.target) == 0 || local.retiring}";
       attached = "\${[for key in keys(local.profiles) : key if !local.retired || !contains([\"bootstrap\", \"warp\"], key)]}";
       profiles = {
         bootstrap = "\${local.retired ? \"${profiles.retired}\" : var.bootstrap}";

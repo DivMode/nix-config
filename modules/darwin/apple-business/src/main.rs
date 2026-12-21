@@ -51,6 +51,7 @@ fn render(kind: &str, keys: &[&str], secrets: &mut Vec<String>) -> Result<String
             return Err("invalid appleBusiness.bootstrapRepository".into());
         }
         profile = profile.replace("@Repository@", &repository);
+        profile = profile.replace("@REQUIREMENT@", &var("AB_LAUNCHER_REQUIREMENT")?);
     }
     for &key in keys {
         let value = field(&reader, key)?;

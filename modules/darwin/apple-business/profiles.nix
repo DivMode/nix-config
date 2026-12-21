@@ -62,6 +62,7 @@ in
               VaultID = "@VaultID@";
               ItemID = "@ItemID@";
               Repository = "@Repository@";
+              LauncherRequirement = "@REQUIREMENT@";
               # The travel blueprint's Mac. Host names are public flake
               # attributes; only the per-Mac mapping would be private.
               Host = "travel-mac";

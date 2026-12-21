@@ -47,11 +47,16 @@ in
     '';
   };
 
-  # The Studio owns both blueprints. Only the travel sync needs a signed package.
-  appleBusiness = (local.appleBusiness or { }) // {
-    enable = isStudio;
-    manageOrganizationDefaults = isStudio;
-  };
+  # Older backups may still contain the two former selection inputs.
+  appleBusiness =
+    builtins.removeAttrs (local.appleBusiness or { }) [
+      "studioSerial"
+      "travelSerial"
+    ]
+    // {
+      enable = isStudio;
+      manageOrganizationDefaults = isStudio;
+    };
   nixpkgs.hostPlatform = local.system;
   system.primaryUser = local.user;
 

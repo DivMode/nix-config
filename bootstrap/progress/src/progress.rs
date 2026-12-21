@@ -72,6 +72,10 @@ impl Progress {
                 self.problem = Some("Waiting for Apple to deliver setup settings");
                 return;
             }
+            "ERROR: Waiting for the privacy profile." => {
+                self.problem = Some("Waiting for Apple to deliver privacy settings");
+                return;
+            }
             "ERROR: Waiting for network." => {
                 self.problem = Some("No network connection");
                 return;

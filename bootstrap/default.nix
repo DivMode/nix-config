@@ -123,6 +123,9 @@ rec {
             read_settings device
             [[ $(stat -f %Lp "$state/settings") == 600 ]]
             cmp device "$state/settings"
+            plutil -replace BootstrapToken -string renewed device
+            read_settings device
+            grep -q 'Bearer renewed' "$work/header" || { echo "Stale credentials after profile correction"; exit 1; }
             read_settings missing
             [[ $host == travel-mac && $data_volume == internal ]]
           )

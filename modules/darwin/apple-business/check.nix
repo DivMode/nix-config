@@ -45,6 +45,8 @@ let
       updated_date_time = "";
     };
   plans = pkgs.replaceVars ./guard.tftest.hcl {
+    privacy = app.agentPrivacy.profile;
+    inherit (app.profiles) bootstrap warp;
     studio = blueprint "studio" "nix-config mac-studio";
     travel = blueprint "travel" "nix-config travel-mac";
     duplicate = blueprint "duplicate" "nix-config travel-mac";

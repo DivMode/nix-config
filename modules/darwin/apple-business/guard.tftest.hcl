@@ -1,8 +1,8 @@
 # Exercise the generated plan without credentials or an Apple API connection.
 variables {
-  profile   = "main.tf.json"
-  bootstrap = "main.tf.json"
-  warp      = "guard.tftest.hcl"
+  profile   = "@privacy@"
+  bootstrap = "@bootstrap@"
+  warp      = "@warp@"
 }
 
 mock_provider "axm" {
@@ -57,6 +57,14 @@ run "before_first_list" {
     )
     error_message = "Stage complete settings before the owner selects a Mac. Never create the travel list."
   }
+}
+
+run "duplicate_notifications" {
+  command = plan
+  variables {
+    warp = "@privacy@"
+  }
+  expect_failures = [axm_configuration.privacy]
 }
 
 run "duplicate_blueprints" {

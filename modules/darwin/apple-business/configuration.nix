@@ -97,6 +97,13 @@ let
             error_message = "Incomplete credential profiles.";
           }
           {
+            # On 2026-12-21 UTC the unsaved Apple Business list's picker offered
+            # to replace permissions when adding a second notifications payload.
+            # Distinct managed preference domains and service rules can coexist.
+            condition = "\${length(local.notification_payloads) <= 1}";
+            error_message = "Multiple com.apple.notificationsettings payloads in the travel settings. Combine them in the permissions profile.";
+          }
+          {
             condition = "\${length(local.invalid_packages) == 0}";
             error_message = "Missing or duplicate Apple Business packages: \${join(\", \", local.invalid_packages)}.";
           }
@@ -180,6 +187,7 @@ let
         notifications = profiles.notifications;
         services = profiles.services;
       };
+      notification_payloads = "\${flatten([for path in concat([var.profile], values(local.profiles)) : regexall(\"<key>PayloadType</key>[[:space:]]*<string>com[.]apple[.]notificationsettings</string>\", file(path))])}";
       existing = "\${{for key in keys(local.profiles) : key => [for obj in data.axm_configurations.all.configurations : obj.id if obj.name == format(\"%s %s\", local.name, key)]}}";
       packages = "\${{for name in keys(local.expected) : name => [for p in data.axm_packages.all.packages : p if p.name == name]}}";
       invalid_packages = "\${[for name, matches in local.packages : name if length(matches) != 1]}";

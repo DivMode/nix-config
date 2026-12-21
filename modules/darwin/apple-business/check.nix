@@ -330,14 +330,19 @@ pkgs.runCommand "apple-business-check"
       def rules: [.PayloadContent[] | select(.PayloadType == "com.apple.servicemanagement") |
         .Rules[] | {RuleType, RuleValue}] | sort;
       (.[0] | types) as $studio | (.[1] | types) as $travel |
-      ($studio | index("com.apple.ManagedClient.preferences")) == null and
-      $travel == ($studio + ["com.apple.ManagedClient.preferences"] | sort) and
-      $travel == ($travel | unique) and
+      "com.apple.SetupAssistant.managed" as $setup |
+      $studio == ["com.apple.TCC.configuration-profile-policy", "com.apple.applicationaccess",
+        "com.apple.notificationsettings", "com.apple.servicemanagement", "com.apple.system-extension-policy"] and
+      $travel == ($studio + ["com.apple.ManagedClient.preferences", $setup] | sort) and
+      (.[1].PayloadContent[] | select(.PayloadType == $setup) | .SkipSetupItems | sort) == [
+        "Accessibility", "AppStore", "Appearance", "Diagnostics", "Keyboard", "Payment", "Privacy",
+        "Restore", "ScreenTime", "TapToSetup", "TermsOfAddress", "UpdateCompleted", "Welcome", "iCloudDiagnostics"
+      ] and
       (.[0] | restrictions | length) == 2 and (.[0] | restrictions) == (.[1] | restrictions) and
       all(.[0] | rules[]; .RuleValue != $team) and
       (.[1] | rules) == ((.[0] | rules) + [{RuleType: "TeamIdentifier", RuleValue: $team}] | sort)
     ' studio.json travel.json
-    echo 'PASS: one payload of each type, with enrollment preferences and the WARP background rule only on travel'
+    echo 'PASS: one payload of each type, with Setup Assistant skips, enrollment preferences and the WARP background rule only on travel'
     jq -es --arg bundle '${metadata.warp.identifier}' '
       def alerts: [.PayloadContent[] | select(.PayloadType == "com.apple.notificationsettings") | .NotificationSettings[]];
       (.[0] | alerts) as $studio | (.[1] | alerts) as $travel |

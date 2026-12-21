@@ -203,6 +203,31 @@ pkgs.writeText "agent-privacy.plist" (
           }
         ];
       };
+    }
+    ++ lib.optional travel {
+      PayloadType = "com.apple.SetupAssistant.managed";
+      PayloadVersion = 1;
+      PayloadUUID = "8B16FBD8-AF8D-4D42-9A2B-53D1E05AD8C1";
+      PayloadIdentifier = "${identifier}.privacy.setupassistant";
+      PayloadDisplayName = "Setup Assistant";
+      # macOS 15+. Panes shown before enrollment can still appear.
+      # https://github.com/apple/device-management/blob/release/other/skipkeys.yaml
+      SkipSetupItems = [
+        "Restore" # Request no migration. macOS 15.4+ still shows the transfer pane.
+        "TapToSetup"
+        "Keyboard"
+        "TermsOfAddress"
+        "Accessibility" # Additional users only.
+        "Appearance"
+        "Privacy"
+        "Diagnostics"
+        "iCloudDiagnostics"
+        "ScreenTime"
+        "AppStore"
+        "Payment"
+        "UpdateCompleted"
+        "Welcome"
+      ];
     };
   }
 )

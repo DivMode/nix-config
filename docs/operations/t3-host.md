@@ -24,20 +24,20 @@ Connect device, and a "T3 Connect" desktop session connected.
 The mini (`travel-mac`) uses the Studio's server through T3 Connect. Before
 the login agent can open T3 Code, Home Manager sets `localEnvironmentEnabled`
 to the JSON boolean `false` in `~/.t3/userdata/desktop-settings.json`.
-T3 Code 0.1.17 skips its local server only for that value. The file stays
+T3 Code 0.1.16 and 0.1.17 skip the local server for that value. The file stays
 writable by the app. Rebuilds preserve other preferences, leave sign-in and
 session data alone, and never restart T3 Code. An inherited
 `t3Code.serviceHandoff` has no effect on the mini.
 
 1. On first launch, sign in to T3 Connect with the same account as the
-   Studio. Select the Studio in **Connections** and check that **Local
-   environment** is off. If T3 Code was already running during setup, quit
-   and reopen it to read the new setting.
+   Studio. In **Settings → Environments**, check that the Studio is connected
+   and **Local environment** is off. If T3 Code was already running during
+   setup, quit and reopen it to read the new setting.
 2. Leave the Studio logged in. Move the mini off the home LAN, for example
    to a phone hotspot. Reopen T3 Code and verify that the Studio reconnects.
-   Open an existing Studio project and run `pwd` in a new terminal there
-   to confirm a live session. No inbound port, LAN sharing or Tailscale
-   Serve is needed.
+   Open an existing Studio project and run `cat /etc/nix-config/host` in
+   a new T3 terminal. The Studio prints `example-mac` and the mini prints
+   `travel-mac`. No inbound port, LAN sharing or Tailscale Serve is needed.
 
 ## What is declared
 

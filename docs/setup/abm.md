@@ -55,9 +55,11 @@ if the screens appear.
 ## After login
 
 Stay logged in and online. **Setup Your Mac** opens when the installer and
-window app are present and the first administrator is logged in. A Cloudflare
-window can appear separately. Its disappearance says nothing about setup
-progress. The window shows the current step, activity and retries if
+window app are present and the first administrator is logged in. Cloudflare
+One should connect automatically. A choice between personal browsing and
+organization security means the client needs a settings check. Leave the
+choice unanswered and check [delivery](../operations/apple-business.md#check-delivery-after-login).
+The setup window shows the current step, activity and retries if
 something fails. The finish message is **Your Mac is ready**. Xcode can
 still be pending.
 
@@ -77,6 +79,14 @@ still be pending.
 Verify that Apple still shows the same Mac in built-in management and on
 the travel list. If both are present, skip pairing and continue through
 setup. Verify **Managed** and installation again after login.
+
+Before testing another reset, verify a way to see and control the Mac
+before it joins Wi-Fi. A linked desktop app disappears with the installed
+system. Apple's [remote control command](https://developer.apple.com/documentation/devicemanagement/enable-remote-desktop-command)
+requires an already managed Mac. It cannot choose the first network for
+an offline Mac. An external console connected to the Mac's display and
+keyboard ports can cover that gap. Verify the actual picture and keyboard
+input before relying on one.
 
 ## If a Mac is lost or stolen
 Tell an agent. It locks the Mac through Apple Business, takes it off the list, and switches off its network keys. You don't need to be at home or touch anything.

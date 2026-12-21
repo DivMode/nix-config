@@ -265,10 +265,12 @@ pkgs.runCommand "apple-business-check"
           travel.json > "$work/duplicate.json"
         /usr/bin/plutil -convert xml1 -o "$work/duplicate.mobileconfig" "$work/duplicate.json"
         # OpenTofu 1.11's mock provider cannot import or change prior state on
-        # refresh. Seed two devices in one mock apply. Later runs use the real
-        # count and empty configured set, with the production lifecycle intact.
+        # refresh. Seed both devices and all three former package assignments.
+        # Later plans use the real relationships and production lifecycle.
         jq '.variable.seed_members.default = .resource.axm_blueprint.mac.device_ids |
           .locals.list_count = .resource.axm_blueprint.mac.count |
+          .locals.list_packages = .resource.axm_blueprint.mac.package_ids |
+          .resource.axm_blueprint.mac.package_ids = "''${length(var.seed_members) > 0 ? data.axm_packages.all.packages[*].id : local.list_packages}" |
           .resource.axm_blueprint.mac.count = "''${length(var.seed_members) > 0 ? 1 : local.list_count}" |
           .resource.axm_blueprint.mac.device_ids = "''${var.seed_members}"' "$1" > "$work/main.tf.json"
       fi

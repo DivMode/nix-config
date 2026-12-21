@@ -13,6 +13,7 @@
 # logs that it is inert. Changing `id` arms a fresh handoff.
 {
   config,
+  isStudio,
   lib,
   local,
   pkgs,
@@ -37,7 +38,7 @@ let
     (toString (handoff.maxWaitHours or 48))
   ];
 in
-lib.mkIf (handoff != null) {
+lib.mkIf (isStudio && handoff != null) {
   home.packages = [
     (shell.writeShellScriptBin "t3-service-handoff-check" ''
       exec ${lib.getExe program} check ${lib.escapeShellArgs arguments}

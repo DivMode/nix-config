@@ -335,7 +335,8 @@ pkgs.runCommand "apple-business-check"
       (.[0] | types) as $studio | (.[1] | types) as $travel |
       "com.apple.SetupAssistant.managed" as $setup |
       {
-        allowDiagnosticSubmission: false, allowExternalIntelligenceIntegrations: false, allowGenmoji: false,
+        allowAssistant: false, allowAppleIntelligenceReport: false, allowDiagnosticSubmission: false,
+        allowExternalIntelligenceIntegrations: false, allowGenmoji: false,
         allowImagePlayground: false, allowMailSmartReplies: false, allowMailSummary: false,
         allowNotesTranscription: false, allowNotesTranscriptionSummary: false, allowSafariSummary: false,
         allowWritingTools: false
@@ -344,8 +345,9 @@ pkgs.runCommand "apple-business-check"
         "com.apple.notificationsettings", "com.apple.servicemanagement", "com.apple.system-extension-policy"] and
       $travel == ($studio + [range(3) | "com.apple.ManagedClient.preferences"] + [$setup] | sort) and
       (.[1].PayloadContent[] | select(.PayloadType == $setup) | .SkipSetupItems | sort) == [
-        "Accessibility", "AppStore", "Appearance", "Diagnostics", "Intelligence", "Keyboard", "Payment", "Privacy",
-        "Restore", "TapToSetup", "TermsOfAddress", "UpdateCompleted", "Welcome", "iCloudDiagnostics"
+        "Accessibility", "AppStore", "Appearance", "AppleID", "Biometric", "Diagnostics", "Intelligence",
+        "Keyboard", "LiquidGlass", "OSShowcase", "Payment", "Privacy", "Restore", "Siri", "TapToSetup",
+        "TermsOfAddress", "UpdateCompleted", "Wallpaper", "Welcome", "iCloudDiagnostics"
       ] and
       (.[0] | restrictions | map(if .PayloadType == "com.apple.applicationaccess"
         then . + $travelOnly else . end)) == (.[1] | restrictions) and

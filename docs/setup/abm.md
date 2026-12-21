@@ -9,7 +9,7 @@ to another Mac, including the Studio.
 The goal is one combined setting for the mini, no manual installers or
 Cloudflare sign-in, and automatic approval of every supported permission for
 the configured apps. Keep VoiceOver off, all analytics sharing off and
-Apple Intelligence off, including after updates. Skip every unnecessary
+Siri and Apple Intelligence off, including after updates. Skip every unnecessary
 screen. Some choices still require the person at the Mac. See the
 [limits of the settings](../operations/mdm.md#travel-setup-choices).
 
@@ -48,7 +48,7 @@ if the screens appear.
 | Accessibility and appearance | Skip accessibility and use Dark. Command-F5 toggles VoiceOver if it keeps speaking |
 | Mac login | Create the first administrator with the same short account name as on the Studio |
 | Location and Apple Account | Turn on Location Services. For tracking, sign in with a personal Apple Account and check **Find My Mac** under iCloud |
-| Analytics and Apple Intelligence | Leave sharing off and skip Apple Intelligence |
+| Analytics, Siri and Apple Intelligence | Leave sharing off and skip Siri and Apple Intelligence |
 | Screen Time | Turn on App & Website Activity for reports and leave Downtime off |
 | Mac updates | Turn on automatic updates |
 

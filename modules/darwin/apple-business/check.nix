@@ -35,6 +35,7 @@ let
   plans = pkgs.replaceVars ./guard.tftest.hcl {
     valid = packages signedHash;
     stale = packages (builtins.hashString "sha256" "stale");
+    xcode = metadata.xcodeId;
   };
   example = import ../../../local.example.nix;
   item = "op://ExampleVault/FixtureItem";

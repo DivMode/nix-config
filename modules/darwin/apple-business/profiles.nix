@@ -59,14 +59,25 @@ in
     profile "Travel network" "org.nix-config.warp" "86858F46-5148-4704-8051-71F70CDAD383"
       "8B236369-5430-4985-A587-2DC65DB10923"
       {
-        PayloadType = "com.cloudflare.warp";
-        organization = "@organization@";
-        auth_client_id = "@auth_client_id@";
-        auth_client_secret = "@auth_client_secret@";
-        service_mode = "warp";
-        auto_connect = 0;
-        switch_locked = true;
-        onboarding = false;
+        # Apple Business rejects the custom payload type com.cloudflare.warp
+        # (400 INVALID_ARGUMENT "Unknown payload type", travel sync log,
+        # 2026-12-21). Custom settings for that domain produce the same
+        # /Library/Managed Preferences/com.cloudflare.warp.plist, as in
+        # Cloudflare's Jamf "Application & Custom Settings" deployment.
+        PayloadType = "com.apple.ManagedClient.preferences";
+        PayloadContent."com.cloudflare.warp".Forced = [
+          {
+            mcx_preference_settings = {
+              organization = "@organization@";
+              auth_client_id = "@auth_client_id@";
+              auth_client_secret = "@auth_client_secret@";
+              service_mode = "warp";
+              auto_connect = 0;
+              switch_locked = true;
+              onboarding = false;
+            };
+          }
+        ];
       };
   notifications =
     profile "Travel network notifications" "org.nix-config.warp.notifications"

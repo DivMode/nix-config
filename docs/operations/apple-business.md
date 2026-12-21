@@ -173,15 +173,14 @@ The protected sync log names missing, ambiguous or mismatched packages.
 
 Xcode comes through Apps and Books, which licenses even free apps only after
 the organization's [tax status](https://support.apple.com/guide/business/axmb43b66449/web)
-is approved (**Settings → Organization → Apps and Books → Edit**). The API
-role cannot read `GET /v1/apps`, because any Apps and Books permission also
-grants the subscription's billing settings. So the blueprint's `app_ids`
-carries Xcode's pinned App Store ID, `xcodeId` in
-[the release metadata](../../bootstrap/metadata.nix). Apple's
-[add apps to a blueprint](https://developer.apple.com/documentation/applebusinessapi/add-apps-to-a-blueprint)
-example uses App Store IDs. The provider exposes no license count, so sync
-checks the resulting blueprint's `app_license_deficient` flag and fails when
-Xcode cannot be licensed. The mini never runs `mas` for
+is approved (**Settings → Organization → Apps and Books → Edit**). The plan
+looks up Xcode in `axm_apps` and assigns its ID to the blueprint's `app_ids`.
+Two matches stop the plan. With none, a `check` warns in a manual `plan` and
+the blueprint applies without apps. Licensing changes no sync input, so
+after Apps and Books licenses Xcode run the travel wrapper's manual `apply`
+once (see [Manual operations](#manual-operations)); it adds Xcode. The
+provider exposes no free-license count, so sync also checks the resulting
+blueprint's `app_license_deficient` flag. The mini never runs `mas` for
 Xcode. Until delivery it keeps the Command Line Tools, and the first
 activation after delivery selects Xcode and runs its first-launch tasks.
 
@@ -195,9 +194,9 @@ for both `com.cloudflare.1dot1dot1dot1.macos.warp.daemon` and
 
 ## Rebuild
 
-For the travel mini, prepare the default assignment on the Studio before Configurator runs.
-Without a serial, sync warns, keeps the configurations and package
-checks and organization default current, and creates no blueprint: Apple
+For the travel mini, rebuild the Studio before Configurator runs so sync confirms the Mac default.
+Without a serial, sync warns, keeps the configurations, package and Xcode
+checks current, verifies the organization default, and creates no blueprint: Apple
 Business rejects one without members. Removing a serial later fails the sync
 rather than deleting a live blueprint.
 After Configurator finishes, keep the mini powered off, set the serial
@@ -214,11 +213,12 @@ must match the ID of the only `APPLE_MDM` entry in the
 If this fails, check the Mac's serial and ADE assignment in Apple Business.
 The blueprint can be ready before enrollment so Setup Assistant can deliver it.
 
-The travel sync also manages the organization's default for future Macs.
-[Adoption](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/docs/resources/default_device_assignment.md)
-uses the current server ID. Even on creation [axm sends the full family list](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/internal/resources/default_device_assignment/crud.go).
-The plan stops if another device family defaults to this service. Preserve
-those assignments and review ownership before any change.
+The organization's default for future Macs is set in the Apple Business
+portal. The API role cannot edit device management services, so the travel
+sync only verifies that the built-in service lists `MAC` in its default
+product families. Otherwise it fails and asks for the portal setting.
+Earlier releases managed the assignment; a `removed` block forgets it from
+state without changing it in Apple Business.
 
 The Studio sync reads its local profile. The travel sync reads the mini's
 launcher certificate and active profile fields through Connect. Each has
@@ -233,9 +233,9 @@ the Studio and `/var/log/nix-apple-business.log` for travel. The hash gate does 
 made in the console. Use a manual plan to check drift.
 
 [Upstream estimates](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/README.md#api-rate-limit-information)
-about 20 GETs per minute and 10 POSTs per hour. Budget at least seven GETs
+about 20 GETs per minute and 10 POSTs per hour. Budget at least eight GETs
 for an assigned device, its assignment, the services and service details,
-and inventories of packages, configurations and blueprints.
+and inventories of apps, packages, configurations and blueprints.
 Reading an existing peer blueprint adds seven GETs for its metadata and
 relationships. Pagination, imports and resource refreshes add more requests.
 Space runs at least an hour apart. A `Retry-After` over 60 seconds aborts the operation.
@@ -366,8 +366,9 @@ Use `sudo -n /run/current-system/sw/bin/nix-config-apple-business-studio plan`
 for the Studio or `sudo -n /run/current-system/sw/bin/nix-config-apple-business plan`
 for travel. Replace `plan` with `apply` to reconcile deliberately.
 Both bypass the hash gate. `destroy` auto-approves deletion of the managed
-blueprint and configurations. In this release it drops the default assignment
-from state without clearing it in Apple Business. The next enabled rebuild
+blueprint and configurations. Before this release's first apply, it also plans
+the legacy default assignment's deletion; the pinned provider's delete only
+forgets it from state and leaves the assignment in Apple Business. The next enabled rebuild
 will recreate managed objects.
 
 ## Recovery and upgrades
@@ -420,7 +421,8 @@ sudo -n "$tool" import 'axm_blueprint.mac[0]' "$blueprint_id"
 sudo -n "$tool" plan
 ```
 
-The travel default assignment has no importer in v1.16.0 and is adopted on apply.
+The Mac default assignment is not in state and needs no import: sync only
+reads it, and a failed check is fixed in the Apple Business portal.
 
 ### Failed state write
 

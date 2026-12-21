@@ -35,7 +35,6 @@ let
   plans = pkgs.replaceVars ./guard.tftest.hcl {
     valid = packages signedHash;
     stale = packages (builtins.hashString "sha256" "stale");
-    xcode = metadata.xcodeId;
   };
   example = import ../../../local.example.nix;
   item = "op://ExampleVault/FixtureItem";
@@ -137,6 +136,10 @@ let
     ${lib.getExe pkgs.jq} -e '.serial == "FIXTURE"' targets.auto.tfvars.json >/dev/null
     cp "$TF_VAR_profile" ../rendered.mobileconfig
     [[ $(<"$TF_VAR_warp") == *"$(<../warp-token)"* && $(<"$TF_VAR_warp") == *com.cloudflare.warp* ]]
+    # Apple Business accepts only Apple payload types; WARP reads its domain.
+    /usr/bin/plutil -convert json -o - "$TF_VAR_warp" |
+      ${lib.getExe pkgs.jq} -e --arg secret "$(<../warp-token)" '.PayloadContent[0] | .PayloadType == "com.apple.ManagedClient.preferences" and
+        (.PayloadContent["com.cloudflare.warp"].Forced[0].mcx_preference_settings | .auth_client_secret == $secret and .service_mode == "warp")' >/dev/null
     echo "diagnostic $(<../warp-token)" >&2
     if [[ -n $TF_VAR_bootstrap ]]; then
       [[ $(<"$TF_VAR_bootstrap") == *com.apple.ManagedClient.preferences* ]]
@@ -225,8 +228,9 @@ pkgs.runCommand "apple-business-check"
     jq -e '.provider.axm == {"scope":"business.api"}' ${app.main}
     # The mock provider invents empty sets for omitted computed attributes.
     # Only explicit empty sets clear recipients on import.
-    jq -e '.resource | has("axm_default_device_assignment") and
-      (.axm_blueprint.mac | .user_ids == [] and .user_group_ids == [])' ${app.main}
+    jq -e '(.resource | has("axm_default_device_assignment") | not) and
+      .removed == [{"from":"axm_default_device_assignment.org","lifecycle":{"destroy":false}}] and
+      (.resource.axm_blueprint.mac | .user_ids == [] and .user_group_ids == [])' ${app.main}
     if grep -qE 'FixtureItem|AXM_(CLIENT_ID|KEY_ID|PRIVATE_KEY)|BEGIN PRIVATE KEY' \
         ${script} ${lib.getExe app} ${app.main} ${lib.getExe studioApp} ${studioApp.main}; then
       echo "Apple Business credentials must be loaded only at runtime" >&2

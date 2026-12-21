@@ -1,17 +1,11 @@
 # Exercise the generated plan without credentials or an Apple API connection.
 variables {
-  profile       = "main.tf.json"
-  bootstrap     = "main.tf.json"
-  warp          = "main.tf.json"
+  profile   = "main.tf.json"
+  bootstrap = "main.tf.json"
+  warp      = "guard.tftest.hcl"
 }
 
 mock_provider "axm" {
-  mock_data "axm_organization_devices" {
-    defaults = { devices = [@mac@] }
-  }
-  mock_data "axm_organization_device" {
-    defaults = { product_family = "MAC", device_model = "MacBook Pro", status = "ASSIGNED", released_from_org_date_time = null }
-  }
   mock_data "axm_device_management_services" {
     defaults = {
       servers = [{
@@ -24,9 +18,6 @@ mock_provider "axm" {
       }]
     }
   }
-  mock_data "axm_organization_device_assigned_server_information" {
-    defaults = { server_name = "built in", server_id = "builtin", server_type = "APPLE_MDM" }
-  }
   mock_data "axm_device_management_service" {
     defaults = { default_product_families = ["MAC"] }
   }
@@ -34,7 +25,10 @@ mock_provider "axm" {
     defaults = { configurations = [] }
   }
   mock_data "axm_blueprints" {
-    defaults = { blueprints = [] }
+    defaults = { blueprints = [@travel@] }
+  }
+  mock_data "axm_blueprint" {
+    defaults = { name = "nix-config travel-mac", device_ids = ["first", "second"], user_ids = [], user_group_ids = [] }
   }
   mock_data "axm_apps" {
     defaults = {
@@ -49,90 +43,56 @@ mock_provider "axm" {
   }
 }
 
-run "assigned_before_enrollment" {
+run "before_first_list" {
   command = plan
+  override_data {
+    target = data.axm_blueprints.all
+    values = { blueprints = [@studio@] }
+  }
   assert {
     condition = (
-      axm_blueprint.mac[0].device_ids == toset(["FIXTURE"]) &&
-      axm_blueprint.mac[0].package_ids == toset(["id-installer", "id-warp", "id-dialog"]) &&
-      axm_blueprint.mac[0].app_ids == toset(["licensed"]) &&
-      length(axm_blueprint.mac[0].user_ids) == 0 &&
-      length(axm_blueprint.mac[0].user_group_ids) == 0
+      length(axm_blueprint.mac) == 0 &&
+      axm_configuration.travel["bootstrap"].configuration_profile == file("@unassigned@") &&
+      axm_configuration.travel["warp"].configuration_profile == file("@unassignedWarp@")
     )
-    error_message = "The blueprint must target this Mac alone, without users or groups."
+    error_message = "Before the owner creates the travel list, leave it absent and distribute no credentials."
   }
 }
 
-run "no_device_yet" {
+run "duplicate_blueprints" {
   command = plan
   override_data {
-    target = data.axm_organization_devices.all
-    values = { devices = [@old@, @other@] }
-  }
-  assert {
-    condition     = length(axm_blueprint.mac) == 0 && length(data.axm_organization_device.mac) == 0
-    error_message = "Apple Business rejects a blueprint without members, so old records and other product families must create none."
-  }
-}
-
-run "two_new_macs" {
-  command = plan
-  override_data {
-    target = data.axm_organization_devices.all
-    values = { devices = [@mac@, @second@] }
+    target = data.axm_blueprints.all
+    values = { blueprints = [@travel@, @duplicate@] }
   }
   expect_failures = [axm_configuration.privacy]
 }
 
-run "mac_already_in_studio_blueprint" {
-  command = plan
-  override_data {
-    target = data.axm_blueprints.all
-    values = {
-      blueprints = [{
-        id = "studio", name = "nix-config mac-studio", type = "", status = "",
-        description = "", app_license_deficient = false, created_date_time = "", updated_date_time = ""
-      }]
-    }
+# Populate mock state in place of importing a list made in Apple Business.
+run "existing_list" {
+  command = apply
+  variables {
+    seed_members = ["first", "second"]
   }
   override_data {
-    target = data.axm_blueprint.members
-    values = { name = "nix-config mac-studio", device_ids = ["FIXTURE"], configuration_ids = [] }
+    target = data.axm_blueprints.all
+    values = { blueprints = [] }
   }
   assert {
-    condition = length(axm_blueprint.mac) == 0
-    error_message = "Never take a member from another bundle."
+    condition     = axm_blueprint.mac[0].device_ids == toset(["first", "second"]) && axm_blueprint.mac[0].app_ids == toset(["licensed"])
+    error_message = "The fixture needs both hand-added Macs and a licensed app before the update."
   }
 }
 
-# The test provider cannot import remote resources. Exercise a refresh with
-# the association already in state, as it is after a successful first apply.
-run "first_assignment" {
-  command = apply
-}
-
-run "one_new_mac_gets_existing_settings" {
+run "sync_contents" {
   command = plan
-  override_data {
-    target = data.axm_organization_devices.all
-    values = { devices = [@old@, @second@] }
-  }
-  override_data {
-    target = data.axm_blueprints.all
-    values = {
-      blueprints = [{
-        id = "existing", name = "nix-config travel-mac", type = "", status = "",
-        description = "", app_license_deficient = false, created_date_time = "", updated_date_time = ""
-      }]
-    }
-  }
-  override_data {
-    target = data.axm_blueprint.members
-    values = { name = "nix-config travel-mac", device_ids = ["FIXTURE"], user_ids = [], user_group_ids = [] }
-  }
   assert {
     condition = (
-      axm_blueprint.mac[0].device_ids == toset(["FIXTURE", "second"]) &&
+      axm_blueprint.mac[0].device_ids == toset(["first", "second"]) &&
+      axm_blueprint.mac[0].package_ids == toset(["id-installer", "id-warp", "id-dialog"]) &&
+      axm_blueprint.mac[0].app_ids == toset(["licensed"]) &&
+      length(axm_blueprint.mac[0].user_ids) == 0 &&
+      length(axm_blueprint.mac[0].user_group_ids) == 0 &&
       axm_blueprint.mac[0].configuration_ids == toset([
         axm_configuration.privacy.id,
         axm_configuration.travel["warp"].id,
@@ -141,8 +101,56 @@ run "one_new_mac_gets_existing_settings" {
         axm_configuration.travel["notifications"].id
       ])
     )
-    error_message = "Add the new Mac without displacing the original or losing either enrollment profile."
+    error_message = "Preserve both Macs while syncing five configurations, packages and Xcode without users or groups."
   }
+}
+
+run "empty_list_keeps_credentials" {
+  command = plan
+  override_data {
+    target = data.axm_blueprints.all
+    values = { blueprints = [@studio@, @travel@] }
+  }
+  override_data {
+    target = data.axm_blueprint.members
+    values = { name = "nix-config travel-mac", device_ids = [], user_ids = [], user_group_ids = [] }
+  }
+  assert {
+    condition = (
+      length(axm_blueprint.mac) == 1 &&
+      axm_configuration.travel["bootstrap"].configuration_profile == file(var.bootstrap) &&
+      axm_configuration.travel["warp"].configuration_profile == file(var.warp)
+    )
+    error_message = "Removing the last Mac must leave both enrollment settings available."
+  }
+}
+
+run "direct_studio_overlap" {
+  command = plan
+  # The provider mock supplies the same device IDs for both detail lookups.
+  override_data {
+    target = data.axm_blueprints.all
+    values = { blueprints = [@studio@, @travel@] }
+  }
+  expect_failures = [axm_configuration.privacy]
+}
+
+run "unexpected_user" {
+  command = plan
+  override_data {
+    target = data.axm_blueprint.members
+    values = { name = "nix-config travel-mac", user_ids = ["user"], user_group_ids = [] }
+  }
+  expect_failures = [axm_configuration.privacy]
+}
+
+run "unexpected_group" {
+  command = plan
+  override_data {
+    target = data.axm_blueprint.members
+    values = { name = "nix-config travel-mac", user_ids = [], user_group_ids = ["group"] }
+  }
+  expect_failures = [axm_configuration.privacy]
 }
 
 run "unregistered_package" {
@@ -171,45 +179,18 @@ run "missing_xcode_license" {
   }
   expect_failures = [check.xcode_license]
   assert {
-    condition     = length(axm_blueprint.mac[0].app_ids) == 0 && axm_blueprint.mac[0].device_ids == toset(["FIXTURE"])
-    error_message = "A missing Xcode license must warn and still assign the travel Mac without apps."
+    condition     = length(axm_blueprint.mac[0].app_ids) == 0 && axm_blueprint.mac[0].device_ids == toset(["first", "second"])
+    error_message = "Removing unlicensed Xcode must warn and preserve both hand-added devices."
   }
 }
 
-run "unassigned" {
+run "insufficient_app_licenses" {
   command = plan
-  override_data {
-    target = data.axm_organization_device.mac
-    values = { serial_number = "FIXTURE", status = "UNASSIGNED", released_from_org_date_time = null }
+  override_resource {
+    target = axm_blueprint.mac
+    values = { app_license_deficient = true }
   }
-  expect_failures = [data.axm_organization_device.mac]
-}
-
-run "released_since_listing" {
-  command = plan
-  override_data {
-    target = data.axm_organization_device.mac
-    values = { status = "ASSIGNED", device_model = "MacBook Pro", product_family = "MAC", released_from_org_date_time = "2026-01-01T00:00:00Z" }
-  }
-  expect_failures = [data.axm_organization_device.mac]
-}
-
-run "other_service" {
-  command = plan
-  override_data {
-    target = data.axm_organization_device_assigned_server_information.mac
-    values = { server_name = "other", server_id = "other", server_type = "MDM" }
-  }
-  expect_failures = [data.axm_organization_device_assigned_server_information.mac]
-}
-
-run "wrong_id" {
-  command = plan
-  override_data {
-    target = data.axm_organization_device_assigned_server_information.mac
-    values = { server_name = "other", server_id = "other", server_type = "APPLE_MDM" }
-  }
-  expect_failures = [data.axm_organization_device_assigned_server_information.mac]
+  expect_failures = [axm_blueprint.mac[0]]
 }
 
 run "privacy_attached_to_another_list" {
@@ -225,12 +206,7 @@ run "privacy_attached_to_another_list" {
   }
   override_data {
     target = data.axm_blueprints.all
-    values = {
-      blueprints = [{
-        id = "studio", name = "nix-config mac-studio", type = "", status = "",
-        description = "", app_license_deficient = false, created_date_time = "", updated_date_time = ""
-      }]
-    }
+    values = { blueprints = [@studio@, @travel@] }
   }
   override_data {
     target = data.axm_blueprint.members
@@ -252,25 +228,6 @@ run "duplicate_configurations" {
         configured_for_platforms = ["PLATFORM_MACOS"]
         created_date_time        = ""
         updated_date_time        = ""
-      }]
-    }
-  }
-  expect_failures = [axm_configuration.privacy]
-}
-
-run "duplicate_blueprints" {
-  command = plan
-  override_data {
-    target = data.axm_blueprints.all
-    values = {
-      blueprints = [for id in ["one", "two"] : {
-        id                    = id
-        name                  = "nix-config travel-mac"
-        status                = ""
-        description           = ""
-        app_license_deficient = false
-        created_date_time     = ""
-        updated_date_time     = ""
       }]
     }
   }

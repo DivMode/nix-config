@@ -33,46 +33,22 @@ let
       (registered "id-warp" metadata.warp)
       (registered "id-dialog" metadata.dialog)
     ];
-  device =
-    overrides:
-    builtins.toJSON (
-      {
-        id = "FIXTURE";
-        type = "orgDevices";
-        serial_number = "FIXTURE";
-        status = "ASSIGNED";
-        product_family = "MAC";
-        device_model = "MacBook Pro";
-        added_to_org_date_time = "RECENT";
-        released_from_org_date_time = null;
-        bluetooth_mac_address = "";
-        color = "";
-        device_capacity = "";
-        eid = "";
-        ethernet_mac_address = [ ];
-        imei = [ ];
-        is_mdm_migration_capable = false;
-        mdm_migration_deadline_date_time = "";
-        mdm_migration_status = "";
-        meid = [ ];
-        order_date_time = "";
-        order_number = "";
-        part_number = "";
-        product_type = "";
-        purchase_source_id = "";
-        purchase_source_type = "";
-        releaser_entity_type = "";
-        releaser_id = "";
-        updated_date_time = "";
-        wifi_mac_address = "";
-      }
-      // overrides
-    );
+  blueprint =
+    id: name:
+    builtins.toJSON {
+      inherit id name;
+      type = "blueprints";
+      status = "";
+      description = "";
+      app_license_deficient = false;
+      created_date_time = "";
+      updated_date_time = "";
+    };
   plans = pkgs.replaceVars ./guard.tftest.hcl {
-    mac = device { };
-    second = device { id = "second"; };
-    old = device { added_to_org_date_time = "2001-01-01T00:00:00Z"; };
-    other = device { product_family = "IPAD"; };
+    studio = blueprint "studio" "nix-config mac-studio";
+    travel = blueprint "travel" "nix-config travel-mac";
+    duplicate = blueprint "duplicate" "nix-config travel-mac";
+    inherit (app.profiles) unassigned unassignedWarp;
     valid = packages signedHash;
     stale = packages (builtins.hashString "sha256" "stale");
   };
@@ -252,10 +228,19 @@ pkgs.runCommand "apple-business-check"
     plans() {
       local work
       work=$(mktemp -d)
-      cp "$1" "$work/main.tf.json"
-      sed "s/RECENT/$(date -u '+%Y-%m-%dT%H:%M:%SZ')/g" "$2" > "$work/guard.tftest.hcl"
+      cat "$1" > "$work/main.tf.json"
+      cp "$2" "$work/guard.tftest.hcl"
       ${lib.getExe app.tofu} -chdir="$work" init -input=false -no-color
       ${lib.getExe app.tofu} -chdir="$work" validate -no-color
+      if [[ $1 == ${app.main} ]]; then
+        # OpenTofu 1.11's mock provider cannot import or change prior state on
+        # refresh. Seed two devices in one mock apply. Later runs use the real
+        # count and empty configured set, with the production lifecycle intact.
+        jq '.variable.seed_members.default = .resource.axm_blueprint.mac.device_ids |
+          .locals.list_count = .resource.axm_blueprint.mac.count |
+          .resource.axm_blueprint.mac.count = "''${length(var.seed_members) > 0 ? 1 : local.list_count}" |
+          .resource.axm_blueprint.mac.device_ids = "''${var.seed_members}"' "$1" > "$work/main.tf.json"
+      fi
       ${lib.getExe app.tofu} -chdir="$work" test -no-color
     }
     plans ${app.main} ${plans}
@@ -264,13 +249,14 @@ pkgs.runCommand "apple-business-check"
       (.axm_configuration | keys == ["privacy"]) and
       .axm_blueprint.mac.configuration_ids == ["''${axm_configuration.privacy.id}"] and
       .axm_blueprint.mac.lifecycle.prevent_destroy == true' ${studioApp.main}
-    jq -e '.resource.axm_blueprint.mac.lifecycle.prevent_destroy == true' ${app.main}
+    jq -e '.resource.axm_blueprint.mac.lifecycle.prevent_destroy == true and
+      any(.import[]; .to == "axm_blueprint.mac[0]") and
+      all(.data | keys[]; startswith("axm_organization_device") | not)' ${app.main}
     jq -e '.provider.axm == {"scope":"business.api"}' ${app.main}
     # The mock provider invents empty sets for omitted computed attributes.
-    # Only explicit empty sets clear recipients on import.
     jq -e '(.resource | has("axm_default_device_assignment") | not) and
       .removed == [{"from":"axm_default_device_assignment.org","lifecycle":{"destroy":false}}] and
-      (.resource.axm_blueprint.mac | .user_ids == [] and .user_group_ids == [])' ${app.main}
+      (.resource.axm_blueprint.mac | .device_ids == [] and .user_ids == [] and .user_group_ids == [])' ${app.main}
     if grep -qE 'FixtureItem|AXM_(CLIENT_ID|KEY_ID|PRIVATE_KEY)|BEGIN PRIVATE KEY' \
         ${script} ${lib.getExe app} ${app.main} ${lib.getExe studioApp} ${studioApp.main}; then
       echo "Apple Business credentials must be loaded only at runtime" >&2

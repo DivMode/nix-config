@@ -14,6 +14,7 @@ let
   # internal/resources/device_management_services/data_source.go expose
   # internal/client/mdm_servers.go's serverType as servers[*].server_type.
   builtinType = "APPLE_MDM";
+  studioName = "nix-config mac-studio";
   bootstrap = import ../../../bootstrap/metadata.nix;
   # A successful POST can be followed by a failed GET before axm saves
   # the ID (internal/resources/{configuration,blueprint}/crud.go). Match
@@ -39,11 +40,11 @@ let
     provider.axm = { inherit scope; };
     variable.profile.type = "string";
     locals = {
-      name = if studio then "nix-config mac-studio" else "nix-config travel-mac";
+      name = if studio then studioName else "nix-config travel-mac";
       configurations = matches "configurations";
       blueprints = matches "blueprints";
       other_configs = "\${flatten([for b in data.axm_blueprint.members : tolist(b.configuration_ids) if b.name != local.name])}";
-      current = "\${[for b in data.axm_blueprint.members : b if b.name == local.name]}";
+      current = "\${[for id in local.blueprints : data.axm_blueprint.members[id]]}";
     };
     data.axm_configurations.all = { };
     data.axm_blueprints.all = { };
@@ -84,12 +85,16 @@ let
         }
         ++ lib.optionals (!studio) [
           {
-            condition = "\${length(local.current) == 0 || (length(local.bound) > 0 && length(setsubtract(local.bound, local.target)) == 0 && alltrue([for b in local.current : length(b.user_ids) + length(b.user_group_ids) == 0]))}";
-            error_message = "An existing travel assignment cannot be changed or removed automatically.";
+            condition = "\${alltrue([for b in local.current : length(b.user_ids) + length(b.user_group_ids) == 0])}";
+            error_message = "Remove users and groups from the travel settings list in Apple Business before syncing.";
           }
           {
-            condition = "\${length(local.candidates) <= 1 && var.bootstrap != \"\" && var.warp != \"\"}";
-            error_message = "Ambiguous Mac selection or incomplete credential profiles.";
+            condition = "\${alltrue([for b in local.current : length(setintersection(b.device_ids, local.studio_devices)) == 0])}";
+            error_message = "A device belongs to both the Studio and travel settings lists. Resolve the overlap in Apple Business.";
+          }
+          {
+            condition = "\${var.bootstrap != \"\" && var.warp != \"\"}";
+            error_message = "Incomplete credential profiles.";
           }
           {
             condition = "\${length(local.invalid_packages) == 0}";
@@ -109,18 +114,36 @@ let
         configured_for_platforms = [ "PLATFORM_MACOS" ];
       };
       axm_blueprint.mac = {
-        # Apple rejects creation without a member. Keep the original state address.
-        count = if studio then 1 else "\${length(local.target) > 0 ? 1 : 0}";
+        # The owner creates the travel list with its first Mac in Apple Business.
+        count = if studio then 1 else "\${local.has_list ? 1 : 0}";
         name = "\${local.name}";
         # Do not silently retarget an object renamed in Apple Business.
         # Keep its refreshed name visible in the plan and fail on drift.
         lifecycle.prevent_destroy = true;
-        lifecycle.ignore_changes = [ "name" ];
-        lifecycle.postcondition = {
-          condition = "\${self.name == local.name && self.app_license_deficient != true}";
-          error_message = "The managed settings list was renamed or has insufficient app licenses.";
+        # axm 1.16 diffs every relationship on update (blueprint/crud.go).
+        # Configure empty sets for creation and pass refreshed travel
+        # recipients through unchanged, even when updating apps or settings.
+        lifecycle.ignore_changes = [
+          "name"
+        ]
+        ++ lib.optionals (!studio) [
+          "device_ids"
+          "user_ids"
+          "user_group_ids"
+        ];
+        lifecycle.postcondition = [
+          {
+            condition = "\${self.name == local.name && self.app_license_deficient != true}";
+            error_message = "The managed settings list was renamed or has insufficient app licenses.";
+          }
+        ]
+        ++ lib.optional (!studio) {
+          # The provider refreshes the resource independently of the list details.
+          condition = "\${length(self.user_ids) + length(self.user_group_ids) == 0}";
+          error_message = "The refreshed travel settings list contains users or groups.";
         };
         user_group_ids = [ ];
+        device_ids = [ ];
       };
     };
   };
@@ -130,7 +153,6 @@ let
     resource.axm_blueprint.mac = {
       configuration_ids = [ "\${axm_configuration.privacy.id}" ];
       user_ids = "\${local.owners}";
-      device_ids = [ ];
       app_ids = [ ];
       package_ids = [ ];
     };
@@ -138,15 +160,9 @@ let
   travelPlan = {
     variable.bootstrap.type = "string";
     variable.warp.type = "string";
-    # Inspect at plan time, never on a timer or at activation. Keep the
-    # existing members and add at most one newly eligible Mac per run.
-    data.axm_organization_devices.all = { };
-    data.axm_device_management_services.all = { };
     locals = {
-      bound = "\${flatten([for b in local.current : tolist(b.device_ids)])}";
-      elsewhere = "\${flatten([for b in data.axm_blueprint.members : tolist(b.device_ids) if b.name != local.name])}";
-      candidates = "\${[for d in data.axm_organization_devices.all.devices : d if upper(d.product_family) == \"MAC\" && !contains(local.bound, d.id) && try(timecmp(d.added_to_org_date_time, timeadd(plantimestamp(), \"-24h\")) >= 0 && timecmp(d.added_to_org_date_time, plantimestamp()) <= 0, false)]}";
-      target = "\${[for d in data.axm_organization_devices.all.devices : d.id if upper(d.product_family) == \"MAC\" && (contains(local.bound, d.id) || contains(local.candidates[*].id, d.id)) && d.status == \"ASSIGNED\" && !contains(local.elsewhere, d.id)]}";
+      has_list = "\${length(local.blueprints) == 1}";
+      studio_devices = "\${flatten([for b in data.axm_blueprints.all.blueprints : tolist(data.axm_blueprint.members[b.id].device_ids) if b.name == \"${studioName}\"])}";
       expected = {
         ${bootstrap.name} = {
           inherit (bootstrap) identifier;
@@ -156,16 +172,14 @@ let
         ${bootstrap.dialog.name} = { inherit (bootstrap.dialog) url identifier hash; };
         ${bootstrap.warp.name} = { inherit (bootstrap.warp) url identifier hash; };
       };
-      # Keep the pre-assignment objects free of credentials. Once assigned,
-      # both settings remain available across erases and new installations.
+      # Once the list exists, keep both settings even between Macs.
       profiles = {
-        bootstrap = "\${length(local.target) == 0 ? \"${profiles.unassigned}\" : var.bootstrap}";
-        warp = "\${length(local.target) == 0 ? \"${profiles.unassignedWarp}\" : var.warp}";
+        bootstrap = "\${local.has_list ? var.bootstrap : \"${profiles.unassigned}\"}";
+        warp = "\${local.has_list ? var.warp : \"${profiles.unassignedWarp}\"}";
         notifications = profiles.notifications;
         services = profiles.services;
       };
       existing = "\${{for key in keys(local.profiles) : key => [for obj in data.axm_configurations.all.configurations : obj.id if obj.name == format(\"%s %s\", local.name, key)]}}";
-      builtin = "\${[for s in data.axm_device_management_services.all.servers : s.id if s.server_type == \"${builtinType}\"]}";
       packages = "\${{for name in keys(local.expected) : name => [for p in data.axm_packages.all.packages : p if p.name == name]}}";
       invalid_packages = "\${[for name, matches in local.packages : name if length(matches) != 1]}";
       mismatched_packages = "\${[for name, want in local.expected : name if !alltrue([for p in local.packages[name] : try(p.url == want.url && lower(p.hash) == want.hash && toset(p.bundle_ids) == toset([want.identifier]), false)])]}";
@@ -183,28 +197,6 @@ let
       }
     ];
     data.axm_packages.all = { };
-    # The list cannot report release reliably. Re-read the selected record
-    # and its current service before making it a recipient.
-    data.axm_organization_device.mac = {
-      count = "\${length(local.candidates) <= 1 ? length(local.target) : 0}";
-      id = "\${local.target[count.index]}";
-      lifecycle.postcondition = {
-        condition = "\${self.id == local.target[count.index] && self.status == \"ASSIGNED\" && self.released_from_org_date_time == null && upper(self.product_family) == \"MAC\"}";
-        error_message = "The current Mac record must still be assigned and unreleased.";
-      };
-    };
-    data.axm_organization_device_assigned_server_information.mac = {
-      count = "\${length(data.axm_organization_device.mac)}";
-      device_id = "\${data.axm_organization_device.mac[count.index].id}";
-      lifecycle.precondition = {
-        condition = "\${length(local.builtin) == 1}";
-        error_message = "Expected exactly one built-in Apple Business service of type ${builtinType}.";
-      };
-      lifecycle.postcondition = {
-        condition = "\${self.server_type == \"${builtinType}\" && self.server_id == local.builtin[0]}";
-        error_message = "The travel Mac must use built-in Apple Business management.";
-      };
-    };
     resource = {
       axm_configuration.travel = {
         for_each = "\${local.profiles}";
@@ -229,11 +221,12 @@ let
         app_ids = "\${local.xcode}";
         user_ids = [ ];
         package_ids = "\${flatten([for matches in values(local.packages) : matches[*].id])}";
-        device_ids = "\${data.axm_organization_device_assigned_server_information.mac[*].device_id}";
       };
     };
   };
   defaults = lib.optionalAttrs manageOrganizationDefaults {
+    data.axm_device_management_services.all = { };
+    locals.builtin = "\${[for s in data.axm_device_management_services.all.servers : s.id if s.server_type == \"${builtinType}\"]}";
     data.axm_device_management_service.builtin = {
       id = "\${one(local.builtin)}";
       lifecycle.precondition = {

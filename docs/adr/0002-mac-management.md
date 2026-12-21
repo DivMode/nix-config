@@ -78,18 +78,24 @@ The "nix-config travel-mac" Blueprint does not exist yet, and Apple refuses
 to create a Blueprint with no Macs in it. So the first Mac creates it:
 
 1. Add the mini with Apple Configurator (choose **Default** for management).
-   At Configurator's completion screen choose **Shut Down**. That is Apple's
-   own Configurator step
-   ([Add devices with Apple Configurator](https://support.apple.com/guide/business/axm200a54d59/web)).
 2. With the owner signed in to Apple Business once, an agent does everything
    in one sitting: the API key permission, the new installer, swiftDialog,
    Xcode automatic install, and creating the Blueprint with the mini in it.
-3. Turn the mini on, go through the setup screens with the personal Apple
-   Account, and log in. The progress window runs to "ready".
+3. Go through the setup screens with the personal Apple Account and log in.
+   The progress window runs to "ready".
 
-If the mini is turned on before step 2 is saved, leave it on the language
-screen until it is; Apple has no way to hold setup. Every Mac after this one
-uses the normal steps above, with no waiting.
+Steps 2 and 3 can happen in either order. Apple delivers a Blueprint to a
+Mac that is already set up, and the installer waits for the first login
+anyway. Nothing has to be held or waited for.
+
+### Configurator's "Shut Down" button
+
+Every Configurator add on a Mac ends the same way, by Apple's design, not
+ours: Configurator works on the first setup screen ("Select Your Country or
+Region"), and when it finishes, the Mac shows a **Shut Down** button
+([Apple's steps 5–7](https://support.apple.com/guide/business/axm200a54d59/web)).
+Press it, then turn the Mac straight back on and continue setup. The Mac
+joins management on that next start. There is nothing to wait for.
 
 ### What the installer does
 

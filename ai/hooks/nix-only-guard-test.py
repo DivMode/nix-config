@@ -1388,27 +1388,31 @@ def main():
                 failures += 1
                 print(f"FAIL  expected {expected:<5} got {got:<5}  {name}", file=sys.stderr)
 
-        # A store file in the active system's closure is the repository's own
-        # too (2026-12-20): its declared Connect loaders name the env path.
-        # Store paths outside the closure, and what a trusted one runs, are read.
+        # A declared command in the active system's closure may hand its
+        # Connect loader the env path (2026-12-20); nothing else in it, and
+        # no store script outside the closure, is excused.
         store = os.path.realpath(tempfile.mkdtemp(dir=d))
         connect_env = os.path.expanduser("~") + "/.config/" + "op/connect.env"
         for root, text in {"aaa-declared": f"#!/bin/bash\nexec reader {connect_env} \"$1\"\n",
                            "bbb-elsewhere": f"#!/bin/bash\nexec reader {connect_env} \"$1\"\n",
-                           "ccc-wrapper": f"#!/bin/bash\nbash {store}/bbb-elsewhere/bin/tool\n"}.items():
+                           "ccc-wrapper": f"#!/bin/bash\nbash {store}/bbb-elsewhere/bin/tool\n",
+                           "ddd-other-rule": f"#!/bin/bash\nunset OP_CONNECT_TOKEN\nexec reader {connect_env}\n"
+                           }.items():
             os.makedirs(os.path.join(store, root, "bin"))
             with open(os.path.join(store, root, "bin", "tool"), "w") as handle:
                 handle.write(text)
         saved = (guard.STORE_DIR, guard._system_closure)
         guard.STORE_DIR = store
-        guard._system_closure = {f"{store}/aaa-declared", f"{store}/ccc-wrapper"}
-        for name, expected, root in [
-            ("a declared command in the active system", "ALLOW", "aaa-declared"),
-            ("a store script outside the active system is read", "DENY", "bbb-elsewhere"),
-            ("a declared command running a store script outside it", "DENY", "ccc-wrapper"),
+        guard._system_closure = {f"{store}/{root}" for root in ("aaa-declared", "ccc-wrapper", "ddd-other-rule")}
+        for name, expected, command in [
+            ("a declared loader in the active system", "ALLOW", f"sudo -n {store}/aaa-declared/bin/tool plan"),
+            ("the same loader outside the active system", "DENY", f"sudo -n {store}/bbb-elsewhere/bin/tool plan"),
+            ("a declared command running a store script outside it", "DENY", f"{store}/ccc-wrapper/bin/tool"),
+            ("another rule in a declared command", "DENY", f"{store}/ddd-other-rule/bin/tool"),
+            ("another rule in a declared command run through bash", "DENY", f"bash {store}/ddd-other-rule/bin/tool x"),
         ]:
             repository_cases += 1
-            got = verdict(f"sudo -n {store}/{root}/bin/tool plan", cwd=d)
+            got = verdict(command, cwd=d)
             if got != expected:
                 failures += 1
                 print(f"FAIL  expected {expected:<5} got {got:<5}  {name}", file=sys.stderr)

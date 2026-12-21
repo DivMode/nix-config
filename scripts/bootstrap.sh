@@ -240,19 +240,23 @@ require_console_account() {
   case "$1" in root|_mbsetupuser|loginwindow|'') fail "Waiting for first login." ;; esac
 }
 
-# A first switch can succeed before the rest of setup fails. Only a private
-# claim made immediately before setup can resume that same host. An existing
-# system without a host file predates the multi-host configuration.
+# A first switch can succeed before the rest of setup fails. The private
+# claim alone cannot distinguish a later manual install of the same host.
+# Require the unattended generation marker on disk and in any live system.
 can_bootstrap() {
-  local system=$1 installed=$2 claim=$3 requested=travel-mac live
+  local system=$1 installed=$2 claim=$3 requested=travel-mac live marker
   if [[ -e $claim || -L $claim ]]; then
     [[ -f $claim && ! -L $claim && $(<"$claim") == "$requested" ]] || return 1
   fi
   if [[ -e $system || -L $system || -e $installed || -L $installed ]]; then
     [[ -f $claim && -f $installed && $(<"$installed") == "$requested" ]] || return 1
+    marker=$(dirname "$installed")/unattended
+    [[ -f $marker && $(<"$marker") == "$requested" ]] || return 1
     if [[ -e $system || -L $system ]]; then
       live=$system/etc/nix-config/host
       [[ -f $live && $(<"$live") == "$requested" ]] || return 1
+      marker=$system/etc/nix-config/unattended
+      [[ -f $marker && $(<"$marker") == "$requested" ]] || return 1
     fi
   fi
   return 0

@@ -378,6 +378,7 @@ run_nix flake check --impure "path:$source_path"
 run_nix build --no-link --impure "path:$source_path#darwinConfigurations.${host}.system"
 checked_revision=$("$source_path/scripts/require-pushed.sh" "$REPO_ROOT")
 [[ "$checked_revision" == "$NIX_CONFIG_REVISION" ]] || { warn "Checkout changed during build. Rerun setup."; exit 1; }
+if $unattended; then /usr/bin/sudo -n /bin/bash /Library/Management/nix-config/bootstrap.sh --check; fi
 run_switch "$source_path"
 unset NIX_CONFIG_SETUP_BOOTSTRAP NIX_CONFIG_REVISION
 
@@ -402,6 +403,7 @@ else
 fi
 
 stage "Apply the final configuration" 3
+if $unattended; then /usr/bin/sudo -n /bin/bash /Library/Management/nix-config/bootstrap.sh --check; fi
 "$REPO_ROOT/scripts/rebuild.sh" "$host"
 if $unattended && [[ ! -x /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild ]]; then
   warn "Apple Business has not delivered Xcode yet; the next rebuild after delivery sets it up."

@@ -233,7 +233,11 @@ starting at assignment and successful enrollment.
 ## Completion
 
 The installer runs at load and retries every two minutes. It unloads its
-own schedule after success, leaving the progress window open. It waits for an
+own schedule after success. If Apple delivers the window app late, the
+progress helper can still show completion during the same login. A retry
+can resume an activated system only when the installed generation carries
+the unattended marker and the private setup state matches. A manual switch
+omits that marker and stops retries. The installer waits for an
 administrator at the console, checks network access, prepares the travel
 volume and runs the [multi-user Nix installer](https://nix.dev/manual/nix/2.19/installation/installing-binary)
 as that account. A validated temporary sudoers rule for that UID expires

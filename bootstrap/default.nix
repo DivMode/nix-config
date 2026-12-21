@@ -83,6 +83,12 @@ rec {
           cp installed system/etc/nix-config/host
           if can_bootstrap system installed claim; then exit 1; fi
           cp installed claim
+          if can_bootstrap system installed claim; then
+            echo "A stale claim accepted a manual travel installation"
+            exit 1
+          fi
+          cp installed system/etc/nix-config/unattended
+          cp installed unattended
           can_bootstrap system installed claim
           if can_bootstrap system missing claim; then exit 1; fi
           echo example-mac > system/etc/nix-config/host

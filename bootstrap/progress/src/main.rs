@@ -257,9 +257,11 @@ fn main() -> io::Result<()> {
                 last_activity.elapsed().as_secs(),
                 attempt.outcome,
             ))?;
-        } else if attempt.outcome == Outcome::Done && last_activity.elapsed().as_secs() >= interval
-        {
-            break;
+        } else if attempt.outcome == Outcome::Done {
+            // Apple delivers Dialog independently. Keep the completion
+            // message available until it arrives or the console user leaves.
+            sleep(Duration::from_secs(10));
+            continue;
         }
         sleep(Duration::from_secs(1));
     }

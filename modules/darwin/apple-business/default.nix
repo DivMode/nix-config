@@ -73,7 +73,7 @@ in
 {
   options.appleBusiness = {
     enable = lib.mkEnableOption "delivery of the Studio and travel blueprints through Apple Business";
-    manageOrganizationDefaults = lib.mkEnableOption "ownership of the organization's Mac assignment on this host alone";
+    manageOrganizationDefaults = lib.mkEnableOption "verification, on this host alone, that new Macs default to built-in Apple Business management";
     studioSerial = lib.mkOption {
       type = lib.types.nullOr (lib.types.strMatching "[A-Za-z0-9]+");
       default = null;

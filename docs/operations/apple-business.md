@@ -301,7 +301,8 @@ operator on the Studio does, in this order:
    supervised and lockable, once the 30-day
    [provisional period](https://support.apple.com/guide/business/add-devices-using-apple-configurator-axm200a54d59/web)
    after Configurator has passed. It receives the blueprint below, but no
-   secret and, once its WARP token is revoked, no home network access.
+   1Password secret. It loses home network access once its WARP token is
+   revoked and its registration deleted.
 
 For another wipe, issue a fresh bootstrap token and item, clear
 `dropBootstrap` and rebuild before enrollment.
@@ -310,8 +311,8 @@ After retirement, a Mac that is erased and re-enrolls into the travel blueprint
 receives:
 
 - the privacy, notification and service-management profiles;
-- the WARP profile;
-- both packages.
+- the WARP profile, whose service token is useless once revoked;
+- both packages and, when licensed, Xcode.
 
 None of them carries a 1Password secret. The launcher key reaches the mini only
 through Connect during setup. The bootstrap package waits indefinitely, because
@@ -329,7 +330,8 @@ Never release the device in Apple Business; release
 
 1. Always lock it and revoke its WARP service token. An erased Mac
    re-enrolls and receives the WARP profile again.
-   - Lock: in the console, open the device and choose Lock, or
+   - Lock: in the console, open the device and choose Protect, Lock,
+     Confirm, or
      `POST /v1/mdmCommandExecutions` with `commandType` `DEVICE_LOCK`, the
      serial as the target and `channel` `DEVICE`
      ([reference](https://developer.apple.com/documentation/applebusinessapi/create-a-mdmcommandexecution)).

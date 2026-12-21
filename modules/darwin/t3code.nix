@@ -113,8 +113,12 @@ let
       # including remotely over T3 Connect. Both default to off in T3 v0.1.17
       # (server settings schema: enableDeviceSupport, enableAgentDeviceAccess).
       # Unlocked, so Settings > Integrations > Devices can still turn them off.
+      # The Device panel shows its setup screen instead of the device until
+      # deviceOnboardingCompleted is true (DevicePanel in T3 v0.1.17's client;
+      # Integrations sets it when the hub is turned on there).
       settings.enableDeviceSupport = unlocked true;
       settings.enableAgentDeviceAccess = unlocked true;
+      settings.deviceOnboardingCompleted = unlocked true;
       # Checkouts live in the folder that holds this repository's checkout, not
       # under the home folder where the Add Project browser opens by default.
       # Unlocked, it only replaces that default; Settings can still change it.

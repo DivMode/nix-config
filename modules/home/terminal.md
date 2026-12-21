@@ -2,8 +2,8 @@
 
 Ghostty is the terminal application. Herdr is the Nix-installed persistent,
 tmux-style workspace manager that runs inside it; it is a CLI/TUI, not another
-`.app`. Ghostty owns the Dock slot, the Hyper+Space Karabiner binding, and the
-LaunchServices shell handlers.
+`.app`. Ghostty owns the LaunchServices shell handlers. It is no longer pinned
+in the Dock, and Hyper+Space opens T3 Code instead (owner, 2026-12-21).
 
 Home Manager installs Ghostty from `pkgs.ghostty-bin`, the vendor's signed macOS
 build, because nixpkgs cannot build Ghostty from source on Darwin — it has no

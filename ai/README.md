@@ -511,10 +511,12 @@ Codex's application state in place.
 ### `~/.codex/config.toml` has a narrowly managed preference layer
 
 The [official Codex configuration reference](https://developers.openai.com/codex/config-reference/)
-defines the approval, sandbox, and app-default keys this machine needs to keep
-across every project:
+defines the model, approval, sandbox, and app-default keys this machine keeps
+across every project. An excerpt:
 
 ```toml
+model = "gpt-6.3-astra"
+model_reasoning_effort = "medium"
 approval_policy = "never"
 approvals_reviewer = "auto_review"
 sandbox_mode = "danger-full-access"
@@ -527,7 +529,8 @@ enabled = true
 open_world_enabled = true
 ```
 
-`codex/default.nix` generates exactly that document and packages
+`codex/default.nix` generates the full document (the excerpt above plus the
+managed shell environment, `shell_environment_policy.set`) and packages
 `merge-config.py` with nixpkgs' pinned Python and TomlKit. On activation the
 merger parses the existing file, updates only those leaves, and round-trips all
 unknown keys, tables, comments, plugin and marketplace entries, project trust
@@ -541,8 +544,9 @@ renamed over the live path. Identical bytes are not rewritten; an otherwise
 current file with broader permissions is tightened to `0600` without changing
 its contents or modification time.
 
-Everything outside the document above remains application-owned mutable state:
-model and desktop choices, update timestamps, plugins and marketplaces, project
+The document includes the default model and reasoning effort, so a rebuild
+returns Codex to the declared default. Everything outside the document remains
+application-owned mutable state: desktop choices, update timestamps, plugins and marketplaces, project
 trust, generated MCP launch paths, and client-specific metadata. The public
 repository never imports or commits the live file, because it can contain
 private checkout paths and application-generated values.

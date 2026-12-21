@@ -107,12 +107,13 @@ let
             # are disabled in launchers.nix, so nothing else claims it.
             # `open` focuses an existing instance instead of starting a second
             # one. Karabiner runs shell_command with a minimal PATH, so the
-            # absolute binary path is required. `-b` addresses Ghostty by
-            # bundle identifier rather than by path: Home Manager places the
-            # bundle under `~/Applications/Home Manager Apps/`, a path
-            # containing spaces that would have to be quoted inside this JSON
-            # string, and the identifier is stable wherever the copy lands.
-            description = "Use Hyper+Space to open Ghostty";
+            # absolute binary path is required. `-b` addresses T3 Code by
+            # bundle identifier rather than by path: the cask names the bundle
+            # "T3 Code (Beta).app", a path with spaces and parentheses that
+            # would have to be quoted inside this JSON string, and the
+            # identifier is stable if the cask renames it. It opened Ghostty
+            # until the owner moved it to T3 Code on 2026-12-21.
+            description = "Use Hyper+Space to open T3 Code";
             manipulators = [
               {
                 type = "basic";
@@ -125,7 +126,7 @@ let
                     "left_shift"
                   ];
                 };
-                to = [ { shell_command = "/usr/bin/open -b com.mitchellh.ghostty"; } ];
+                to = [ { shell_command = "/usr/bin/open -b com.t3tools.t3code"; } ];
               }
             ];
           }

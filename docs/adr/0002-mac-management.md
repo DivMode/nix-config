@@ -3,112 +3,179 @@
 - Status: accepted
 - Date: 2026-12-20
 - Read this before changing anything under `modules/darwin/apple-business/`,
-  `bootstrap/`, `scripts/bootstrap.sh` or the setup guides. It records what
-  the owner requires, what was tried and rejected, and why. The step-by-step
-  runbook is [operations/apple-business.md](../operations/apple-business.md);
-  when the two disagree, this record states the intent and the runbook is
-  fixed to match.
+  `bootstrap/`, `scripts/bootstrap.sh` or the setup guides. The step-by-step
+  runbook is [operations/apple-business.md](../operations/apple-business.md).
+  When the two disagree, this record is the intent and the runbook gets fixed.
+
+## Words used here
+
+- **Apple Business**: Apple's free website for company devices
+  (business.apple.com). It includes Apple's own device management (MDM).
+- **Blueprint**: Apple Business's name for a settings bundle: a list of apps,
+  installers and settings, plus the Macs or people that get them.
+- **Apple Configurator**: Apple's iPhone app that adds a Mac to Apple Business
+  by pointing the phone at the Mac's first setup screen.
+- **nix-config**: this repository. It sets up everything on a Mac after
+  Apple's part is done, and it also writes the Blueprints' contents through
+  the Apple Business API.
+
+## Who does what
+
+| Apple Business does | nix-config does |
+| --- | --- |
+| Puts a Mac under management on its first setup and makes that hard to remove | Installs and configures everything else: tools, apps, shell, settings, background jobs |
+| Remotely locks or erases a lost Mac | Keeps all of it in Git, reviewed, identical on every Mac |
+| Grants privacy permissions (only Apple's management can) | Writes the Blueprints' contents to Apple Business |
+| Installs our installer, Cloudflare One, swiftDialog and Xcode on a new Mac | Is what our installer installs and runs |
 
 ## The owner's requirements
 
-These are decisions, not preferences. Do not reopen them.
+These are decisions. Do not reopen them.
 
-1. **Apple Business is the only device management.** Apple's free built-in
-   management in Apple Business, driven from this repository through the
-   Apple Business API. No self-hosted MDM: the local server was removed in
-   #509.
-2. **No per-Mac input from the owner.** Never ask for, or design around, a
-   serial number or any other device identifier.
-3. **Nothing watches for new Macs.** No poller on the Studio, no webhook
-   receiver, no Cloudflare Worker. These were rejected permanently, not as a
-   fallback.
-4. **No secrets typed or pasted during setup.**
-5. **The personal Apple Account and iCloud stay usable on every Mac.** The
-   business login (the organization's Managed Apple Account) is never signed
-   in during a Mac's first setup screens.
-6. **The travel mini's management cannot be removed** once Apple's
-   provisional period ends, so a stolen mini can be locked and erased.
-7. **First setup shows real progress.** A swiftDialog window lists every step
-   and says exactly what is downloading, building or installing, so a slow
-   step never looks hung.
-8. **The installer is private.** It is hosted in the company's Cloudflare R2
-   behind an unguessable path. The path lives only in Connect, the ignored
-   `local.nix` and Apple Business, never in this public repository, a commit,
-   a PR, an issue or chat.
-9. **Plain words to the owner.** Say what an Apple Business object does, not
-   its name ("the mini's settings bundle", not "blueprint"). Report state as
-   facts; don't end messages with go/no-go verdicts about what the owner may
-   do with their own Mac.
+1. **Apple Business is the only device management.** No self-hosted MDM; the
+   local server was removed in #509.
+2. **The Studio is not needed for any other Mac.** It is a headless server and
+   the owner travels. Setting up, resetting or protecting any other Mac must
+   work with the Studio off and with no Touch ID.
+3. **No serial numbers or other device IDs from the owner.**
+4. **Nothing watches for new Macs:** no poller on the Studio, no webhook
+   receiver, no Cloudflare Worker, no scheduled cloud job.
+5. **No secrets typed or pasted during setup.**
+6. **The personal Apple Account works normally.** The business login is never
+   used on a Mac's first setup screens.
+7. **Any Apple silicon Mac works**, any model, new or used. Intel Macs are not
+   supported.
+8. **Setup shows real progress**: a swiftDialog window naming every step and
+   what is downloading, building or installing.
+9. **The installer's download address stays private.** It lives only in
+   Connect, the ignored `local.nix` and Apple Business, never in this public
+   repository, a commit, a PR, an issue or chat.
+10. **Plain words to the owner.** Explain Apple terms; don't give go/no-go
+    verdicts about what the owner may do with their own Mac.
 
-## Facts from Apple that shape the design
+## How a Mac gets set up
 
-| Fact | Consequence | Source |
+### A new, used or reset Mac (any Apple silicon Mac)
+
+1. **First time only:** on the Mac's first setup screen, add it to Apple
+   Business with Apple Configurator on the iPhone. (Macs bought from Apple
+   as the business arrive in Apple Business by themselves once the company's
+   Apple Customer Number is linked.)
+2. **First time only:** in Apple Business on the phone, open Devices, open the
+   new Mac and add it to the **"nix-config travel-mac"** Blueprint. One tap.
+   Apple has no setting that does this automatically (see below).
+3. Go through the setup screens. Sign in with the **personal** Apple Account
+   as usual.
+4. Apple installs Cloudflare One, swiftDialog, Xcode, our installer and the
+   Mac's settings. The progress window opens and runs to "ready".
+
+After the first time, a reset needs only steps 3 and 4. The Mac stays in
+Apple Business and on its Blueprint.
+
+### What the installer does
+
+- Skips any Mac that already has nix-config set up, and stops with a plain
+  message on an Intel Mac.
+- Copies the setup keys (Connect, Cloudflare Access, Cloudflare One) to a
+  place only the system can read.
+- Installs Nix, downloads this repository and runs the normal setup, showing
+  each step in the progress window.
+- Every Mac without its own configuration gets the travel Mac
+  configuration. A Mac Studio is meant to default to the headless-server
+  configuration; that needs the per-model list in #510.
+
+### The keys stay in the Blueprint
+
+The setup keys stay in the travel Mac's Blueprint permanently, so a reset or
+a new Mac sets itself up anywhere, with nobody at the Studio. Removing them
+after setup would need someone at the Studio with Touch ID for every reset,
+which breaks requirement 2.
+
+### The Mac Studio
+
+The current Studio is not erased. It joins once, with the business login,
+under System Settings → General → Device Management. Its Blueprint holds only
+what is safe on any Mac: apps and the privacy settings. No keys.
+
+### A lost or stolen Mac
+
+All of this is done remotely by an agent, with no Touch ID:
+
+1. Lock it through Apple Business.
+2. Remove it from the Blueprint, so an erased Mac receives no keys.
+3. Cancel the Cloudflare One and Cloudflare Access keys. That cuts the
+   private routes home, so the 1Password key on the Mac reaches nothing.
+   Deleting that 1Password key can wait until the owner is home.
+
+Find My's Activation Lock would stop a thief at the first setup screen, but
+Apple does not document whether it works on a Mac under its built-in
+management. It must be tested on the mini after setup.
+
+## Facts from Apple behind these decisions
+
+| Fact | What it means here | Source |
 | --- | --- | --- |
-| A Managed Apple Account used during Setup Assistant "becomes the only iCloud account on the device", Macs included. | User-based automated enrollment breaks requirement 5. | [Enrollment methods](https://support.apple.com/guide/business/axma9a72e8a5/web) |
-| Settings bundles assigned to a device need Automated Device Enrollment; account-driven enrollment (System Settings → Device Management) gets the bundles assigned to the user. | The Studio and the mini use different routes. | [Enrollment methods](https://support.apple.com/guide/business/axma9a72e8a5/web), [Apply Blueprints](https://support.apple.com/guide/business/axm0d43737a4/web) |
-| Apple refuses a settings bundle with no members (409 `MISSING_MEMBERS`). | A device bundle can only be created once its Mac is in Apple Business. | Observed from the API, 2026-12-20 |
-| The API's webhook events are attribute, migration, assigned-server and warranty changes. There is no "device added" event. | Nothing can be told reliably that a Mac was just added. | [WebhookEventType](https://developer.apple.com/documentation/applebusinessapi/webhookeventtype) |
-| The API cannot create packages; only the web page can. | Registering a new installer version needs one pass in the signed-in Apple Business web page. | Apple Business API reference (packages are read-only) |
-| A package that cannot update itself needs a new URL for each new version. | Each installer version gets its own path under the private prefix; the old one stays until Apple Business points at the new one. | [Deploying packages](https://support.apple.com/guide/business/axmeeed343b0/web) |
-| Any Apps and Books permission on an API role force-enables viewing and editing the subscription payment method. | The owner approved those two billing permissions so the sync can find Xcode. The role has 32 of 54 permissions; editing device-management-service assignments is still off. | Apple Business role editor, tested 2026-12-20 |
-| Apps and Books licenses even free apps only after the organization's tax status is set. | Tax status is set; Xcode is licensed. | [Tax status](https://support.apple.com/guide/business/axmb43b66449/web) |
-| Screen Recording, Input Monitoring and Microphone can only be denied by a privacy profile, never granted. | The owner grants those once on the Studio while at the screen. Everything grantable goes in the privacy profile. | Apple PPPC payload reference |
-| Configurator-added devices have a 30-day provisional period during which they can be released. | The mini's management becomes non-removable after 30 days. | [Add devices with Apple Configurator](https://support.apple.com/guide/business/axm200a54d59/web) |
+| A Blueprint can target users, user groups or specific devices. There is no default Blueprint and no "all new devices" option. | Someone has to add each new Mac to its Blueprint once. | [Apply Blueprints](https://support.apple.com/guide/business/apply-blueprints-axm0d43737a4/web) |
+| The only automatic default is which management service new Macs go to, not which Blueprint. | Ours sends every new Mac to Apple's built-in management. | [Assign devices](https://support.apple.com/guide/business/assign-reassign-or-unassign-devices-axmf500c0851/web) |
+| "Approve recently added devices for management without manual review" only skips a confirmation for devices already added to a device Blueprint. | It does not add new Macs to a Blueprint. | [Enrollment methods](https://support.apple.com/guide/business/enrollment-methods-axma9a72e8a5/web) |
+| Configurator-added Macs appear in an "Apple Configurator" group under Devices. | That is where the owner finds the new Mac for the one tap. | [Add devices with Apple Configurator](https://support.apple.com/guide/business/add-devices-using-apple-configurator-axm200a54d59/web) |
+| The business login used on the first setup screens "becomes the only iCloud account on the device". | Signing in with the business login there would lock out the personal iCloud, so it is never done. | [Enrollment methods](https://support.apple.com/guide/business/enrollment-methods-axma9a72e8a5/web) |
+| The Apple Business API's notifications cover attribute, assigned-service and warranty changes. There is no "device added" notification. | Nothing can be told reliably that a Mac was added. | [WebhookEventType](https://developer.apple.com/documentation/applebusinessapi/webhookeventtype) |
+| Configurator-added Macs can be released during a 30-day provisional period. | Management locks in 30 days after the Mac is added. | [Add devices with Apple Configurator](https://support.apple.com/guide/business/add-devices-using-apple-configurator-axm200a54d59/web) |
+| A package that cannot update itself needs a new address for each new version. | Each installer version gets its own private path. | [Deploying packages](https://support.apple.com/guide/business/axmeeed343b0/web) |
+| Any Apps and Books permission for the API key turns on viewing and editing the payment method too. | The owner approved that, so nix-config can find Xcode. Nothing is ever bought or changed on billing. | Apple Business role editor, tested 2026-12-20 |
+| Screen Recording, Input Monitoring and Microphone can only be denied by a privacy profile, never granted. | The owner allows those once on the Studio, at the screen. | Apple's privacy profile reference |
 
-## The design
+## Other people with the same gap
 
-### Mac Studio (already set up, headless)
+No public request was found asking Apple for a default Blueprint for new
+devices. The closest one asks Apple to tell management services when devices
+are added, so admins don't have to check by hand:
 
-- Enrolled once by the owner signing in with the business login under System
-  Settings → General → Device Management (account-driven enrollment). The
-  personal iCloud stays.
-- Gets the settings bundle assigned to the owner as a user. That bundle holds
-  only content that is safe on any of the owner's Macs: apps and the privacy
-  profile. It holds **no** credentials and no network settings.
+- [Apple Developer Forums 831892](https://developer.apple.com/forums/thread/831892),
+  June 2026: "Currently MDM must poll Apple Business for device assignments in
+  order to detect any changes … Current best practice is to just manually sync
+  every time devices are added, but it's easy for admins to forget." An Apple
+  product manager replied: "Thank you for your Feedback ID. The team will take
+  look!"
 
-### Travel Mac mini (erased and set up fresh)
+Paid management products (for example Jamf Pro's "Automatically assign new
+devices" enrollment option) have this built in. Using one would replace
+Apple's free built-in management, which requirement 1 rules out.
 
-1. The owner adds it with Apple Configurator on the iPhone, signed in with the
-   business login. Apple Business's default sends new Macs to built-in
-   management.
-2. An agent attaches the mini's own settings bundle to it once, finding the
-   newly added Mac in Apple Business itself. No serial comes from the owner
-   and nothing runs in the background waiting for it.
-3. The owner goes through the normal setup screens and may sign in with their
-   **personal** Apple Account there. Management is attached to the Mac, not
-   to an account.
-4. The mini's bundle delivers Cloudflare One (WARP) and its settings, the
-   signed nix-config installer, swiftDialog, Xcode, the privacy profile and a
-   temporary profile with the first credentials (Connect, Access, WARP).
-5. The installer refuses any Mac that is not a Mac mini, and does nothing on
-   a Mac that already has a nix-darwin system. It copies the first
-   credentials to root-only storage, then installs Nix, clones this
-   repository and runs the normal setup, with the progress window open.
-6. After the mini reports done, an agent removes the credential profile from
-   the bundle, revokes the temporary grant and rotates anything it exposed. A
-   step that needs the owner's Touch ID is announced first.
+## Open questions
 
-The credentials are readable in managed preferences for the short time
-between delivery and the installer's copy, on a freshly erased single-user
-Mac. That window is the accepted residual risk.
-
-### Loss or theft
-
-Lock and erase through Apple Business, revoke the mini's Connect token and
-WARP registration. The runbook's "Loss or theft" section has the steps.
+- **Connect from outside the home network only.** Using the cloud copy of
+  Connect (behind Cloudflare Access) as the travel Mac's only route would
+  remove Cloudflare One from setup. Recommended, not yet decided.
+- **Activation Lock** on a Mac under built-in management: test on the mini.
+- **Rejoining after an erase:** Apple strongly implies a Mac in Apple Business
+  rejoins and gets its Blueprint back, but doesn't say it outright. Confirm on
+  the first real reset.
+- **Per-model defaults** (Mac Studio → server configuration): #510.
 
 ## Rejected approaches
 
-| Approach | Why it was rejected |
+| Approach | Why |
 | --- | --- |
-| Self-hosted MDM on the Studio (NanoMDM) | Redundant once Apple Business manages the Macs; removed in #509. |
-| Predeclaring the mini's serial in `local.nix` | Requirement 2. |
-| Studio watcher polling Apple Business for the new Mac | Requirement 3. |
-| Cloudflare Worker receiving Apple Business webhooks | Requirement 3, permanently. Apple also has no "device added" event. |
-| "Power the mini off after Configurator until the Studio runs" | Rejected by the owner; it came only from the serial design. |
-| Settings bundle assigned to the owner's user for the mini (user-based automated enrollment) | Requirement 5: the business login would become the mini's only iCloud account. |
-| Pasting a setup code or token into the setup window | Requirement 4. Also needs a tunnel that is not up yet on a fresh Mac. |
-| Delivering a decryption certificate through management | Apple does not guarantee that only root can use it, both Macs would receive it, and portal readers can view payload contents. |
-| Pinning Xcode's App Store ID to avoid reading the app list | Superseded once the owner approved the billing permissions; reverted in #503. |
-| Granting the API key device-management-service edit | Not approved; the default "new Macs go to built-in management" is checked, not written. |
-| Granting TCC permissions by editing TCC.db or disabling SIP | Not allowed on this Mac. |
+| Self-hosted MDM on the Studio | Redundant with Apple Business; removed in #509. |
+| Saving each Mac's serial number in `local.nix` | Requirement 3, and the Studio did the assigning (requirement 2). |
+| The Studio, an agent or a cloud job watching for new Macs | Requirements 2 and 4. |
+| Cloudflare Worker receiving Apple Business notifications | Requirement 4, and Apple has no "device added" notification. |
+| Powering a Mac off after Configurator until the Studio runs | Came only from the serial design. |
+| Business login on the first setup screens (Blueprint by user) | Requirement 6: it would become the Mac's only iCloud account. |
+| Business login after setup for the travel Mac | Management can be removed and doesn't come back after a reset; the Studio would also get the keys. |
+| Pasting a setup code during setup | Requirement 5. |
+| Removing the keys after setup | Every reset would need Touch ID at the Studio (requirement 2). |
+| Delivering a decryption certificate through management | Apple doesn't guarantee only the system can use it, and every Mac would get the same one. |
+| Mac mini only | Requirement 7. The real protection for an existing Mac is "skip if already set up". |
+| A paid management product with automatic assignment | Requirement 1. |
+| Granting privacy permissions by editing macOS's permission database or turning off SIP | Not allowed on this Mac. |
+
+## API key permissions
+
+The nix-config API key's role has 32 of 54 permissions. This includes the
+Apps and Books and payment-method permissions the owner approved. The owner
+also approved the permission to change which management service new Macs go
+to; it is enabled in the next Apple Business login. After that, nix-config
+sets that default itself instead of only checking it.

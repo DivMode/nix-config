@@ -35,10 +35,10 @@ than editing the immutable Karabiner UI state.
 
 ## First run
 
-On a Mac enrolled in the local MDM, the **Local application permissions**
-profile gives all three below: a managed login-item rule for Karabiner's
-team, its driver extension in the system extension policy, and
-Accessibility for Karabiner-Core-Service. Run `scripts/check-karabiner.sh`
+Apple Business delivers the [Local application permissions](../../docs/operations/mdm.md)
+profile to enrolled Macs. It approves Karabiner's login items and driver
+extension and grants Accessibility to Karabiner-Core-Service.
+Run `scripts/check-karabiner.sh`
 to confirm. Without enrollment they must be given by hand. TCC and
 background-item state never survive a fresh install and cannot be scripted: `tccutil` has no grant verb,
 the TCC database is SIP-protected, and PPPC configuration profiles are rejected

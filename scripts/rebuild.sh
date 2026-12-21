@@ -181,7 +181,7 @@ fi
 
 # Report every failed profile sync, after the steps above have run.
 status=0
-for check in /run/current-system/sw/bin/nix-config-{mdm,apple-business-studio,apple-business}-sync-check; do
+for check in /run/current-system/sw/bin/nix-config-{apple-business-studio,apple-business}-sync-check; do
   if [[ -x "$check" ]]; then
     "$check" "$rebuild_started" || status=1
   fi

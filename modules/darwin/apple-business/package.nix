@@ -26,7 +26,7 @@ let
   # refuses to run, blocking the manual plan and apply.
   endpoints = pkgs.runCommand "connect-endpoints.sh" { } ''
     sed -n '/^fail() {/p; /^validate_endpoints() {/,/^}/p' ${../../../scripts/bootstrap.sh} > $out
-    ${pkgs.bash}/bin/bash -c 'source "$1"; declare -F fail validate_endpoints >/dev/null' _ $out
+    ${lib.getExe shell.bash} -c 'source "$1"; declare -F fail validate_endpoints >/dev/null' _ $out
   '';
   targets = {
     serial = toString (if studio then cfg.studioSerial else cfg.travelSerial);

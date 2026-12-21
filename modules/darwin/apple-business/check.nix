@@ -320,8 +320,20 @@ pkgs.runCommand "apple-business-check"
       ($travel | sort) == ($studio + [{BundleIdentifier: $bundle, NotificationsEnabled: true, AlertType: 2}] | sort)
     ' studio.json travel.json
     echo 'PASS: only travel permissions add Cloudflare One alerts'
-    jq -e --arg home '${example.homeDirectory}' '
-      .PayloadContent[0].Services.AppleEvents == [{
+    jq -es '
+      map(.PayloadContent[0].Services | del(.AppleEvents) | map_values(sort)) as [$studio, $travel] |
+      ($studio.Accessibility - $studio.SystemPolicyAllFiles) as $helpers |
+      ($helpers | map(.Identifier) | sort) == ["cc.ffitch.shottr", "com.lujjjh.LinearMouse", "org.pqrs.Karabiner-Core-Service"] and
+      all($studio | del(.Accessibility)[]; . == $studio.SystemPolicyAllFiles) and
+      ($studio | keys) == ($travel | keys) and
+      ([$travel.Camera, $travel.Microphone, $travel.ListenEvent, $travel.ScreenCapture] | all(. == null)) and
+      ($helpers - $travel.Accessibility) == [] and
+      all($travel.Accessibility[]; .Authorization == "Allow") and
+      all($travel[]; . == $travel.Accessibility)
+    ' studio.json travel.json
+    echo 'PASS: all general travel grants include the three helpers limited to Accessibility on Studio'
+    jq -es --arg home '${example.homeDirectory}' '
+      all(.[]; .PayloadContent[0].Services.AppleEvents == [{
         Identifier: ($home + "/.t3/runtime/launcher/t3"),
         IdentifierType: "path",
         CodeRequirement: "identifier t3 and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = ARK85ZXQ4Z",
@@ -329,7 +341,7 @@ pkgs.runCommand "apple-business-check"
         AEReceiverIdentifierType: "bundleID",
         AEReceiverCodeRequirement: "identifier \"com.openai.sky.CUAService\" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = \"2DC432GLL2\"",
         Authorization: "Allow"
-      }]' travel.json
+      }])' studio.json travel.json
     echo 'PASS: rendered PPPC grants Apple Events to exactly the signed T3 sender and Computer Use receiver'
 
     # The Studio needs only its own locally rendered profile and the API reader.

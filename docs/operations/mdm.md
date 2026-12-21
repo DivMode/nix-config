@@ -5,18 +5,23 @@ profile to each [enrolled Mac](../setup/abm.md#set-up-a-mac) through its built-i
 management. Review the [privacy policy](../../modules/darwin/mdm/privacy.nix)
 before enrollment.
 
-The profile grants 19 services, including Full Disk Access, Accessibility
-and access to personal data, to the signed launch agent parent, the T3
+Both profiles request 19 services, including Full Disk Access, Accessibility
+and access to personal data, for the signed launch agent parent, the T3
 launcher, T3 Code, Ghostty, Raycast, ChatGPT, its computer-use service,
-Fluid, BareDeck and Chrome. It also allows the T3 launcher to send Apple
-Events to ChatGPT's computer-use service. Karabiner's core service,
-LinearMouse and Shottr get Accessibility only from the privacy payload.
+Fluid, BareDeck and Chrome. The travel profile intentionally requests all
+19 services for Karabiner's core service, LinearMouse and Shottr too.
+On the Studio those three helpers get only Accessibility. Actual use of
+these permissions by each application is unconfirmed.
+
+Both profiles allow just one Apple Events pairing. The T3 launcher can
+send events to ChatGPT's computer-use service.
 All members of `staff` can run jobs under the signed parent. Keep untrusted
 accounts out of that group.
 
-The other four payloads bypass the screen capture alert, enable notifications
-for seven apps, approve managed login items and allow Karabiner's virtual
-HID system extension.
+Both profiles bypass the screen capture alert, enable notifications for
+seven apps, approve managed login items and allow Karabiner's virtual HID
+system extension. The travel profile also enables Cloudflare One alerts
+and delivers the launcher's signing requirement and expected login.
 
 ## Agent checks
 

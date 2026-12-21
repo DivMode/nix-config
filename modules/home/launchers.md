@@ -14,9 +14,10 @@ public declarative configuration.
 
 Skydive, which the ChatGPT desktop app starts, offers to borrow the Spotlight
 or Raycast hotkey and holds it from a background login item. `skydive.nix`
-turns off ChatGPT's background start of Skydive and disables that login item.
-ChatGPT can still open Skydive through its update-sync path, which no setting
-controls.
+turns off ChatGPT's background start of Skydive and records a launchd disable
+override for that login item. Whether the override keeps the helper from
+loading at the next login has not been observed yet. ChatGPT can still open
+Skydive through its update-sync path, which no setting controls.
 
 After a rebuild, verify Command–Space opens Raycast and that System Settings →
 Keyboard → Keyboard Shortcuts → Spotlight shows **Show Spotlight search** off.

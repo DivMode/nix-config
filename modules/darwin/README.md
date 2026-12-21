@@ -174,9 +174,9 @@ on 2026-08-31 that is exactly what happened — the daemon ran, took its
 "hash matches, nothing to do" exit, and macOS rebuilt the directory afterwards.
 
 Extensions used to be force-installed from that file too. Chrome uninstalls a
-force-installed extension as soon as it leaves the list, and a Chrome reopened
-at login before the reconciler restores the file never sees the policy again
-until it restarts, so a reboot could remove 1Password (2026-12-20). An
+force-installed extension as soon as it leaves the list. On 2026-12-20 Chrome
+was reopened at login before the reconciler restored the file, still showed no
+mandatory policy an hour later, and 1Password was gone. An
 external-extension file is outside the directory macOS rebuilds. Chrome asks
 once, in its menu, before enabling an extension added that way. Signing in to
 the extension is still per-profile state.

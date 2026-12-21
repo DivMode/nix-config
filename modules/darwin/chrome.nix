@@ -26,14 +26,16 @@ let
   # explicit that "if a previously force-installed app or extension is removed
   # from this list, Google Chrome automatically uninstalls it", and this file
   # is absent between every boot and the reconciler's next pass. The old
-  # comment here expected Chrome to reinstall once the policy returned. It does
-  # not: on 2026-12-20 the Mac booted at 21:31:29, Chrome was reopened at
-  # 21:32:11, the reconciler rewrote this file at 21:37, and at 22:35
-  # chrome://policy still listed no mandatory policy at all, "Reload policies"
-  # included, while a freshly started process read every key as forced
-  # (CFPreferencesAppValueIsForced). The 1Password extension was gone from the
-  # toolbar. A running Chrome never sees a file written beside cfprefsd's
-  # cache, so whatever a boot removes stays removed until Chrome restarts.
+  # comment here expected Chrome to reinstall once the policy returned. That
+  # did not happen on 2026-12-20: the Mac booted at 21:31:29, Chrome was
+  # reopened at 21:32:11, the reconciler rewrote this file at 21:37, and at
+  # 22:35 that same Chrome's chrome://policy still listed no mandatory policy
+  # at all, after "Reload policies" too, while a freshly started process read
+  # every key as forced (CFPreferencesAppValueIsForced). 1Password's
+  # force-pinned toolbar button was gone and Chrome had started no 1Password
+  # native host. Hypothesis, consistent with the 2026-10-05 note in
+  # installPolicy below: a running Chrome keeps the managed preferences it
+  # first read and does not see a file written later beside cfprefsd's cache.
   # Extensions therefore use Chrome's documented external-extension files
   # (see `externalExtensions` below), which live outside this directory and
   # survive boot.
@@ -138,12 +140,13 @@ let
       target = "${externalExtensionsDir}/${id}.json";
     in
     ''
-      if [ -L ${lib.escapeShellArg target} ]; then
-        echo "Refusing to replace a symlink at ${target}" >&2
-        exit 1
-      fi
-      if ! /usr/bin/cmp -s ${file} ${lib.escapeShellArg target}; then
+      # Create it when absent, accept it when identical, refuse anything else:
+      # a different file at this path was not written by nix-config.
+      if [ ! -e ${lib.escapeShellArg target} ] && [ ! -L ${lib.escapeShellArg target} ]; then
         /usr/bin/install -o root -g wheel -m 0644 ${file} ${lib.escapeShellArg target}
+      elif [ -L ${lib.escapeShellArg target} ] || ! /usr/bin/cmp -s ${file} ${lib.escapeShellArg target}; then
+        echo "Refusing to replace ${target}, which nix-config did not write" >&2
+        exit 1
       fi
     '';
 

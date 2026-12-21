@@ -5,7 +5,7 @@ contains no personal or machine identity.
 
 ## One command
 
-For a travel Mac, use [managed enrollment](abm.md#travel-mac).
+For a travel Mac, use the [Travel Mac mini steps](abm.md#travel-mac-mini).
 The [travel Mac command](#travel-mac) is a recovery fallback only.
 
 1. In Setup Assistant, create the macOS account with the same short name as
@@ -88,7 +88,7 @@ including after a power failure. If `pmset -g cap` lacks
 `autorestartatconnect`, activation reports that and enables restart after
 power failure alone.
 
-The [travel Mac](abm.md#travel-mac) enrolls in Apple Business's
+The [travel Mac](abm.md#travel-mac-mini) enrolls in Apple Business's
 built-in device management during Setup Assistant.
 Until its permissions profile is installed, complete the manual permission
 checks below.

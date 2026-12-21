@@ -197,9 +197,8 @@ Confirm the list still contains only intended Macs.
 
 ### Choosing travel Macs
 
-Add the Mac with Configurator first. Apple's [instructions](https://support.apple.com/guide/business/axm200a54d59/web)
-end with **Shut Down**. Turn the Mac straight back on, finish setup and
-log in. Personal Apple Account sign-in is optional, including during setup.
+Use the [Travel Mac mini steps](../setup/abm.md#travel-mac-mini) for
+[Configurator](https://support.apple.com/guide/business/axm200a54d59/web) and login.
 The [installer](../../scripts/bootstrap.sh) waits for a local administrator
 at the console. The [window](../../bootstrap/progress/src/main.rs) checks
 the same local user and runs in that login session. Neither checks iCloud.
@@ -216,10 +215,8 @@ and apply the settings once, then check the three packages, Xcode and all
 five configurations.
 Confirm a second plan proposes no changes.
 
-**Each later Mac.** On the phone, open **Devices → Blueprints →
-nix-config travel-mac → Devices**, add the new Mac and save. Existing
-members stay on the list. [Normal setup](../setup/abm.md#travel-mac)
-can continue throughout.
+For step 10 on later Macs, the list is under **Devices → Blueprints →
+nix-config travel-mac → Devices**. Existing members stay on the list.
 No agent, Studio job or repository change is needed. After an erase, check
 that the Mac is still listed before relying on delivery.
 

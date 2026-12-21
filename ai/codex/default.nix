@@ -6,11 +6,11 @@ let
   managedPreferences = {
     # The default model and effort for the Codex desktop app and CLI. On every
     # activation merge-config.py writes both keys into ~/.codex/config.toml
-    # (merge_table updates each declared leaf), so a different choice stored
-    # there reverts to these values at the next rebuild. That is why the app
-    # kept returning to the previous declaration, gpt-6.2-sol, until the owner
-    # changed it here on 2026-12-21. Change the default in this file, not in
-    # the app. Keys not declared here are carried through untouched.
+    # (merge_table updates each declared leaf that differs), so a different
+    # choice stored there returns to these values at the next rebuild. Change
+    # the default in this file, not in the app. Keys not declared here are
+    # carried through untouched. The owner moved it from gpt-6.2-sol at xhigh
+    # on 2026-12-21.
     #
     # Never "ultra": `codex debug models` describes it as "Maximum reasoning
     # with automatic task delegation", meaning Codex starts its own helper

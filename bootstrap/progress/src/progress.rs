@@ -54,6 +54,25 @@ pub struct Progress {
 }
 
 impl Progress {
+    pub fn header(&self, idle: u64, outcome: Outcome) -> (&'static str, String) {
+        if self.step == Step::WaitingForSettings && outcome == Outcome::Running {
+            let mut body = String::from(
+                r#"Apple is still sending this Mac's setup settings from the "nix-config travel-mac" list in Apple Business. This normally takes a few minutes. Setup continues by itself as soon as they arrive."#,
+            );
+            // The wait emits just one log entry until the settings arrive.
+            if idle >= 15 * 60 {
+                body.push_str(r#"<br>Still waiting? In Apple Business, check that this Mac is on the "nix-config travel-mac" list."#);
+            }
+            return ("Waiting for Apple", body);
+        }
+        let body = if outcome == Outcome::Done {
+            "Setup has finished. You can close this window."
+        } else {
+            "Setting up your Mac. Keep it powered on and connected to the network."
+        };
+        ("Setup Your Mac", body.into())
+    }
+
     pub fn observe(&mut self, line: &str) {
         let next = match line {
             "@setup waiting" if self.step == Step::Preparing => {
@@ -152,9 +171,9 @@ impl Progress {
             Outcome::Done => "Your Mac is ready".to_owned(),
             Outcome::Failed(0) => format!("{error} · Waiting for retry"),
             Outcome::Failed(seconds) => format!("{error} · Retrying in {seconds} s"),
+            Outcome::Running if self.step == Step::WaitingForSettings => "Waiting".into(),
             Outcome::Running => {
                 let detail = match self.step {
-                    Step::WaitingForSettings => "Waiting for your Mac’s settings from Apple".into(),
                     Step::Build => self.nix.detail(),
                     Step::Apps if self.apps > 0 => format!("Installing app {}", self.apps),
                     _ => current.to_owned(),
@@ -163,8 +182,10 @@ impl Progress {
             }
         };
         commands.push(format!("progresstext: {message}"));
+        let (title, body) = self.header(idle, outcome);
+        commands.push(format!("title: {title}"));
+        commands.push(format!("message: {body}"));
         if outcome == Outcome::Done {
-            commands.push("message: Setup has finished. You can close this window.".into());
             commands.push("button1text: Done".into());
             commands.push("button1: enable".into());
         }

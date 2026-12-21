@@ -64,9 +64,18 @@ apps and settings), select **nix-config travel-mac → Devices**, add just
 that Mac and save. You can do this while setup runs or after login.
 
 **Setup Your Mac** opens when Apple delivers the installer and the window
-app to a logged-in Mac. If the settings arrive later, the window shows
-**Waiting for your Mac’s settings from Apple**. Setup continues automatically
-through **Your Mac is ready**. Xcode can finish downloading separately.
+app to a logged-in Mac. If the settings arrive later, the window says
+
+> **Waiting for Apple**
+>
+> Apple is still sending this Mac's setup settings from the "nix-config travel-mac" list in Apple Business. This normally takes a few minutes. Setup continues by itself as soon as they arrive.
+
+After 15 minutes the window adds this line.
+
+> Still waiting? In Apple Business, check that this Mac is on the "nix-config travel-mac" list.
+
+Setup continues automatically through **Your Mac is ready**. Xcode can finish
+downloading separately.
 
 [Apple allows personal sign-in after enrollment](https://support.apple.com/guide/business/axma9a72e8a5/web)
 when the travel Mac gets its settings directly. There is no work-account login on

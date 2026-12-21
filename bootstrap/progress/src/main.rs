@@ -140,15 +140,13 @@ fn dialog(uid: u32, requirement: &str) -> io::Result<Option<Command>> {
         &format!("#{uid}"),
         "--",
         DIALOG,
-        "--title",
-        "Setup Your Mac",
     ]);
     command.stdin(Stdio::null()).stderr(Stdio::null());
     Ok(Some(command))
 }
 
 impl Window {
-    fn launch(uid: u32, requirement: &str) -> io::Result<Option<Self>> {
+    fn launch(uid: u32, requirement: &str, header: (&str, String)) -> io::Result<Option<Self>> {
         let Some(mut command) = dialog(uid, requirement)? else {
             return Ok(None);
         };
@@ -169,8 +167,10 @@ impl Window {
         command.args([
             "--commandfile",
             COMMANDS,
+            "--title",
+            header.0,
             "--message",
-            "Setting up your Mac. Keep it powered on and connected to the network.",
+            &header.1,
             "--button1text",
             "Setting up…",
             "--button1disabled",
@@ -248,8 +248,10 @@ fn main() -> io::Result<()> {
                 window = None;
             }
         }
+        let idle = last_activity.elapsed().as_secs();
         if window.is_none() && Instant::now() >= next_probe {
-            match Window::launch(attempt.uid, &requirement) {
+            let header = reader.progress.header(idle, attempt.outcome);
+            match Window::launch(attempt.uid, &requirement, header) {
                 Ok(opened) => window = opened,
                 Err(err) => eprintln!("Setup window unavailable ({})", err.kind()),
             }
@@ -257,11 +259,7 @@ fn main() -> io::Result<()> {
         }
         if let Some(ui) = &mut window {
             let delivered = fs::metadata(XCODE).is_ok_and(|m| m.is_file() && m.mode() & 0o111 != 0);
-            ui.update(reader.progress.commands(
-                delivered,
-                last_activity.elapsed().as_secs(),
-                attempt.outcome,
-            ))?;
+            ui.update(reader.progress.commands(delivered, idle, attempt.outcome))?;
         } else if attempt.outcome == Outcome::Done {
             // Apple delivers Dialog independently. Keep the completion
             // message available until it arrives or the console user leaves.

@@ -73,19 +73,23 @@ fn xcode_delivery_alone_is_not_readiness_and_never_blocks_completion() {
 fn late_apple_settings_keep_the_same_attempt_running() {
     let mut reader = Reader::default();
     reader.drain(&mut &b"@setup waiting\n"[..]).unwrap();
-    let view = reader
-        .progress
-        .commands(false, 124, Outcome::Running)
-        .join("\n");
-    assert!(view.contains("Waiting for your Mac’s settings from Apple"));
-    assert!(view.contains("progress: 0\n"));
-    assert!(!view.contains("Retry") && !view.contains("fail"));
+    let body = r#"Apple is still sending this Mac's setup settings from the "nix-config travel-mac" list in Apple Business. This normally takes a few minutes. Setup continues by itself as soon as they arrive."#;
+    let hint = r#"Still waiting? In Apple Business, check that this Mac is on the "nix-config travel-mac" list."#;
+    for (seconds, expected) in [(899, body.to_owned()), (900, format!("{body}<br>{hint}"))] {
+        let commands = reader.progress.commands(false, seconds, Outcome::Running);
+        assert!(commands.contains(&"title: Waiting for Apple".to_owned()));
+        assert!(commands.contains(&format!("message: {expected}")));
+        assert!(commands.contains(&"progress: 0".to_owned()));
+        let view = commands.join("\n");
+        assert!(!view.contains("Retry") && !view.contains("fail") && !view.contains("Error"));
+    }
     reader.drain(&mut &b"@setup preparing\n"[..]).unwrap();
     let view = reader
         .progress
         .commands(false, 0, Outcome::Running)
         .join("\n");
-    assert!(view.contains("Preparing setup") && !view.contains("settings from Apple"));
+    assert!(view.contains("title: Setup Your Mac") && view.contains("Preparing setup"));
+    assert!(!view.contains("Waiting for Apple") && !view.contains("Still waiting?"));
     reader.drain(&mut &b"@setup tools\n"[..]).unwrap();
     assert!(reader.progress.commands(false, 0, Outcome::Running)[0].contains("Working"));
 }

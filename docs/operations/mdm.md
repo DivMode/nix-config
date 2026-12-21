@@ -34,8 +34,15 @@ affected. The initial language and region can precede enrollment. On
 macOS 15.4 and later the transfer screen can remain visible even with
 migration restricted. The accessibility skip is for additional users.
 [Auto Advance](https://support.apple.com/guide/deployment/dep73069dd57/web)
-requires separate enrollment support and Ethernet. A custom settings file
-alone cannot enable it.
+requires an active Ethernet connection for initial setup and instructions
+from the enrollment service before the Mac receives this profile. Specify
+English and US region there. To reach the login window without creating an
+account by hand, that service also needs to provision a managed administrator
+and skip local account creation. At the login window someone still signs in.
+On Wi-Fi, individual screens can be skipped after enrollment. Apple's
+[Return to Service](https://developer.apple.com/documentation/devicemanagement/returning-a-managed-device-to-service)
+does not support macOS. Keep the working installation until independent
+access after a reset has been verified.
 
 Leave Location Services and Screen Time visible so the owner can turn them
 on. Tracking also requires Find My Mac. Keep the personal Apple Account,
@@ -45,8 +52,11 @@ of macOS updates. Only unattended setup seeds English and the U.S. keyboard.
 Verify dictation language and update status on the Mac. These local defaults
 cannot select earlier questions.
 
-Travel disables automatic diagnostic submissions and skips the analytics
-and Apple Intelligence screens. [Apple documents automatic enablement](https://support.apple.com/en-gb/121011)
+Travel disables Siri, automatic diagnostic submissions and Apple Intelligence
+reports. It requests skips for Siri, analytics, Apple Intelligence, Apple
+Account, biometric setup and optional appearance screens. Skipping account
+setup leaves Find My to be configured after login.
+[Apple documents automatic enablement](https://support.apple.com/en-gb/121011)
 if the Intelligence pane is shown. Skipping it later cannot turn off a
 previously enabled switch. Check **System Settings → Apple Intelligence &
 Siri** on an existing login. The profile also restricts writing and image

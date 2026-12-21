@@ -60,65 +60,72 @@ fn check_travel_token(token: &str, report: &str) -> Result<()> {
     Ok(())
 }
 
-fn render(kind: &str, keys: &[&str], secrets: &mut Vec<String>) -> Result<String> {
-    let reader = var(format!("AB_{kind}_READER"))?;
-    let mut profile = fs::read_to_string(var(format!("AB_{kind}_TEMPLATE"))?)?;
-    if kind == "BOOTSTRAP" {
-        // The wrapper validates both declared origins with the travel Mac's validator.
-        // The Access destination comes only from that declaration, never an item.
-        profile = profile.replace("@ConnectFallbackHost@", &var("AB_FALLBACK_HOST")?);
-        // The signed package names no repository; the travel Mac clones the one
-        // declared here. Only a plain HTTPS URL can reach the XML.
-        let repository = var("AB_REPOSITORY")?;
-        // https://<host>/<path>, matching the travel Mac's valid_repository.
-        let valid = repository
-            .strip_prefix("https://")
-            .and_then(|rest| rest.split_once('/'))
-            .is_some_and(|(host, path)| {
-                !host.is_empty()
-                    && host
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b".-".contains(&b))
-                    && !path.is_empty()
-                    && path
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b"./_-".contains(&b))
-            });
-        if !valid {
-            return Err("invalid appleBusiness.bootstrapRepository".into());
-        }
-        profile = profile.replace("@Repository@", &repository);
-        // The enrollment item supplies the two IDs, never the credential itself.
-        let vault = field(&reader, "VaultID")?;
-        let item = field(&reader, "ItemID")?;
-        for id in [&vault, &item] {
-            if id.len() != 26
-                || !id
+fn render_travel(secrets: &mut Vec<String>) -> Result<String> {
+    let reader = var("AB_BOOTSTRAP_READER")?;
+    let warp = var("AB_WARP_READER")?;
+    let mut profile = fs::read_to_string(var("AB_PRIVACY_TEMPLATE")?)?
+        .replace("@REQUIREMENT@", &var("AB_REQUIREMENT")?);
+    // The wrapper validates both declared origins with the travel Mac's validator.
+    // The Access destination comes only from that declaration, never an item.
+    profile = profile.replace("@ConnectFallbackHost@", &var("AB_FALLBACK_HOST")?);
+    // The signed package names no repository; the travel Mac clones the one
+    // declared here. Only a plain HTTPS URL can reach the XML.
+    let repository = var("AB_REPOSITORY")?;
+    // https://<host>/<path>, matching the travel Mac's valid_repository.
+    let valid = repository
+        .strip_prefix("https://")
+        .and_then(|rest| rest.split_once('/'))
+        .is_some_and(|(host, path)| {
+            !host.is_empty()
+                && host
                     .bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
-            {
-                return Err("invalid travel token reference".into());
-            }
-        }
-        if item == var("AB_STUDIO_TOKEN_ITEM")? {
-            return Err("Refusing to use the Studio token item for travel enrollment".into());
-        }
-        let token = field(&reader, &format!("op://{vault}/{item}/access-token"))?;
-        if !token
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
-        {
-            return Err("invalid travel token format".into());
-        }
-        check_travel_token(&token, &field(&reader, "StudioTokenIds")?)?;
-        profile = profile
-            .replace("@VaultID@", &vault)
-            .replace("@ItemID@", &item)
-            .replace("@TravelToken@", &token);
-        secrets.push(token);
+                    .all(|b| b.is_ascii_alphanumeric() || b".-".contains(&b))
+                && !path.is_empty()
+                && path
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"./_-".contains(&b))
+        });
+    if !valid {
+        return Err("invalid appleBusiness.bootstrapRepository".into());
     }
-    for &key in keys {
-        let value = field(&reader, key)?;
+    profile = profile.replace("@Repository@", &repository);
+    // The enrollment item supplies the two IDs, never the credential itself.
+    let vault = field(&reader, "VaultID")?;
+    let item = field(&reader, "ItemID")?;
+    for id in [&vault, &item] {
+        if id.len() != 26
+            || !id
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+        {
+            return Err("invalid travel token reference".into());
+        }
+    }
+    if item == var("AB_STUDIO_TOKEN_ITEM")? {
+        return Err("Refusing to use the Studio token item for travel enrollment".into());
+    }
+    let token = field(&reader, &format!("op://{vault}/{item}/access-token"))?;
+    if !token
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+    {
+        return Err("invalid travel token format".into());
+    }
+    check_travel_token(&token, &field(&reader, "StudioTokenIds")?)?;
+    profile = profile
+        .replace("@VaultID@", &vault)
+        .replace("@ItemID@", &item)
+        .replace("@TravelToken@", &token);
+    secrets.push(token);
+    for (source, key) in [
+        (&reader, "ConnectHost"),
+        (&reader, "ConnectFallbackClientId"),
+        (&reader, "ConnectFallbackClientSecret"),
+        (&warp, "organization"),
+        (&warp, "auth_client_id"),
+        (&warp, "auth_client_secret"),
+    ] {
+        let value = field(source, key)?;
         // Accept only the expected wire formats. In particular no XML,
         // placeholders or environment-file newlines can come from an item.
         let valid = match key {
@@ -189,7 +196,6 @@ fn main() -> Result<()> {
     let tmp = var("TMPDIR")?;
     let tofu = var("AB_TOFU")?;
     let config = var("AB_MAIN")?;
-    let profile = var("AB_PROFILE")?;
     let state = directory.join("terraform.tfstate");
     let recovery = directory.join("errored.tfstate");
     let emergency = directory.join("emergency.tfstate");
@@ -222,27 +228,14 @@ fn main() -> Result<()> {
         _ => return Err("unknown Apple Business blueprint".into()),
     };
     let mut secrets = Vec::new();
-    run.env("TF_VAR_profile", &profile);
-    if travel {
-        let bootstrap = render(
-            "BOOTSTRAP",
-            &[
-                "ConnectHost",
-                "ConnectFallbackClientId",
-                "ConnectFallbackClientSecret",
-            ],
-            &mut secrets,
-        )?;
-        let warp = render(
-            "WARP",
-            &["organization", "auth_client_id", "auth_client_secret"],
-            &mut secrets,
-        )?;
-        run.env("TF_VAR_bootstrap", "bootstrap.mobileconfig")
-            .env("TF_VAR_warp", "warp.mobileconfig");
-        fs::write(Path::new(&tmp).join("bootstrap.mobileconfig"), bootstrap)?;
-        fs::write(Path::new(&tmp).join("warp.mobileconfig"), warp)?;
-    }
+    let profile = if travel {
+        let path = Path::new(&tmp).join("travel.mobileconfig");
+        fs::write(&path, render_travel(&mut secrets)?)?;
+        path
+    } else {
+        var("AB_PROFILE")?.into()
+    };
+    run.env("TF_VAR_profile", profile);
     fs::copy(config, Path::new(&tmp).join("main.tf.json"))?;
     let backend = format!("-backend-config=path={}", state.display());
     let init = command()

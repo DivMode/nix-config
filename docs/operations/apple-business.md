@@ -171,9 +171,9 @@ Bump [the version](../../bootstrap/metadata.nix) for a new asset.
 
 The API lists packages. In the signed-in session, use
 [**Devices → macOS Packages**](https://support.apple.com/guide/business/axm8e397e77d/web)
-to register the two new packages in one pass. Keep the existing Cloudflare
-One entry. For each new package, fill in Name, URL, Hash and Bundle ID
-from this table, then select **Save**.
+to check the three current packages. Reuse matching entries. Register only
+missing versions from this table and select **Save**. Never recreate an
+older installer.
 
 | Name | URL | SHA-256 | Bundle ID |
 | --- | --- | --- | --- |
@@ -191,8 +191,9 @@ The protected log names missing, ambiguous or mismatched packages.
 
 In **Devices → Managed Apps → Xcode → Configuration**, choose automatic
 installation when assigned to a user and save. [Apple describes this setting](https://support.apple.com/guide/business/axmf6ab5d3eb/web)
-for users. Verify actual download on the device. The provider can attach a
-licensed app but cannot set this switch. Keep the existing Xcode license.
+for users. The travel list contains only devices, so verify the download
+on the Mac. The provider can attach a licensed app but cannot set this
+switch. Keep the existing Xcode license.
 
 Xcode comes through Apps and Books, which licenses even free apps only after
 the organization's [tax status](https://support.apple.com/guide/business/axmb43b66449/web)
@@ -205,8 +206,8 @@ The WARP client
 uses the [managed deployment](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/deployment/mdm-deployment/)
 settings in `com.cloudflare.warp`. The default daemon tunnel reaches Connect
 through private routing. Configure the route and enrollment policy before
-the wipe. The travel permissions profile enables Cloudflare One alerts
-alongside the other apps. The `services` profile registers the signing team
+the wipe. The same travel setting enables Cloudflare One alerts alongside
+the other apps and approves the background services by signing team
 for both `com.cloudflare.1dot1dot1dot1.macos.warp.daemon` and
 `com.cloudflare.warp.updater`.
 
@@ -239,33 +240,31 @@ Confirm the list still contains only intended Macs.
 ### Preparing the list once
 
 After package registration, review the [travel plan](#manual-operations).
-Stage all four configurations in advance with the authorized travel apply.
-The bootstrap and WARP settings contain the standing credentials even
-before the first list exists. Check that they are unshared and that no
-recipient or default changes. Confirm the next plan has no changes.
+Stage the single `nix-config travel-mac` configuration with the authorized
+travel apply. It carries the setup keys and WARP credentials even before
+the first list exists. Verify the profile contents privately, check that
+no other list uses it and confirm that no recipient or default changes.
+The next plan should have no changes.
 
 In the same signed-in session open
 [Devices → Blueprints](https://support.apple.com/guide/business/axm0d43737a4/web).
 On a phone the [menu is at the top left](https://support.apple.com/guide/business/aside/axm44a94a33e/1/web/1).
 If the list is missing, choose **Add → Custom Blueprint → Continue**.
-Name it `nix-config travel-mac`. Leave **People** empty. Include the
-configuration of that name plus its `bootstrap`, `warp` and `services`
-configurations, the three packages above and Xcode. Leave any old
-`nix-config travel-mac notifications` setting unassigned. Selecting it
-would replace the permissions setting because both provide notifications.
-Apple rejected creating a list without recipients through the API. The
-guide does not confirm that the web form accepts an empty list.
-Stop at the device-selection step without selecting a device or saving.
-The owner then picks the mini and taps Save themselves. Apple labels
-the creation button **Add Blueprint** and the edit button **Save**.
-Never add a temporary recipient.
+Name it `nix-config travel-mac` and leave **People** empty. Select only
+the setting of that exact name, the three current packages in the table
+and Xcode. Leave all older settings and installers unselected.
+
+Stop in Chrome with the form filled in and unsaved. Never add a temporary
+recipient. The owner selects the first Mac under **Devices** and clicks
+**Create Blueprint**. For later Macs the owner opens the existing list,
+adds the Mac and selects **Save**.
 
 Only the owner chooses Macs, including the first one. See
 [Set up a Mac](../setup/abm.md#set-up-a-mac) for
 [Configurator](https://support.apple.com/guide/business/axm200a54d59/web)
 and login. No sync runs during setup. At the next maintenance window,
 check that the plan imports the existing list by exact name and preserves
-all recipients. Confirm the three packages, Xcode and four configurations.
+all recipients. Confirm the one setting, three packages and Xcode.
 After an authorized import, verify a second plan has no changes.
 
 OpenTofu ignores travel device changes, including removals. It checks
@@ -342,7 +341,7 @@ directly and is outside this repository.
 
 Check `/var/log/nix-config-bootstrap.log` (root, 0600) and
 `/private/var/db/nix-config-bootstrap/done`. Verify the activated host is
-`travel-mac`, the managed profiles are present, the network client is
+`travel-mac`, the travel profile is present, the network client is
 connected and the privacy settings match the travel Mac’s launcher certificate. The marker
 prevents a second bootstrap. The setup window reads only progress counts
 and fixed descriptions from the private log. Connect enrollment uses the
@@ -421,11 +420,22 @@ After an ambiguous creation or lost state, review a fresh plan. Unique
 names allow automatic import. Duplicates require reconciliation before
 applying. Never destroy a remote object to repair local state.
 
-On the first sync after combining notifications, expect an update to
-the travel permissions profile. If the old `notifications` setting is in
-state, OpenTofu moves just that entry to `axm_configuration.retired_notifications`
-and forgets it. The setting remains in Apple Business. Verify that it is
-unassigned and that the plan shows no deletions or recipient changes.
+On upgrade, back up state privately and verify that the current profile
+and package registrations can be recovered. Expect an in-place update to
+`nix-config travel-mac`. OpenTofu forgets the old `axm_configuration.travel`
+entries, including any separate notifications entry, without deleting
+anything in Apple Business. The Mac default stays unchanged. Stop on a
+planned deletion, replacement or recipient change.
+
+After applying, read back the full profile privately. Verify the launcher
+requirement and login, permissions, notifications, background services,
+setup and WARP preferences. Check the list, if present, for that single
+setting, the three current packages, Xcode and unchanged recipients.
+Confirm a clean plan. Retirement is a separate, one-time operation.
+Only after verifying ownership, recoverability and zero assignments across
+all lists may an authorized operator retire the obsolete bootstrap, WARP,
+services and notifications settings and the bootstrap 1.0.0 registration.
+Leave any shared or uncertain record alone.
 
 ### Failed state write
 

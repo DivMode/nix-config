@@ -5,8 +5,10 @@
   identifier,
   launcher,
   travel,
+  enrollment ? { },
 }:
 let
+  inherit (import ../../../bootstrap/metadata.nix) warp;
   displayName = "Local application permissions";
   client = IdentifierType: Identifier: CodeRequirement: {
     inherit IdentifierType Identifier CodeRequirement;
@@ -144,7 +146,7 @@ pkgs.writeText "agent-privacy.plist" (
               "com.mitchellh.ghostty"
             ]
           ++ lib.optional travel {
-            BundleIdentifier = (import ../../../bootstrap/metadata.nix).warp.identifier;
+            BundleIdentifier = warp.identifier;
             NotificationsEnabled = true;
             AlertType = 2;
           };
@@ -170,7 +172,10 @@ pkgs.writeText "agent-privacy.plist" (
           (rule "TeamIdentifier" "2Y683PRQWN" "Shottr")
           (rule "TeamIdentifier" "2BUA8C4S2C" "1Password browser helper and launcher")
           (rule "BundleIdentifier" "io.github.divmode.baredeck" "BareDeck")
-        ];
+        ]
+        ++ lib.optional travel (
+          rule "TeamIdentifier" warp.teamIdentifier "Travel network daemon and updater"
+        );
       }
       {
         PayloadType = "com.apple.system-extension-policy";
@@ -188,14 +193,16 @@ pkgs.writeText "agent-privacy.plist" (
       PayloadVersion = 1;
       PayloadUUID = "67927E84-9CC5-48ED-B9C3-18A895DA2B76";
       PayloadIdentifier = "${identifier}.privacy.delivery";
-      PayloadContent."${identifier}.privacy".Forced = [
-        {
-          mcx_preference_settings = {
-            LauncherRequirement = launcherClient.CodeRequirement;
-            ExpectedLogin = local.user;
-          };
-        }
-      ];
+      PayloadContent = enrollment // {
+        "${identifier}.privacy".Forced = [
+          {
+            mcx_preference_settings = {
+              LauncherRequirement = launcherClient.CodeRequirement;
+              ExpectedLogin = local.user;
+            };
+          }
+        ];
+      };
     };
   }
 )

@@ -45,8 +45,6 @@ let
       updated_date_time = "";
     };
   plans = pkgs.replaceVars ./guard.tftest.hcl {
-    privacy = app.agentPrivacy.profile;
-    inherit (app.profiles) bootstrap warp;
     studio = blueprint "studio" "nix-config mac-studio";
     travel = blueprint "travel" "nix-config travel-mac";
     duplicate = blueprint "duplicate" "nix-config travel-mac";
@@ -138,6 +136,10 @@ let
   tofu = pkgs.writeScript "tofu" ''
     #!/bin/bash
     set -eu
+    if { /usr/bin/env; printf '%s\n' "$@"; } | /usr/bin/grep -Eq 'fixture[.]|fixture-(network|ConnectFallback|auth_client)'; then
+      echo "Enrollment credentials escaped the profile" >&2
+      exit 1
+    fi
     echo "$1" >> ../calls
     if [[ $1 == init ]]; then
       [[ -z ''${AXM_PRIVATE_KEY+x} ]]
@@ -151,29 +153,34 @@ let
     [[ $(<backend) == "-backend-config=path=''${PWD%/*}/terraform.tfstate" ]]
     [[ $1 == apply ]]
     [[ $(<"$TF_VAR_profile") == *'certificate leaf = H"'* && $(<"$TF_VAR_profile") != *@REQUIREMENT@* ]]
-    if [[ -z ''${TF_VAR_warp+x} ]]; then
-      [[ -z ''${TF_VAR_bootstrap+x} && ! -e warp.mobileconfig && ! -e bootstrap.mobileconfig ]]
+    [[ -z ''${TF_VAR_warp+x} && -z ''${TF_VAR_bootstrap+x} ]]
+    if [[ -e ../privacy.mobileconfig ]]; then
       cmp "$TF_VAR_profile" ../privacy.mobileconfig
       echo '{}' > ../terraform.tfstate
       exit
     fi
+    [[ $(/usr/bin/stat -f %Lp "$TMPDIR") == 700 && $(/usr/bin/stat -f %Lp "$TF_VAR_profile") == 600 ]]
+    profiles=("$TMPDIR"/*.mobileconfig)
+    [[ ''${#profiles[@]} == 1 && ''${profiles[0]} == "$TF_VAR_profile" ]]
     cp "$TF_VAR_profile" ../rendered.mobileconfig
-    [[ $(<"$TF_VAR_warp") == *"$(<../warp-token)"* && $(<"$TF_VAR_warp") == *com.cloudflare.warp* ]]
-    # Apple Business accepts only Apple payload types; WARP reads its domain.
-    /usr/bin/plutil -convert json -o - "$TF_VAR_warp" |
-      ${lib.getExe pkgs.jq} -e --arg secret "$(<../warp-token)" '.PayloadContent[0] | .PayloadType == "com.apple.ManagedClient.preferences" and
-        (.PayloadContent["com.cloudflare.warp"].Forced[0].mcx_preference_settings | .auth_client_secret == $secret and .service_mode == "warp")' >/dev/null
+    /usr/bin/plutil -convert json -o ../travel.json "$TF_VAR_profile"
+    ${lib.getExe pkgs.jq} -e '
+      .PayloadContent[] | select(.PayloadType == "com.apple.ManagedClient.preferences") |
+      .PayloadContent | map_values(.Forced[0].mcx_preference_settings)' ../travel.json > domains
+    ${lib.getExe pkgs.jq} -e --rawfile secret ../warp-token '
+      .["com.cloudflare.warp"] == {
+        organization: "fixture-organization", auth_client_id: "fixture-auth_client_id",
+        auth_client_secret: ($secret | rtrimstr("\n")), service_mode: "warp",
+        auto_connect: 0, switch_locked: true, onboarding: false
+      }' domains >/dev/null
     echo "diagnostic $(<../warp-token)" >&2
-    [[ $(<"$TF_VAR_bootstrap") == *com.apple.ManagedClient.preferences* ]]
     # Feed the actual rendered preferences to the packaged Mac's preflight.
     # No network, launchd or system preference writes.
-    /usr/bin/plutil -convert json -o - "$TF_VAR_bootstrap" |
-      ${lib.getExe pkgs.jq} -e '.PayloadContent[0].PayloadContent["${metadata.identifier}"].Forced[0].mcx_preference_settings' > prefs
-    /usr/bin/plutil -convert json -o - "$TF_VAR_profile" |
-      ${lib.getExe pkgs.jq} -e --arg login '${example.user}' '
-        .PayloadContent[0].Services.SystemPolicyAllFiles[0].CodeRequirement as $grant |
-        .PayloadContent[].PayloadContent["${app.agentPrivacy.identifier}.privacy"].Forced[0].mcx_preference_settings |
-        select(.LauncherRequirement == $grant and .ExpectedLogin == $login)' > privacy
+    ${lib.getExe pkgs.jq} -e '.["${metadata.identifier}"]' domains > prefs
+    ${lib.getExe pkgs.jq} -e --arg login '${example.user}' --slurpfile profile ../travel.json '
+      .["${app.agentPrivacy.identifier}.privacy"] |
+      select(.LauncherRequirement == $profile[0].PayloadContent[0].Services.SystemPolicyAllFiles[0].CodeRequirement
+        and .ExpectedLogin == $login)' domains > privacy
     (
       source ${../../../scripts/bootstrap.sh}
       work=$PWD
@@ -250,6 +257,10 @@ pkgs.runCommand "apple-business-check"
       ${lib.getExe app.tofu} -chdir="$work" init -input=false -no-color
       ${lib.getExe app.tofu} -chdir="$work" validate -no-color
       if [[ $1 == ${app.main} ]]; then
+        cp rendered.mobileconfig "$work/travel.mobileconfig"
+        jq '.PayloadContent += [.PayloadContent[] | select(.PayloadType == "com.apple.notificationsettings")]' \
+          travel.json > "$work/duplicate.json"
+        /usr/bin/plutil -convert xml1 -o "$work/duplicate.mobileconfig" "$work/duplicate.json"
         # OpenTofu 1.11's mock provider cannot import or change prior state on
         # refresh. Seed two devices in one mock apply. Later runs use the real
         # count and empty configured set, with the production lifecycle intact.
@@ -260,7 +271,6 @@ pkgs.runCommand "apple-business-check"
       fi
       ${lib.getExe app.tofu} -chdir="$work" test -no-color
     }
-    plans ${app.main} ${plans}
     plans ${studioApp.main} ${./studio.tftest.hcl}
     jq -e '.resource | (keys == ["axm_blueprint","axm_configuration"]) and
       (.axm_configuration | keys == ["privacy"]) and
@@ -271,14 +281,16 @@ pkgs.runCommand "apple-business-check"
       all(.data | keys[]; startswith("axm_organization_device") | not)' ${app.main}
     jq -e '.provider.axm == {"scope":"business.api"}' ${app.main}
     # The mock provider invents empty sets for omitted computed attributes.
-    jq -e '(.resource | has("axm_default_device_assignment") | not) and
-      .resource.axm_configuration.travel.lifecycle.prevent_destroy == true and
-      .moved == [{from: "axm_configuration.travel[\"notifications\"]", to: "axm_configuration.retired_notifications"}] and
-      (.removed | map(.from) | sort) == ["axm_configuration.retired_notifications", "axm_default_device_assignment.org"] and
+    jq -e '(.resource | keys == ["axm_blueprint","axm_configuration"]) and
+      (.resource.axm_configuration | keys == ["privacy"]) and
+      .resource.axm_configuration.privacy.lifecycle.prevent_destroy == true and
+      .resource.axm_configuration.privacy.configuration_profile == "''${sensitive(file(var.profile))}" and
+      (.import | map(.to) | sort) == ["axm_blueprint.mac[0]", "axm_configuration.privacy"] and
+      (.removed | map(.from) | sort) == ["axm_configuration.travel", "axm_default_device_assignment.org"] and
       all(.removed[]; .lifecycle.destroy == false) and
       (.resource.axm_blueprint.mac | .device_ids == [] and .user_ids == [] and .user_group_ids == [])' ${app.main}
     if grep -qE 'FixtureItem|AXM_(CLIENT_ID|KEY_ID|PRIVATE_KEY)|BEGIN PRIVATE KEY' \
-        ${script} ${lib.getExe app} ${app.main} ${lib.getExe studioApp} ${studioApp.main}; then
+        ${script} ${lib.getExe app} ${app.main} ${app.agentPrivacy.profile} ${lib.getExe studioApp} ${studioApp.main}; then
       echo "Apple Business credentials must be loaded only at runtime" >&2
       exit 1
     fi
@@ -300,19 +312,32 @@ pkgs.runCommand "apple-business-check"
     )
     export AB_BLUEPRINT=travel
     export AB_STUDIO_TOKEN_ITEM=bbbbbbbbbbbbbbbbbbbbbbbbbb
-    export AB_BOOTSTRAP_READER=${reader} AB_BOOTSTRAP_TEMPLATE=${app.profiles.bootstrap}
+    export AB_BOOTSTRAP_READER=${reader}
     export AB_CONNECT_HOST='${primary}' AB_FALLBACK_HOST='${fallback}'
     export AB_REPOSITORY='${repository}'
-    export AB_WARP_READER=${reader} AB_WARP_TEMPLATE=${app.profiles.warp}
-    export AB_LAUNCHER_READER=${reader} AB_PRIVACY_TEMPLATE="$PWD/profile"
+    export AB_WARP_READER=${reader}
+    export AB_LAUNCHER_READER=${reader} AB_PRIVACY_TEMPLATE=${app.agentPrivacy.profile}
     export AB_MAIN=${app.main} AB_LOG="$PWD/log"
-    cp ${app.agentPrivacy.profile} profile
-    chmod u+w profile
     bash ${./sync-test.sh} ${sync app} || { cat log; exit 1; }
     /usr/bin/plutil -lint rendered.mobileconfig
     grep -q 'nix-agent-launcher' rendered.mobileconfig
-    /usr/bin/plutil -convert json -o travel.json rendered.mobileconfig
+    plans ${app.main} ${plans}
     /usr/bin/plutil -convert json -o studio.json ${studioPrivacy}
+    jq -es --arg team '${metadata.warp.teamIdentifier}' '
+      def types: [.PayloadContent[].PayloadType] | sort;
+      def restrictions: [.PayloadContent[] | select(.PayloadType == "com.apple.applicationaccess" or
+        .PayloadType == "com.apple.system-extension-policy")];
+      def rules: [.PayloadContent[] | select(.PayloadType == "com.apple.servicemanagement") |
+        .Rules[] | {RuleType, RuleValue}] | sort;
+      (.[0] | types) as $studio | (.[1] | types) as $travel |
+      ($studio | index("com.apple.ManagedClient.preferences")) == null and
+      $travel == ($studio + ["com.apple.ManagedClient.preferences"] | sort) and
+      $travel == ($travel | unique) and
+      (.[0] | restrictions | length) == 2 and (.[0] | restrictions) == (.[1] | restrictions) and
+      all(.[0] | rules[]; .RuleValue != $team) and
+      (.[1] | rules) == ((.[0] | rules) + [{RuleType: "TeamIdentifier", RuleValue: $team}] | sort)
+    ' studio.json travel.json
+    echo 'PASS: one payload of each type, with enrollment preferences and the WARP background rule only on travel'
     jq -es --arg bundle '${metadata.warp.identifier}' '
       def alerts: [.PayloadContent[] | select(.PayloadType == "com.apple.notificationsettings") | .NotificationSettings[]];
       (.[0] | alerts) as $studio | (.[1] | alerts) as $travel |

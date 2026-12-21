@@ -41,10 +41,11 @@ let
       agent;
 
   profile =
-    travel:
+    travel: enrollment:
     import ./mdm/privacy.nix {
       inherit
         travel
+        enrollment
         lib
         pkgs
         local
@@ -54,11 +55,11 @@ let
     };
 in
 {
-  # The travel template includes a delivery marker. The Studio uses only
-  # its own locally rendered profile and never shares its signing key.
+  # Only Apple Business needs the travel enrollment placeholders.
+  # The Studio uses its own locally rendered profile.
   system.build.agentPrivacy = {
     inherit identifier;
-    profile = profile true;
+    profile = profile true (import ./apple-business/profiles.nix);
     installed = "${directory}/signing/privacy.mobileconfig";
   };
   environment.systemPackages = lib.optional (host == "example-mac") (
@@ -127,7 +128,7 @@ in
           pkgs.rcodesign
         ]
       }:/usr/bin \
-        ${package}/bin/install-agent ${lib.getExe package} ${launcher} ${identifier} ${profile preissued}
+        ${package}/bin/install-agent ${lib.getExe package} ${launcher} ${identifier} ${profile preissued { }}
     )
   '';
 

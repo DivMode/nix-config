@@ -1,8 +1,6 @@
 # Exercise the generated plan without credentials or an Apple API connection.
 variables {
-  profile   = "@privacy@"
-  bootstrap = "@bootstrap@"
-  warp      = "@warp@"
+  profile = "travel.mobileconfig"
 }
 
 mock_provider "axm" {
@@ -33,7 +31,7 @@ mock_provider "axm" {
   mock_data "axm_apps" {
     defaults = {
       apps = [{
-        id = "licensed", name = "Xcode", type = "apps", app_store_url = "", bundle_id = "",
+        id            = "licensed", name = "Xcode", type = "apps", app_store_url = "", bundle_id = "",
         is_custom_app = false, supported_os = ["MAC_OS"], version = "", website_url = ""
       }]
     }
@@ -52,8 +50,7 @@ run "before_first_list" {
   assert {
     condition = (
       length(axm_blueprint.mac) == 0 &&
-      axm_configuration.travel["bootstrap"].configuration_profile == file(var.bootstrap) &&
-      axm_configuration.travel["warp"].configuration_profile == file(var.warp)
+      axm_configuration.privacy.configuration_profile == file(var.profile)
     )
     error_message = "Stage complete settings before the owner selects a Mac. Never create the travel list."
   }
@@ -62,7 +59,7 @@ run "before_first_list" {
 run "duplicate_notifications" {
   command = plan
   variables {
-    warp = "@privacy@"
+    profile = "duplicate.mobileconfig"
   }
   expect_failures = [axm_configuration.privacy]
 }
@@ -101,14 +98,9 @@ run "sync_contents" {
       axm_blueprint.mac[0].app_ids == toset(["licensed"]) &&
       length(axm_blueprint.mac[0].user_ids) == 0 &&
       length(axm_blueprint.mac[0].user_group_ids) == 0 &&
-      axm_blueprint.mac[0].configuration_ids == toset([
-        axm_configuration.privacy.id,
-        axm_configuration.travel["warp"].id,
-        axm_configuration.travel["bootstrap"].id,
-        axm_configuration.travel["services"].id
-      ])
+      axm_blueprint.mac[0].configuration_ids == toset([axm_configuration.privacy.id])
     )
-    error_message = "Preserve both Macs while syncing only permissions, bootstrap, WARP, services, packages and Xcode without users or groups."
+    error_message = "Preserve both Macs while syncing one configuration, three packages and Xcode without users or groups."
   }
 }
 
@@ -125,10 +117,9 @@ run "empty_list_keeps_credentials" {
   assert {
     condition = (
       length(axm_blueprint.mac) == 1 &&
-      axm_configuration.travel["bootstrap"].configuration_profile == file(var.bootstrap) &&
-      axm_configuration.travel["warp"].configuration_profile == file(var.warp)
+      axm_configuration.privacy.configuration_profile == file(var.profile)
     )
-    error_message = "Removing the last Mac must leave both enrollment settings available."
+    error_message = "Removing the last Mac must leave the complete travel configuration available."
   }
 }
 
@@ -206,7 +197,7 @@ run "privacy_attached_to_another_list" {
     target = data.axm_configurations.all
     values = {
       configurations = [{
-        id = "privacy", name = "nix-config travel-mac", type = "", configuration_type = "CUSTOM_SETTING",
+        id                       = "privacy", name = "nix-config travel-mac", type = "", configuration_type = "CUSTOM_SETTING",
         configured_for_platforms = ["PLATFORM_MACOS"], created_date_time = "", updated_date_time = ""
       }]
     }

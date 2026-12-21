@@ -99,13 +99,25 @@ in
         echo >&2 "running Xcode first-launch tasks..."
         /usr/bin/xcodebuild -runFirstLaunch
       fi
-      # Xcode ships the iOS SDK but not the iOS Simulator runtime: after the
-      # 27.1 install on 2026-10-17, `xcodebuild -showsdks` listed
-      # iphonesimulator27.1 while `simctl list runtimes` was empty. Without it
-      # nothing runs in the simulator. The runtime is about 8 GB, once.
-      if ! ${asUser} /usr/bin/xcrun simctl list runtimes iOS 2>/dev/null | grep -q '^iOS '; then
-        echo >&2 "downloading the iOS Simulator runtime (about 8 GB)..."
-        /usr/bin/xcodebuild -downloadPlatform iOS
+      # App Store updates can leave only older runtimes installed. Match the
+      # Simulator SDK and check availability in the user's CoreSimulator session.
+      ios_sdk=$(${asUser} /usr/bin/xcrun --sdk iphonesimulator --show-sdk-version)
+      : "''${ios_sdk:?missing iOS Simulator SDK version}"
+      ios_runtime_available() {
+        ${asUser} /usr/bin/xcrun simctl list runtimes -j | \
+          ${lib.getExe pkgs.jq} -r --arg sdk "$ios_sdk" '
+            any(.runtimes[]; .platform == "iOS" and .version == $sdk and .isAvailable == true)
+          '
+      }
+      ios_available=$(ios_runtime_available)
+      if [ "$ios_available" = false ]; then
+        echo >&2 "downloading the iOS $ios_sdk Simulator runtime..."
+        ${asUser} /usr/bin/xcodebuild -downloadPlatform iOS -buildVersion "$ios_sdk"
+        ios_available=$(ios_runtime_available)
+      fi
+      if [ "$ios_available" != true ]; then
+        echo >&2 "error: iOS $ios_sdk Simulator runtime is unavailable"
+        exit 1
       fi
 
       # Xcode 27 ships without the Metal shader compiler, so any project with a

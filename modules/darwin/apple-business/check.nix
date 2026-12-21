@@ -331,14 +331,22 @@ pkgs.runCommand "apple-business-check"
         .Rules[] | {RuleType, RuleValue}] | sort;
       (.[0] | types) as $studio | (.[1] | types) as $travel |
       "com.apple.SetupAssistant.managed" as $setup |
+      {
+        allowDiagnosticSubmission: false, allowExternalIntelligenceIntegrations: false, allowGenmoji: false,
+        allowImagePlayground: false, allowMailSmartReplies: false, allowMailSummary: false,
+        allowNotesTranscription: false, allowNotesTranscriptionSummary: false, allowSafariSummary: false,
+        allowWritingTools: false
+      } as $travelOnly |
       $studio == ["com.apple.TCC.configuration-profile-policy", "com.apple.applicationaccess",
         "com.apple.notificationsettings", "com.apple.servicemanagement", "com.apple.system-extension-policy"] and
       $travel == ($studio + ["com.apple.ManagedClient.preferences", $setup] | sort) and
       (.[1].PayloadContent[] | select(.PayloadType == $setup) | .SkipSetupItems | sort) == [
-        "Accessibility", "AppStore", "Appearance", "Diagnostics", "Keyboard", "Payment", "Privacy",
-        "Restore", "ScreenTime", "TapToSetup", "TermsOfAddress", "UpdateCompleted", "Welcome", "iCloudDiagnostics"
+        "Accessibility", "AppStore", "Appearance", "Diagnostics", "Intelligence", "Keyboard", "Payment", "Privacy",
+        "Restore", "TapToSetup", "TermsOfAddress", "UpdateCompleted", "Welcome", "iCloudDiagnostics"
       ] and
-      (.[0] | restrictions | length) == 2 and (.[0] | restrictions) == (.[1] | restrictions) and
+      (.[0] | restrictions | map(if .PayloadType == "com.apple.applicationaccess"
+        then . + $travelOnly else . end)) == (.[1] | restrictions) and
+      all(.[0] | restrictions[]; (keys - ($travelOnly | keys)) == keys) and
       all(.[0] | rules[]; .RuleValue != $team) and
       (.[1] | rules) == ((.[0] | rules) + [{RuleType: "TeamIdentifier", RuleValue: $team}] | sort)
     ' studio.json travel.json

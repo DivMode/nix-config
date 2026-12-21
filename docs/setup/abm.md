@@ -1,62 +1,77 @@
 # Set up a Mac
 
-## The three things involved
-- **Apple Business** (business.apple.com) is Apple's free service that manages your Macs. People call it the "MDM". It sends your Macs their apps and settings.
-- **The list** is called "nix-config travel-mac" in Apple Business. Apple calls it a "Blueprint". It contains one setting, three packages and Xcode.
-  - The **nix-config travel-mac** setting includes the setup keys, network settings and app permissions. macOS may still ask for some permissions.
-  - The three packages are **nix-config bootstrap 1.1.0** for setup, **swiftDialog 3.1.1** for the progress window and **Cloudflare One 2026.9.3927.0** for your private network (WARP).
-  - **Xcode** may not install automatically when the list contains only devices. Setup can finish without it.
-- **Agents** do nothing while you set up a Mac. They never add a Mac to the list.
+Apple Business sends the travel Mac its settings and installers. The list
+that tells Apple what to send is called a **Blueprint**. Use **nix-config
+travel-mac** and select the Mac itself. Leave **People** empty. Your normal
+Mac login still works. Selecting **All Users** could send the travel setup
+to another Mac, including the Studio.
 
-## Which Macs work
-Any Mac with an Apple processor: new, used, or bought from another seller. Intel Macs don't work, and the window will say so.
+The goal is one combined setting for the mini, no manual installers or
+Cloudflare sign-in, and automatic approval of every supported permission for
+the configured apps. Keep VoiceOver off, all analytics sharing off and
+Apple Intelligence off, including after updates. Skip every unnecessary
+screen. Some choices still require the person at the Mac. See the
+[limits of the settings](../operations/mdm.md#travel-setup-choices).
 
-## Steps for a new Mac
-You do this once per Mac.
+## Add a new travel Mac
 
-**On the Mac**
+1. Use a Mac with Apple silicon. Connect Ethernet if available. Choose
+   **English** and stop at **Select Your Country or Region**. The pairing
+   picture appears here when the iPhone is nearby. There is nothing to
+   scan on the language screen.
+2. In [Apple Configurator](https://support.apple.com/guide/business/axm200a54d59/web)
+   on the iPhone, sign in with the work account. Choose **Built-in device
+   management** under **Specific** or use **Default** if it points there.
+   Bring the iPhone close and scan the moving pattern on the Mac display.
+   Alternatively, click **Pair Manually** on the Mac, tap **Manual Pairing**
+   on the phone and enter the displayed code.
+3. **Mac Added** means Apple has the Mac in inventory. Before going past
+   setup after restart, [check the assignment](../operations/apple-business.md#check-the-mac-before-continuing-setup)
+   in Apple Business. The Mac needs **Built-in device management** and a
+   place under **Devices** on the travel list. An authorized agent can
+   handle this in the signed-in browser. No serial number or Studio sync
+   is needed from you.
+4. Restart as prompted. If offered **Shut Down**, turn it back on afterward.
+   Stay online and continue through **Remote Management**. After enrollment,
+   Apple should show **Managed**. **Unassigned** in the **User** column is
+   fine for this setup.
 
-1. If the Mac is already set up, erase it: System Settings → General → Transfer or Reset → Erase All Content and Settings.
-2. Wait for the **Select Your Country or Region** screen. Stop there. Plug in an Ethernet cable if you can.
+## Choices that can still appear
 
-**On your iPhone**
+Apple can ask questions before the Mac receives settings. Use these choices
+if the screens appear.
 
-3. Open **Apple Configurator**. Sign in with your Apple Business login.
-4. Hold the iPhone over the Mac's screen and scan the swirl. If it won't scan, click **Pair Manually** on the Mac, tap **Manual Pairing** on the iPhone and type the code the Mac shows.
-5. When it asks about device management, choose **Default**. Wait until it finishes.
+| Screen | Choice |
+| --- | --- |
+| Country, language, keyboard and dictation | United States, English (US), U.S. keyboard and English (US) dictation |
+| Transfer data | Set up as new, without transferring data |
+| Accessibility and appearance | Skip accessibility and use Dark. Command-F5 toggles VoiceOver if it keeps speaking |
+| Mac login | Create the first administrator with the same short account name as on the Studio |
+| Location and Apple Account | Turn on Location Services. For tracking, sign in with a personal Apple Account and check **Find My Mac** under iCloud |
+| Analytics and Apple Intelligence | Leave sharing off and skip Apple Intelligence |
+| Screen Time | Turn on App & Website Activity for reports and leave Downtime off |
+| Mac updates | Turn on automatic updates |
 
-**On the Mac**
+## After login
 
-6. Press **Shut Down**. Then turn the Mac straight back on.
-7. Go through the setup screens. When it says your organization will manage this Mac, click **Continue**.
-8. At **Apple Account**, sign in with your personal Apple Account, or skip it. Either is fine. You can always sign in later.
-9. Create your login. Use the **same account name as on your other Mac**. Then log in.
+Stay logged in and online. **Setup Your Mac** opens when the installer and
+window app are present and the first administrator is logged in. A Cloudflare
+window can appear separately. Its disappearance says nothing about setup
+progress. The window shows the current step, activity and retries if
+something fails. The finish message is **Your Mac is ready**. Xcode can
+still be pending.
 
-**In Apple Business**
+- **No window** or **Waiting for Apple** — check [delivery for this Mac](../operations/apple-business.md#check-delivery-after-login)
+  before changing anything. Avoid erasing the Mac or starting another installer.
+- **Wrong login** — automatic setup stopped before making disk changes.
+  Check the short account name against the expected login privately.
+- **Intel processor** — this setup requires Apple silicon.
 
-10. Add the Mac to the list so Apple Business can send it the setup package and settings. You only need to choose the Mac.
+## If the Mac has been reset
 
-    **First Mac only.** An agent leaves the list filled in but unsaved in Chrome. Under **Devices**, click **Add devices**, tick the new Mac and confirm. Click **Create Blueprint** to save the list.
-
-    **For every Mac after that**, use your phone.
-
-    - Open **business.apple.com** and sign in.
-    - Go to **Devices** → **Blueprints** → **nix-config travel-mac** → **Devices**.
-    - Select the new Mac. It's the one Configurator just added.
-    - Tap **Save**.
-
-**Then wait**
-
-11. A window opens by itself and installs everything. When it says **"Your Mac is ready"**, you're done.
-
-## What the window might say
-- **"Your Mac is ready"**: done.
-- **"Waiting for Apple"**: Apple is still sending the Mac's settings. This normally takes under a minute. If it lasts longer than a minute, check step 10: is the Mac on the list?
-- **"This Mac's login is named … but the setup expects …"**: the login name in step 9 is wrong. Erase the Mac and start again, using the right name.
-- **"This Mac uses an Intel processor…"**: this Mac can't be set up this way.
-
-## If you reset a Mac
-Do steps 1, 7, 8, 9 and 11. Skip Configurator and skip step 10: the Mac is still on the list, because the list lives in Apple Business, not on the Mac.
+Verify that Apple still shows the same Mac in built-in management and on
+the travel list. If both are present, skip pairing and continue through
+setup. Verify **Managed** and installation again after login.
 
 ## If a Mac is lost or stolen
 Tell an agent. It locks the Mac through Apple Business, takes it off the list, and switches off its network keys. You don't need to be at home or touch anything.

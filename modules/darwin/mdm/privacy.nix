@@ -116,14 +116,30 @@ pkgs.writeText "agent-privacy.plist" (
             ];
           };
       }
-      {
-        PayloadType = "com.apple.applicationaccess";
-        PayloadVersion = 1;
-        PayloadUUID = "D35327C9-AA22-428F-B8E2-EC7D326E1B43";
-        PayloadIdentifier = "${identifier}.privacy.screencapture";
-        PayloadDisplayName = "Screen capture alert";
-        forceBypassScreenCaptureAlert = true;
-      }
+      (
+        {
+          PayloadType = "com.apple.applicationaccess";
+          PayloadVersion = 1;
+          PayloadUUID = "D35327C9-AA22-428F-B8E2-EC7D326E1B43";
+          PayloadIdentifier = "${identifier}.privacy.screencapture";
+          PayloadDisplayName = "Screen capture alert";
+          forceBypassScreenCaptureAlert = true;
+        }
+        // lib.optionalAttrs travel {
+          allowDiagnosticSubmission = false;
+          # Restrictions for apps on an already enrolled Mac. Skipping the
+          # Intelligence pane below only affects setup still ahead of it.
+          allowExternalIntelligenceIntegrations = false;
+          allowGenmoji = false;
+          allowImagePlayground = false;
+          allowMailSmartReplies = false;
+          allowMailSummary = false;
+          allowNotesTranscription = false;
+          allowNotesTranscriptionSummary = false;
+          allowSafariSummary = false;
+          allowWritingTools = false;
+        }
+      )
       {
         PayloadType = "com.apple.notificationsettings";
         PayloadVersion = 1;
@@ -222,7 +238,7 @@ pkgs.writeText "agent-privacy.plist" (
         "Privacy"
         "Diagnostics"
         "iCloudDiagnostics"
-        "ScreenTime"
+        "Intelligence"
         "AppStore"
         "Payment"
         "UpdateCompleted"

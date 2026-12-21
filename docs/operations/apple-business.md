@@ -295,9 +295,13 @@ operator on the Studio does, in this order:
    `onePassword.travelBootstrapReference`. With `dropBootstrap` set, nothing
    reads it.
 4. Test Activation Lock: sign in to iCloud on the mini, turn on Find My,
-   then read `GET /v1/orgDevices/{id}/activationLockStatus`. `lockType`
-   `NONE` is a known limit: an erased mini still re-enrolls supervised and
-   lockable, and gets nothing once its WARP token is revoked.
+   then read `isLocked` and `lockType` from
+   [`GET /v1/orgDevices/{id}/activationLockStatus`](https://developer.apple.com/documentation/applebusinessapi/get-the-activation-lock-status-information-for-an-orgdevice).
+   An unlocked status is a known limit. An erased mini still re-enrolls,
+   supervised and lockable, once the 30-day
+   [provisional period](https://support.apple.com/guide/business/add-devices-using-apple-configurator-axm200a54d59/web)
+   after Configurator has passed. It receives the blueprint below, but no
+   secret and, once its WARP token is revoked, no home network access.
 
 For another wipe, issue a fresh bootstrap token and item, clear
 `dropBootstrap` and rebuild before enrollment.
@@ -331,9 +335,13 @@ Never release the device in Apple Business; release
      ([reference](https://developer.apple.com/documentation/applebusinessapi/create-a-mdmcommandexecution)).
      The lock applies when the Mac next comes online.
    - WARP: remove that Mac from the home network repository's Zero Trust
-     `devices`, then plan and apply. Issue no replacement while the Mac is
-     missing; the profile then carries a dead token. A new token would reach
-     the stolen Mac through the same blueprint.
+     `devices`, then plan and apply. Then delete its existing device
+     registration, which
+     [otherwise stays connected](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/device-registration/).
+     Issue no replacement while the Mac is missing, and keep the enrollment
+     item's fields as they are: the profile then carries a dead token. A new
+     token would reach the stolen Mac through the same blueprint, and a
+     missing or invalid field fails the travel sync and the Studio rebuild.
 2. Only if it was taken awake and unlocked, also revoke that Mac's own
    Connect token: `nix-config-op-owner connect token delete NAME --server S`
    (Touch ID). Never revoke other tokens.
@@ -344,8 +352,10 @@ An MDM server can allow it with `ActivationLockAllowedWhileSupervised` in the
 [Settings command](https://github.com/apple/device-management/blob/release/mdm/commands/settings.yaml).
 Apple Business documents only
 [turning it off](https://support.apple.com/guide/business/turn-off-activation-lock-axm812df1dd8/web).
-Its API reads `GET /v1/orgDevices/{id}/activationLockStatus` but cannot set
-it. After setup step 4 settles whether Find My can lock the mini.
+Its API documents a read, the
+[Activation Lock status](https://developer.apple.com/documentation/applebusinessapi/get-the-activation-lock-status-information-for-an-orgdevice),
+and no way to set it. After setup step 4 settles whether Find My can lock the
+mini.
 
 ## Manual operations
 

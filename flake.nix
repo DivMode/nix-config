@@ -443,11 +443,11 @@
                 jobs =
                   builtins.attrNames config.launchd.daemons
                   ++ builtins.attrNames config.home-manager.users.${local.user}.launchd.agents;
-                studioJob = name: builtins.match "(nix-mdm|github-runner|ci-runner|release-socket)-.*" name != null;
+                studioJob = name: builtins.match "(github-runner|ci-runner|release-socket)-.*" name != null;
                 host = config.environment.etc."nix-config/host".text;
               in
               if builtins.any studioJob jobs then
-                throw "travel-mac must not run the Studio's MDM, CI or release jobs"
+                throw "travel-mac must not run the Studio's CI or release jobs"
               else if builtins.elem "t3-service-handoff" jobs then
                 throw "travel-mac must not install a T3 server"
               else if config.services.openssh.enable == true then

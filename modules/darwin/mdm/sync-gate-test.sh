@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The final check passes only on evidence that a sync succeeded during this
 # rebuild; a failure leaves its error in the log that check names. Recording
-# never fails activation. Stand-in commands only, never the real nix-mdm.
+# never fails activation. Stand-in commands only.
 set -euo pipefail
 
 gate="$(dirname "$0")/sync-gate.sh"
@@ -21,9 +21,9 @@ refused() {
 since=$(date +%s)
 # Activation carries on after a failed sync, the error goes to the log, and
 # the rebuild then fails.
-bash "$gate" record "$stamp" "$log" bash -c 'echo "nanomdm unreachable" >&2; exit 3' 2>"$work_dir/record"
-grep -Fq "nix-mdm sync failed (exit 3)" "$work_dir/record"
-grep -Fq "nanomdm unreachable" "$log"
+bash "$gate" record "$stamp" "$log" bash -c 'echo "service unreachable" >&2; exit 3' 2>"$work_dir/record"
+grep -Fq "profile sync failed (exit 3)" "$work_dir/record"
+grep -Fq "service unreachable" "$log"
 refused "$stamp" "$since" "a failed sync"
 
 bash "$gate" record "$stamp" "$log" true

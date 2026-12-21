@@ -15,7 +15,7 @@ usage() {
 }
 [[ $# -ge 3 ]] || usage
 action=$1 stamp=$2 log=$3
-name=${SYNC_NAME:-nix-mdm}
+name=${SYNC_NAME:-profile}
 shift 3
 
 case $action in
@@ -29,7 +29,7 @@ record)
   status=$?
   if [[ -s "$errors" ]]; then
     cat "$errors" >&2
-    # The log the final check names, alongside the webhook and boot runs.
+    # Keep the error in the log named by the final check.
     cat "$errors" >>"$log" || echo "error: cannot append to $log" >&2
   fi
   [[ "$errors" == /dev/null ]] || rm -f "$errors"

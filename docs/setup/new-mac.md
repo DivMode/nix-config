@@ -64,8 +64,8 @@ In step 3, pass the host through to `scripts/setup-mac.sh --host travel-mac`.
 curl -fsSL https://raw.githubusercontent.com/DivMode/nix-config/main/scripts/bootstrap.sh | bash -s -- --repository https://github.com/DivMode/nix-config.git --host travel-mac
 ```
 
-Both Macs use the same application settings. The Studio alone runs the MDM
-server, the macOS and Linux GitHub runners, the release sockets and BareDeck
+Both Macs use the same application settings. The Studio alone runs the
+macOS and Linux GitHub runners, the release sockets and BareDeck
 release automation. A second runner supervisor could delete the Studio's
 registrations, and two release jobs could try to publish the same tag.
 Only the Studio enables Remote Login for [FileVault unlock after a power
@@ -88,8 +88,8 @@ including after a power failure. If `pmset -g cap` lacks
 `autorestartatconnect`, activation reports that and enables restart after
 power failure alone.
 
-Skip local MDM setup on the mini. It enrolls in Apple Business's built-in
-device management instead: see [the travel Mac mini](abm.md#travel-mac-mini).
+The [travel Mac mini](abm.md#travel-mac-mini) enrolls in Apple Business's
+built-in device management during Setup Assistant.
 Until its permissions profile is installed, complete the manual permission
 checks below.
 
@@ -293,7 +293,7 @@ temporary key file afterward. Verification uses OpenSSH without credentials.
   matters.
 - Complete the [LinearMouse first run](../../modules/home/mouse.md).
 
-On a Mac enrolled in the local MDM, the **Local application permissions**
+On a Mac enrolled in Apple Business, the **Local application permissions**
 profile approves Karabiner's background items, driver extension and
 Accessibility, and LinearMouse's Accessibility, so the checklist only
 verifies. Without enrollment these are protected macOS controls that Nix
@@ -307,8 +307,9 @@ unwritable configuration directory, which produce identical symptoms.
 ### Launch agents on an unattended Mac
 
 On the Studio, [enroll through Apple Business](abm.md#mac-studio). The owner
-signs in through Device Management and a rebuild delivers the privacy
-profile. On either Mac, run the jobs that need protected
+signs in through Device Management. After the operator assigns the Studio
+and rebuilds, Apple Business delivers the privacy profile.
+On either Mac, run the jobs that need protected
 resources before leaving it unattended. Without enrollment, approve access
 to removable and network volumes for **nix-agent-launcher** when prompted.
 
@@ -332,49 +333,6 @@ and in place. Losing it changes the identity and requires new approvals.
 
 Activation writes the signed launcher's requirement into
 `/private/var/lib/nix-agent/signing/privacy.mobileconfig`. Review the
-[clients and permissions](../../modules/darwin/mdm/privacy.nix) before
-enrolling. They include **Full Disk Access** and **Accessibility** for the
-launcher and nine other clients. macOS requires MDM delivery for the privacy profile.
-
-The following applies only to the [local NanoMDM fallback](../operations/mdm.md).
-
-- **Rights.** The owner chose full rights on 2026-12-19. The enrollment
-  profile's `AccessRights` is `8191`, every right in Apple's
-  [MDM payload reference](https://github.com/apple/device-management/blob/4247d808/mdm/profiles/com.apple.mdm.yaml),
-  including device lock and passcode removal (4) and erase (8). Adding
-  rights requires a new enrollment. Apple rejects updates that add rights.
-- **Reach.** NanoMDM (9440), its TLS terminator (9443) and the webhook
-  (9441) listen only on `127.0.0.1`. Nothing is reachable from the LAN or
-  the internet. The Mac checks in at `https://127.0.0.1:9443/mdm`, and the
-  enrollment profile anchors the local CA, which is name-constrained to
-  `127.0.0.1` and `localhost`. The only outbound traffic is the push to
-  Apple's push service.
-- **Supervision.** This Mac is unsupervised before enrollment. On macOS 11
-  and later, [profile-based Device Enrollment also supervises the Mac](https://support.apple.com/guide/deployment/dep1d89f0bff/web).
-  None of the five [permissions payloads](https://github.com/apple/device-management/tree/4247d808/mdm/profiles)
-  requires supervision on macOS. The separate macOS 27
-  [`com.apple.configuration.app.settings` declaration](https://github.com/apple/device-management/blob/4247d808/declarative/declarations/configurations/app.settings.yaml)
-  requires supervised enrollment. Its `Privacy` defaults for camera,
-  microphone, local network and location still present one consent prompt
-  per app for permissions the user hasn't seen.
-
-  So this setup does not use Automated Device Enrollment through Apple
-  Business Manager: the local enrollment already supervises, and Apple's
-  [Add devices using Apple Configurator](https://support.apple.com/guide/business/axm200a54d59/web)
-  says, “Before you can add a Mac that’s already been set up, you need to
-  first erase all content and settings.” Macs appear automatically only when bought
-  from Apple or a participating reseller or carrier linked to the
-  organization's account
-  [in Apple Business Manager](https://support.apple.com/guide/business/axm6a88f692e/web).
-
-The push certificate and the MDM CSR signing certificate both expire after
-a year. Every rebuild in the last 30 days prints a warning with the
-expiry date and the renewal step. To renew, sign in to the
-[Apple Push Certificates Portal](https://identity.apple.com/pushcert) with
-the **same Apple Account** that created the certificate and choose
-**Renew** on it, using a fresh `PushCertificateRequest.b64`, as described in
-[local MDM](../operations/mdm.md). Renew keeps the push topic, so the Mac
-stays enrolled. **Create a Certificate** gives a new topic and needs a new
-enrollment. If the certificate lapses, installed grants stay; changes stay
-pending until the Mac next checks in, expected at restart. Apple documents
-push as what starts a check-in and does not guarantee one at restart.
+[clients and permissions](../operations/mdm.md) before enrolling. They
+include **Full Disk Access** and **Accessibility** for the launcher and
+nine other clients.

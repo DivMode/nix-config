@@ -9,7 +9,7 @@
   ...
 }:
 let
-  # Only the Studio owns the MDM server and the shared GitHub runner names.
+  # Only the Studio owns the shared GitHub runner names and release sockets.
   isStudio = host == "example-mac";
 in
 {
@@ -27,7 +27,6 @@ in
   ]
   ++ lib.optionals isStudio [
     ../modules/darwin/github-runners.nix
-    ../modules/darwin/mdm.nix
     ../modules/darwin/release-socket.nix
   ];
 

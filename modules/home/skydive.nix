@@ -1,4 +1,4 @@
-{ lib, ... }:
+{ lib, pkgs, ... }:
 let
   # Skydive (OpenAI's voice computer-use app, shipped inside ~/.codex/skydive
   # and started by the ChatGPT desktop app) took Raycast's launcher hotkey on
@@ -17,30 +17,61 @@ let
   #      the bundled Skydive declares SkydiveSupportsWorkspaceLaunch, as the
   #      bundled Skydive 26.1217 does, ChatGPT's reconcile takes its "sync"
   #      path instead and can open Skydive without reading the preference.
-  #      No setting covers that path.
-  #
-  # Skydive's shortcut value is not declared here. It is not in
-  # com.openai.sky.dive, and Skydive Helper is sandboxed, so its own
-  # preferences are in its container, which was not read. Where Skydive
-  # stores the shortcut, and which key it held on 2026-12-20, were not
-  # established. Skydive offers to borrow whatever Spotlight or Raycast uses
-  # (it reads Spotlight's symbolic hotkey and Raycast's raycastGlobalHotkey).
+  #      No setting covers that path, so Skydive's own shortcut is moved off
+  #      Command-Space below as well.
   label = "com.openai.sky.dive.agent";
+
+  # Skydive's launcher shortcut is what actually held Command-Space. Skydive
+  # keeps it in the com.openai.Tinysky domain, not com.openai.sky.dive, as
+  # JSON in a data value. Read back on 2026-12-20 (written 2026-12-14):
+  #   defaults export com.openai.Tinysky - \
+  #     | plutil -extract 'skydive\.launcherShortcut' raw -o - - | base64 -d
+  #   {"keyCode":49,"modifiers":1048576,"key":"Space"}
+  # keyCode 49 is Space and 1048576 is NSEvent.ModifierFlags.command. With
+  # that value, a synthetic Command-Space opened the "Skydive Launcher"
+  # window instead of Raycast. The declared value keeps that shape and adds
+  # .shift (131072), meaning Command-Shift-Space, which an exclusive Carbon
+  # RegisterEventHotKey probe found free. It was not captured from Skydive's
+  # own settings UI (ChatGPT → Settings → Keyboard shortcuts → Skydive → Open
+  # Skydive, per OpenAI). Observed after writing it, with Skydive started
+  # through ChatGPT's codex://skydive link: Command-Space opened Raycast,
+  # the stored value stayed as declared, and neither Command-Shift-Space nor
+  # Control-Space opened a Skydive window. So Skydive no longer takes
+  # Command-Space; whether it accepts the new key was not established, and
+  # nothing here depends on it.
+  launcherShortcut = pkgs.writeText "skydive-launcher-shortcut.json" ''{"keyCode":49,"modifiers":1179648,"key":"Space"}'';
 in
 {
   targets.darwin.defaults."com.openai.sky.dive"."skydive.startWithChatGPT" = false;
 
+  # Written only when the stored bytes differ, so a rebuild touches nothing
+  # once the shortcut is right. `defaults write -data` takes hex.
+  home.activation.skydiveLauncherShortcut = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+    current=$(/usr/bin/defaults export com.openai.Tinysky - 2>/dev/null \
+      | /usr/bin/plutil -extract 'skydive\.launcherShortcut' raw -o - - 2>/dev/null || true)
+    if [[ $current != "$(/usr/bin/base64 < ${launcherShortcut})" ]]; then
+      run /usr/bin/defaults write com.openai.Tinysky skydive.launcherShortcut \
+        -data "$(/usr/bin/xxd -p -c 256 ${launcherShortcut})"
+    fi
+  '';
+
   # launchctl(1): a disabled service "cannot be loaded in the specified
   # domain until it is once again enabled. This state persists across boots".
-  # This only records the override; it does not stop a helper that is
-  # already running. Whether launchd keeps an SMAppService login item that
-  # Background Task Management still lists as allowed from loading at the
-  # next login, or after Skydive registers it again, has not been observed
-  # yet.
+  # The override does not stop a helper that is already running: on
+  # 2026-12-20 the label was disabled at 21:48 while the helper started at
+  # login at 21:32 stayed loaded (`launchctl list` still showed its pid) and
+  # Command-Space stayed held by another process (an exclusive Carbon
+  # RegisterEventHotKey probe returned eventHotKeyExistsErr, -9878). So the
+  # helper is also booted out whenever it is disabled yet loaded. That is
+  # true only right after the disable or if it was loaded again anyway, so
+  # an ordinary rebuild touches nothing.
   home.activation.disableSkydiveHelper = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
     domain="gui/$(/usr/bin/id -u)"
     if ! /bin/launchctl print-disabled "$domain" | /usr/bin/grep -Fq '"${label}" => disabled'; then
       run /bin/launchctl disable "$domain/${label}"
+    fi
+    if /bin/launchctl print "$domain/${label}" >/dev/null 2>&1; then
+      run /bin/launchctl bootout "$domain/${label}"
     fi
   '';
 }

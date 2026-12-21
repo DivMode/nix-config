@@ -106,6 +106,15 @@ let
       settings.autoResumeLimitedThreads = unlocked true;
       settings.sidebarAutoSettleKeepPullRequests = unlocked true;
       settings.githubStarPromptDismissed = unlocked true;
+      # Device hub: iOS Simulators in T3's Device panel, and agent access to
+      # them through the device tools (device_list, device_open,
+      # device_screenshot) driving Callstack's agent-device, which T3 installs
+      # itself on first use. The owner tests the native iPhone app this way,
+      # including remotely over T3 Connect. Both default to off in T3 v0.1.17
+      # (server settings schema: enableDeviceSupport, enableAgentDeviceAccess).
+      # Unlocked, so Settings > Integrations > Devices can still turn them off.
+      settings.enableDeviceSupport = unlocked true;
+      settings.enableAgentDeviceAccess = unlocked true;
       # Checkouts live in the folder that holds this repository's checkout, not
       # under the home folder where the Add Project browser opens by default.
       # Unlocked, it only replaces that default; Settings can still change it.

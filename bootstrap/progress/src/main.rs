@@ -239,15 +239,20 @@ fn main() -> io::Result<()> {
             last_activity = Instant::now();
         }
         if let Some(ui) = &mut window {
-            if ui.child.try_wait()?.is_some() {
-                if attempt.outcome == Outcome::Done {
+            if let Some(status) = ui.child.try_wait()? {
+                // Only the Done button's successful exit acknowledges setup.
+                // A failed GUI launch can race the end of installation.
+                if status.success() && attempt.outcome == Outcome::Done {
                     break;
                 }
                 window = None;
             }
         }
         if window.is_none() && Instant::now() >= next_probe {
-            window = Window::launch(attempt.uid, &requirement)?;
+            match Window::launch(attempt.uid, &requirement) {
+                Ok(opened) => window = opened,
+                Err(err) => eprintln!("Setup window unavailable ({})", err.kind()),
+            }
             next_probe = Instant::now() + Duration::from_secs(10);
         }
         if let Some(ui) = &mut window {

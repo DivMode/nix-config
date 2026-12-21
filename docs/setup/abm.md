@@ -44,16 +44,21 @@ until individual configurations are available. Check [readiness](../operations/a
 first. Only the owner erases a Mac. [Apple requires a previously configured
 Mac to be erased first](https://support.apple.com/guide/business/axm200a54d59/web).
 Back it up before erasure. A new Mac already at setup can start there.
-An agent assigns each new Mac once using Apple's inventory. Every travel
-Mac gets the same credentials. They remain available across resets.
+You choose each Mac once in Apple Business. Every Mac on the travel
+list gets the same credentials. They remain available across resets.
 [Separate credentials per Mac](../operations/apple-business.md#host-and-api-setup)
 are a future improvement.
 
 1. Add the Mac with [Apple Configurator on iPhone](https://support.apple.com/guide/business/axm200a54d59/web).
-2. Follow Configurator’s completion screen and continue through setup.
-   Create the local account with the usual short name. Choose **Set Up
-   Later** on the Apple Account screen.
-3. Log in. The desktop may appear first. When Apple delivers the installer,
+   Choose **Default** for device management and follow the completion screen.
+2. On your phone, open [Apple Business](https://business.apple.com/).
+   Under **Devices → Blueprints** (lists of apps and settings), select
+   **nix-config travel-mac → Devices**, add just this Mac and save.
+   The [first Mac](../operations/apple-business.md#choosing-travel-macs)
+   goes on the list when it is created.
+3. Finish setup. Create the local account with the usual short name.
+   Choose **Set Up Later** on the Apple Account screen and log in.
+   The desktop may appear first. When Apple delivers the installer,
    **Setup Your Mac** opens and shows progress through **Your Mac is ready**.
    Xcode can finish downloading separately.
 4. Sign in to your personal Apple Account in System Settings whenever you like.

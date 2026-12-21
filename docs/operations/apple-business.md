@@ -1,9 +1,9 @@
 # Apple Business delivery
 
 Apple calls a list of recipients, apps and settings a **Blueprint**. The
-Studio runs two manual OpenTofu commands with separate local state. Neither
-activation nor a background service assigns a Mac. No machine identifier
-is copied into the host configuration.
+owner chooses travel Macs in Apple Business. Two manual OpenTofu commands
+on the Studio maintain the settings in separate local state. Neither
+command chooses travel Macs. No machine identifier goes in the host configuration.
 
 ## Studio enrollment
 
@@ -173,10 +173,11 @@ for both `com.cloudflare.1dot1dot1dot1.macos.warp.daemon` and
 
 Before allowing an erase, verify the built-in Apple Business service is the
 default for new Macs, the travel token can read its own item, the network
-policy is ready, all three packages match, Xcode is licensed and a clean
-build is installed. Use `./scripts/rebuild.sh`. A rebuild installs the
-commands without running them. A travel plan with no new Mac must show
-no device assignment. No operation here writes the default or releases a Mac.
+policy is ready, all three installers are available and verified, Xcode
+is licensed and a clean build is installed. Use `./scripts/rebuild.sh`.
+A rebuild installs the commands without running them. Check registered
+packages against the signed release during the first web session. No
+operation here writes the default or releases a Mac.
 
 ### Supported hardware
 
@@ -186,29 +187,43 @@ requires Apple silicon. The [pinned Nixpkgs 26.05 release](https://github.com/Ni
 still supports Intel with a deprecation warning. It is the last such release.
 The travel configuration and progress utility target Apple silicon.
 
-Apple's inventory exposes the Mac family and model, without a processor
-field. No model list limits assignment. The installer checks for an existing
-system, then checks the actual processor before installing anything or
-reading setup preferences. A skipped installation records a non-secret
+The installer checks for an existing system and verifies the processor
+before installing anything or reading setup preferences. A skipped
+installation records a non-secret
 reason in the installer log and the private setup log. **Setup Your Mac**
 shows it if a console session exists. Apple can deliver credentials and WARP
 independently even in these cases. A skip stops the installer only.
 Confirm the list still contains only intended Macs.
 
-### One-time operator assignment
+### Choosing travel Macs
 
-Run the travel plan once immediately after each Configurator add. Existing
-recipients must still be assigned to Apple's built-in management and
-unreleased. One additional Mac from the past 24 hours can join if it
-meets those checks and belongs to no other list. Two new Macs stop the
-plan. No new Mac leaves existing membership intact. Review the plan, then
-apply once for that addition. Recheck the plan and Apple inventory after
-applying. Reconcile a renamed list manually before retrying. No poller runs.
+Add the Mac with Configurator first. Apple's [instructions](https://support.apple.com/guide/business/axm200a54d59/web)
+end with **Shut Down**. Follow the completion screen. Apple Business can
+edit the list once the Mac appears in inventory. If the Mac has already
+restarted, leave it at the initial setup screen while saving the list.
 
-Any Apple silicon Mac added this way, including another Mac mini, receives
-the same settings and keys automatically after the agent assigns it.
-A reset of an existing member needs no new assignment. The Studio can be
-headless throughout. No one needs to be at the Studio.
+**First Mac only.** In the same signed-in session as package registration,
+open [Devices → Blueprints](https://support.apple.com/guide/business/axm0d43737a4/web)
+and choose **Add → Custom Blueprint → Continue**. Name the list
+`nix-config travel-mac`, select only the new Mac under **Devices** and
+leave users and groups empty. Save. Never add the Studio, even temporarily.
+The first travel plan proposes importing the list by exact name. Review
+and apply the settings once, then check the three packages, Xcode and all
+five configurations.
+Confirm a second plan proposes no changes before continuing setup.
+
+**Each later Mac.** On the phone, open **Devices → Blueprints →
+nix-config travel-mac → Devices**, add the new Mac and save. Existing
+members stay on the list. Continue [normal setup](../setup/abm.md#travel-mac).
+No agent, Studio job or repository change is needed. After an erase, check
+that the Mac is still listed before relying on delivery.
+
+OpenTofu ignores travel device changes, including removals. It checks
+for direct device overlap with the Studio list and rejects users or groups
+on the travel list. These checks run at sync time. They cannot prevent
+the portal from sending settings immediately after a mistaken selection
+or detect indirect membership through a work account. Keep personal
+Apple Accounts separate from the Studio work sign-in.
 
 In the signed-in Apple Business session, at confirmation of the travel
 list, select **Approve recently added devices for management without manual
@@ -218,9 +233,7 @@ not expose this switch. If Apple requires review after enrollment, use
 certificate fingerprint before approval. Do not buy a subscription.
 See [Apple's device enrollment rules](https://support.apple.com/guide/business/axma9a72e8a5/web).
 
-Aim to assign before setup finishes. The owner continues through the
-[normal screens](../setup/abm.md#travel-mac). Apple allows approval
-after enrollment. It [documents automatic queuing](https://support.apple.com/guide/business/axmeeed343b0/web)
+Apple allows approval after enrollment. It [documents automatic queuing](https://support.apple.com/guide/business/axmeeed343b0/web)
 when packages are added for associated online Macs. It gives no deadline
 or explicit reverse-order guarantee. Check delivery if the Mac is added
 later. A normal desktop may appear before the setup window. Apple's
@@ -281,8 +294,7 @@ complete the license and component checks.
 ## Loss or theft
 
 Act immediately from the remote agent. Never [release a device](https://support.apple.com/guide/business/release-devices-axmec4d28461/web)
-or erase it. Suspend routine travel assignments until the response is
-complete and the missing Mac is outside the new-device selection window.
+or erase it. Keep the missing Mac off the travel list, even if it enrolls again.
 
 **Assume an erased Mac can enroll again.** Apple [disallows Activation
 Lock by default on supervised Macs](https://support.apple.com/guide/security/sec0f8dfd030/web).

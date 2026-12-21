@@ -201,14 +201,21 @@ rec {
         export PATH=/usr/bin:/bin:/usr/sbin:/sbin:$PATH
         export HOME="$TMPDIR"
         /usr/bin/pkgbuild --nopayload --scripts ${bootstrap-preflight} \
-          --identifier ${identifier} --version ${version} --install-location / bootstrap.pkg
+          --identifier ${identifier} --version ${version} --install-location / component.pkg
+        # InstallEnterpriseApplication needs the product archive's Distribution.
+        /usr/bin/productbuild --package component.pkg \
+          --identifier ${identifier} --version ${version} bootstrap.pkg
         /usr/sbin/pkgutil --expand-full bootstrap.pkg expanded
+        /usr/bin/xmllint --xpath \
+          '/installer-gui-script/product[@id="${identifier}" and @version="${version}"]' expanded/Distribution
+        /usr/bin/xmllint --xpath \
+          '/installer-gui-script/pkg-ref[@id="${identifier}" and @version="${version}" and .="#component.pkg"]' expanded/Distribution
         for file in ${bootstrap-preflight}/*; do
-          cmp "$file" "expanded/Scripts/$(basename "$file")"
+          cmp "$file" "expanded/component.pkg/Scripts/$(basename "$file")"
         done
-        grep -F 'identifier="${identifier}"' expanded/PackageInfo
-        grep -F 'version="${version}"' expanded/PackageInfo
-        [[ ! -e expanded/Payload ]]
+        /usr/bin/xmllint --xpath \
+          '/pkg-info[@identifier="${identifier}" and @version="${version}"]' expanded/component.pkg/PackageInfo
+        [[ ! -e expanded/component.pkg/Payload ]]
         # The travel Mac reads the repository from its device preferences.
         if grep -r -I -i -E 'githubusercontent|github(\.com)?[:/][A-Za-z0-9_.-]+/' expanded; then
           echo "The package names a repository" >&2

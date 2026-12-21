@@ -22,17 +22,21 @@ let
   # source of forced values is /Library/Managed Preferences — the directory
   # macOS rebuilds at boot. The machinery follows from that single constraint.
   #
-  # `ExtensionInstallForcelist` rides in the same file for the same reason: its
-  # upstream definition (components/policy/resources/templates/
-  # policy_definitions/Extensions/ExtensionInstallForcelist.yaml) carries no
-  # `can_be_recommended`, so it too is mandatory-only. It costs nothing extra —
-  # the machinery already exists — but it inherits the machinery's one gap: the
-  # file is absent between a boot and the reconciler's next pass. Upstream is
+  # Extensions are NOT force-installed from this file any more. Upstream is
   # explicit that "if a previously force-installed app or extension is removed
-  # from this list, Google Chrome automatically uninstalls it", so a Chrome
-  # started inside that window may drop a forced extension and reinstall it
-  # once the policy returns. The Gmail PWA has lived with the same window since
-  # 2026-08-31; this is not a new failure mode, only a second passenger.
+  # from this list, Google Chrome automatically uninstalls it", and this file
+  # is absent between every boot and the reconciler's next pass. The old
+  # comment here expected Chrome to reinstall once the policy returned. It does
+  # not: on 2026-12-20 the Mac booted at 21:31:29, Chrome was reopened at
+  # 21:32:11, the reconciler rewrote this file at 21:37, and at 22:35
+  # chrome://policy still listed no mandatory policy at all, "Reload policies"
+  # included, while a freshly started process read every key as forced
+  # (CFPreferencesAppValueIsForced). The 1Password extension was gone from the
+  # toolbar. A running Chrome never sees a file written beside cfprefsd's
+  # cache, so whatever a boot removes stays removed until Chrome restarts.
+  # Extensions therefore use Chrome's documented external-extension files
+  # (see `externalExtensions` below), which live outside this directory and
+  # survive boot.
   #
   # The download settings USED to ride along in here, and paid for it. They are
   # now ordinary user preferences in the `system.defaults` block below, because
@@ -95,38 +99,54 @@ let
       }
     ];
 
-    # Extensions installed silently into every profile, which the user cannot
-    # disable or remove from chrome://extensions. Each entry is
-    # `<32-letter id>;<update url>`; the update URL is only used for the
-    # FIRST install and is the Web Store's, spelled out rather than left to the
-    # default so what Chrome fetches is written down here.
-    #
-    # Adding an extension here is a force-INSTALL, not an allow: it appears in
-    # every profile on this Mac. Sign-in to the extension itself remains
-    # profile state, exactly as the Gmail PWA's authentication does.
-    ExtensionInstallForcelist = [
-      # Loom — Screen Recorder & Screen Capture. The id is the one Chrome
-      # itself had already installed under
-      # ~/Library/Application Support/Google/Chrome/Default/Extensions on
-      # 2026-09-06 (manifest name "Loom – Screen Recorder & Screen Capture"),
-      # so the policy adopts that install rather than adding a second one.
-      "liecbddmkiiihnedobmlmillhodjkdmb;https://clients2.google.com/service/update2/crx"
-
-      # 1Password – Password Manager, the browser half of the `1password` cask
-      # in ./homebrew.nix. The id is the one the Chrome Web Store serves that
-      # title under (chromewebstore.google.com/detail/aeblfdkhhhdcdjpifhhbdiojplfjncoa,
-      # checked 2026-10-05). Unlocking it, or linking it to the desktop app,
-      # stays a one-time step inside 1Password.
-      "aeblfdkhhhdcdjpifhhbdiojplfjncoa;https://clients2.google.com/service/update2/crx"
-    ];
-
     # Keeps 1Password's button on the toolbar rather than behind the puzzle
     # menu. `force_pinned` is one of the three `toolbar_pin` values in the
     # policy's schema (policy_definitions/Extensions/ExtensionSettings.yaml:
     # force_pinned, default_unpinned, default_pinned); force means the user
-    # cannot unpin it.
+    # cannot unpin it. Only the pin rides here: losing it for one boot costs a
+    # toolbar position, never the extension.
     ExtensionSettings.aeblfdkhhhdcdjpifhhbdiojplfjncoa.toolbar_pin = "force_pinned";
   };
+  # Extensions every Chrome profile on this Mac gets, through Chrome's
+  # external-extension files (developer.chrome.com/docs/extensions/how-to/
+  # distribute/install-extensions, "Using a preferences file"): one
+  # `<id>.json` naming the Web Store update URL in
+  # /Library/Application Support/Google/Chrome/External Extensions, read only
+  # when every directory on that path is root-owned, group admin or wheel, not
+  # world-writable and not a symlink. macOS leaves that directory alone at
+  # boot, unlike /Library/Managed Preferences (see the top of this file).
+  # Chrome asks once in its menu before enabling an extension added this way.
+  externalExtensions = {
+    # Loom — Screen Recorder & Screen Capture. The id Chrome itself had
+    # installed under ~/Library/Application Support/Google/Chrome/Default/
+    # Extensions on 2026-09-06 (manifest name "Loom – Screen Recorder &
+    # Screen Capture").
+    liecbddmkiiihnedobmlmillhodjkdmb = "https://clients2.google.com/service/update2/crx";
+
+    # 1Password – Password Manager, the browser half of the `1password` cask
+    # in ./homebrew.nix. The id the Chrome Web Store serves that title under
+    # (chromewebstore.google.com/detail/aeblfdkhhhdcdjpifhhbdiojplfjncoa,
+    # checked 2026-10-05). Unlocking it, or linking it to the desktop app,
+    # stays a step inside 1Password.
+    aeblfdkhhhdcdjpifhhbdiojplfjncoa = "https://clients2.google.com/service/update2/crx";
+  };
+  externalExtensionsDir = "/Library/Application Support/Google/Chrome/External Extensions";
+  installExternalExtension =
+    id: updateUrl:
+    let
+      file = pkgs.writeText "${id}.json" (builtins.toJSON { external_update_url = updateUrl; });
+      target = "${externalExtensionsDir}/${id}.json";
+    in
+    ''
+      if [ -L ${lib.escapeShellArg target} ]; then
+        echo "Refusing to replace a symlink at ${target}" >&2
+        exit 1
+      fi
+      if ! /usr/bin/cmp -s ${file} ${lib.escapeShellArg target}; then
+        /usr/bin/install -o root -g wheel -m 0644 ${file} ${lib.escapeShellArg target}
+      fi
+    '';
+
   policyHash = builtins.hashFile "sha256" chromePolicy;
   policyPath = "/Library/Managed Preferences/com.google.Chrome.plist";
   receiptPath = "/Library/Managed Preferences/.nix-config-com.google.Chrome.sha256";
@@ -271,6 +291,17 @@ in
   # created or later changed by another administrator or management tool.
   system.activationScripts.extraActivation.text = lib.mkAfter ''
     ${lib.getExe installPolicy} activation
+
+    for dir in "/Library/Application Support/Google" "/Library/Application Support/Google/Chrome" ${lib.escapeShellArg externalExtensionsDir}; do
+      if [ -L "$dir" ]; then
+        echo "Refusing to use a symlink at $dir for Chrome's external extensions" >&2
+        exit 1
+      fi
+      if [ ! -d "$dir" ]; then
+        /usr/bin/install -d -o root -g wheel -m 0755 "$dir"
+      fi
+    done
+    ${lib.concatStrings (lib.mapAttrsToList installExternalExtension externalExtensions)}
   '';
 
   # Re-assert at boot, because macOS has just thrown the policy away.

@@ -153,8 +153,11 @@ stale and drops it, both on activation and, via `dock.py --refresh-stale`, on
 every `mount-network-shares` pass.
 
 `chrome.nix` is the single Chrome policy file. It declares Google's real Gmail
-PWA through Chrome's supported `WebAppInstallForceList` platform policy, and
-the Loom screen-recorder extension through `ExtensionInstallForcelist`.
+PWA through Chrome's supported `WebAppInstallForceList` platform policy. The
+Loom and 1Password extensions are not in that policy: they are Chrome
+external-extension files in
+`/Library/Application Support/Google/Chrome/External Extensions`, which survive
+boot.
 Chrome—not Nix—creates the native `~/Applications/Chrome Apps.localized/Gmail.app`
 shim after each profile first processes the policy, and the Dock pins it right
 after Chrome. The policy's `custom_icon` gives the shim the Gmail icon even
@@ -162,19 +165,21 @@ before the profile is signed in; after signing in, quit and reopen Chrome once.
 
 That generated policy file carries only keys that are mandatory-only upstream,
 and the receipt guard and reconciler daemon around it exist only for those.
-`WebAppInstallForceList` is `RECOMMENDED_PROHIBITED` and
-`ExtensionInstallForcelist` has no recommended form, so Chrome accepts both
-only as forced values, and without MDM the only source of forced values is
+`WebAppInstallForceList` is `RECOMMENDED_PROHIBITED`, so Chrome accepts it
+only as a forced value, and without MDM the only source of forced values is
 `/Library/Managed Preferences` — the directory macOS rebuilds at every boot. The
 daemon therefore runs on an interval rather than only at load. Running at load
 is not enough: a one-shot cannot repair a wipe that happens after it exits, and
 on 2026-08-31 that is exactly what happened — the daemon ran, took its
 "hash matches, nothing to do" exit, and macOS rebuilt the directory afterwards.
 
-A force-installed extension lands in every profile, cannot be disabled from
-`chrome://extensions`, and — per the policy's own definition — is uninstalled
-by Chrome as soon as it leaves the list. Signing in to the extension is still
-per-profile state.
+Extensions used to be force-installed from that file too. Chrome uninstalls a
+force-installed extension as soon as it leaves the list, and a Chrome reopened
+at login before the reconciler restores the file never sees the policy again
+until it restarts, so a reboot could remove 1Password (2026-12-20). An
+external-extension file is outside the directory macOS rebuilds. Chrome asks
+once, in its menu, before enabling an extension added that way. Signing in to
+the extension is still per-profile state.
 
 Downloads are **not** in that file. `DownloadDirectory` and
 `PromptForDownloadLocation` are ordinary user preferences written to
@@ -195,8 +200,8 @@ The system-wide policy applies to every local Chrome profile and makes Chrome
 display **Managed by your organization**. Nix owns only the public install URL
 and window behavior. Chrome still owns profile selection, sign-in, cookies,
 history, Gmail sessions, and the derived app shim. On a new Mac, open or restart
-Chrome after the first switch, verify `WebAppInstallForceList` and
-`ExtensionInstallForcelist` in `chrome://policy`, and reload the Dock after
+Chrome after the first switch, verify `WebAppInstallForceList` in
+`chrome://policy`, enable Loom and 1Password when Chrome offers them, and reload the Dock after
 Gmail.app appears. Activation
 refuses to overwrite a Chrome policy file it did not create or that changed
 outside nix-config.

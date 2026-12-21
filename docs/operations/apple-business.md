@@ -198,9 +198,9 @@ Confirm the list still contains only intended Macs.
 ### Choosing travel Macs
 
 Add the Mac with Configurator first. Apple's [instructions](https://support.apple.com/guide/business/axm200a54d59/web)
-end with **Shut Down**. Follow the completion screen. Apple Business can
-edit the list once the Mac appears in inventory. If the Mac has already
-restarted, leave it at the initial setup screen while saving the list.
+end with **Shut Down**. Turn the Mac straight back on, finish setup and
+log in. The web session can happen independently any time after the Mac
+appears in Apple Business, including after login.
 
 **First Mac only.** In the same signed-in session as package registration,
 open [Devices → Blueprints](https://support.apple.com/guide/business/axm0d43737a4/web)
@@ -210,11 +210,12 @@ leave users and groups empty. Save. Never add the Studio, even temporarily.
 The first travel plan proposes importing the list by exact name. Review
 and apply the settings once, then check the three packages, Xcode and all
 five configurations.
-Confirm a second plan proposes no changes before continuing setup.
+Confirm a second plan proposes no changes.
 
 **Each later Mac.** On the phone, open **Devices → Blueprints →
 nix-config travel-mac → Devices**, add the new Mac and save. Existing
-members stay on the list. Continue [normal setup](../setup/abm.md#travel-mac).
+members stay on the list. [Normal setup](../setup/abm.md#travel-mac)
+can continue throughout.
 No agent, Studio job or repository change is needed. After an erase, check
 that the Mac is still listed before relying on delivery.
 
@@ -245,8 +246,11 @@ starting at assignment and successful enrollment.
 
 ## Completion
 
-The installer runs at load and retries every two minutes. It unloads its
-own schedule after success. If Apple delivers the window app late, the
+The installer starts on delivery, even after login. At the first active
+administrator session it starts the window and checks for setup and privacy
+settings every second. Out-of-order delivery keeps the same attempt running.
+The two-minute retry schedule handles failures. It unloads after success.
+If Apple delivers the window app late, the
 progress helper can still show completion during the same login. A retry
 can resume an activated system only when the installed generation carries
 the unattended marker and the private setup state matches. A manual switch

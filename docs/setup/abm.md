@@ -50,18 +50,23 @@ list gets the same credentials. They remain available across resets.
 are a future improvement.
 
 1. Add the Mac with [Apple Configurator on iPhone](https://support.apple.com/guide/business/axm200a54d59/web).
-   Choose **Default** for device management and follow the completion screen.
-2. On your phone, open [Apple Business](https://business.apple.com/).
-   Under **Devices → Blueprints** (lists of apps and settings), select
-   **nix-config travel-mac → Devices**, add just this Mac and save.
-   The [first Mac](../operations/apple-business.md#choosing-travel-macs)
-   goes on the list when it is created.
-3. Finish setup. Create the local account with the usual short name.
-   Choose **Set Up Later** on the Apple Account screen and log in.
-   The desktop may appear first. When Apple delivers the installer,
-   **Setup Your Mac** opens and shows progress through **Your Mac is ready**.
-   Xcode can finish downloading separately.
-4. Sign in to your personal Apple Account in System Settings whenever you like.
+   Choose **Default** for device management. At the end, click **Shut Down**
+   and turn the Mac straight back on.
+2. Continue setup immediately. Create the local account with the usual short
+   name, choose **Set Up Later** on the Apple Account screen and log in.
+3. Sign in to your personal Apple Account in System Settings whenever you like.
+
+The [first Mac](../operations/apple-business.md#choosing-travel-macs)
+is added to the travel settings list during the one-time Apple Business
+session. For each later Mac, open [Apple Business](https://business.apple.com/)
+on your phone after Configurator. Under **Devices → Blueprints** (lists of
+apps and settings), select **nix-config travel-mac → Devices**, add just
+that Mac and save. You can do this while setup runs or after login.
+
+**Setup Your Mac** opens when Apple delivers the installer and the window
+app to a logged-in Mac. If the settings arrive later, the window shows
+**Waiting for your Mac’s settings from Apple**. Setup continues automatically
+through **Your Mac is ready**. Xcode can finish downloading separately.
 
 [Apple allows personal sign-in after enrollment](https://support.apple.com/guide/business/axma9a72e8a5/web)
 when the travel Mac gets its settings directly. There is no work-account login on

@@ -197,6 +197,34 @@ managed_file() {
      $(stat -f %Lp "$1") =~ ^[46][04][04]$ ]]
 }
 
+# Package, setup preferences and privacy settings can arrive in any order.
+# The unassigned profiles can also leave a plist without a travel token.
+settings_ready() {
+  local source=$1 privacy=$2
+  if [[ -e $source || -L $source ]]; then
+    managed_file "$source" || fail "Unsafe managed setup settings."
+    /usr/bin/plutil -extract TravelToken raw -expect string -o - "$source" >/dev/null 2>&1 || return 1
+  else
+    [[ -f $state/settings ]] || return 1
+  fi
+  [[ -e $privacy || -L $privacy ]] || return 1
+  managed_file "$privacy" || fail "Unsafe managed privacy settings."
+  /usr/bin/plutil -extract LauncherRequirement raw -expect string -o - "$privacy" >/dev/null 2>&1
+}
+
+wait_for_settings() {
+  local source=$1 privacy=$2 console=$3
+  if ! settings_ready "$source" "$privacy"; then
+    echo '@setup waiting'
+    while true; do
+      sleep 1
+      [[ $(stat -f %u "$console") == "$uid" ]] || fail "Console user changed."
+      if settings_ready "$source" "$privacy"; then break; fi
+    done
+  fi
+  echo '@setup preparing'
+}
+
 # Prefer corrections from Apple on each attempt. Only fall back to the
 # private, validated copy while the preference file is absent.
 read_settings() {
@@ -332,9 +360,10 @@ unattended() {
         echo "Setup window unavailable. Continuing setup." >&2
       fi
     fi
-    read_settings "/Library/Managed Preferences/org.nix-config.bootstrap.plist"
-    managed_file "/Library/Managed Preferences/org.nix-config.agent-launcher.privacy.plist" \
-      || fail "Waiting for the privacy profile."
+    local preferences="/Library/Managed Preferences/org.nix-config.bootstrap.plist"
+    wait_for_settings "$preferences" "/Library/Managed Preferences/org.nix-config.agent-launcher.privacy.plist" /dev/console
+    eligible || fail "Configured host changed."
+    read_settings "$preferences"
     curl -fsS --max-time 20 -o /dev/null https://github.com/ || fail "Waiting for network."
     prepare_data "$data_volume"
 

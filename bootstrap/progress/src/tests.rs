@@ -70,6 +70,27 @@ fn xcode_delivery_alone_is_not_readiness_and_never_blocks_completion() {
 }
 
 #[test]
+fn late_apple_settings_keep_the_same_attempt_running() {
+    let mut reader = Reader::default();
+    reader.drain(&mut &b"@setup waiting\n"[..]).unwrap();
+    let view = reader
+        .progress
+        .commands(false, 124, Outcome::Running)
+        .join("\n");
+    assert!(view.contains("Waiting for your Mac’s settings from Apple"));
+    assert!(view.contains("progress: 0\n"));
+    assert!(!view.contains("Retry") && !view.contains("fail"));
+    reader.drain(&mut &b"@setup preparing\n"[..]).unwrap();
+    let view = reader
+        .progress
+        .commands(false, 0, Outcome::Running)
+        .join("\n");
+    assert!(view.contains("Preparing setup") && !view.contains("settings from Apple"));
+    reader.drain(&mut &b"@setup tools\n"[..]).unwrap();
+    assert!(reader.progress.commands(false, 0, Outcome::Running)[0].contains("Working"));
+}
+
+#[test]
 fn failure_after_a_skipped_tick_counts_down_and_the_next_attempt_resets() {
     let failed = Attempt::parse("501 80 100 running", 100, 100, 120).unwrap();
     assert!(failed.outcome == Outcome::Running);

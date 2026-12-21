@@ -126,6 +126,20 @@ rec {
             if (read_settings managed); then exit 1; fi
             [[ ! -e $state/settings ]]
             echo '{"Host":"travel-mac","DataVolume":"internal","Repository":"https://example.invalid/setup.git","ConnectHost":"http://10.0.0.1:8091","ConnectFallbackHost":"https://fallback.example.invalid","VaultID":"aaaaaaaaaaaaaaaaaaaaaaaaaa","ItemID":"bbbbbbbbbbbbbbbbbbbbbbbbbb","TravelToken":"fixture","ConnectFallbackClientId":"fixture","ConnectFallbackClientSecret":"fixture"}' > device
+            # Deliver settings only once the installed script reports waiting.
+            # The same attempt must continue, regardless of delivery order.
+            if settings_ready device privacy; then exit 1; fi
+            echo '{"LauncherRequirement":"fixture"}' > privacy
+            settings_ready device privacy
+            mv device incoming
+            uid=$EUID
+            wait_for_settings device privacy "$work" | (
+              read -r phase
+              [[ $phase == '@setup waiting' && ! -e device && ! -e $state/settings ]]
+              mv incoming device
+              read -r phase
+              [[ $phase == '@setup preparing' ]]
+            )
             read_settings device
             [[ $(stat -f %Lp "$state/settings") == 600 ]]
             cmp device "$state/settings"
@@ -134,6 +148,7 @@ rec {
             grep -q 'Bearer renewed' "$work/header" || { echo "Stale credentials after profile correction"; exit 1; }
             read_settings missing
             [[ $host == travel-mac && $data_volume == internal ]]
+            echo "PASS: settings delivered after the installer starts resume the same attempt"
           )
           echo "PASS: wait for the device profile, retain only validated private settings across retries"
           echo "PASS: verify boot container, volume identity, item, vault and field"

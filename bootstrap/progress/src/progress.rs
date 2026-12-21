@@ -3,6 +3,7 @@ use std::collections::HashMap;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 enum Step {
+    WaitingForSettings,
     #[default]
     Preparing,
     Tools,
@@ -55,6 +56,11 @@ pub struct Progress {
 impl Progress {
     pub fn observe(&mut self, line: &str) {
         let next = match line {
+            "@setup waiting" if self.step == Step::Preparing => {
+                self.step = Step::WaitingForSettings;
+                return;
+            }
+            "@setup preparing" => Step::Preparing,
             "@setup tools" => Step::Tools,
             "@setup nix" => Step::Nix,
             "@setup clone" => Step::Clone,
@@ -70,10 +76,6 @@ impl Progress {
             }
             "ERROR: Waiting for device settings." => {
                 self.problem = Some("Waiting for Apple to deliver setup settings");
-                return;
-            }
-            "ERROR: Waiting for the privacy profile." => {
-                self.problem = Some("Waiting for Apple to deliver privacy settings");
                 return;
             }
             "ERROR: Waiting for network." => {
@@ -152,6 +154,7 @@ impl Progress {
             Outcome::Failed(seconds) => format!("{error} · Retrying in {seconds} s"),
             Outcome::Running => {
                 let detail = match self.step {
+                    Step::WaitingForSettings => "Waiting for your Mac’s settings from Apple".into(),
                     Step::Build => self.nix.detail(),
                     Step::Apps if self.apps > 0 => format!("Installing app {}", self.apps),
                     _ => current.to_owned(),

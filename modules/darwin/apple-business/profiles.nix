@@ -4,7 +4,6 @@
 }:
 let
   inherit (import ../../../bootstrap/metadata.nix) identifier warp;
-  bundle = warp.identifier;
   profile =
     name: id: outer: inner: payload:
     pkgs.writeText "${id}.mobileconfig" (
@@ -76,20 +75,6 @@ in
               switch_locked = true;
               onboarding = false;
             };
-          }
-        ];
-      };
-  notifications =
-    profile "Travel network notifications" "org.nix-config.warp.notifications"
-      "D03C2340-E022-4FA4-BBE6-12882D6C39D3"
-      "8806A26E-C371-48DD-969C-CCC04F741004"
-      {
-        PayloadType = "com.apple.notificationsettings";
-        NotificationSettings = [
-          {
-            BundleIdentifier = bundle;
-            NotificationsEnabled = true;
-            AlertType = 2;
           }
         ];
       };

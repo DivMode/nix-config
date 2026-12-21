@@ -95,6 +95,13 @@ let
   post = config: config.system.activationScripts.postActivation.text;
   app = studio.system.build.apple-business;
   studioApp = beforeTravel.system.build.apple-business-studio;
+  studioPrivacy = import ../mdm/privacy.nix {
+    inherit lib pkgs;
+    inherit (app.agentPrivacy) identifier;
+    local = example;
+    launcher = "/fixture/launcher";
+    travel = false;
+  };
   script = pkgs.writeText "studio-post-activation" (
     builtins.unsafeDiscardStringContext (post studio)
   );
@@ -265,7 +272,10 @@ pkgs.runCommand "apple-business-check"
     jq -e '.provider.axm == {"scope":"business.api"}' ${app.main}
     # The mock provider invents empty sets for omitted computed attributes.
     jq -e '(.resource | has("axm_default_device_assignment") | not) and
-      .removed == [{"from":"axm_default_device_assignment.org","lifecycle":{"destroy":false}}] and
+      .resource.axm_configuration.travel.lifecycle.prevent_destroy == true and
+      .moved == [{from: "axm_configuration.travel[\"notifications\"]", to: "axm_configuration.retired_notifications"}] and
+      (.removed | map(.from) | sort) == ["axm_configuration.retired_notifications", "axm_default_device_assignment.org"] and
+      all(.removed[]; .lifecycle.destroy == false) and
       (.resource.axm_blueprint.mac | .device_ids == [] and .user_ids == [] and .user_group_ids == [])' ${app.main}
     if grep -qE 'FixtureItem|AXM_(CLIENT_ID|KEY_ID|PRIVATE_KEY)|BEGIN PRIVATE KEY' \
         ${script} ${lib.getExe app} ${app.main} ${lib.getExe studioApp} ${studioApp.main}; then
@@ -301,7 +311,16 @@ pkgs.runCommand "apple-business-check"
     bash ${./sync-test.sh} ${sync app} || { cat log; exit 1; }
     /usr/bin/plutil -lint rendered.mobileconfig
     grep -q 'nix-agent-launcher' rendered.mobileconfig
-    /usr/bin/plutil -convert json -o - rendered.mobileconfig | jq -e --arg home '${example.homeDirectory}' '
+    /usr/bin/plutil -convert json -o travel.json rendered.mobileconfig
+    /usr/bin/plutil -convert json -o studio.json ${studioPrivacy}
+    jq -es --arg bundle '${metadata.warp.identifier}' '
+      def alerts: [.PayloadContent[] | select(.PayloadType == "com.apple.notificationsettings") | .NotificationSettings[]];
+      (.[0] | alerts) as $studio | (.[1] | alerts) as $travel |
+      all($studio[]; .BundleIdentifier != $bundle) and
+      ($travel | sort) == ($studio + [{BundleIdentifier: $bundle, NotificationsEnabled: true, AlertType: 2}] | sort)
+    ' studio.json travel.json
+    echo 'PASS: only travel permissions add Cloudflare One alerts'
+    jq -e --arg home '${example.homeDirectory}' '
       .PayloadContent[0].Services.AppleEvents == [{
         Identifier: ($home + "/.t3/runtime/launcher/t3"),
         IdentifierType: "path",
@@ -310,12 +329,13 @@ pkgs.runCommand "apple-business-check"
         AEReceiverIdentifierType: "bundleID",
         AEReceiverCodeRequirement: "identifier \"com.openai.sky.CUAService\" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = \"2DC432GLL2\"",
         Authorization: "Allow"
-      }]'
+      }]' travel.json
     echo 'PASS: rendered PPPC grants Apple Events to exactly the signed T3 sender and Computer Use receiver'
 
     # The Studio needs only its own locally rendered profile and the API reader.
     mkdir studio
-    cp rendered.mobileconfig studio/privacy.mobileconfig
+    requirement=$(jq -r '.PayloadContent[0].Services.SystemPolicyAllFiles[0].CodeRequirement' travel.json)
+    sed "s/@REQUIREMENT@/$requirement/g" ${studioPrivacy} > studio/privacy.mobileconfig
     cd studio
     unset AB_LAUNCHER_READER AB_BOOTSTRAP_READER AB_WARP_READER
     export AB_MAIN=${studioApp.main} AB_LOG="$PWD/log" AB_PROFILE="$PWD/privacy.mobileconfig"

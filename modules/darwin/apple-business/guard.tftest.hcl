@@ -105,11 +105,10 @@ run "sync_contents" {
         axm_configuration.privacy.id,
         axm_configuration.travel["warp"].id,
         axm_configuration.travel["bootstrap"].id,
-        axm_configuration.travel["services"].id,
-        axm_configuration.travel["notifications"].id
+        axm_configuration.travel["services"].id
       ])
     )
-    error_message = "Preserve both Macs while syncing five configurations, packages and Xcode without users or groups."
+    error_message = "Preserve both Macs while syncing only permissions, bootstrap, WARP, services, packages and Xcode without users or groups."
   }
 }
 

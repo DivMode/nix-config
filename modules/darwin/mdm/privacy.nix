@@ -143,7 +143,12 @@ pkgs.writeText "agent-privacy.plist" (
               "io.github.divmode.baredeck"
               "com.google.Chrome"
               "com.mitchellh.ghostty"
-            ];
+            ]
+          ++ lib.optional travel {
+            BundleIdentifier = (import ../../../bootstrap/metadata.nix).warp.identifier;
+            NotificationsEnabled = true;
+            AlertType = 2;
+          };
       }
       {
         PayloadType = "com.apple.servicemanagement";

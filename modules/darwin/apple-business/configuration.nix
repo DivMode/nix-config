@@ -184,7 +184,6 @@ let
       profiles = {
         bootstrap = "\${var.bootstrap}";
         warp = "\${var.warp}";
-        notifications = profiles.notifications;
         services = profiles.services;
       };
       notification_payloads = "\${flatten([for path in concat([var.profile], values(local.profiles)) : regexall(\"<key>PayloadType</key>[[:space:]]*<string>com[.]apple[.]notificationsettings</string>\", file(path))])}";
@@ -251,10 +250,23 @@ let
       };
     };
   };
-  # Forget the old assignment resource without changing the Mac default.
+  # OpenTofu 1.11 rejects an indexed address in removed. Move only the
+  # obsolete instance so we can forget it without deleting it or relaxing
+  # prevent_destroy on the other travel configurations.
+  retired.moved = [
+    {
+      from = ''axm_configuration.travel["notifications"]'';
+      to = "axm_configuration.retired_notifications";
+    }
+  ];
   retired.removed = [
+    # Forget the old assignment resource without changing the Mac default.
     {
       from = "axm_default_device_assignment.org";
+      lifecycle.destroy = false;
+    }
+    {
+      from = "axm_configuration.retired_notifications";
       lifecycle.destroy = false;
     }
   ];

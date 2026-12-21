@@ -293,6 +293,7 @@ pkgs.runCommand "apple-business-check"
       echo "PASS: private launcher issuance, cleanup and mismatched certificate rejection"
     )
     export AB_BLUEPRINT=travel
+    export AB_STUDIO_TOKEN_ITEM=bbbbbbbbbbbbbbbbbbbbbbbbbb
     export AB_BOOTSTRAP_READER=${reader} AB_BOOTSTRAP_TEMPLATE=${app.profiles.bootstrap}
     export AB_CONNECT_HOST='${primary}' AB_FALLBACK_HOST='${fallback}'
     export AB_REPOSITORY='${repository}'

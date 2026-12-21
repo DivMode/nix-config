@@ -53,7 +53,9 @@ The first row enables the Studio command. The remaining rows prepare the travel 
 | `appleBusiness.bootstrapSha256` | SHA-256 printed when signing the versioned bootstrap package. With the API reference set, this enables the travel command. |
 
 The Studio's existing Connect identity needs read access to the travel
-token item. The travel token needs read access to that dedicated item,
+token item. The command rejects the Studio's own item before fetching
+the travel token and refuses to edit a privacy profile shared with another
+settings list. The travel token needs read access to that dedicated item,
 the launcher, configuration and runtime items, and read/write access to
 the backup note. The manual command validates the two item identifiers
 and reads `access-token` directly through its Connect field reader. On
@@ -230,7 +232,8 @@ starting at assignment and successful enrollment.
 
 ## Completion
 
-The package runs at load and retries every two minutes. It waits for an
+The installer runs at load and retries every two minutes. It unloads its
+own schedule after success, leaving the progress window open. It waits for an
 administrator at the console, checks network access, prepares the travel
 volume and runs the [multi-user Nix installer](https://nix.dev/manual/nix/2.19/installation/installing-binary)
 as that account. A validated temporary sudoers rule for that UID expires
@@ -267,8 +270,9 @@ Check `/var/log/nix-config-bootstrap.log` (root, 0600) and
 connected and the privacy settings match the travel Mac’s launcher certificate. The marker
 prevents a second bootstrap. The setup window reads only progress counts
 and fixed descriptions from the private log. If Xcode is waiting for
-Apple, the remaining setup can finish. Rebuild after delivery to complete
-its license and component checks.
+Apple, the remaining setup can finish. An optional simulator or Metal
+download can also finish on a later rebuild. Rebuild after delivery to
+complete the license and component checks.
 
 ## Loss or theft
 

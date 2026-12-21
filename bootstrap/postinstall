@@ -8,8 +8,8 @@ scripts=$(dirname "$0")
 # shellcheck source=scripts/bootstrap.sh
 source "$scripts/bootstrap.sh"
 # Apple delivers profiles independently. Make a skipped installation visible
-# without installing services or reading
-# preferences. Installer captures stderr even before a console session exists.
+# without installing services or reading preferences. Installer captures
+# stderr even before a console session exists.
 skip_setup() {
   local uid message="Setup Your Mac: $1"
   printf '%s\n' "$message" >&2

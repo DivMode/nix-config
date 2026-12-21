@@ -66,6 +66,9 @@ fn render(kind: &str, keys: &[&str], secrets: &mut Vec<String>) -> Result<String
                 return Err("invalid travel token reference".into());
             }
         }
+        if item == var("AB_STUDIO_TOKEN_ITEM")? {
+            return Err("Refusing to use the Studio token item for travel enrollment".into());
+        }
         let token = field(&reader, &format!("op://{vault}/{item}/access-token"))?;
         if !token
             .bytes()

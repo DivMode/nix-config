@@ -290,7 +290,11 @@ unattended() {
   [[ $EUID == 0 && $# == 0 ]] || fail "Expected root and no arguments."
   export PATH=/usr/bin:/bin:/usr/sbin:/sbin
   umask 077
-  eligible || return 0
+  # Unload only this job, including on later boots with a completion
+  # marker. The separate progress job stays alive for the Done button.
+  if ! eligible; then
+    exec /bin/launchctl bootout system/org.nix-config.bootstrap
+  fi
   if [[ ! -f $state/done ]]; then
     started=$(date +%s)
     exec </dev/null >>"$log" 2>&1
@@ -363,6 +367,7 @@ unattended() {
     trap - EXIT
     echo "Managed setup of $host complete."
   fi
+  exec /bin/launchctl bootout system/org.nix-config.bootstrap
 }
 
 # Sourcing exposes the read-only preflight checks to the package build.

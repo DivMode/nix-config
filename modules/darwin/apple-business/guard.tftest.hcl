@@ -212,6 +212,33 @@ run "wrong_id" {
   expect_failures = [data.axm_organization_device_assigned_server_information.mac]
 }
 
+run "privacy_attached_to_another_list" {
+  command = plan
+  override_data {
+    target = data.axm_configurations.all
+    values = {
+      configurations = [{
+        id = "privacy", name = "nix-config travel-mac", type = "", configuration_type = "CUSTOM_SETTING",
+        configured_for_platforms = ["PLATFORM_MACOS"], created_date_time = "", updated_date_time = ""
+      }]
+    }
+  }
+  override_data {
+    target = data.axm_blueprints.all
+    values = {
+      blueprints = [{
+        id = "studio", name = "nix-config mac-studio", type = "", status = "",
+        description = "", app_license_deficient = false, created_date_time = "", updated_date_time = ""
+      }]
+    }
+  }
+  override_data {
+    target = data.axm_blueprint.members
+    values = { name = "nix-config mac-studio", device_ids = [], configuration_ids = ["privacy"] }
+  }
+  expect_failures = [axm_configuration.privacy]
+}
+
 run "duplicate_configurations" {
   command = plan
   override_data {

@@ -42,13 +42,14 @@ let
       name = if studio then "nix-config mac-studio" else "nix-config travel-mac";
       configurations = matches "configurations";
       blueprints = matches "blueprints";
+      other_configs = "\${flatten([for b in data.axm_blueprint.members : tolist(b.configuration_ids) if b.name != local.name])}";
       current = "\${[for b in data.axm_blueprint.members : b if b.name == local.name]}";
     };
     data.axm_configurations.all = { };
     data.axm_blueprints.all = { };
     # The list endpoint omits recipients. Never move an existing assignment.
     data.axm_blueprint.members = {
-      for_each = "\${toset([for b in data.axm_blueprints.all.blueprints : b.id${lib.optionalString studio " if b.name == local.name"}])}";
+      for_each = "\${toset([for b in data.axm_blueprints.all.blueprints : b.id])}";
       id = "\${each.key}";
     };
     import = [
@@ -72,6 +73,10 @@ let
         lifecycle.precondition = [
           (unique "configurations")
           (unique "blueprints")
+          {
+            condition = "\${length(setintersection(local.configurations, local.other_configs)) == 0}";
+            error_message = "The privacy configuration is also attached to another settings list.";
+          }
         ]
         ++ lib.optional studio {
           condition = "\${length(local.owners) == 1 && alltrue([for b in local.current : length(b.device_ids) == 0 && length(b.user_group_ids) == 0 && b.user_ids == toset(local.owners)])}";
@@ -140,7 +145,6 @@ let
     locals = {
       bound = "\${flatten([for b in local.current : tolist(b.device_ids)])}";
       elsewhere = "\${flatten([for b in data.axm_blueprint.members : tolist(b.device_ids) if b.name != local.name])}";
-      other_configs = "\${flatten([for b in data.axm_blueprint.members : tolist(b.configuration_ids) if b.name != local.name])}";
       candidates = "\${[for d in data.axm_organization_devices.all.devices : d if upper(d.product_family) == \"MAC\" && !contains(local.bound, d.id) && try(timecmp(d.added_to_org_date_time, timeadd(plantimestamp(), \"-24h\")) >= 0 && timecmp(d.added_to_org_date_time, plantimestamp()) <= 0, false)]}";
       target = "\${[for d in data.axm_organization_devices.all.devices : d.id if upper(d.product_family) == \"MAC\" && (contains(local.bound, d.id) || contains(local.candidates[*].id, d.id)) && d.status == \"ASSIGNED\" && !contains(local.elsewhere, d.id)]}";
       expected = {

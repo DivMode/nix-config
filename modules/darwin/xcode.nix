@@ -3,6 +3,7 @@
   lib,
   local,
   pkgs,
+  unattended,
   ...
 }:
 let
@@ -12,6 +13,10 @@ let
   travel = host == "travel-mac";
   xcode = "/Applications/Xcode.app";
   developer = "${xcode}/Contents/Developer";
+  # Only the two optional components can wait for the next rebuild.
+  deferDownload = lib.optionalString (
+    travel && unattended
+  ) " || echo >&2 'warning: optional Xcode component pending, retry on the next rebuild'";
 
   # mas must run inside the signed-in user's GUI session: the App Store
   # download daemons answer that session, not root's (mas-cli/mas#1221, where
@@ -105,7 +110,7 @@ in
       # nothing runs in the simulator. The runtime is about 8 GB, once.
       if ! ${asUser} /usr/bin/xcrun simctl list runtimes iOS 2>/dev/null | grep -q '^iOS '; then
         echo >&2 "downloading the iOS Simulator runtime (about 8 GB)..."
-        /usr/bin/xcodebuild -downloadPlatform iOS
+        /usr/bin/xcodebuild -downloadPlatform iOS${deferDownload}
       fi
 
       # Xcode 27 ships without the Metal shader compiler, so any project with a
@@ -113,7 +118,7 @@ in
       # Metal Toolchain" until this component is downloaded.
       if ! /usr/bin/xcodebuild -showComponent metalToolchain 2>/dev/null | grep -q 'Status: installed'; then
         echo >&2 "downloading the Metal Toolchain..."
-        /usr/bin/xcodebuild -downloadComponent MetalToolchain
+        /usr/bin/xcodebuild -downloadComponent MetalToolchain${deferDownload}
       fi
     fi
   '';

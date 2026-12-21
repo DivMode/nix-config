@@ -140,6 +140,7 @@ shell.writeShellApplication {
     else
       {
         AB_BOOTSTRAP_READER = toString bootstrapReader;
+        AB_STUDIO_TOKEN_ITEM = enrollment.studioTokenItem;
         AB_CONNECT_HOST = toString (enrollment.connectHost or null);
         AB_FALLBACK_HOST = toString (enrollment.connectFallbackHost or null);
         AB_REPOSITORY = toString cfg.bootstrapRepository;

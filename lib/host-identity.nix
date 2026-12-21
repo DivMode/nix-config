@@ -15,6 +15,16 @@ let
 in
 rec {
   inherit check;
+  # Vault names and IDs can refer to the same vault. Compare item IDs.
+  connectItemId =
+    reference:
+    let
+      match = builtins.match "op://[^/]+/([a-z0-9]{26})/[^/]+" reference;
+    in
+    if match == null then
+      throw "Travel setup needs the Connect token reference to use an item ID"
+    else
+      builtins.head match;
   # Only flake checks and the public template use this example identity.
   # Never copy the Studio's token reference into a travel configuration.
   forTravel =
@@ -30,12 +40,10 @@ rec {
     studio: reference:
     let
       travel = forTravel studio;
-      # The Studio may name its vault while enrollment uses the vault ID.
-      item = ref: builtins.match "op://[^/]+/([^/]+)/[^/]+" ref;
     in
     if
       builtins.match "op://[a-z0-9]{26}/[a-z0-9]{26}/access-token" reference == null
-      || item reference == item studio.onePassword.connectReference
+      || connectItemId reference == connectItemId studio.onePassword.connectReference
     then
       throw "Travel setup requires the travel Mac's own Connect token item"
     else

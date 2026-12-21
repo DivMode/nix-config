@@ -6,6 +6,11 @@ apply() {
 }
 echo fixture-travel > token
 echo fixture-network > warp-token
+if AB_STUDIO_TOKEN_ITEM=00000000000000000000000001 apply 2>error; then
+  echo 'Accepted the Studio token item for travel delivery' >&2
+  exit 1
+fi
+grep -Fq 'Studio token item' log
 if AB_MISSING=onePassword.travelWarpReference apply 2>incomplete; then exit 1; fi
 grep -Fq "onePassword.travelWarpReference" incomplete
 if AB_CONNECT_HOST=https://other.example.invalid apply 2>error; then exit 1; fi

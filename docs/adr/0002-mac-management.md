@@ -67,8 +67,10 @@ record does not repeat them; it gives the decisions those steps rest on.
 
 - **The owner adds each new Mac to the "nix-config travel-mac" Blueprint,
   once.** It is one tap in Apple Business, because Apple has no setting that
-  does it automatically (see the facts below). **No agent ever adds a Mac to a
-  Blueprint, the first mini included.**
+  does it automatically (see the facts below). **No agent adds a Mac to a
+  Blueprint on its own.** An agent does it only when the owner tells it to,
+  for that Mac. For the first mini, on 2026-12-21, the owner told the agent
+  "fix it for the mini only", and it did.
 - **Agents do nothing while a Mac is being set up.** Apple Business delivers
   everything; nothing on the Studio or in the cloud takes part.
 - **A reset needs no re-adding.** The Mac stays in Apple Business and on its
@@ -168,6 +170,12 @@ Apple's free built-in management, which requirement 1 rules out.
   rejoins and gets its Blueprint back, but doesn't say it outright. Confirm on
   the first real reset.
 - **Per-model defaults** (Mac Studio → server configuration): #510.
+- **Configurator's holding list.** After the Configurator add, the first
+  mini sat in Apple Business's "Apple Configurator" list with 0 Macs in
+  built-in management. It had to be moved to built-in management by hand
+  before its Blueprint could reach it. Find out whether the Mac default
+  should do that by itself, or whether moving it is part of the owner's one
+  step for every new Mac.
 
 ## Rejected approaches
 

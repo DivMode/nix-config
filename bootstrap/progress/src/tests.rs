@@ -74,7 +74,7 @@ fn late_apple_settings_keep_the_same_attempt_running() {
     let mut reader = Reader::default();
     reader.drain(&mut &b"@setup waiting\n"[..]).unwrap();
     let body = r#"Apple is still sending this Mac's setup settings from the "nix-config travel-mac" list in Apple Business. This normally takes a few minutes. Setup continues by itself as soon as they arrive."#;
-    let hint = r#"Still waiting? In Apple Business, check that this Mac is on the "nix-config travel-mac" list."#;
+    let hint = r#"If it says "Waiting for Apple" for more than a minute, check that the Mac is on the "nix-config travel-mac" list (step 10)."#;
     for (seconds, expected) in [(59, body.to_owned()), (60, format!("{body}<br>{hint}"))] {
         let commands = reader.progress.commands(false, seconds, Outcome::Running);
         assert!(commands.contains(&"title: Waiting for Apple".to_owned()));
@@ -89,7 +89,7 @@ fn late_apple_settings_keep_the_same_attempt_running() {
         .commands(false, 0, Outcome::Running)
         .join("\n");
     assert!(view.contains("title: Setup Your Mac") && view.contains("Preparing setup"));
-    assert!(!view.contains("Waiting for Apple") && !view.contains("Still waiting?"));
+    assert!(!view.contains("Waiting for Apple") && !view.contains(hint));
     reader.drain(&mut &b"@setup tools\n"[..]).unwrap();
     assert!(reader.progress.commands(false, 0, Outcome::Running)[0].contains("Working"));
 }

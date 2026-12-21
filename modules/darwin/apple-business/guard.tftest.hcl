@@ -52,10 +52,10 @@ run "before_first_list" {
   assert {
     condition = (
       length(axm_blueprint.mac) == 0 &&
-      axm_configuration.travel["bootstrap"].configuration_profile == file("@unassigned@") &&
-      axm_configuration.travel["warp"].configuration_profile == file("@unassignedWarp@")
+      axm_configuration.travel["bootstrap"].configuration_profile == file(var.bootstrap) &&
+      axm_configuration.travel["warp"].configuration_profile == file(var.warp)
     )
-    error_message = "Before the owner creates the travel list, leave it absent and distribute no credentials."
+    error_message = "Stage complete settings before the owner selects a Mac. Never create the travel list."
   }
 }
 

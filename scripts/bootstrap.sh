@@ -198,7 +198,6 @@ managed_file() {
 }
 
 # Package, setup preferences and privacy settings can arrive in any order.
-# The unassigned profiles can also leave a plist without a travel token.
 settings_ready() {
   local source=$1 privacy=$2
   if [[ -e $source || -L $source ]]; then
@@ -209,7 +208,8 @@ settings_ready() {
   fi
   [[ -e $privacy || -L $privacy ]] || return 1
   managed_file "$privacy" || fail "Unsafe managed privacy settings."
-  /usr/bin/plutil -extract LauncherRequirement raw -expect string -o - "$privacy" >/dev/null 2>&1
+  /usr/bin/plutil -extract LauncherRequirement raw -expect string -o - "$privacy" >/dev/null 2>&1 &&
+    /usr/bin/plutil -extract ExpectedLogin raw -expect string -o - "$privacy" >/dev/null 2>&1
 }
 
 wait_for_settings() {
@@ -270,6 +270,25 @@ require_console_account() {
   case "$1" in root|_mbsetupuser|loginwindow|'') fail "Waiting for first login." ;; esac
 }
 
+check_login() {
+  local actual=$1 expected
+  expected=$(managed ExpectedLogin "$2") || return 1
+  [[ -n $expected ]] || fail "Missing configured login."
+  if [[ $actual != "$expected" ]]; then
+    touch "$state/wrong-login" || return 1
+    printf "This Mac's login is named \"%s\", but the setup expects \"%s\". Erase the Mac and create the login with the expected name." "$actual" "$expected"
+  fi
+}
+
+# Deliver private text as one argument in the console session, outside
+# sudo's recorded command, the bootstrap log and Dialog's shared file.
+show_setup_message() {
+  printf '%s\0' "$2" | /bin/launchctl asuser "$1" /usr/bin/sudo -n -H -u "#$1" -- \
+    /usr/bin/xargs -0 /usr/bin/osascript -e 'on run argv' \
+      -e 'display dialog (item 1 of argv) with title "Setup Your Mac" buttons {"OK"} default button "OK" giving up after 60' \
+      -e 'end run' >/dev/null 2>&1 || true
+}
+
 # A first switch can succeed before the rest of setup fails. The private
 # claim alone cannot distinguish a later manual install of the same host.
 # Require the unattended generation marker on disk and in any live system.
@@ -293,7 +312,7 @@ can_bootstrap() {
 }
 
 setup_owned() {
-  [[ ! -e $state/done && ! -L $state/done ]] &&
+  [[ ! -e $state/done && ! -L $state/done && ! -e $state/wrong-login ]] &&
     can_bootstrap "$1/run/current-system" "$1/etc/nix-config/host" "$state/host"
 }
 
@@ -367,9 +386,17 @@ unattended() {
       fi
     fi
     local preferences="/Library/Managed Preferences/org.nix-config.bootstrap.plist"
-    if ! wait_for_settings "$preferences" "/Library/Managed Preferences/org.nix-config.agent-launcher.privacy.plist" "" ||
+    local privacy="/Library/Managed Preferences/org.nix-config.agent-launcher.privacy.plist" warning
+    if ! wait_for_settings "$preferences" "$privacy" "" ||
       ! eligible; then
       if [[ -n ${offset:-} ]]; then progress_state stopped; fi
+      return 0
+    fi
+    warning=$(check_login "$account" "$privacy")
+    if [[ -n $warning ]]; then
+      if [[ -n ${offset:-} ]]; then progress_state stopped; fi
+      echo "Login mismatch. Automatic setup stopped."
+      show_setup_message "$uid" "$warning"
       return 0
     fi
     read_settings "$preferences"

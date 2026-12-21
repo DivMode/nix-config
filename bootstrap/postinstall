@@ -19,10 +19,7 @@ skip_setup() {
   fi
   uid=$(/usr/bin/stat -f %u /dev/console) || exit 0
   if [[ $uid -ge 501 ]]; then
-    /bin/launchctl asuser "$uid" /usr/bin/sudo -n -H -u "#$uid" -- \
-      /usr/bin/osascript -e 'on run argv' \
-        -e 'display dialog (item 1 of argv) with title "Setup Your Mac" buttons {"OK"} default button "OK" giving up after 60' \
-        -e 'end run' "$1" >/dev/null || true
+    show_setup_message "$uid" "$1"
   fi
   exit 0
 }

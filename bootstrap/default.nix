@@ -129,7 +129,18 @@ rec {
             # Deliver settings only once the installed script reports waiting.
             # The same attempt must continue, regardless of delivery order.
             if settings_ready device privacy; then exit 1; fi
-            echo '{"LauncherRequirement":"fixture"}' > privacy
+            echo '{"LauncherRequirement":"fixture","ExpectedLogin":"expected"}' > privacy
+            (
+              state=$PWD/mismatch
+              mkdir "$state"
+              warning=$(check_login expected privacy)
+              [[ -z $warning ]]
+              setup_owned "$state"
+              warning=$(check_login other privacy)
+              [[ $warning == "This Mac's login is named \"other\", but the setup expects \"expected\". Erase the Mac and create the login with the expected name." ]]
+              if setup_owned "$state"; then exit 1; fi
+            )
+            echo "PASS: mismatched logins receive the local correction and stop retries"
             settings_ready device privacy
             mv device incoming
             uid=$EUID

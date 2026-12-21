@@ -1,9 +1,33 @@
 # Apple Business delivery
 
+For owner instructions, see [Set up a Mac](../setup/abm.md#set-up-a-mac).
+Apple Business (the MDM) sends apps, permissions and settings. Agents do
+nothing during setup and never add a Mac to a list.
+
 Apple calls a list of recipients, apps and settings a **Blueprint**. The
 owner chooses travel Macs in Apple Business. Two manual OpenTofu commands
 on the Studio maintain the settings in separate local state. Neither
 command chooses travel Macs. No machine identifier goes in the host configuration.
+
+## Register the company
+
+1. Choose **Get Started** at [Apple Business](https://business.apple.com/).
+   Have the company's legal name, address, country or region, time zone,
+   phone number and website ready. The [sign-up form](https://support.apple.com/guide/business/axm402206497/web)
+   lists the website as optional.
+2. For the [first Organization Administrator](https://support.apple.com/guide/business/requirements-axm6d9dc7acf/web),
+   use your legal first and last name, work phone and a work email address
+   never used for an Apple Account. Enter the email and phone codes and
+   accept the terms.
+3. In **Settings → Organization → Verify Now**, use
+   [two verification methods](https://support.apple.com/guide/business/axm402206497/web).
+   Use the company's existing D-U-N-S number for **Business ID** (Apple also
+   accepts an EIN). Then add a DNS TXT record, select the company's app in
+   App Store Connect or upload an official document such as a business license.
+   Select **Send for Review**.
+
+Apple must approve the company within **60 days of sign-up**. Review can take
+up to five business days, longer at busy times.
 
 ## Studio enrollment
 
@@ -17,6 +41,7 @@ command chooses travel Macs. No machine identifier goes in the host configuratio
    permissions profile. Unexpected existing recipients stop the plan.
 3. On the Studio, use **System Settings → General → Device Management →
    Sign In to Work or School Account**. Personal iCloud stays available.
+   Apple Business (the MDM) sends the Studio privacy profile.
    Verify enrollment with `sudo -n /usr/bin/profiles status -type enrollment`
    and installed settings with `sudo -n /usr/bin/profiles show -type configuration`.
    Keep the output private. Verify the actual [permissions](mdm.md) on the Mac.
@@ -68,8 +93,8 @@ uses only the declared HTTPS fallback origin and reads both Access fields
 at command time. The travel Mac needs read access to those fields for
 subsequent refreshes.
 
-**Ongoing exposure.** Apple keeps delivering these settings after setup
-and across erases. All travel Macs share the same Connect token, Access
+**Ongoing exposure.** Apple Business (the MDM) sends these settings to list
+members and retains them for future enrollments. All travel Macs share the same Connect token, Access
 credentials and WARP enrollment credentials. Local processes on those
 Macs and anyone able to inspect the Apple Business payload can read them
 for as long as the settings remain installed. The installer works from a
@@ -86,7 +111,8 @@ from a temporary 0600 file. A matching title blocks reissuance. The Studio
 uses the certificate for the privacy policy. The travel Mac verifies the key pair
 on installation and rejects a different certificate on later activations.
 The travel privacy profile carries the launcher's signing requirement in
-a managed preference alongside the grants. Setup waits for that profile.
+a managed preference alongside the grants. It includes `ExpectedLogin`,
+the account name in `local.nix` (`user`). Setup waits for that profile.
 Before any unattended launch, activation checks the certificate selected
 by the restored Mac configuration against the delivered requirement.
 Verify the permissions on the enrolled Mac separately.
@@ -107,7 +133,17 @@ OAuth assertions and API tokens stay in memory. Each run gets a fresh mode-0700
 temporary directory for OpenTofu metadata, removed on exit unless it holds
 unsaved state.
 
-## Signing and portal registration
+## One-time preparation by an agent
+
+Prepare the contents ahead of time. The signed-in Apple Business session
+is required for registration and the web controls below. Start with the
+`nix-config device management` role. Enable only the permission for device
+management service assignment and defaults. Stop if Apple also requires
+device deletion or release, service removal, account or role edits, password
+resets or federation. Verify the effective permissions. Keep the existing
+default for new Macs.
+
+### Signing and portal registration
 
 Build from the public checkout on macOS with Apple's Command Line Tools.
 Set `NIX_CONFIG_LOCAL` to the absolute path of the Studio's ignored file
@@ -137,7 +173,7 @@ from this table, then select **Save**.
 
 | Name | URL | SHA-256 | Bundle ID |
 | --- | --- | --- | --- |
-| `nix-config bootstrap 1.1.0` | `appleBusiness.bootstrapUrl` | Signed file's printed digest | `org.nix-config.bootstrap` |
+| `nix-config bootstrap 1.1.0` | `appleBusiness.bootstrapUrl` | `appleBusiness.bootstrapSha256` | `org.nix-config.bootstrap` |
 | `swiftDialog 3.1.1` | `https://github.com/swiftDialog/swiftDialog/releases/download/v3.1.1/dialog-3.1.1-5000.pkg` | `58a77a5e963099c04e545c27f5b3abd8c2dbfdb6394101f31477a78242726c93` | `au.csiro.dialog` |
 | `Cloudflare One 2026.9.3927.0` | `https://downloads.cloudflareclient.com/v1/download/macos/version/2026.9.3927.0` | `6e5a3b00be447d5cf64c44ca967fcc522638e07405f38d86814c39eb0056e02d` | `com.cloudflare.1dot1dot1dot1.macos` |
 
@@ -171,7 +207,7 @@ for both `com.cloudflare.1dot1dot1dot1.macos.warp.daemon` and
 
 ## Rebuild
 
-Before allowing an erase, verify the built-in Apple Business service is the
+Before the first setup, verify the built-in Apple Business service is the
 default for new Macs, the travel token can read its own item, the network
 policy is ready, all three installers are available and verified, Xcode
 is licensed and a clean build is installed. Use `./scripts/rebuild.sh`.
@@ -191,34 +227,39 @@ The installer checks for an existing system and verifies the processor
 before installing anything or reading setup preferences. A skipped
 installation records a non-secret
 reason in the installer log and the private setup log. **Setup Your Mac**
-shows it if a console session exists. Apple can deliver credentials and WARP
-independently even in these cases. A skip stops the installer only.
+shows it if a console session exists. Apple Business (the MDM) sends credentials
+and WARP independently even in these cases. A skip stops the installer only.
 Confirm the list still contains only intended Macs.
 
-### Choosing travel Macs
+### Preparing the list once
 
-Use the [Travel Mac mini steps](../setup/abm.md#travel-mac-mini) for
-[Configurator](https://support.apple.com/guide/business/axm200a54d59/web) and login.
-The [installer](../../scripts/bootstrap.sh) waits for a local administrator
-at the console. The [window](../../bootstrap/progress/src/main.rs) checks
-the same local user and runs in that login session. Neither checks iCloud.
-The web session can happen independently any time after the Mac
-appears in Apple Business, including after login.
+After package registration, review the [travel plan](#manual-operations).
+Stage all five configurations in advance with the authorized travel apply.
+The bootstrap and WARP settings contain the standing credentials even
+before the first list exists. Check that they are unshared and that no
+recipient or default changes. Confirm the next plan has no changes.
 
-**First Mac only.** In the same signed-in session as package registration,
-open [Devices → Blueprints](https://support.apple.com/guide/business/axm0d43737a4/web)
-and choose **Add → Custom Blueprint → Continue**. Name the list
-`nix-config travel-mac`, select only the new Mac under **Devices** and
-leave users and groups empty. Save. Never add the Studio, even temporarily.
-The first travel plan proposes importing the list by exact name. Review
-and apply the settings once, then check the three packages, Xcode and all
-five configurations.
-Confirm a second plan proposes no changes.
+In the same signed-in session open
+[Devices → Blueprints](https://support.apple.com/guide/business/axm0d43737a4/web).
+On a phone the [menu is at the top left](https://support.apple.com/guide/business/aside/axm44a94a33e/1/web/1).
+If the list is missing, choose **Add → Custom Blueprint → Continue**.
+Name it `nix-config travel-mac`. Leave **People** empty. Include the
+configuration of that name plus its `bootstrap`, `warp`, `notifications`
+and `services` configurations, the three packages above and Xcode.
+Apple rejected creating a list without recipients through the API. The
+guide does not confirm that the web form accepts an empty list.
+Stop at the device-selection step without selecting a device or saving.
+The owner then picks the mini and taps Save themselves. Apple labels
+the creation button **Add Blueprint** and the edit button **Save**.
+Never add a temporary recipient.
 
-For step 10 on later Macs, the list is under **Devices → Blueprints →
-nix-config travel-mac → Devices**. Existing members stay on the list.
-No agent, Studio job or repository change is needed. After an erase, check
-that the Mac is still listed before relying on delivery.
+Only the owner chooses Macs, including the first one. See
+[Set up a Mac](../setup/abm.md#set-up-a-mac) for
+[Configurator](https://support.apple.com/guide/business/axm200a54d59/web)
+and login. No sync runs during setup. At the next maintenance window,
+check that the plan imports the existing list by exact name and preserves
+all recipients. Confirm the three packages, Xcode and five configurations.
+After an authorized import, verify a second plan has no changes.
 
 OpenTofu ignores travel device changes, including removals. It checks
 for direct device overlap with the Studio list and rejects users or groups
@@ -227,8 +268,7 @@ the portal from sending settings immediately after a mistaken selection
 or detect indirect membership through a work account. Keep personal
 Apple Accounts separate from the Studio work sign-in.
 
-In the signed-in Apple Business session, at confirmation of the travel
-list, select **Approve recently added devices for management without manual
+At confirmation of the travel list, only the owner can select **Approve recently added devices for management without manual
 review** if offered. Only first-time approvals qualify. The provider does
 not expose this switch. If Apple requires review after enrollment, use
 **Devices → Inventory**, review the enrollment details and match the Mac
@@ -237,18 +277,24 @@ See [Apple's device enrollment rules](https://support.apple.com/guide/business/a
 
 Apple allows approval after enrollment. It [documents automatic queuing](https://support.apple.com/guide/business/axmeeed343b0/web)
 when packages are added for associated online Macs. It gives no deadline
-or explicit reverse-order guarantee. Check delivery if the Mac is added
-later. A normal desktop may appear before the setup window. Configurator adds a
+or explicit reverse-order guarantee. Verify timing on first use and
+check membership and re-enrollment after the first reset. A normal desktop may appear before the setup window. Configurator adds a
 [30-day release period](https://support.apple.com/guide/business/axm200a54d59/web)
 starting at assignment and successful enrollment.
 
 ## Completion
 
-The installer starts on delivery, even after login. At the first active
+Apple Business (the MDM) sends the installer, window app and settings
+independently. The installer starts on delivery, even after login. At the first active
 administrator session it starts the window and checks for setup and privacy
 settings every second. Out-of-order delivery keeps the same attempt running.
-The two-minute retry schedule handles failures. It unloads after success.
-If Apple delivers the window app late, the
+After a minute the window suggests checking list membership. The local
+administrator and window use the same console session. Personal iCloud is
+optional. If the account name differs from `ExpectedLogin`, a local alert
+shows the correction and the private `wrong-login` marker stops retries
+before disk changes or network access. The two-minute retry schedule
+handles other failures. It unloads after success.
+If the window app arrives late, the
 progress helper can still show completion during the same login. A retry
 can resume an activated system only when the installed generation carries
 the unattended marker and the private setup state matches. A manual switch
@@ -349,6 +395,10 @@ sudo -n /run/current-system/sw/bin/nix-config-apple-business-studio apply
 sudo -n /run/current-system/sw/bin/nix-config-apple-business plan
 sudo -n /run/current-system/sw/bin/nix-config-apple-business apply
 ```
+
+For [manual recovery](../setup/new-mac.md#travel-mac), the travel host's
+dedicated APFS volume named `Data` must be mounted. Its checkout lives at
+`/Volumes/Data/Developer/nix-config`.
 
 ## Recovery and upgrades
 

@@ -185,7 +185,12 @@ pkgs.writeText "agent-privacy.plist" (
       PayloadUUID = "67927E84-9CC5-48ED-B9C3-18A895DA2B76";
       PayloadIdentifier = "${identifier}.privacy.delivery";
       PayloadContent."${identifier}.privacy".Forced = [
-        { mcx_preference_settings.LauncherRequirement = launcherClient.CodeRequirement; }
+        {
+          mcx_preference_settings = {
+            LauncherRequirement = launcherClient.CodeRequirement;
+            ExpectedLogin = local.user;
+          };
+        }
       ];
     };
   }

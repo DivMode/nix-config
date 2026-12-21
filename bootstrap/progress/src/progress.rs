@@ -61,7 +61,7 @@ impl Progress {
             );
             // The wait emits just one log entry until the settings arrive.
             if idle >= 60 {
-                body.push_str(r#"<br>Still waiting? In Apple Business, check that this Mac is on the "nix-config travel-mac" list."#);
+                body.push_str(r#"<br>If it says "Waiting for Apple" for more than a minute, check that the Mac is on the "nix-config travel-mac" list (step 10)."#);
             }
             return ("Waiting for Apple", body);
         }

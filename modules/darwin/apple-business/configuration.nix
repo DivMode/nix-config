@@ -172,10 +172,11 @@ let
         ${bootstrap.dialog.name} = { inherit (bootstrap.dialog) url identifier hash; };
         ${bootstrap.warp.name} = { inherit (bootstrap.warp) url identifier hash; };
       };
-      # Once the list exists, keep both settings even between Macs.
+      # Stage complete settings before the owner picks the first Mac.
+      # Configurations have no recipients until attached to a list.
       profiles = {
-        bootstrap = "\${local.has_list ? var.bootstrap : \"${profiles.unassigned}\"}";
-        warp = "\${local.has_list ? var.warp : \"${profiles.unassignedWarp}\"}";
+        bootstrap = "\${var.bootstrap}";
+        warp = "\${var.warp}";
         notifications = profiles.notifications;
         services = profiles.services;
       };

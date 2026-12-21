@@ -29,21 +29,6 @@ let
     );
 in
 {
-  # Keep the original payload identities, with no connection settings.
-  unassigned =
-    profile "Travel setup" identifier "4A787F0D-C251-4093-90AB-7E6C2612AC23"
-      "FFE99203-AD3F-47DE-BEFD-C5093848B190"
-      {
-        PayloadType = "com.apple.ManagedClient.preferences";
-        PayloadContent.${identifier}.Forced = [ { mcx_preference_settings.SetupComplete = true; } ];
-      };
-  unassignedWarp =
-    profile "Travel network" "org.nix-config.warp" "86858F46-5148-4704-8051-71F70CDAD383"
-      "8B236369-5430-4985-A587-2DC65DB10923"
-      {
-        PayloadType = "com.apple.ManagedClient.preferences";
-        PayloadContent.${identifier}.Forced = [ { mcx_preference_settings.NetworkSetupComplete = true; } ];
-      };
   # Only placeholders enter the store. The runner renders the two templates
   # in the protected state directory, immediately before OpenTofu runs.
   bootstrap =

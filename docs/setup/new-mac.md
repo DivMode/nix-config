@@ -5,7 +5,7 @@ contains no personal or machine identity.
 
 ## One command
 
-For a travel Mac, use the [Travel Mac mini steps](abm.md#travel-mac-mini).
+For a travel Mac, follow [Set up a Mac](abm.md#set-up-a-mac).
 The [travel Mac command](#travel-mac) is a recovery fallback only.
 
 1. In Setup Assistant, create the macOS account with the same short name as
@@ -88,10 +88,9 @@ including after a power failure. If `pmset -g cap` lacks
 `autorestartatconnect`, activation reports that and enables restart after
 power failure alone.
 
-The [travel Mac](abm.md#travel-mac-mini) enrolls in Apple Business's
-built-in device management during Setup Assistant.
-Until its permissions profile is installed, complete the manual permission
-checks below.
+For automatic setup, see [Set up a Mac](abm.md#set-up-a-mac).
+Apple Business (the MDM) sends the permissions profile.
+Use the manual checks below to verify it.
 
 ## Manual fallback
 
@@ -306,8 +305,8 @@ unwritable configuration directory, which produce identical symptoms.
 
 ### Launch agents on an unattended Mac
 
-On the Studio, [enroll through Apple Business](abm.md#mac-studio). The owner
-signs in through Device Management. After the operator assigns the account, Apple Business delivers the privacy profile.
+On the Studio, [enroll through Apple Business](../operations/apple-business.md#studio-enrollment). The owner
+signs in through Device Management. Apple Business (the MDM) sends the privacy profile.
 On either Mac, run the jobs that need protected
 resources before leaving it unattended. Without enrollment, approve access
 to removable and network volumes for **nix-agent-launcher** when prompted.

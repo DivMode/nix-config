@@ -1,7 +1,7 @@
 # Application privacy permissions
 
-[Apple Business](apple-business.md) delivers the **Local application permissions**
-profile to each [enrolled Mac](../setup/abm.md) through its built-in device
+[Apple Business](apple-business.md) (the MDM) sends the **Local application permissions**
+profile to each [enrolled Mac](../setup/abm.md#set-up-a-mac) through its built-in device
 management. Review the [privacy policy](../../modules/darwin/mdm/privacy.nix)
 before enrollment.
 

@@ -48,7 +48,6 @@ let
     studio = blueprint "studio" "nix-config mac-studio";
     travel = blueprint "travel" "nix-config travel-mac";
     duplicate = blueprint "duplicate" "nix-config travel-mac";
-    inherit (app.profiles) unassigned unassignedWarp;
     valid = packages signedHash;
     stale = packages (builtins.hashString "sha256" "stale");
   };
@@ -161,10 +160,10 @@ let
     /usr/bin/plutil -convert json -o - "$TF_VAR_bootstrap" |
       ${lib.getExe pkgs.jq} -e '.PayloadContent[0].PayloadContent["${metadata.identifier}"].Forced[0].mcx_preference_settings' > prefs
     /usr/bin/plutil -convert json -o - "$TF_VAR_profile" |
-      ${lib.getExe pkgs.jq} -e '
+      ${lib.getExe pkgs.jq} -e --arg login '${example.user}' '
         .PayloadContent[0].Services.SystemPolicyAllFiles[0].CodeRequirement as $grant |
         .PayloadContent[].PayloadContent["${app.agentPrivacy.identifier}.privacy"].Forced[0].mcx_preference_settings |
-        select(.LauncherRequirement == $grant)' > privacy
+        select(.LauncherRequirement == $grant and .ExpectedLogin == $login)' > privacy
     (
       source ${../../../scripts/bootstrap.sh}
       work=$PWD

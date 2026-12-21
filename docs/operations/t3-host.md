@@ -19,6 +19,26 @@ The reopened app attached through T3 Connect. Within one second of each other,
 the app wrote its connection catalog, the server approved a "T3 Code Desktop"
 Connect device, and a "T3 Connect" desktop session connected.
 
+## Travel Mac mini
+
+The mini (`travel-mac`) uses the Studio's server through T3 Connect. Before
+the login agent can open T3 Code, Home Manager sets `localEnvironmentEnabled`
+to the JSON boolean `false` in `~/.t3/userdata/desktop-settings.json`.
+T3 Code 0.1.16 and 0.1.17 skip the local server for that value. The file stays
+writable by the app. Rebuilds preserve other preferences, leave sign-in and
+session data alone, and never restart T3 Code. An inherited
+`t3Code.serviceHandoff` has no effect on the mini.
+
+1. On first launch, sign in to T3 Connect with the same account as the
+   Studio. In **Settings → Environments**, check that the Studio is connected
+   and **Local environment** is off. If T3 Code was already running during
+   setup, quit and reopen it to read the new setting.
+2. Leave the Studio logged in. Move the mini off the home LAN, for example
+   to a phone hotspot. Reopen T3 Code and verify that the Studio reconnects.
+   Open an existing Studio project and run `cat /etc/nix-config/host` in
+   a new T3 terminal. The Studio prints `example-mac` and the mini prints
+   `travel-mac`. No inbound port, LAN sharing or Tailscale Serve is needed.
+
 ## What is declared
 
 Two `local.nix` switches, both off unless a host sets them:
@@ -26,7 +46,7 @@ Two `local.nix` switches, both off unless a host sets them:
 | `local.nix`                        | Module                        | Effect                                                                                                                                                |
 | ---------------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `power.startOnPowerConnect = true` | `modules/darwin/power.nix`    | `pmset -c autorestartatconnect 1`, Energy's "Start up when power is connected: Always". The Mac boots whenever AC returns, also after a normal shutdown. |
-| `t3Code.startAtLogin = true`       | `modules/home/login-apps.nix` | The `start-login-apps` agent opens T3 Code at every login. The app starts the server for `~/.t3`, and T3 Connect with it.                              |
+| `t3Code.startAtLogin = true`       | `modules/home/login-apps.nix` | The `start-login-apps` agent opens T3 Code at every login on either Mac. The Studio's background service starts independently.                        |
 
 `restartAfterFreeze` stays on for every host. `restartAfterPowerFailure` stays
 on where `startOnPowerConnect` is off. With it on, the module leaves it
@@ -48,9 +68,9 @@ disables Always where supported.
 2. The Studio enables Remote Login for [FileVault unlock over SSH](https://support.apple.com/guide/security/sec8447f5049/web).
    At the unlock screen, connect over WARP and enter the login password.
    This still needs a reboot test. After boot, the Studio denies all SSH logins.
-3. After macOS user login, `start-login-apps` opens T3 Code. T3 Connect is
-   expected to reconnect by itself with its stored authorization, as it is
-   connected now under the app's server; not yet observed after a reboot.
+3. After macOS user login, the Studio's background service starts and
+   `start-login-apps` opens T3 Code. T3 Connect should reconnect with its
+   stored authorization. This still needs a reboot test.
 4. Check from any device signed in to the same T3 account, or on the host:
    `t3 connect status` should end with "Other devices can reach this
    machine".

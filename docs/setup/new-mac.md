@@ -5,8 +5,8 @@ contains no personal or machine identity.
 
 ## One command
 
-For the Mac mini, use [managed enrollment](abm.md#travel-mac-mini).
-The [travel Mac command](#travel-mac-mini) is a recovery fallback only.
+For a travel Mac, follow [Set up a Mac](abm.md#set-up-a-mac).
+The [travel Mac command](#travel-mac) is a recovery fallback only.
 
 1. In Setup Assistant, create the macOS account with the same short name as
    the Mac it replaces (the stored `local.nix` names it). Any computer name is fine; the configuration never sets or uses it.
@@ -19,10 +19,10 @@ The [travel Mac command](#travel-mac-mini) is a recovery fallback only.
    ```
 
    On a Mac with no nix-darwin system yet, setup stops unless `--host` names
-   the host (`example-mac` for the Studio, `travel-mac` for the mini).
+   the host (`example-mac` for the Studio, `travel-mac` for the travel Mac).
 
 4. When asked, paste the Connect URL (`onePassword.connectHost` in the
-   host's backup, or the Studio's note for the first mini setup) and the
+   host's backup, or the Studio's note for the first travel Mac setup) and the
    Connect token (the `access-token` field of the Connect server's credentials
    item in 1Password). Copy them on a phone or the web, then use Cmd-V on the
    Mac via Universal Clipboard. Type your Mac password once when asked.
@@ -39,24 +39,24 @@ macOS owns the computer name. The wizard needs no 1Password desktop
 application, CLI or service account.
 
 Each Mac backs up its own `local.nix` after activation. The Studio keeps
-`nix-config local.nix` and the mini uses `nix-config local.nix (travel-mac)`.
+`nix-config local.nix` and the travel Mac uses `nix-config local.nix (travel-mac)`.
 A missing `host` field means `example-mac` for existing Studio files.
 
-## Travel Mac mini
+## Travel Mac
 
 If managed setup is unavailable, first ensure the dedicated `Data` volume is
-mounted. On the Studio, [issue the mini's launcher identity](../operations/apple-business.md#host-and-api-setup)
+mounted. On the Studio, [issue the travel Mac's launcher identity](../operations/apple-business.md#host-and-api-setup)
 once and include `onePassword.travelLauncherReference` in the Secure Note
-that setup will restore or derive from. The mini's token must be able to
+that setup will restore or derive from. The travel Mac's token must be able to
 read that item before the first switch. For a typed token, WARP must route
 the Connect primary through a tunnel. If the primary routes locally, provision
 the [complete Connect environment](#first-generation) before the wizard.
 The travel host gets Xcode through Apps and Books once licensed; setup
 continues with the Command Line Tools until then. Use the same macOS account
 short name as on the Studio. The wizard checks it,
-the home directory and the architecture against the mini's `local.nix`.
-If the mini has no Secure Note yet, first export `SETUP_CONNECT_REFERENCE`
-as `op://<VaultID>/<ItemID>/access-token` using the mini's own token item.
+the home directory and the architecture against the travel Mac's `local.nix`.
+If the travel Mac has no Secure Note yet, first export `SETUP_CONNECT_REFERENCE`
+as `op://<VaultID>/<ItemID>/access-token` using the travel Mac's own token item.
 Setup refuses to create the note without it or with the Studio's item.
 In step 3, pass the host through to `scripts/setup-mac.sh --host travel-mac`.
 
@@ -72,26 +72,25 @@ Only the Studio enables Remote Login for [FileVault unlock after a power
 cut](../operations/t3-host.md#recovery-after-an-outage). It denies all SSH
 logins after boot.
 
-If the mini's note is missing, setup reads the Studio note once, removes
+If the travel Mac's note is missing, setup reads the Studio note once, removes
 `githubRunners`, `ciRunnerVms` and `releaseSockets`, and sets
-`host = "travel-mac";`. It sets the mini's `onePassword.connectReference`
+`host = "travel-mac";`. It sets the travel Mac's `onePassword.connectReference`
 from the enrollment profile or the exported reference. It reimports the
-private file, checks that every other value survived and saves the mini's
+private file, checks that every other value survived and saves the travel Mac's
 note through Connect. Later setups
 restore that note unchanged. A host mismatch or any of those Studio-only
-fields on the mini stops evaluation.
+fields on the travel Mac stops evaluation.
 
-The mini inherits `power.startOnPowerConnect = true` on first setup.
+The travel Mac inherits `power.startOnPowerConnect = true` on first setup.
 [Activation](../../modules/darwin/power.nix) enables
 [automatic startup when power returns](https://support.apple.com/125517),
 including after a power failure. If `pmset -g cap` lacks
-`autorestartatconnect`, activation reports that and enables restart after
-power failure alone.
+`autorestartatconnect`, activation enables restart after power failure
+only if the Mac supports `autorestart`. Otherwise it skips both settings.
 
-The [travel Mac mini](abm.md#travel-mac-mini) enrolls in Apple Business's
-built-in device management during Setup Assistant.
-Until its permissions profile is installed, complete the manual permission
-checks below.
+For automatic setup, see [Set up a Mac](abm.md#set-up-a-mac).
+Apple Business (the MDM) sends the permissions profile.
+Use the manual checks below to verify it.
 
 ## Manual fallback
 
@@ -110,7 +109,7 @@ Copy the public template:
 cp local.example.nix local.nix
 ```
 
-For a manual first switch, fill these Mac fields. On the mini, also
+For a manual first switch, fill these Mac fields. On the travel Mac, also
 set `host = "travel-mac";` and `power.startOnPowerConnect = true;`, and
 remove the Studio-only fields listed above.
 
@@ -118,9 +117,9 @@ remove the Studio-only fields listed above.
 - `system`: `aarch64-darwin` for Apple Silicon or `x86_64-darwin` for Intel;
 - `homeDirectory`: absolute `/Users/<account>` path;
 
-On the mini, set `onePassword.travelLauncherReference` to the same
+On the travel Mac, set `onePassword.travelLauncherReference` to the same
 `op://<vault>/<item>` reference the Studio used to build the privacy profile.
-Set `onePassword.connectReference` to the mini's own token field and use
+Set `onePassword.connectReference` to the travel Mac's own token field and use
 the Studio's primary URL, fallback origin and Access field references.
 Evaluation rejects a missing launcher reference even during manual recovery.
 
@@ -182,7 +181,7 @@ reviewed.
 
 ### First generation
 
-**On the mini, provision Connect before the first switch.** The launcher
+**On the travel Mac, provision Connect before the first switch.** The launcher
 needs its preissued certificate and key during activation. The managed
 installer does this automatically. For manual recovery, use a private
 `~/.config/op` directory (0700) with a `connect.env` file (0600) containing
@@ -211,7 +210,7 @@ sudo env \
   switch --impure --flake "path:$source_path#example-mac"
 ```
 
-On the Mac mini, replace `#example-mac` with `#travel-mac`.
+On a travel Mac, replace `#example-mac` with `#travel-mac`.
 
 On the Studio, the wizard can provision Connect, or you can write
 `~/.config/op/connect.env` after the first generation, mode 600, containing
@@ -251,7 +250,7 @@ for the Access service token. The Connect token needs read access to those
 fields. Keep `onePassword.connectHost` set to the fleet's primary URL.
 [Cloudflare Access service tokens](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/)
 
-Managed enrollment seeds this cache on the mini. When the primary is
+Managed enrollment seeds this cache on the travel Mac. When the primary is
 reachable, Home Manager refreshes the replica URL and both Access fields
 in the existing mode-600 Connect environment.
 If a later refresh fails, activation warns and keeps the existing cache.
@@ -306,9 +305,8 @@ unwritable configuration directory, which produce identical symptoms.
 
 ### Launch agents on an unattended Mac
 
-On the Studio, [enroll through Apple Business](abm.md#mac-studio). The owner
-signs in through Device Management. After the operator assigns the Studio
-and rebuilds, Apple Business delivers the privacy profile.
+On the Studio, [enroll through Apple Business](../operations/apple-business.md#studio-enrollment). The owner
+signs in through Device Management. Apple Business (the MDM) sends the privacy profile.
 On either Mac, run the jobs that need protected
 resources before leaving it unattended. Without enrollment, approve access
 to removable and network volumes for **nix-agent-launcher** when prompted.
@@ -324,7 +322,7 @@ machine because the launcher's path and signing identity stay fixed across
 rebuilds. Only root can replace the launcher. Its `root:staff` mode `0750`
 allows every member of `staff` to run commands under this identity. Keep
 untrusted accounts, including the CI runner, out of that group.
-The Studio generates its launcher identity locally. The managed mini restores
+The Studio generates its launcher identity locally. The managed travel Mac restores
 its own [preissued identity](../operations/apple-business.md#host-and-api-setup)
 on first activation so that the profile can pin its certificate in advance.
 Activation keeps the signing key in

@@ -21,6 +21,8 @@ Connect device, and a "T3 Connect" desktop session connected.
 
 ## Travel Mac mini
 
+Start with [Set up a Mac](../setup/abm.md#set-up-a-mac).
+
 The mini (`travel-mac`) uses the Studio's server through T3 Connect. Before
 the login agent can open T3 Code, Home Manager sets `localEnvironmentEnabled`
 to the JSON boolean `false` in `~/.t3/userdata/desktop-settings.json`.

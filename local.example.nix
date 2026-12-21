@@ -1,6 +1,6 @@
 {
   # Copy this file to the ignored local.nix and replace every placeholder.
-  # Omit host for example-mac. For the mini, uncomment this line and omit
+  # Omit host for example-mac. For the travel Mac, uncomment this line and omit
   # githubRunners, ciRunnerVms and releaseSockets entirely.
   # host = "travel-mac";
   user = "replace-me";
@@ -103,19 +103,15 @@
   # Optional Apple Business API item (no field suffix). Omit or set to null
   # to leave the integration dormant even on a host that enables it.
   # onePassword.appleBusinessApiReference = "op://ExampleVault/Apple Business API";
-  # Studio serial once it appears in Apple Business; no Studio blueprint exists before.
-  # appleBusiness.studioSerial = "EXAMPLESTUDIO";
   # Studio only. Item references without a field suffix, never the credentials.
   # onePassword.installerSigningReference = "op://ExampleVault/Installer signing";
   # onePassword.travelBootstrapReference = "op://ExampleVault/Travel enrollment";
   # onePassword.travelWarpReference = "op://ExampleVault/Travel network";
-  # Required on the Studio for delivery and on the mini before its first switch.
+  # The Studio renders the privacy profile before the travel Mac signs its first launcher.
   # onePassword.travelLauncherReference = "op://ExampleVault/Travel launcher";
-  # appleBusiness.travelSerial = "EXAMPLE";
-  # appleBusiness.bootstrapUrl = "https://example.invalid/nix-config-bootstrap-1.0.0.pkg";
+  # appleBusiness.bootstrapUrl = "https://example.invalid/nix-config-bootstrap-1.1.0.pkg";
   # appleBusiness.bootstrapRepository = "https://example.invalid/nix-config.git";
   # appleBusiness.bootstrapSha256 = "0000000000000000000000000000000000000000000000000000000000000000";
-  # appleBusiness.dropBootstrap = true; # after successful setup only
 
   # A UniFi Network Integration API key (modules/home/baredeck.nix): read
   # through Connect at login and written, mode 0600, to the file BareDeck's

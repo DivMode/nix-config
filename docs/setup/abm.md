@@ -1,95 +1,61 @@
-# Apple Business setup
+# Set up a Mac
 
-[Apple Business Manager is now Apple Business](https://support.apple.com/guide/apple-business-manager/welcome/web).
-Register once and wait for company verification. Both Macs use built-in
-device management. The [Studio](#mac-studio) enrolls in place. Only the
-[travel mini](#travel-mac-mini) goes through Setup Assistant.
+## The three things involved
+- **Apple Business** (business.apple.com) is Apple's free service that manages your Macs. People call it the "MDM". It sends your Macs their apps and settings.
+- **The list** is called "nix-config travel-mac" in Apple Business. Apple calls lists like this "Blueprints". Every Mac on the list gets everything on it:
+  1. the setup package, which installs your whole configuration;
+  2. the progress window, which shows each step;
+  3. Cloudflare WARP, your private network;
+  4. WARP's settings;
+  5. Xcode;
+  6. app permissions, so apps don't ask you to click "Allow";
+  7. the setup keys, so the Mac can reach your passwords.
+- **Agents** do nothing while you set up a Mac. They never add a Mac to the list.
 
-## Register the company
+## Which Macs work
+Any Mac with an Apple processor: new, used, or bought from another seller. Intel Macs don't work, and the window will say so.
 
-1. Choose **Get Started** at [Apple Business](https://business.apple.com/).
-   Have the company's legal name, address, country or region, time zone,
-   phone number and website ready. The [sign-up form](https://support.apple.com/guide/business/axm402206497/web)
-   lists the website as optional.
-2. For the [first Organization Administrator](https://support.apple.com/guide/business/requirements-axm6d9dc7acf/web),
-   use your legal first and last name, work phone and a work email address
-   never used for an Apple Account. Enter the email and phone codes and
-   accept the terms.
-3. In **Settings → Organization → Verify Now**, use
-   [two verification methods](https://support.apple.com/guide/business/axm402206497/web).
-   Use the company's existing D-U-N-S number for **Business ID** (Apple also
-   accepts an EIN). Then add a DNS TXT record, select the company's app in
-   App Store Connect or upload an official document such as a business license.
-   Select **Send for Review**.
+## Steps for a new Mac
+You do this once per Mac.
 
-Apple must approve the company within **60 days of sign-up**. Review can take
-up to five business days, longer at busy times.
+**On the Mac**
 
-## Mac Studio
+1. If the Mac is already set up, erase it: System Settings → General → Transfer or Reset → Erase All Content and Settings.
+2. Wait for the **Select Your Country or Region** screen. Stop there. Plug in an Ethernet cable if you can.
 
-The Studio uses [Account-driven Device Enrollment](https://support.apple.com/guide/business/axma9a72e8a5/web)
-as an organization-owned Mac. This supervises the Mac and keeps the
-existing account, applications and data. Leave the Studio intact.
+**On your iPhone**
 
-**The owner's only step** is to open **System Settings → General → Device
-Management → Sign In to Work or School Account** and sign in with the business
-Managed Apple Account. The [operator](../operations/apple-business.md#studio-enrollment)
-checks the enrollment method, sets the Studio's serial and rebuilds.
-Apple Business delivers the Studio's privacy profile separately from the
-mini's software and enrollment settings.
+3. Open **Apple Configurator**. Sign in with your Apple Business login.
+4. Hold the iPhone over the Mac's screen and scan the swirl. If it won't scan, click **Pair Manually** on the Mac, tap **Manual Pairing** on the iPhone and type the code the Mac shows.
+5. When it asks about device management, choose **Default**. Wait until it finishes.
 
-[Local NanoMDM](../operations/mdm.md) remains a fallback for a separate
-enrollment. Do not enroll the Studio in both services.
+**On the Mac**
 
-## Travel Mac mini
+6. Press **Shut Down**. Then turn the Mac straight back on.
+7. Go through the setup screens. When it says your organization will manage this Mac, click **Continue**.
+8. At **Apple Account**, sign in with your personal Apple Account, or skip it. Either is fine. You can always sign in later.
+9. Create your login. Use the **same account name as on your other Mac**. Then log in.
 
-The Studio prepares the [travel blueprint](../operations/apple-business.md)
-for Apple Business's [built-in device management](https://support.apple.com/guide/business/enrollment-methods-axma9a72e8a5/web).
-The mini enrolls through Automated Device Enrollment (ADE). **Only the owner erases a Mac. Agents never do.**
+**On your phone, in Apple Business**
 
-Before the wipe, the owner approves one Touch ID request **on the Studio**
-to issue the mini's token and the seven-day enrollment token. A service
-account cannot issue Connect tokens. The operator prepares the signed
-package, network access, profiles and default assignment. Xcode follows
-once Apps and Books can license it.
+10. Add the Mac to the list. This tells Apple Business to send this Mac everything on the list. Until you do it, the Mac gets nothing.
+    - Open **business.apple.com** and sign in.
+    - Go to **Devices** → **Blueprints** → **nix-config travel-mac** → **Devices**.
+    - Select the new Mac. It's the one Configurator just added.
+    - Tap **Save**.
 
-The owner has three steps on the mini.
+**Then wait**
 
-1. Check the backup and choose **System Settings → General → Transfer or
-   Reset → [Erase All Content and Settings](https://support.apple.com/en-us/102664)**
-   on the mini.
-2. At **Select Your Country or Region**, use
-   [Apple Configurator](https://support.apple.com/guide/business/axm200a54d59/web)
-   on a nearby iPhone signed in to Apple Business. Choose **Share Wi-Fi**
-   and automatic assignment **Default**. Scan the pairing image and select
-   **Shut Down** on the mini. Leave it off while the Studio assigns the
-   blueprint by serial and verifies built-in management.
-3. Start the mini and finish Setup Assistant, including **Remote Management**.
-   Create the account with the same short name as on the Studio and sign in.
+11. A window opens by itself and installs everything. When it says **"Your Mac is ready"**, you're done.
 
-There is no Terminal command or token entry on the mini. Delivery can precede
-or follow login. The bootstrap daemon waits for the console user and network,
-installs the developer tools and Nix, and retrieves the mini's token through
-Cloudflare Access over verified HTTPS. It caches the fallback credentials
-before restoring the host configuration and running both activation stages.
-Apple Business delivers Xcode without an App Store sign-in once the
-organization holds a license. Setup does not wait for it: the Command Line
-Tools serve until delivery, and the next rebuild sets Xcode up.
-The travel host alone may use a dedicated APFS volume named `Data` in the boot
-container. The checkout still lives at `/Volumes/Data/Developer/nix-config`.
-The daemon records its UUID and stops if a different volume or a symlink
-occupies the expected path. It never reformats or replaces a volume.
+## What the window might say
+- **"Your Mac is ready"**: done.
+- **"Waiting for Apple"**: Apple is still sending the Mac's settings. This normally takes under a minute. If it lasts longer than a minute, check step 10: is the Mac on the list?
+- **"This Mac's login is named … but the setup expects …"**: the login name in step 9 is wrong. Erase the Mac and start again, using the right name.
+- **"This Mac uses an Intel processor…"**: this Mac can't be set up this way.
 
-As on any new Mac, `kubeconfigs.sh` skips projects that have yet to be
-cloned. Their kubeconfigs arrive after cloning those projects and rebuilding.
+## If you reset a Mac
+Do steps 1, 7, 8, 9 and 11. Skip Configurator and skip step 10: the Mac is still on the list, because the list lives in Apple Business, not on the Mac.
 
-The operator verifies the [completion marker and profiles](../operations/apple-business.md#completion-and-retirement)
-and retires enrollment credentials. The [typed bootstrap](new-mac.md#travel-mac-mini)
-is a recovery fallback only, with the Data volume mounted and Connect reachable.
-
-Apple supervises Macs added through Configurator when they enroll. Built-in
-device management has no separate **Mandatory** or **Prevent unenrollment**
-setting. Apple's [30-day provisional period](https://support.apple.com/guide/deployment/depb5ae24c4a/web)
-still applies after assignment and enrollment. During that window, an
-administrator on the mini can release it from Apple Business and remove
-management. Afterward the mini stays managed and enrolls again after a wipe.
+## If a Mac is lost or stolen
+Tell an agent. It locks the Mac through Apple Business, takes it off the list, and switches off its network keys. You don't need to be at home or touch anything.

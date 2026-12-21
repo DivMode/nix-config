@@ -1,9 +1,32 @@
 { pkgs, local }:
 let
   inherit (pkgs) lib;
-  inherit (import ./metadata.nix) identifier version;
+  inherit (import ./metadata.nix) identifier version dialog;
   directory = "/Library/Management/nix-config";
-  daemon = "/Library/LaunchDaemons/${identifier}.plist";
+  interval = 120;
+  progress = pkgs.rustPlatform.buildRustPackage {
+    pname = "bootstrap-progress";
+    version = "0.1.0";
+    src = ./progress;
+    cargoLock.lockFile = ./progress/Cargo.lock;
+    # Runs before Nix exists. Drop the SDK's unused store libiconv.
+    env.RUSTFLAGS = "-C link-arg=-Wl,-dead_strip_dylibs";
+  };
+  # A single on-demand job spans attempts, including the final Done button.
+  # It cannot hold up the main job, its cleanup or its launchd retry timer.
+  progressPlist = pkgs.writeText "bootstrap-progress.plist" (
+    lib.generators.toPlist { escape = true; } {
+      Label = "${identifier}.progress";
+      ProgramArguments = [
+        "/bin/bash"
+        "${directory}/bootstrap.sh"
+        "--progress"
+        ''=anchor apple generic and identifier "${dialog.identifier}" and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = "${dialog.teamIdentifier}" and info[CFBundleShortVersionString] = "${dialog.version}" and info[CFBundleVersion] = "${dialog.build}"''
+        (toString interval)
+      ];
+      ProcessType = "Background";
+    }
+  );
   plist = pkgs.writeText "bootstrap.plist" (
     lib.generators.toPlist { escape = true; } {
       Label = identifier;
@@ -13,7 +36,7 @@ let
         "--unattended"
       ];
       RunAtLoad = true;
-      StartInterval = 120;
+      StartInterval = interval;
       ProcessType = "Background";
     }
   );
@@ -21,8 +44,8 @@ let
   item = local.onePassword.installerSigningReference or null;
 in
 rec {
-  travel-bootstrap =
-    pkgs.runCommand "nix-config-bootstrap-${version}.pkg"
+  bootstrap-preflight =
+    pkgs.runCommand "nix-config-bootstrap-preflight"
       {
         preferLocalBuild = true;
         allowSubstitutes = false;
@@ -30,18 +53,47 @@ rec {
       ''
         export PATH=/usr/bin:/bin:/usr/sbin:/sbin:$PATH
         export HOME="$TMPDIR"
-        mkdir -p payload${directory} payload/Library/LaunchDaemons scripts
-        install -m 0644 ${plist} payload${daemon}
-        install -m 0644 ${../scripts/bootstrap.sh} payload${directory}/bootstrap.sh
+        mkdir scripts
+        install -m 0644 ${plist} scripts/${identifier}.plist
+        install -m 0644 ${progressPlist} scripts/${identifier}.progress.plist
+        install -m 0755 ${progress}/bin/bootstrap-progress scripts/bootstrap-progress
+        ${pkgs.llvmPackages.llvm}/bin/llvm-otool -L scripts/bootstrap-progress > linked
+        cat linked
+        if grep -F '/nix/store/' linked; then exit 1; fi
+        install -m 0644 ${../scripts/bootstrap.sh} scripts/bootstrap.sh
         install -m 0755 ${./postinstall} scripts/postinstall
         # Preflight with Apple's plist reader. Never call the volume manager
         # or run the daemon, even on a builder with a real console session.
         (
-          source payload${directory}/bootstrap.sh
+          source scripts/bootstrap.sh
           for account in root _mbsetupuser loginwindow; do
             if (require_console_account "$account"); then exit 1; fi
           done
           require_console_account admin
+          apple_silicon 1
+          if apple_silicon 0 || apple_silicon ""; then exit 1; fi
+          can_bootstrap system installed claim
+          ln -s missing dangling
+          if can_bootstrap dangling installed claim; then exit 1; fi
+          if can_bootstrap system dangling claim; then exit 1; fi
+          mkdir -p system/etc/nix-config
+          if can_bootstrap system installed claim; then exit 1; fi
+          echo travel-mac > installed
+          if can_bootstrap absent installed claim; then exit 1; fi
+          cp installed system/etc/nix-config/host
+          if can_bootstrap system installed claim; then exit 1; fi
+          cp installed claim
+          if can_bootstrap system installed claim; then
+            echo "A stale claim accepted a manual travel installation"
+            exit 1
+          fi
+          cp installed system/etc/nix-config/unattended
+          cp installed unattended
+          can_bootstrap system installed claim
+          if can_bootstrap system missing claim; then exit 1; fi
+          echo example-mac > system/etc/nix-config/host
+          if can_bootstrap system installed claim; then exit 1; fi
+          echo "PASS: skip existing and legacy hosts, resume only the claimed first switch"
           echo '{"Containers":[{"Volumes":[{"Name":"Data","Roles":["Data"]}]}]}' > volumes
           allow_new_data volumes
           plutil -insert Containers.0.Volumes.1 -json '{"Name":"Data","Roles":[]}' volumes
@@ -62,6 +114,68 @@ rec {
           if (managed_host managed); then exit 1; fi
           plutil -replace DataVolume -string shared managed
           if (managed_data_volume managed); then exit 1; fi
+          plutil -replace Host -string example-mac managed
+          if (managed_host managed); then exit 1; fi
+          plutil -replace DataVolume -string external managed
+          if (managed_data_volume managed); then exit 1; fi
+          (
+            umask 077
+            state=$PWD/private work=$PWD/private/run
+            mkdir -p "$work"
+            if (read_settings missing); then exit 1; fi
+            if (read_settings managed); then exit 1; fi
+            [[ ! -e $state/settings ]]
+            echo '{"Host":"travel-mac","DataVolume":"internal","Repository":"https://example.invalid/setup.git","ConnectHost":"http://10.0.0.1:8091","ConnectFallbackHost":"https://fallback.example.invalid","VaultID":"aaaaaaaaaaaaaaaaaaaaaaaaaa","ItemID":"bbbbbbbbbbbbbbbbbbbbbbbbbb","TravelToken":"fixture","ConnectFallbackClientId":"fixture","ConnectFallbackClientSecret":"fixture"}' > device
+            # Deliver settings only once the installed script reports waiting.
+            # The same attempt must continue, regardless of delivery order.
+            if settings_ready device privacy; then exit 1; fi
+            echo '{"LauncherRequirement":"fixture","ExpectedLogin":"expected"}' > privacy
+            (
+              state=$PWD/mismatch
+              mkdir "$state"
+              check_login expected privacy
+              setup_owned "$state"
+              check_login other privacy
+              [[ $(<"$state/wrong-login") == "This Mac's login is named \"other\", but the setup expects \"expected\". Erase the Mac and create the login with the expected name." ]]
+              [[ $(stat -f %Lp "$state/wrong-login") == 600 ]]
+              if setup_owned "$state"; then exit 1; fi
+              # Acknowledging the correction clears the names but still blocks setup.
+              : > "$state/wrong-login"
+              if setup_owned "$state"; then exit 1; fi
+            )
+            echo "PASS: mismatched logins receive the local correction and stop retries"
+            settings_ready device privacy
+            mv device incoming
+            uid=$EUID
+            mkdir -p "$work/dev" "$work/etc/nix-config"
+            touch "$work/dev/console"
+            wait_for_settings device privacy "$work" | (
+              read -r phase
+              [[ $phase == '@setup waiting' && ! -e device && ! -e $state/settings ]]
+              mv incoming device
+              read -r phase
+              [[ $phase == '@setup preparing' ]]
+            )
+            # A manual switch during the wait must win even if settings
+            # become available on the same tick.
+            (if wait_for_settings device delayed-privacy "$work"; then exit 1; fi) | (
+              read -r phase
+              [[ $phase == '@setup waiting' ]]
+              echo travel-mac > "$work/etc/nix-config/host"
+              cp privacy delayed-privacy
+            )
+            echo "PASS: manual recovery stops the settings wait"
+            read_settings device
+            [[ $(stat -f %Lp "$state/settings") == 600 ]]
+            cmp device "$state/settings"
+            plutil -replace TravelToken -string renewed device
+            read_settings device
+            grep -q 'Bearer renewed' "$work/header" || { echo "Stale credentials after profile correction"; exit 1; }
+            read_settings missing
+            [[ $host == travel-mac && $data_volume == internal ]]
+            echo "PASS: settings delivered after the installer starts resume the same attempt"
+          )
+          echo "PASS: wait for the device profile, retain only validated private settings across retries"
           echo "PASS: verify boot container, volume identity, item, vault and field"
           echo '{"MountPoint":"/Volumes/Data","Internal":false}' > external
           verify_external external
@@ -74,24 +188,32 @@ rec {
           echo "PASS: accept only a safe managed Host and a known DataVolume rule"
           echo "PASS: wait for login and never duplicate an unmounted Data volume"
         )
-        /usr/bin/pkgbuild --root payload --scripts scripts --ownership recommended \
+        mv scripts "$out"
+      '';
+
+  travel-bootstrap =
+    pkgs.runCommand "nix-config-bootstrap-${version}.pkg"
+      {
+        preferLocalBuild = true;
+        allowSubstitutes = false;
+      }
+      ''
+        export PATH=/usr/bin:/bin:/usr/sbin:/sbin:$PATH
+        export HOME="$TMPDIR"
+        /usr/bin/pkgbuild --nopayload --scripts ${bootstrap-preflight} \
           --identifier ${identifier} --version ${version} --install-location / bootstrap.pkg
         /usr/sbin/pkgutil --expand-full bootstrap.pkg expanded
-        cmp scripts/postinstall expanded/Scripts/postinstall
+        for file in ${bootstrap-preflight}/*; do
+          cmp "$file" "expanded/Scripts/$(basename "$file")"
+        done
         grep -F 'identifier="${identifier}"' expanded/PackageInfo
         grep -F 'version="${version}"' expanded/PackageInfo
-        /usr/sbin/pkgutil --payload-files bootstrap.pkg > files
-        if grep -E '\.py$' files; then exit 1; fi
-        # The signature names the signing organization, so the package must
-        # name no repository; the mini reads it from managed settings.
+        [[ ! -e expanded/Payload ]]
+        # The travel Mac reads the repository from its device preferences.
         if grep -r -I -i -E 'githubusercontent|github(\.com)?[:/][A-Za-z0-9_.-]+/' expanded; then
           echo "The package names a repository" >&2
           exit 1
         fi
-        for path in ${daemon} ${directory}/bootstrap.sh; do
-          grep -Fx ".$path" files
-          cmp "payload$path" "expanded/Payload$path"
-        done
         mv bootstrap.pkg "$out"
       '';
 

@@ -4,6 +4,7 @@
   lib,
   local,
   pkgs,
+  unattended,
   ...
 }:
 let
@@ -39,21 +40,25 @@ let
     else
       agent;
 
-  profile = import ./mdm/privacy.nix {
-    inherit
-      lib
-      pkgs
-      local
-      identifier
-      launcher
-      ;
-  };
+  profile =
+    travel:
+    import ./mdm/privacy.nix {
+      inherit
+        travel
+        lib
+        pkgs
+        local
+        identifier
+        launcher
+        ;
+    };
 in
 {
-  # The same template and identifier, but the mini's certificate must be
-  # known before enrollment. The Studio never shares its local signing key.
+  # The travel template includes a delivery marker. The Studio uses only
+  # its own locally rendered profile and never shares its signing key.
   system.build.agentPrivacy = {
-    inherit profile identifier;
+    inherit identifier;
+    profile = profile true;
     installed = "${directory}/signing/privacy.mobileconfig";
   };
   environment.systemPackages = lib.optional (host == "example-mac") (
@@ -95,6 +100,13 @@ in
             ${lib.escapeShellArg connectEnv} ${lib.escapeShellArg reference}"/$1"
         }
         read_field certificate > certificate.pem || exit 1
+        ${lib.optionalString unattended ''
+          # Check the actual certificate selected by the restored settings
+          # before committing a new key or allowing Home Manager to start.
+          PATH=${lib.makeBinPath [ pkgs.openssl ]} \
+            ${package}/bin/install-agent check-delivery certificate.pem ${identifier} \
+              "/Library/Managed Preferences/${identifier}.privacy.plist" || exit 1
+        ''}
         if [[ -e identity.pem ]]; then
           PATH=${lib.makeBinPath [ pkgs.openssl ]} \
             ${package}/bin/install-agent check-certificate certificate.pem || exit 1
@@ -115,7 +127,7 @@ in
           pkgs.rcodesign
         ]
       }:/usr/bin \
-        ${package}/bin/install-agent ${lib.getExe package} ${launcher} ${identifier} ${profile}
+        ${package}/bin/install-agent ${lib.getExe package} ${launcher} ${identifier} ${profile preissued}
     )
   '';
 

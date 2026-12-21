@@ -12,7 +12,9 @@ let
   bootstrapItem = local.onePassword.travelBootstrapReference or null;
   warpItem = local.onePassword.travelWarpReference or null;
   launcherItem = local.onePassword.travelLauncherReference or null;
-  enrollment = lib.optionalAttrs (travel && !cfg.dropBootstrap) {
+  enrollment = lib.optionalAttrs travel {
+    studioTokenReference = local.onePassword.connectReference;
+    studioTokenItem = (import ../../../lib/host-identity.nix).connectItemId local.onePassword.connectReference;
     connectHost = local.onePassword.connectHost;
     connectFallbackHost = local.onePassword.connectFallbackHost or null;
     connectFallbackClientIdReference = local.onePassword.connectFallbackClientIdReference or null;
@@ -22,15 +24,15 @@ let
   references = {
     appleBusinessApiReference = item;
   }
+  // lib.optionalAttrs travel { travelLauncherReference = launcherItem; }
   // lib.optionalAttrs travel {
-    travelLauncherReference = launcherItem;
+    travelBootstrapReference = bootstrapItem;
     travelWarpReference = warpItem;
-  }
-  // lib.optionalAttrs (travel && !cfg.dropBootstrap) { travelBootstrapReference = bootstrapItem; };
+  };
   missing = map (name: "onePassword.${name}") (
     builtins.attrNames (lib.filterAttrs (_: value: value == null) (references // enrollment))
   );
-  # Preserve the travel command, addresses and backend across the split.
+  # Separate manual commands retain both backends. Rebuilds never select a recipient.
   channel =
     studio:
     let
@@ -54,19 +56,10 @@ let
         inherit (config.system.build) agentPrivacy;
         connectEnv = config.home-manager.users.${local.user}.nixConfig.secrets.onePassword.connect.envPath;
       };
-      gate = import ../sync-gate.nix {
-        inherit pkgs log name;
-        stamp = "/var/run/nix-${name}-sync-succeeded";
-        command = "${lib.getExe command} sync";
-      };
     in
     {
-      system.activationScripts.postActivation.text = gate.record;
       system.build.${name} = command;
-      environment.systemPackages = [
-        command
-        gate.check
-      ];
+      environment.systemPackages = [ command ];
       environment.etc."newsyslog.d/nix-config.conf".text = "${log}  root:wheel  600  3  1024  *  N\n";
     };
 in
@@ -74,16 +67,6 @@ in
   options.appleBusiness = {
     enable = lib.mkEnableOption "delivery of the Studio and travel blueprints through Apple Business";
     manageOrganizationDefaults = lib.mkEnableOption "verification, on this host alone, that new Macs default to built-in Apple Business management";
-    studioSerial = lib.mkOption {
-      type = lib.types.nullOr (lib.types.strMatching "[A-Za-z0-9]+");
-      default = null;
-      description = "Serial of the Studio's organization device.";
-    };
-    travelSerial = lib.mkOption {
-      type = lib.types.nullOr (lib.types.strMatching "[A-Za-z0-9]+");
-      default = null;
-      description = "Serial of the mini to assign, or null to create no travel blueprint yet.";
-    };
     bootstrapUrl = lib.mkOption {
       type = lib.types.nullOr (lib.types.strMatching "https://[^[:space:]]+");
       default = null;
@@ -92,14 +75,13 @@ in
     bootstrapRepository = lib.mkOption {
       type = lib.types.nullOr (lib.types.strMatching "https://[A-Za-z0-9.-]+/[A-Za-z0-9./_-]+");
       default = null;
-      description = "HTTPS clone URL the mini's bootstrap reads from its managed enrollment settings, so the signed package names no repository.";
+      description = "HTTPS clone URL the travel Mac's bootstrap reads from its managed enrollment settings, so the signed package names no repository.";
     };
     bootstrapSha256 = lib.mkOption {
       type = lib.types.nullOr (lib.types.strMatching "[a-fA-F0-9]{64}");
       default = null;
       description = "SHA-256 of the signed bootstrap release asset.";
     };
-    dropBootstrap = lib.mkEnableOption "removing the enrollment profile after setup";
   };
 
   config = lib.mkIf (cfg.enable && item != null) (
@@ -113,7 +95,7 @@ in
             message = "appleBusiness.bootstrapUrl and appleBusiness.bootstrapSha256 must be set together.";
           }
           {
-            assertion = !(travel && !cfg.dropBootstrap) || cfg.bootstrapRepository != null;
+            assertion = !travel || cfg.bootstrapRepository != null;
             message = "appleBusiness.bootstrapRepository must be set while the travel enrollment profile is delivered.";
           }
         ]

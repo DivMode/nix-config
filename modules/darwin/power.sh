@@ -8,6 +8,10 @@ capabilities=$("$pmset" -g cap)
 if [[ "$capabilities" =~ (^|[[:space:]])autorestartatconnect($|[[:space:]]) ]]; then
   key=autorestartatconnect
 elif [[ "$wanted" == 1 ]]; then
+  if [[ ! "$capabilities" =~ (^|[[:space:]])autorestart($|[[:space:]]) ]]; then
+    echo "This Mac reports no automatic restart capability. Leaving power settings unchanged."
+    exit 0
+  fi
   key=autorestart
 else
   exit 0

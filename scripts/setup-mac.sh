@@ -198,16 +198,17 @@ unattended=false
 sudo_mode=-A
 if [[ ${1:-} == --unattended ]]; then
   shift
-  [[ $EUID != 0 && $# == 2 && $1 == --host && -n $2 && ! -t 0 \
+  [[ $EUID != 0 && $# == 2 && $1 == --host && $2 == travel-mac && ! -t 0 \
     && $(stat -f %u /dev/console) == "$EUID" && $(stat -f '%u:%Lp') == 0:600 ]] \
     || { warn "Unattended setup needs the console user, --host and a root-owned mode 0600 input."; exit 1; }
+  /usr/bin/sudo -n /bin/bash /Library/Management/nix-config/bootstrap.sh --check
   unattended=true
   sudo_mode=-n
   unset SUDO_ASKPASS
   export NIX_CONFIG_UNATTENDED=1
   exec 3<&0 </dev/null
 else
-  # Manual recovery can supply the mini's item reference for a missing note.
+  # Manual recovery can supply the travel Mac's item reference for a missing note.
   unset NIX_CONFIG_UNATTENDED
 fi
 if [[ $# -ne 0 && ( $# -ne 2 || "$1" != --host || -z "$2" ) ]]; then
@@ -231,9 +232,11 @@ NIX_CONFIG="extra-experimental-features = nix-command flakes" "$REPO_ROOT/script
 
 run_switch() {
   local flake="path:$1#$host"
+  shift
+  if $unattended; then set -- --log-format internal-json; fi
   export NIX_CONFIG_LOCAL="$LOCAL_FILE"
   if [[ -x /run/current-system/sw/bin/darwin-rebuild ]]; then
-    local -a switch_args=(switch --impure --flake "$flake")
+    local -a switch_args=(switch --impure --flake "$flake" "$@")
     if [[ -e /run/current-system/etc/nix-config/activation-guard ]]; then
       switch_args=(--expect-live "$(readlink /run/current-system)" "${switch_args[@]}")
     fi
@@ -247,12 +250,13 @@ run_switch() {
       NIX_CONFIG_UNATTENDED="${NIX_CONFIG_UNATTENDED:-}" \
       NIX_CONFIG="extra-experimental-features = nix-command flakes" \
       /nix/var/nix/profiles/default/bin/nix \
-      run nix-darwin/nix-darwin-26.05#darwin-rebuild -- \
-      switch --impure --flake "$flake"
+      "$@" run nix-darwin/nix-darwin-26.05#darwin-rebuild -- \
+      switch --impure --flake "$flake" "$@"
   fi
 }
 
 run_nix() {
+  if $unattended; then set -- --log-format internal-json "$@"; fi
   NIX_CONFIG="extra-experimental-features = nix-command flakes" \
     NIX_CONFIG_LOCAL="$LOCAL_FILE" "$NIX_BIN" "$@"
 }
@@ -340,6 +344,7 @@ else
   say "Connect accepted the token; wrote $CONNECT_ENV (mode 600)."
 fi
 
+if $unattended; then echo '@setup secrets'; fi
 stage "Restore local.nix from 1Password" 1
 # shellcheck source=scripts/restore-local.sh
 . "$REPO_ROOT/scripts/restore-local.sh"
@@ -359,6 +364,7 @@ else
   say "Restored local.nix from 1Password."
 fi
 
+if $unattended; then echo '@setup build'; fi
 stage "Install the declared system" 8
 # Install-only first generation: applications and tools, credential checks deferred.
 cd "$REPO_ROOT"
@@ -372,9 +378,11 @@ run_nix flake check --impure "path:$source_path"
 run_nix build --no-link --impure "path:$source_path#darwinConfigurations.${host}.system"
 checked_revision=$("$source_path/scripts/require-pushed.sh" "$REPO_ROOT")
 [[ "$checked_revision" == "$NIX_CONFIG_REVISION" ]] || { warn "Checkout changed during build. Rerun setup."; exit 1; }
+if $unattended; then /usr/bin/sudo -n /bin/bash /Library/Management/nix-config/bootstrap.sh --check; fi
 run_switch "$source_path"
 unset NIX_CONFIG_SETUP_BOOTSTRAP NIX_CONFIG_REVISION
 
+if $unattended; then echo '@setup final'; fi
 stage "Bootstrap runtime credentials" 1
 PROFILE_BIN="/etc/profiles/per-user/$MAC_USER/bin"
 # A daemon inherits no login shell. The first generation just installed
@@ -395,6 +403,7 @@ else
 fi
 
 stage "Apply the final configuration" 3
+if $unattended; then /usr/bin/sudo -n /bin/bash /Library/Management/nix-config/bootstrap.sh --check; fi
 "$REPO_ROOT/scripts/rebuild.sh" "$host"
 if $unattended && [[ ! -x /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild ]]; then
   warn "Apple Business has not delivered Xcode yet; the next rebuild after delivery sets it up."

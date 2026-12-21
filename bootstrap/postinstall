@@ -1,11 +1,40 @@
 #!/bin/bash
-# A package can arrive after login. Load immediately on a live target and
-# leave offline installations to launchd at the next system boot.
+# Scripts-only package. Do not stage a daemon or state on an unrelated
+# Mac, a configured host, an offline target or an Intel Mac.
 set -euo pipefail
 [[ $3 == / ]] || exit 0
-umask 077
-exec >>/var/log/nix-config-bootstrap.log 2>&1
-chmod 600 /var/log/nix-config-bootstrap.log
-if ! launchctl print system/org.nix-config.bootstrap >/dev/null 2>&1; then
-  launchctl bootstrap system /Library/LaunchDaemons/org.nix-config.bootstrap.plist
-fi
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+scripts=$(dirname "$0")
+# shellcheck source=scripts/bootstrap.sh
+source "$scripts/bootstrap.sh"
+# Apple delivers profiles independently. Make a skipped installation visible
+# without installing services or reading preferences. Installer captures
+# stderr even before a console session exists.
+skip_setup() {
+  local uid message="Setup Your Mac: $1"
+  printf '%s\n' "$message" >&2
+  umask 077
+  if [[ ! -L $log && ( ! -e $log || ( -f $log && $(stat -f '%u:%Lp' "$log") == 0:600 ) ) ]]; then
+    printf '%s\n' "$message" >>"$log" || true
+  fi
+  uid=$(/usr/bin/stat -f %u /dev/console) || exit 0
+  if [[ $uid -ge 501 ]]; then
+    show_setup_message "$uid" "$1" skip || true
+  fi
+  exit 0
+}
+
+eligible || skip_setup "$skip_reason"
+
+umask 022
+for dir in /Library/Management "$package" "$package/ui" /Library/LaunchDaemons; do
+  if [[ ! -e $dir && ! -L $dir ]]; then install -d -m 0755 -o root -g wheel "$dir"; fi
+  secure_directory "$dir"
+done
+install -m 0644 -o root -g wheel "$scripts/bootstrap.sh" "$package/"
+install -m 0755 -o root -g wheel "$scripts/bootstrap-progress" "$package/"
+for label in org.nix-config.bootstrap.progress org.nix-config.bootstrap; do
+  plist=/Library/LaunchDaemons/$label.plist
+  install -m 0644 -o root -g wheel "$scripts/$label.plist" "$plist"
+  ensure_setup_job "$label" || [[ $label == org.nix-config.bootstrap.progress ]]
+done

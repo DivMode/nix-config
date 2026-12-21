@@ -53,7 +53,7 @@ for reference in "" "$studio_reference" "op://aaaaaaaaaaaaaaaaaaaaaaaaaa/${studi
   fi
   [[ ! -e "$work_dir/$travel_note" && ! -e "$LOCAL_FILE" ]]
 done
-echo "PASS: manual recovery requires a distinct mini token reference before creating a note"
+echo "PASS: manual recovery requires a distinct travel Mac token reference before creating a note"
 restore_local
 cmp "$LOCAL_FILE" "$work_dir/$travel_note"
 NIX_CONFIG_LOCAL="$LOCAL_FILE" "$NIX_BIN" eval --impure --expr '
@@ -64,7 +64,7 @@ NIX_CONFIG_LOCAL="$LOCAL_FILE" "$NIX_BIN" eval --impure --expr '
   assert local.onePassword.connectReference == builtins.getEnv "SETUP_CONNECT_REFERENCE";
   true
 ' >/dev/null
-echo "PASS: missing travel note derives a private copy with the mini identity and shared power settings"
+echo "PASS: missing travel note derives a private copy with the travel Mac identity and shared power settings"
 
 if SETUP_CONNECT_REFERENCE='op://aaaaaaaaaaaaaaaaaaaaaaaaaa/cccccccccccccccccccccccccc/access-token' restore_local 2>"$work_dir/error"; then
   echo "accepted a token reference for a different Mac" >&2

@@ -4,6 +4,7 @@
   local,
   identifier,
   launcher,
+  travel,
 }:
 let
   displayName = "Local application permissions";
@@ -24,8 +25,9 @@ let
 
   # Match the team ID quoting from codesign -d -r- (2026-12-19). install-agent
   # fills in the one machine-local requirement outside the Nix store.
+  launcherClient = client "path" launcher "@REQUIREMENT@";
   clients = [
-    (client "path" launcher "@REQUIREMENT@")
+    launcherClient
     t3
     (signed "com.t3tools.t3code" "ARK85ZXQ4Z")
     (signed "com.mitchellh.ghostty" ''"24VZTF6M5V"'')
@@ -174,6 +176,22 @@ pkgs.writeText "agent-privacy.plist" (
         PayloadDisplayName = "Karabiner-Elements virtual HID device";
         AllowedSystemExtensions.G43BCU2T37 = [ "org.pqrs.Karabiner-DriverKit-VirtualHIDDevice" ];
       }
-    ];
+    ]
+    ++ lib.optional travel {
+      # A separate profile could arrive before these permissions. Deliver
+      # the actual launcher requirement in the same profile as its grants.
+      PayloadType = "com.apple.ManagedClient.preferences";
+      PayloadVersion = 1;
+      PayloadUUID = "67927E84-9CC5-48ED-B9C3-18A895DA2B76";
+      PayloadIdentifier = "${identifier}.privacy.delivery";
+      PayloadContent."${identifier}.privacy".Forced = [
+        {
+          mcx_preference_settings = {
+            LauncherRequirement = launcherClient.CodeRequirement;
+            ExpectedLogin = local.user;
+          };
+        }
+      ];
+    };
   }
 )

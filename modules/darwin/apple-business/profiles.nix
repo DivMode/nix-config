@@ -43,7 +43,7 @@ in
               ConnectFallbackHost = "@ConnectFallbackHost@";
               ConnectFallbackClientId = "@ConnectFallbackClientId@";
               ConnectFallbackClientSecret = "@ConnectFallbackClientSecret@";
-              BootstrapToken = "@BootstrapToken@";
+              TravelToken = "@TravelToken@";
               VaultID = "@VaultID@";
               ItemID = "@ItemID@";
               Repository = "@Repository@";

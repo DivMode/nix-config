@@ -3,6 +3,7 @@
   lib,
   local,
   pkgs,
+  unattended,
   ...
 }:
 let
@@ -12,6 +13,10 @@ let
   travel = host == "travel-mac";
   xcode = "/Applications/Xcode.app";
   developer = "${xcode}/Contents/Developer";
+  # Only the two optional components can wait for the next rebuild.
+  deferDownload = lib.optionalString (
+    travel && unattended
+  ) " || echo >&2 'warning: optional Xcode component pending, retry on the next rebuild'";
 
   # mas must run inside the signed-in user's GUI session: the App Store
   # download daemons answer that session, not root's (mas-cli/mas#1221, where
@@ -101,32 +106,44 @@ in
       fi
       # App Store updates can leave only older runtimes installed. Match the
       # Simulator SDK and check availability in the user's CoreSimulator session.
-      ios_sdk=$(${asUser} /usr/bin/xcrun --sdk iphonesimulator --show-sdk-version)
-      : "''${ios_sdk:?missing iOS Simulator SDK version}"
       ios_runtime_available() {
         ${asUser} /usr/bin/xcrun simctl list runtimes -j | \
           ${lib.getExe pkgs.jq} -r --arg sdk "$ios_sdk" '
             any(.runtimes[]; .platform == "iOS" and .version == $sdk and .isAvailable == true)
           '
       }
-      ios_available=$(ios_runtime_available)
-      if [ "$ios_available" = false ]; then
-        echo >&2 "downloading the iOS $ios_sdk Simulator runtime..."
-        ${asUser} /usr/bin/xcodebuild -downloadPlatform iOS -buildVersion "$ios_sdk"
-        ios_available=$(ios_runtime_available)
-      fi
-      if [ "$ios_available" != true ]; then
-        echo >&2 "error: iOS $ios_sdk Simulator runtime is unavailable"
-        exit 1
-      fi
+      ensure_ios_runtime() {
+        ios_sdk=$(${asUser} /usr/bin/xcrun --sdk iphonesimulator --show-sdk-version) || return 1
+        [ -n "$ios_sdk" ] || { echo >&2 "missing iOS Simulator SDK version"; return 1; }
+        ios_available=$(ios_runtime_available) || return 1
+        if [ "$ios_available" = false ]; then
+          echo >&2 "downloading the iOS $ios_sdk Simulator runtime..."
+          ${asUser} /usr/bin/xcodebuild -downloadPlatform iOS -buildVersion "$ios_sdk" || return 1
+          ios_available=$(ios_runtime_available) || return 1
+        fi
+        if [ "$ios_available" != true ]; then
+          echo >&2 "iOS $ios_sdk Simulator runtime is unavailable"
+          return 1
+        fi
+      }
+      ios_available=false
+      ensure_ios_runtime${deferDownload}
 
       # Xcode 27 ships without the Metal shader compiler, so any project with a
       # .metal file fails with "cannot execute tool 'metal' due to missing
       # Metal Toolchain" until this component is downloaded.
       if ! /usr/bin/xcodebuild -showComponent metalToolchain 2>/dev/null | grep -q 'Status: installed'; then
         echo >&2 "downloading the Metal Toolchain..."
-        /usr/bin/xcodebuild -downloadComponent MetalToolchain
+        /usr/bin/xcodebuild -downloadComponent MetalToolchain${deferDownload}
       fi
+      ${lib.optionalString (travel && unattended) ''
+        if [ "$ios_available" = true ] &&
+          /usr/bin/xcodebuild -license check >/dev/null 2>&1 &&
+          /usr/bin/xcodebuild -checkFirstLaunchStatus >/dev/null 2>&1 &&
+          /usr/bin/xcodebuild -showComponent metalToolchain 2>/dev/null | grep -q 'Status: installed'; then
+          echo >&2 '@setup xcode-ready'
+        fi
+      ''}
     fi
   '';
 }

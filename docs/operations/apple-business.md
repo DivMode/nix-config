@@ -3,9 +3,13 @@
 The [Darwin module](../../modules/darwin/apple-business) uses OpenTofu and
 [axm v1.16.0](https://github.com/neilmartin83/terraform-provider-axm/tree/v1.16.0)
 to manage [custom configurations and blueprints](https://developer.apple.com/documentation/applebusinessapi).
-The Studio (`example-mac`) publishes both blueprints. The mini never runs
-these syncs. The Studio needs only its own generated privacy profile and
-the API reference. The travel sync also requires the signed package digest.
+Both syncs run on the Studio (`example-mac`). The Studio needs only its
+own generated privacy profile and the API reference. The travel sync also
+requires the signed package digest.
+
+**Do not erase the mini.** The [travel setup](../setup/abm.md#travel-mac-mini)
+has no approved delivery path. Leave travel settings unassigned. The
+travel package and enrollment procedures below are reference material only.
 
 ## Studio enrollment
 
@@ -63,7 +67,6 @@ The first row enables Studio delivery. The remaining rows prepare the mini.
 | `onePassword.connectFallbackClientSecretReference` | Full Connect field reference for the Access client secret |
 | `onePassword.travelWarpReference` | `organization`, `auth_client_id`, `auth_client_secret` for device enrollment |
 | `onePassword.travelLauncherReference` | Dedicated mini launcher `certificate` and `private_key` in PEM format |
-| `appleBusiness.travelSerial` | Mini serial once Configurator has added it. Omit or use null until then; no travel blueprint exists without it |
 | `appleBusiness.bootstrapUrl` | Anonymous HTTPS URL of the signed release asset. Set together with the digest |
 | `appleBusiness.bootstrapRepository` | HTTPS clone URL the mini reads from its managed enrollment settings. The signed package names no repository |
 | `appleBusiness.bootstrapSha256` | SHA-256 printed when signing the versioned bootstrap package. With the API reference set, this enables travel sync. Incomplete travel settings then fail its gate. |
@@ -174,15 +177,9 @@ The protected sync log names missing, ambiguous or mismatched packages.
 Xcode comes through Apps and Books, which licenses even free apps only after
 the organization's [tax status](https://support.apple.com/guide/business/axmb43b66449/web)
 is approved (**Settings → Organization → Apps and Books → Edit**). The plan
-looks up Xcode in `axm_apps` and assigns its ID to the blueprint's `app_ids`.
-Two matches stop the plan. With none, a `check` warns in a manual `plan` and
-the blueprint applies without apps. Licensing changes no sync input, so
-after Apps and Books licenses Xcode run the travel wrapper's manual `apply`
-once (see [Manual operations](#manual-operations)); it adds Xcode. The
-provider exposes no free-license count, so sync also checks the resulting
-blueprint's `app_license_deficient` flag. The mini never runs `mas` for
-Xcode. Until delivery it keeps the Command Line Tools, and the first
-activation after delivery selects Xcode and runs its first-launch tasks.
+looks up Xcode in `axm_apps`. Two matches stop the plan. With none, a
+manual `plan` warns. A license alone cannot deliver Xcode to an unassigned
+Mac. The travel host uses Command Line Tools until Xcode arrives.
 
 The WARP client
 uses the [managed deployment](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/deployment/mdm-deployment/)
@@ -194,24 +191,16 @@ for both `com.cloudflare.1dot1dot1dot1.macos.warp.daemon` and
 
 ## Rebuild
 
-For the travel mini, rebuild the Studio before Configurator runs so sync confirms the Mac default.
-Without a serial, sync warns, keeps the configurations, package and Xcode
-checks current, verifies the organization default, and creates no blueprint: Apple
-Business rejects one without members. Removing a serial later fails the sync
-rather than deleting a live blueprint.
-After Configurator finishes, keep the mini powered off, set the serial
-and rebuild the Studio before enrollment. The Studio looks up the mini's
-[organization device](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/docs/data-sources/organization_device.md).
-Both the [configuration](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/docs/resources/configuration.md)
-and [blueprint](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/docs/resources/blueprint.md)
-are named `nix-config travel-mac`. Only that device gets the blueprint.
-The plan explicitly clears existing user and group assignments on import.
-The [plan](../../modules/darwin/apple-business/configuration.nix) requires
-an unreleased device with status `ASSIGNED`. Its [assigned server](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/docs/data-sources/organization_device_assigned_server_information.md)
-must match the ID of the only `APPLE_MDM` entry in the
-[service list](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/docs/data-sources/device_management_services.md).
-If this fails, check the Mac's serial and ADE assignment in Apple Business.
-The blueprint can be ready before enrollment so Setup Assistant can deliver it.
+The travel sync can verify the Mac default, publish configurations and
+check the registered packages and Xcode license with no recipients. Apple
+rejects an empty settings bundle. The [travel plan](../../modules/darwin/apple-business/configuration.nix)
+therefore creates none in this state. Adding the mini in Configurator alone
+does not deliver those items.
+
+[Apple's enrollment guide](https://support.apple.com/guide/business/axma9a72e8a5/web)
+says that signing in with a managed account during Setup Assistant excludes
+personal iCloud. A [group assignment](https://support.apple.com/guide/business/axm0d43737a4/web)
+also reaches every associated device. See [travel mini readiness](../setup/abm.md#travel-mac-mini).
 
 The organization's default for future Macs is set in the Apple Business
 portal. The API role cannot edit device management services, so the travel
@@ -408,7 +397,7 @@ when [creation succeeds but the following read fails](https://github.com/neilmar
 Multiple matches stop the plan. Resolve the duplicate
 names before retrying.
 
-Blueprint adoption and the blueprint import below need the channel's serial set.
+Only use the settings bundle import below for an already assigned Studio.
 
 If an object was renamed, identify it before the next rebuild. Set the
 shell variable `channel` from the table above. Use that wrapper's

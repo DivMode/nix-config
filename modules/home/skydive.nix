@@ -34,7 +34,8 @@ let
   # Control-Option-Command-Space. Every nearer choice is taken on this Mac:
   # Control-Space and Control-Option-Space switch input sources (symbolic
   # hotkeys 60 and 61), Control-Command-Space is the character viewer,
-  # Hyper-Space opens Ghostty (./karabiner.nix), and a synthetic
+  # Hyper-Space (Control-Option-Command-Shift, ./karabiner.nix) opens T3
+  # Code and needs Shift, so it does not match this key, and a synthetic
   # Command-Shift-Space opened macOS's screencaptureui on 2026-12-20. A
   # synthetic Control-Option-Command-Space with Skydive closed opened no
   # window at all. With Skydive started through `open codex://skydive`, an

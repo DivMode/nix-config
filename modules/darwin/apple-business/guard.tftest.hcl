@@ -195,3 +195,12 @@ run "duplicate_blueprints" {
   }
   expect_failures = [axm_blueprint.mac]
 }
+
+run "mac_default_elsewhere" {
+  command = plan
+  override_data {
+    target = data.axm_device_management_service.builtin
+    values = { default_product_families = [] }
+  }
+  expect_failures = [data.axm_device_management_service.builtin]
+}

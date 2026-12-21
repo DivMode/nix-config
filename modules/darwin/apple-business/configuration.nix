@@ -240,17 +240,21 @@ let
         condition = "\${length(local.builtin) == 1}";
         error_message = "Expected exactly one built-in Apple Business service of type ${builtinType}.";
       };
-    };
-    # docs/resources/default_device_assignment.md describes adoption. In
-    # internal/resources/default_device_assignment/crud.go even Create sends
-    # the full list of families in a PATCH. Never drop another family's default.
-    resource.axm_default_device_assignment.org = {
-      mac = "\${data.axm_device_management_service.builtin.id}";
-      lifecycle.precondition = {
-        condition = "\${length(setsubtract(data.axm_device_management_service.builtin.default_product_families, [\"MAC\"])) == 0}";
-        error_message = "A Mac-only assignment could replace other device families on the built-in service.";
+      # The API role cannot edit device management services (PATCH
+      # /v1/mdmServers answered 403 FORBIDDEN_ERROR, travel sync log,
+      # 2026-12-21). The portal owns the default; sync only verifies it.
+      lifecycle.postcondition = {
+        condition = "\${contains(self.default_product_families, \"MAC\")}";
+        error_message = "New Macs do not default to built-in Apple Business management. Set the Mac default assignment to it in the Apple Business portal.";
       };
     };
+    # Earlier releases managed the assignment. Forget it without a PATCH.
+    removed = [
+      {
+        from = "axm_default_device_assignment.org";
+        lifecycle.destroy = false;
+      }
+    ];
   };
   plan = if studio then studioPlan else lib.recursiveUpdate travelPlan defaults;
 in

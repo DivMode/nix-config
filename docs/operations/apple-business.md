@@ -213,11 +213,12 @@ must match the ID of the only `APPLE_MDM` entry in the
 If this fails, check the Mac's serial and ADE assignment in Apple Business.
 The blueprint can be ready before enrollment so Setup Assistant can deliver it.
 
-The travel sync also manages the organization's default for future Macs.
-[Adoption](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/docs/resources/default_device_assignment.md)
-uses the current server ID. Even on creation [axm sends the full family list](https://github.com/neilmartin83/terraform-provider-axm/blob/v1.16.0/internal/resources/default_device_assignment/crud.go).
-The plan stops if another device family defaults to this service. Preserve
-those assignments and review ownership before any change.
+The organization's default for future Macs is set in the Apple Business
+portal. The API role cannot edit device management services, so the travel
+sync only verifies that the built-in service lists `MAC` in its default
+product families. Otherwise it fails and asks for the portal setting.
+Earlier releases managed the assignment; a `removed` block forgets it from
+state without changing it in Apple Business.
 
 The Studio sync reads its local profile. The travel sync reads the mini's
 launcher certificate and active profile fields through Connect. Each has

@@ -228,8 +228,9 @@ pkgs.runCommand "apple-business-check"
     jq -e '.provider.axm == {"scope":"business.api"}' ${app.main}
     # The mock provider invents empty sets for omitted computed attributes.
     # Only explicit empty sets clear recipients on import.
-    jq -e '.resource | has("axm_default_device_assignment") and
-      (.axm_blueprint.mac | .user_ids == [] and .user_group_ids == [])' ${app.main}
+    jq -e '(.resource | has("axm_default_device_assignment") | not) and
+      .removed == [{"from":"axm_default_device_assignment.org","lifecycle":{"destroy":false}}] and
+      (.resource.axm_blueprint.mac | .user_ids == [] and .user_group_ids == [])' ${app.main}
     if grep -qE 'FixtureItem|AXM_(CLIENT_ID|KEY_ID|PRIVATE_KEY)|BEGIN PRIVATE KEY' \
         ${script} ${lib.getExe app} ${app.main} ${lib.getExe studioApp} ${studioApp.main}; then
       echo "Apple Business credentials must be loaded only at runtime" >&2

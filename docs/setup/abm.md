@@ -36,9 +36,14 @@ You do this once per Mac.
 8. At **Apple Account**, sign in with your personal Apple Account, or skip it. Either is fine. You can always sign in later.
 9. Create your login. Use the **same account name as on your other Mac**. Then log in.
 
-**On your phone, in Apple Business**
+**In Apple Business**
 
 10. Add the Mac to the list. This tells Apple Business to send this Mac everything on the list. Until you do it, the Mac gets nothing.
+
+    **First Mac only.** An agent leaves the list filled in but unsaved in Chrome. Under **Devices**, click **Add devices**, tick the new Mac and confirm. Click **Create Blueprint** to save the list.
+
+    **For every Mac after that**, use your phone.
+
     - Open **business.apple.com** and sign in.
     - Go to **Devices** → **Blueprints** → **nix-config travel-mac** → **Devices**.
     - Select the new Mac. It's the one Configurator just added.

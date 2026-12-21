@@ -282,6 +282,11 @@ secure_directory() {
   [[ -d $1 && ! -L $1 && $(stat -f '%u:%Lp' "$1") =~ ^0:7[05][05]$ ]] || fail "Unsafe setup directory."
 }
 
+ensure_setup_job() {
+  launchctl print "system/$1" >/dev/null 2>&1 ||
+    launchctl bootstrap system "/Library/LaunchDaemons/$1.plist"
+}
+
 # The reader can follow the existing private log, but the outcome comes
 # only from root. Never pipe setup through the UI or wait for dismissal.
 progress_state() {
@@ -321,7 +326,11 @@ unattended() {
       echo "$uid:$account" > "$state/account"
     fi
     if offset=$(stat -f %z "$log") && progress_state running; then
-      launchctl kickstart system/org.nix-config.bootstrap.progress || true
+      # Registration can fail during installation before the first login.
+      if ! ensure_setup_job org.nix-config.bootstrap.progress ||
+        ! launchctl kickstart system/org.nix-config.bootstrap.progress; then
+        echo "Setup window unavailable. Continuing setup." >&2
+      fi
     fi
     read_settings "/Library/Managed Preferences/org.nix-config.bootstrap.plist"
     managed_file "/Library/Managed Preferences/org.nix-config.agent-launcher.privacy.plist" \

@@ -32,15 +32,21 @@ in
 
   # launchctl(1): a disabled service "cannot be loaded in the specified
   # domain until it is once again enabled. This state persists across boots".
-  # This only records the override; it does not stop a helper that is
-  # already running. Whether launchd keeps an SMAppService login item that
-  # Background Task Management still lists as allowed from loading at the
-  # next login, or after Skydive registers it again, has not been observed
-  # yet.
+  # The override does not stop a helper that is already running: on
+  # 2026-12-20 the label was disabled at 21:48 while the helper started at
+  # login at 21:32 stayed loaded (`launchctl list` still showed its pid) and
+  # Command-Space stayed held by another process (an exclusive Carbon
+  # RegisterEventHotKey probe returned eventHotKeyExistsErr, -9878). So the
+  # helper is also booted out whenever it is disabled yet loaded. That is
+  # true only right after the disable or if it was loaded again anyway, so
+  # an ordinary rebuild touches nothing.
   home.activation.disableSkydiveHelper = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
     domain="gui/$(/usr/bin/id -u)"
     if ! /bin/launchctl print-disabled "$domain" | /usr/bin/grep -Fq '"${label}" => disabled'; then
       run /bin/launchctl disable "$domain/${label}"
+    fi
+    if /bin/launchctl print "$domain/${label}" >/dev/null 2>&1; then
+      run /bin/launchctl bootout "$domain/${label}"
     fi
   '';
 }

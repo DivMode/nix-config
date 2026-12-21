@@ -27,13 +27,13 @@ fn render(kind: &str, keys: &[&str], secrets: &mut Vec<String>) -> Result<String
     }
     let mut profile = fs::read_to_string(var(format!("AB_{kind}_TEMPLATE"))?)?;
     if kind == "BOOTSTRAP" {
-        // The wrapper validates both declared origins with the mini's validator.
+        // The wrapper validates both declared origins with the travel Mac's validator.
         // The Access destination comes only from that declaration, never an item.
         profile = profile.replace("@ConnectFallbackHost@", &var("AB_FALLBACK_HOST")?);
-        // The signed package names no repository; the mini clones the one
+        // The signed package names no repository; the travel Mac clones the one
         // declared here. Only a plain HTTPS URL can reach the XML.
         let repository = var("AB_REPOSITORY")?;
-        // https://<host>/<path>, matching the mini's valid_repository.
+        // https://<host>/<path>, matching the travel Mac's valid_repository.
         let valid = repository
             .strip_prefix("https://")
             .and_then(|rest| rest.split_once('/'))

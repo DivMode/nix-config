@@ -104,7 +104,7 @@ let
         )
       fi
       # install-agent.rs pins a leaf fingerprint generated separately on each
-      # machine. Render the mini's requirement from its public certificate.
+      # machine. Render the travel Mac's requirement from its public certificate.
       fingerprint=$("$AB_LAUNCHER_READER" certificate | ${pkgs.openssl}/bin/openssl x509 -noout -sha1 -fingerprint)
       fingerprint=''${fingerprint#*=}
       fingerprint=''${fingerprint//:/}

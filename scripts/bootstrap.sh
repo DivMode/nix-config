@@ -5,13 +5,14 @@
 #
 # Installs Apple's Command Line Tools and Nix without prompts, clones or
 # updates the repository on Data, then runs setup. The signed installer
-# also uses this script for the mini's first unattended activation.
+# also uses this script for the travel Mac's first unattended activation.
 set -euo pipefail
 
 REPO_URL=""
 TARGET="/Volumes/Data/Developer/nix-config"
 package=/Library/Management/nix-config
 state=/private/var/db/nix-config-bootstrap
+log=/var/log/nix-config-bootstrap.log
 
 fail() { printf '\nERROR: %s\n' "$1" >&2; exit 1; }
 step() { printf '\n==> %s\n' "$1"; }
@@ -239,8 +240,7 @@ require_console_account() {
 # claim made immediately before setup can resume that same host. An existing
 # system without a host file predates the multi-host configuration.
 can_bootstrap() {
-  local model=$1 system=$2 installed=$3 claim=$4 requested=travel-mac live
-  [[ $model == 'Mac mini' ]] || return 1
+  local system=$1 installed=$2 claim=$3 requested=travel-mac live
   if [[ -e $claim || -L $claim ]]; then
     [[ -f $claim && ! -L $claim && $(<"$claim") == "$requested" ]] || return 1
   fi
@@ -255,12 +255,19 @@ can_bootstrap() {
 }
 
 eligible() {
-  local model
-  [[ $EUID == 0 && ! -e $state/done && ! -L $state/done && ! -L $state ]] || return 1
-  if [[ -e $state && $(stat -f '%u:%Lp' "$state") != 0:700 ]]; then return 1; fi
-  model=$(LC_ALL=C /usr/sbin/system_profiler SPHardwareDataType -json |
-    /usr/bin/plutil -extract SPHardwareDataType.0.machine_name raw -o - -) || return 1
-  can_bootstrap "$model" /run/current-system /etc/nix-config/host "$state/host"
+  skip_reason="Setup was skipped because the installation state is unavailable."
+  [[ $EUID == 0 && ! -L $state ]] || return 1
+  if [[ -e $state && ( ! -d $state || $(stat -f '%u:%Lp' "$state") != 0:700 ) ]]; then return 1; fi
+  skip_reason="This Mac is already configured. Setup was skipped."
+  [[ ! -e $state/done && ! -L $state/done ]] || return 1
+  can_bootstrap /run/current-system /etc/nix-config/host "$state/host" || return 1
+  skip_reason="This Mac uses an Intel processor. The setup supports Apple silicon Macs only."
+  apple_silicon "$(/usr/sbin/sysctl -in hw.optional.arm64)" || return 1
+  skip_reason=""
+}
+
+apple_silicon() {
+  [[ $1 == 1 ]]
 }
 
 secure_directory() {
@@ -280,7 +287,6 @@ unattended() {
   export PATH=/usr/bin:/bin:/usr/sbin:/sbin
   umask 077
   eligible || return 0
-  log=/var/log/nix-config-bootstrap.log
   if [[ ! -f $state/done ]]; then
     started=$(date +%s)
     exec </dev/null >>"$log" 2>&1

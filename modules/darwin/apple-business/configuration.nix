@@ -78,8 +78,8 @@ let
             error_message = "An existing travel assignment cannot be changed or removed automatically.";
           }
           {
-            condition = "\${length(local.target) <= 1 && (var.bootstrap == \"\") == (var.warp == \"\")}";
-            error_message = "Ambiguous Mac mini selection or incomplete credential profiles.";
+            condition = "\${length(local.candidates) <= 1 && (var.bootstrap == \"\") == (var.warp == \"\")}";
+            error_message = "Ambiguous Mac selection or incomplete credential profiles.";
           }
           {
             condition = "\${length(local.invalid_packages) == 0}";
@@ -129,7 +129,8 @@ let
       bound = "\${flatten([for b in local.current : tolist(b.device_ids)])}";
       elsewhere = "\${flatten([for b in data.axm_blueprint.members : tolist(b.device_ids) if b.name != local.name])}";
       other_configs = "\${flatten([for b in data.axm_blueprint.members : tolist(b.configuration_ids) if b.name != local.name])}";
-      target = "\${[for d in data.axm_organization_devices.all.devices : d.id if upper(d.product_family) == \"MAC\" && can(regex(\"^Mac mini( |$)\", d.device_model)) && d.status == \"ASSIGNED\" && !contains(local.elsewhere, d.id) && (length(local.current) > 0 ? contains(local.bound, d.id) : try(timecmp(d.added_to_org_date_time, timeadd(plantimestamp(), \"-24h\")) >= 0 && timecmp(d.added_to_org_date_time, plantimestamp()) <= 0, false))]}";
+      candidates = "\${[for d in data.axm_organization_devices.all.devices : d if upper(d.product_family) == \"MAC\" && (length(local.current) > 0 ? contains(local.bound, d.id) : try(timecmp(d.added_to_org_date_time, timeadd(plantimestamp(), \"-24h\")) >= 0 && timecmp(d.added_to_org_date_time, plantimestamp()) <= 0, false))]}";
+      target = "\${[for d in local.candidates : d.id if d.status == \"ASSIGNED\" && !contains(local.elsewhere, d.id)]}";
       expected = {
         ${bootstrap.name} = {
           inherit (bootstrap) identifier;
@@ -159,7 +160,7 @@ let
     data.axm_apps.all = { };
     # Apps and Books licenses even free apps only after the organization's tax
     # status is approved (support.apple.com/guide/business/axmb43b66449). A
-    # failed check warns without stopping the plan, so the mini enrolls with
+    # failed check warns without stopping the plan, so the travel Mac enrolls with
     # the Command Line Tools and the first sync after licensing adds Xcode.
     check.xcode_license."assert" = [
       {
@@ -174,8 +175,8 @@ let
       count = "\${length(local.target) == 1 ? 1 : 0}";
       id = "\${local.target[0]}";
       lifecycle.postcondition = {
-        condition = "\${self.id == local.target[0] && self.status == \"ASSIGNED\" && self.released_from_org_date_time == null && upper(self.product_family) == \"MAC\" && can(regex(\"^Mac mini( |$)\", self.device_model))}";
-        error_message = "The current Mac mini record must still be assigned and unreleased.";
+        condition = "\${self.id == local.target[0] && self.status == \"ASSIGNED\" && self.released_from_org_date_time == null && upper(self.product_family) == \"MAC\"}";
+        error_message = "The current Mac record must still be assigned and unreleased.";
       };
     };
     data.axm_organization_device_assigned_server_information.mac = {
@@ -187,7 +188,7 @@ let
       };
       lifecycle.postcondition = {
         condition = "\${self.server_type == \"${builtinType}\" && self.server_id == local.builtin[0]}";
-        error_message = "The mini must use built-in Apple Business management.";
+        error_message = "The travel Mac must use built-in Apple Business management.";
       };
     };
     resource = {

@@ -1,6 +1,6 @@
 {
   # Copy this file to the ignored local.nix and replace every placeholder.
-  # Omit host for example-mac. For the mini, uncomment this line and omit
+  # Omit host for example-mac. For the travel Mac, uncomment this line and omit
   # githubRunners, ciRunnerVms and releaseSockets entirely.
   # host = "travel-mac";
   user = "replace-me";
@@ -107,7 +107,7 @@
   # onePassword.installerSigningReference = "op://ExampleVault/Installer signing";
   # onePassword.travelBootstrapReference = "op://ExampleVault/Travel enrollment";
   # onePassword.travelWarpReference = "op://ExampleVault/Travel network";
-  # The Studio renders the privacy profile before the mini signs its first launcher.
+  # The Studio renders the privacy profile before the travel Mac signs its first launcher.
   # onePassword.travelLauncherReference = "op://ExampleVault/Travel launcher";
   # appleBusiness.bootstrapUrl = "https://example.invalid/nix-config-bootstrap-1.1.0.pkg";
   # appleBusiness.bootstrapRepository = "https://example.invalid/nix-config.git";

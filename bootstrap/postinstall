@@ -1,13 +1,33 @@
 #!/bin/bash
-# Scripts-only package. Do not stage a daemon, log or state on an unrelated
-# Mac, a configured host, an offline target or an unknown hardware model.
+# Scripts-only package. Do not stage a daemon or state on an unrelated
+# Mac, a configured host, an offline target or an Intel Mac.
 set -euo pipefail
 [[ $3 == / ]] || exit 0
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 scripts=$(dirname "$0")
 # shellcheck source=scripts/bootstrap.sh
 source "$scripts/bootstrap.sh"
-eligible || exit 0
+# Apple delivers profiles independently. Make a skipped installation visible
+# for immediate credential retirement, without installing services or reading
+# preferences. Installer captures stderr even before a console session exists.
+skip_setup() {
+  local uid message="Setup Your Mac: $1 Retire setup credentials now."
+  printf '%s\n' "$message" >&2
+  umask 077
+  if [[ ! -L $log && ( ! -e $log || ( -f $log && $(stat -f '%u:%Lp' "$log") == 0:600 ) ) ]]; then
+    printf '%s\n' "$message" >>"$log" || true
+  fi
+  uid=$(/usr/bin/stat -f %u /dev/console) || exit 0
+  if [[ $uid -ge 501 ]]; then
+    /bin/launchctl asuser "$uid" /usr/bin/sudo -n -H -u "#$uid" -- \
+      /usr/bin/osascript -e 'on run argv' \
+        -e 'display dialog (item 1 of argv) with title "Setup Your Mac" buttons {"OK"} default button "OK" giving up after 60' \
+        -e 'end run' "$1" >/dev/null || true
+  fi
+  exit 0
+}
+
+eligible || skip_setup "$skip_reason"
 
 umask 022
 for dir in /Library/Management "$package" "$package/ui" /Library/LaunchDaemons; do

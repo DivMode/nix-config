@@ -7,10 +7,10 @@ variables {
 
 mock_provider "axm" {
   mock_data "axm_organization_devices" {
-    defaults = { devices = [@mini@] }
+    defaults = { devices = [@mac@] }
   }
   mock_data "axm_organization_device" {
-    defaults = { product_family = "MAC", device_model = "Mac mini", status = "ASSIGNED", released_from_org_date_time = null }
+    defaults = { product_family = "MAC", device_model = "MacBook Pro", status = "ASSIGNED", released_from_org_date_time = null }
   }
   mock_data "axm_device_management_services" {
     defaults = {
@@ -68,24 +68,24 @@ run "no_device_yet" {
   command = plan
   override_data {
     target = data.axm_organization_devices.all
-    values = { devices = [@old@, @studio@] }
+    values = { devices = [@old@, @other@] }
   }
   assert {
     condition     = length(axm_blueprint.mac) == 0 && length(data.axm_organization_device.mac) == 0
-    error_message = "Apple Business rejects a blueprint without members, so old records and other models must create none."
+    error_message = "Apple Business rejects a blueprint without members, so old records and other product families must create none."
   }
 }
 
-run "two_new_minis" {
+run "two_new_macs" {
   command = plan
   override_data {
     target = data.axm_organization_devices.all
-    values = { devices = [@mini@, @second@] }
+    values = { devices = [@mac@, @second@] }
   }
   expect_failures = [axm_configuration.privacy]
 }
 
-run "mini_already_in_studio_blueprint" {
+run "mac_already_in_studio_blueprint" {
   command = plan
   override_data {
     target = data.axm_blueprints.all
@@ -133,7 +133,7 @@ run "existing_member_stays_after_a_day" {
   }
   assert {
     condition = axm_blueprint.mac[0].device_ids == toset(["FIXTURE"])
-    error_message = "A new mini must not displace the current recipient."
+    error_message = "A new travel Mac must not displace the current recipient."
   }
 }
 
@@ -181,7 +181,7 @@ run "missing_xcode_license" {
   expect_failures = [check.xcode_license]
   assert {
     condition     = length(axm_blueprint.mac[0].app_ids) == 0 && axm_blueprint.mac[0].device_ids == toset(["FIXTURE"])
-    error_message = "A missing Xcode license must warn and still assign the mini without apps."
+    error_message = "A missing Xcode license must warn and still assign the travel Mac without apps."
   }
 }
 
@@ -198,7 +198,7 @@ run "released_since_listing" {
   command = plan
   override_data {
     target = data.axm_organization_device.mac
-    values = { status = "ASSIGNED", device_model = "Mac mini", product_family = "MAC", released_from_org_date_time = "2026-01-01T00:00:00Z" }
+    values = { status = "ASSIGNED", device_model = "MacBook Pro", product_family = "MAC", released_from_org_date_time = "2026-01-01T00:00:00Z" }
   }
   expect_failures = [data.axm_organization_device.mac]
 }

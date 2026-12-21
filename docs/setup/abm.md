@@ -2,8 +2,8 @@
 
 [Apple Business Manager is now Apple Business](https://support.apple.com/guide/apple-business-manager/welcome/web).
 Register once and wait for company verification. The [Studio](#mac-studio)
-enrolls in place. Check [travel mini readiness](#travel-mac-mini) before
-making any changes to the mini.
+enrolls in place. Check [travel Mac readiness](#travel-mac) before
+making any changes to the travel Mac.
 
 ## Register the company
 
@@ -36,13 +36,18 @@ or School Account** and sign in with the work account. Apple's
 [account assignment](../operations/apple-business.md#studio-enrollment)
 delivers the Studio's privacy settings. Personal iCloud stays available.
 
-## Travel Mac mini
+## Travel Mac
 
-Only the owner erases a Mac. Check [readiness](../operations/apple-business.md#rebuild)
-first. The operator handles the assignment once, using Apple's inventory.
+This setup is for **any Apple silicon Mac** added with Apple Configurator.
+New, second-hand and reseller purchases use the same `travel-mac` setup
+until individual configurations are available. Check [readiness](../operations/apple-business.md#rebuild)
+first. Only the owner erases a Mac. [Apple requires a previously configured
+Mac to be erased first](https://support.apple.com/guide/business/axm200a54d59/web).
+Back it up before erasure. A new Mac already at setup can start there.
+The operator handles the assignment once using Apple's inventory.
 
-1. Add the mini with [Apple Configurator on iPhone](https://support.apple.com/guide/business/axm200a54d59/web).
-2. Continue through setup. Create the local account with the usual short
+1. Add the Mac with [Apple Configurator on iPhone](https://support.apple.com/guide/business/axm200a54d59/web).
+2. Follow Configurator’s completion screen and continue through setup. Create the local account with the usual short
    name. Choose **Set Up Later** on the Apple Account screen.
 3. Log in. The desktop may appear first. When Apple delivers the installer,
    **Setup Your Mac** opens and shows progress through **Your Mac is ready**.
@@ -50,9 +55,9 @@ first. The operator handles the assignment once, using Apple's inventory.
 4. Sign in to your personal Apple Account in System Settings whenever you like.
 
 [Apple allows personal sign-in after enrollment](https://support.apple.com/guide/business/axma9a72e8a5/web)
-when the mini gets its settings directly. There is no work-account login on
+when the travel Mac gets its settings directly. There is no work-account login on
 this Mac. Keep it enrolled during Apple's [30-day provisional period](https://support.apple.com/guide/deployment/depb5ae24c4a/web).
 
-The [manual recovery procedure](new-mac.md#travel-mac-mini) assumes the
+The [manual recovery procedure](new-mac.md#travel-mac) assumes the
 travel host's dedicated APFS volume named `Data` is mounted. Its checkout
 lives at `/Volumes/Data/Developer/nix-config`.

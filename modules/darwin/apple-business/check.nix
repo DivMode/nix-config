@@ -42,7 +42,7 @@ let
         serial_number = "FIXTURE";
         status = "ASSIGNED";
         product_family = "MAC";
-        device_model = "Mac mini";
+        device_model = "MacBook Pro";
         added_to_org_date_time = "RECENT";
         released_from_org_date_time = null;
         bluetooth_mac_address = "";
@@ -69,10 +69,10 @@ let
       // overrides
     );
   plans = pkgs.replaceVars ./guard.tftest.hcl {
-    mini = device { };
+    mac = device { };
     second = device { id = "second"; };
     old = device { added_to_org_date_time = "2001-01-01T00:00:00Z"; };
-    studio = device { device_model = "Mac Studio"; };
+    other = device { product_family = "IPAD"; };
     valid = packages signedHash;
     stale = packages (builtins.hashString "sha256" "stale");
   };
@@ -182,7 +182,7 @@ let
     echo "diagnostic $(<../warp-token)" >&2
     if [[ -n $TF_VAR_bootstrap ]]; then
       [[ $(<"$TF_VAR_bootstrap") == *com.apple.ManagedClient.preferences* ]]
-      # Feed the actual rendered preferences to the packaged mini's preflight.
+      # Feed the actual rendered preferences to the packaged Mac's preflight.
       # No network, launchd or system preference writes.
       /usr/bin/plutil -convert json -o - "$TF_VAR_bootstrap" |
         ${lib.getExe pkgs.jq} -e '.PayloadContent[0].PayloadContent["${metadata.identifier}"].Forced[0].mcx_preference_settings' > prefs
@@ -197,11 +197,11 @@ let
           'CF-Access-Client-Id: fixture-ConnectFallbackClientId' \
           'CF-Access-Client-Secret: fixture-ConnectFallbackClientSecret' | cmp - header
         cat header >&2
-        printf '{"vault":{"id":"%s"},"id":"%s","fields":[{"label":"access-token","value":"fixture-mini"}]}' \
+        printf '{"vault":{"id":"%s"},"id":"%s","fields":[{"label":"access-token","value":"fixture-travel"}]}' \
           "$vault" "$item" > item
         finish_enrollment
         [[ $(/usr/bin/stat -f %Lp connect) == 600 ]]
-        printf '%s\n' 'OP_CONNECT_HOST=${primary}' 'OP_CONNECT_TOKEN=fixture-mini' \
+        printf '%s\n' 'OP_CONNECT_HOST=${primary}' 'OP_CONNECT_TOKEN=fixture-travel' \
           'OP_CONNECT_PRIMARY_TUNNEL_ONLY=1' 'OP_CONNECT_FALLBACK_HOST=${fallback}' \
           'OP_CONNECT_FALLBACK_CF_ACCESS_CLIENT_ID=fixture-ConnectFallbackClientId' \
           'OP_CONNECT_FALLBACK_CF_ACCESS_CLIENT_SECRET=fixture-ConnectFallbackClientSecret' \

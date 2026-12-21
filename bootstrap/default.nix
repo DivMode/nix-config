@@ -70,24 +70,23 @@ rec {
             if (require_console_account "$account"); then exit 1; fi
           done
           require_console_account admin
-          if can_bootstrap 'Mac Studio' system installed claim; then exit 1; fi
-          if can_bootstrap "" system installed claim; then exit 1; fi
-          can_bootstrap 'Mac mini' system installed claim
+          apple_silicon 1
+          if apple_silicon 0 || apple_silicon ""; then exit 1; fi
+          can_bootstrap system installed claim
           ln -s missing dangling
-          if can_bootstrap 'Mac mini' dangling installed claim; then exit 1; fi
-          if can_bootstrap 'Mac mini' system dangling claim; then exit 1; fi
+          if can_bootstrap dangling installed claim; then exit 1; fi
+          if can_bootstrap system dangling claim; then exit 1; fi
           mkdir -p system/etc/nix-config
-          if can_bootstrap 'Mac mini' system installed claim; then exit 1; fi
+          if can_bootstrap system installed claim; then exit 1; fi
           echo travel-mac > installed
-          if can_bootstrap 'Mac mini' absent installed claim; then exit 1; fi
+          if can_bootstrap absent installed claim; then exit 1; fi
           cp installed system/etc/nix-config/host
-          if can_bootstrap 'Mac mini' system installed claim; then exit 1; fi
+          if can_bootstrap system installed claim; then exit 1; fi
           cp installed claim
-          can_bootstrap 'Mac mini' system installed claim
-          if can_bootstrap 'Mac Studio' system installed claim; then exit 1; fi
-          if can_bootstrap 'Mac mini' system missing claim; then exit 1; fi
+          can_bootstrap system installed claim
+          if can_bootstrap system missing claim; then exit 1; fi
           echo example-mac > system/etc/nix-config/host
-          if can_bootstrap 'Mac mini' system installed claim; then exit 1; fi
+          if can_bootstrap system installed claim; then exit 1; fi
           echo "PASS: skip existing and legacy hosts, resume only the claimed first switch"
           echo '{"Containers":[{"Volumes":[{"Name":"Data","Roles":["Data"]}]}]}' > volumes
           allow_new_data volumes
@@ -161,7 +160,7 @@ rec {
         grep -F 'identifier="${identifier}"' expanded/PackageInfo
         grep -F 'version="${version}"' expanded/PackageInfo
         [[ ! -e expanded/Payload ]]
-        # The mini reads the repository from its device preferences.
+        # The travel Mac reads the repository from its device preferences.
         if grep -r -I -i -E 'githubusercontent|github(\.com)?[:/][A-Za-z0-9_.-]+/' expanded; then
           echo "The package names a repository" >&2
           exit 1

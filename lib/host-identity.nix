@@ -37,7 +37,7 @@ rec {
       builtins.match "op://[a-z0-9]{26}/[a-z0-9]{26}/access-token" reference == null
       || item reference == item studio.onePassword.connectReference
     then
-      throw "Travel setup requires the mini's own Connect token item"
+      throw "Travel setup requires the travel Mac's own Connect token item"
     else
       travel
       // {

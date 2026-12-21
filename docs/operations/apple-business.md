@@ -22,10 +22,10 @@ is copied into the host configuration.
    Keep the output private. Verify the actual [permissions](mdm.md) on the Mac.
 
 Apple [associates user settings with that user's devices](https://support.apple.com/guide/business/axm0d43737a4/web).
-The mini has no work sign-in. Its list has exactly one device and empty
+The travel Mac has no work sign-in. Its list has exactly one device and empty
 user and group sets. The Studio never receives the travel credentials,
 network policy or software through its account. Adding a work sign-in on
-the mini later could make it eligible for the Studio settings too. Apple's
+the travel Mac later could make it eligible for the Studio settings too. Apple's
 [privacy payload](https://support.apple.com/guide/deployment/dep38df53c2a/web)
 requires device delivery. The enrollment table confirms Mac supervision,
 but does not prove installation of this particular payload. Check both Macs.
@@ -36,20 +36,20 @@ Set the following in the Studio's ignored `local.nix` using the
 [template](../../local.example.nix). Use item references without a field
 suffix except for the two Access field references. Keep all credential
 values out of Nix. An absent or null API reference disables both commands.
-The first row enables the Studio command. The remaining rows prepare the mini.
+The first row enables the Studio command. The remaining rows prepare the travel Mac.
 
 | Setting | Required value or Connect item fields |
 | --- | --- |
 | `onePassword.appleBusinessApiReference` | `client_id`, `key_id`, `private_key` |
 | `onePassword.installerSigningReference` | `certificate` (the Developer ID Installer certificate) and `private_key` (its unencrypted PKCS#8 key), each in PEM format, for signing only. The signer checks that they match |
-| `onePassword.travelBootstrapReference` | `ConnectHost` (the unchanged `onePassword.connectHost`), `BootstrapToken`, `VaultID` and `ItemID` for the mini token item |
+| `onePassword.travelBootstrapReference` | `ConnectHost` (the unchanged `onePassword.connectHost`), `BootstrapToken`, `VaultID` and `ItemID` for the travel Mac token item |
 | `onePassword.connectFallbackHost` | HTTPS origin of the Connect replica behind Cloudflare Access |
 | `onePassword.connectFallbackClientIdReference` | Full Connect field reference for the Access client ID |
 | `onePassword.connectFallbackClientSecretReference` | Full Connect field reference for the Access client secret |
 | `onePassword.travelWarpReference` | `organization`, `auth_client_id`, `auth_client_secret` for device enrollment |
-| `onePassword.travelLauncherReference` | The mini’s preissued launcher `certificate` and `private_key` in PEM format |
+| `onePassword.travelLauncherReference` | The travel Mac’s preissued launcher `certificate` and `private_key` in PEM format |
 | `appleBusiness.bootstrapUrl` | Anonymous HTTPS URL of the signed release asset. Set together with the digest |
-| `appleBusiness.bootstrapRepository` | HTTPS clone URL the mini reads from its managed enrollment settings. The signed package names no repository |
+| `appleBusiness.bootstrapRepository` | HTTPS clone URL the travel Mac reads from its managed enrollment settings. The signed package names no repository |
 | `appleBusiness.bootstrapSha256` | SHA-256 printed when signing the versioned bootstrap package. With the API reference set, this enables the travel command. |
 
 Before the wipe, use the Studio's owner session for both tokens. The
@@ -59,7 +59,7 @@ storage (umask 077), store the fields through `nix-config-connect-item put`
 and remove the temporary files. The [CLI reference](https://www.1password.dev/cli/reference/management-commands/connect#connect-token-create)
 documents the per-vault permission suffixes.
 
-1. Issue the mini token with `nix-config-op-owner connect token create NAME
+1. Issue the travel Mac token with `nix-config-op-owner connect token create NAME
    --server S --vault DEDICATED,r --vault RUNTIME,r --vault BACKUP`.
    Repeat `--vault RUNTIME,r` for each vault needed to read configuration,
    launcher and runtime items. Only the Secure Note backup vault gets the
@@ -73,14 +73,14 @@ documents the per-vault permission suffixes.
 
 The Studio checks that `ConnectHost` exactly matches `onePassword.connectHost`,
 uses only the declared HTTPS fallback origin and reads both Access fields
-through Connect at command time. The mini needs read access to these fields
+through Connect at command time. The travel Mac needs read access to these fields
 for subsequent refreshes.
 
 **Temporary exposure.** During setup, local processes can read these
 managed preferences and Apple Business users with permission to inspect
 the payload can see their contents. The installer copies inputs into a
 private directory. That cannot protect Apple's original copy. The temporary
-grant can retrieve the mini's permanent Connect token. Treat that token,
+grant can retrieve the travel Mac's permanent Connect token. Treat that token,
 the Access service credential and WARP enrollment credential as exposed
 until [retirement](#after-setup). Never put them in Git, logs or Nix values.
 Keep the state and recovery copies private even after rotation.
@@ -88,9 +88,9 @@ Keep the state and recovery copies private even after rotation.
 On the Studio, run `nix-config-issue-travel-launcher VAULT TITLE` once
 using the vault and new item title from `onePassword.travelLauncherReference`.
 [install-agent](../../modules/darwin/agent-launcher/src/bin/install-agent.rs)
-generates the mini's separate launcher key pair and stores it through Connect
+generates the travel Mac's separate launcher key pair and stores it through Connect
 from a temporary 0600 file. A matching title blocks reissuance. The Studio
-uses the certificate for the privacy policy. The mini verifies the key pair
+uses the certificate for the privacy policy. The travel Mac verifies the key pair
 on installation and rejects a different certificate on later activations.
 
 The Studio backup must include the launcher reference and use the same
@@ -177,11 +177,28 @@ build is installed. Use `./scripts/rebuild.sh`. A rebuild installs the
 commands without running them. A travel plan with no new Mac must show
 no device assignment. No operation here writes the default or releases a Mac.
 
+### Supported hardware
+
+Use any Apple silicon Mac. Apple [confirmed at WWDC25](https://developer.apple.com/videos/play/wwdc2025/102/)
+that macOS Tahoe 26 was the final Intel release. [macOS 27](https://support.apple.com/127255)
+requires Apple silicon. The [pinned Nixpkgs 26.05 release](https://github.com/NixOS/nixpkgs/blob/a07d4ce6bee67d7c838a8a5796e75dff9caa21ef/doc/release-notes/rl-2605.section.md#L53-L62)
+still supports Intel with a deprecation warning. It is the last such release.
+The travel configuration and progress utility target Apple silicon.
+
+Apple's inventory exposes the Mac family and model, without a processor
+field. No model list limits assignment. The installer checks for an existing
+system, then checks the actual processor before installing anything or
+reading setup preferences. A skipped installation records a non-secret
+reason in the installer log and the private setup log and shows it in **Setup Your Mac**
+if a console session exists. Apple can deliver credentials and WARP
+independently even in these cases. Start [retirement](#after-setup)
+immediately on either skip.
+
 ### One-time operator assignment
 
-Run the travel plan immediately after Configurator adds the mini. The Mac
+Run the travel plan immediately after Configurator adds the travel Mac. The Mac
 must already be assigned to Apple's built-in management service, but
-outside every settings list. The command looks for a single Mac mini
+outside every settings list. The command looks for a single Mac
 added in the preceding 24 hours, checks its current record for release
 and confirms the actual service. No match leaves the list absent. Two
 matches stop the plan. An existing member stays selected on later runs.
@@ -197,7 +214,7 @@ certificate fingerprint before approval. Do not buy a subscription.
 See [Apple's device enrollment rules](https://support.apple.com/guide/business/axma9a72e8a5/web).
 
 Aim to assign before setup finishes. The owner continues through the
-[normal screens](../setup/abm.md#travel-mac-mini). Apple allows approval
+[normal screens](../setup/abm.md#travel-mac). Apple allows approval
 after enrollment. It [documents automatic queuing](https://support.apple.com/guide/business/axmeeed343b0/web)
 when packages are added for associated online Macs. It gives no deadline
 or explicit reverse-order guarantee. Check delivery if the Mac is added
@@ -220,28 +237,28 @@ and volume UUID, then checks that the Nix daemon answers as the user.
 If the installed daemon is unloaded, setup loads its existing plist once
 and checks the store again. An unmounted store, missing plist or unresponsive
 loaded daemon stops the attempt for repair. The daemon reads the
-`org.nix-config.bootstrap` settings and uses macOS curl to fetch the mini's
+`org.nix-config.bootstrap` settings and uses macOS curl to fetch the travel Mac's
 token through Access over verified HTTPS without redirects. A private
 0600 header file holds the bearer and both Access headers. Setup verifies
 the returned vault and item IDs before selecting `access-token`. A root-written
 0600 file on stdin supplies the user setup process, which validates and
 atomically publishes the token and fallback cache before the first activation.
 
-The mini keeps the same Connect primary address as the Studio. Because a
+The travel Mac keeps the same Connect primary address as the Studio. Because a
 [travel network can overlap a private route](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/private-net/cloudflared/connect-cidr/#router-configuration),
 setup and Home Manager set `OP_CONNECT_PRIMARY_TUNNEL_ONLY=1` so the reader
 binds the primary socket to a `utun` interface before connecting. If traffic
 would route locally, for example while WARP is down, the reader uses the
-cached HTTPS Access fallback or fails closed. At home the mini's LAN is a
+cached HTTPS Access fallback or fails closed. At home the travel Mac's LAN is a
 different range from the routed private network, so WARP normally carries the
 primary there too. The work monorepo's SST provider reads `OP_CONNECT_HOST`
 directly and is outside this repository.
-**Run deploys from the mini only while WARP is connected.**
+**Run deploys from the travel Mac only while WARP is connected.**
 
 Check `/var/log/nix-config-bootstrap.log` (root, 0600) and
 `/private/var/db/nix-config-bootstrap/done`. Verify the activated host is
 `travel-mac`, the managed profiles are present, the network client is
-connected and the privacy settings match the mini’s launcher certificate. The marker
+connected and the privacy settings match the travel Mac’s launcher certificate. The marker
 prevents a second bootstrap. The setup window reads only progress counts
 and fixed descriptions from the private log. If Xcode is waiting for
 Apple, the remaining setup can finish. Rebuild after delivery to complete
@@ -249,21 +266,24 @@ its license and component checks.
 
 ### After setup
 
-As soon as the completion marker and first real Connect read are verified,
-the operator retires the temporary credentials.
+The operator runs this once after the completion marker and first real
+Connect read are verified, or immediately on a report that setup skipped a
+configured Mac, rejected Intel or otherwise cannot proceed. In a skipped
+setup, do not wait for a success marker. Retire issued credentials without
+installing any replacements on that Mac.
 
 1. Set `appleBusiness.dropBootstrap = true` in private host settings,
    rebuild, review the travel plan and apply. This detaches both credential
    profiles and replaces their saved contents with harmless completion
    flags. It preserves Apple objects, permissions, packages and membership.
-   Verify both original settings are gone on the mini. Check the WARP
+   Verify both original settings are gone on the travel Mac. Check the WARP
    connection and the HTTPS fallback again after policy removal.
 2. Revoke the bootstrap grant using `nix-config-op-owner connect token delete
    NAME --server S` on the Studio. This requires the owner's Touch ID.
    Delete the retired enrollment item with `nix-config-connect-item delete
-   VAULT TITLE`. Never delete the mini's dedicated token item.
-3. Replace the exposed mini Connect token through the existing owner
-   issuance procedure above, update its dedicated item and the mini's
+   VAULT TITLE`. Never delete the travel Mac's dedicated token item.
+3. Replace the exposed travel Mac Connect token through the existing owner
+   issuance procedure above, update its dedicated item and the travel Mac's
    cache with `nix-config-connect-set-token TOKEN_FILE` using a private
    temporary file. Verify access, then
    revoke the old token. Owner token operations require Touch ID. Rotate
@@ -308,7 +328,7 @@ Apple Business documents only
 Its API documents a read, the
 [Activation Lock status](https://developer.apple.com/documentation/applebusinessapi/get-the-activation-lock-status-information-for-an-orgdevice),
 and no way to set it. After setup step 4 settles whether Find My can lock the
-mini.
+travel Mac.
 
 ## Manual operations
 

@@ -73,7 +73,7 @@ in
     bootstrapRepository = lib.mkOption {
       type = lib.types.nullOr (lib.types.strMatching "https://[A-Za-z0-9.-]+/[A-Za-z0-9./_-]+");
       default = null;
-      description = "HTTPS clone URL the mini's bootstrap reads from its managed enrollment settings, so the signed package names no repository.";
+      description = "HTTPS clone URL the travel Mac's bootstrap reads from its managed enrollment settings, so the signed package names no repository.";
     };
     bootstrapSha256 = lib.mkOption {
       type = lib.types.nullOr (lib.types.strMatching "[a-fA-F0-9]{64}");

@@ -12,5 +12,10 @@ interface for it. Nix must not edit that database. Raycast's encrypted
 `.rayconfig` export can transfer hotkeys, but it is mutable application data—not
 public declarative configuration.
 
+Skydive, which the ChatGPT desktop app starts, offers to borrow the Spotlight
+or Raycast hotkey and holds it from a background login item. `skydive.nix`
+keeps Skydive from starting with ChatGPT and disables that login item, so it
+holds no global shortcut unless it is opened on purpose.
+
 After a rebuild, verify Command–Space opens Raycast and that System Settings →
 Keyboard → Keyboard Shortcuts → Spotlight shows **Show Spotlight search** off.

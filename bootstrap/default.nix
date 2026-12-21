@@ -133,6 +133,8 @@ rec {
             settings_ready device privacy
             mv device incoming
             uid=$EUID
+            mkdir -p "$work/dev" "$work/etc/nix-config"
+            touch "$work/dev/console"
             wait_for_settings device privacy "$work" | (
               read -r phase
               [[ $phase == '@setup waiting' && ! -e device && ! -e $state/settings ]]
@@ -140,6 +142,15 @@ rec {
               read -r phase
               [[ $phase == '@setup preparing' ]]
             )
+            # A manual switch during the wait must win even if settings
+            # become available on the same tick.
+            (if wait_for_settings device delayed-privacy "$work"; then exit 1; fi) | (
+              read -r phase
+              [[ $phase == '@setup waiting' ]]
+              echo travel-mac > "$work/etc/nix-config/host"
+              cp privacy delayed-privacy
+            )
+            echo "PASS: manual recovery stops the settings wait"
             read_settings device
             [[ $(stat -f %Lp "$state/settings") == 600 ]]
             cmp device "$state/settings"

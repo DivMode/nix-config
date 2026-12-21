@@ -70,7 +70,7 @@ app to a logged-in Mac. If the settings arrive later, the window says
 >
 > Apple is still sending this Mac's setup settings from the "nix-config travel-mac" list in Apple Business. This normally takes a few minutes. Setup continues by itself as soon as they arrive.
 
-After 15 minutes the window adds this line.
+After 60 seconds the window adds this line.
 
 > Still waiting? In Apple Business, check that this Mac is on the "nix-config travel-mac" list.
 

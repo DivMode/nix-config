@@ -213,12 +213,14 @@ settings_ready() {
 }
 
 wait_for_settings() {
-  local source=$1 privacy=$2 console=$3
+  local source=$1 privacy=$2 root=$3
   if ! settings_ready "$source" "$privacy"; then
     echo '@setup waiting'
     while true; do
       sleep 1
-      [[ $(stat -f %u "$console") == "$uid" ]] || fail "Console user changed."
+      # Manual recovery can finish even if Apple never sends the settings.
+      setup_owned "$root" || return 1
+      [[ $(stat -f %u "$root/dev/console") == "$uid" ]] || fail "Console user changed."
       if settings_ready "$source" "$privacy"; then break; fi
     done
   fi
@@ -290,13 +292,17 @@ can_bootstrap() {
   return 0
 }
 
+setup_owned() {
+  [[ ! -e $state/done && ! -L $state/done ]] &&
+    can_bootstrap "$1/run/current-system" "$1/etc/nix-config/host" "$state/host"
+}
+
 eligible() {
   skip_reason="Setup was skipped because the installation state is unavailable."
   [[ $EUID == 0 && ! -L $state ]] || return 1
   if [[ -e $state && ( ! -d $state || $(stat -f '%u:%Lp' "$state") != 0:700 ) ]]; then return 1; fi
   skip_reason="This Mac is already configured. Setup was skipped."
-  [[ ! -e $state/done && ! -L $state/done ]] || return 1
-  can_bootstrap /run/current-system /etc/nix-config/host "$state/host" || return 1
+  setup_owned "" || return 1
   skip_reason="This Mac uses an Intel processor. The setup supports Apple silicon Macs only."
   apple_silicon "$(/usr/sbin/sysctl -in hw.optional.arm64)" || return 1
   skip_reason=""
@@ -361,8 +367,11 @@ unattended() {
       fi
     fi
     local preferences="/Library/Managed Preferences/org.nix-config.bootstrap.plist"
-    wait_for_settings "$preferences" "/Library/Managed Preferences/org.nix-config.agent-launcher.privacy.plist" /dev/console
-    eligible || fail "Configured host changed."
+    if ! wait_for_settings "$preferences" "/Library/Managed Preferences/org.nix-config.agent-launcher.privacy.plist" "" ||
+      ! eligible; then
+      if [[ -n ${offset:-} ]]; then progress_state stopped; fi
+      return 0
+    fi
     read_settings "$preferences"
     curl -fsS --max-time 20 -o /dev/null https://github.com/ || fail "Waiting for network."
     prepare_data "$data_volume"

@@ -60,7 +60,7 @@ impl Progress {
                 r#"Apple is still sending this Mac's setup settings from the "nix-config travel-mac" list in Apple Business. This normally takes a few minutes. Setup continues by itself as soon as they arrive."#,
             );
             // The wait emits just one log entry until the settings arrive.
-            if idle >= 15 * 60 {
+            if idle >= 60 {
                 body.push_str(r#"<br>Still waiting? In Apple Business, check that this Mac is on the "nix-config travel-mac" list."#);
             }
             return ("Waiting for Apple", body);

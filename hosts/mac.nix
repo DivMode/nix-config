@@ -31,6 +31,8 @@ in
     ../modules/darwin/release-socket.nix
   ];
 
+  homebrew.casks = lib.optional isStudio "unified-remote";
+
   # The flake output name is independent of the computer name managed by macOS.
   environment.etc."nix-config/host".text = "${host}\n";
   # A manual recovery of the same host must invalidate a failed first

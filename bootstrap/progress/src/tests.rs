@@ -290,6 +290,34 @@ fn the_mac_is_locked_only_while_setup_moves() {
 }
 
 #[test]
+fn a_line_that_is_only_redrawn_is_activity() {
+    // softwareupdate prints "\rDownloading: %.2f%%" and ends no line until the
+    // download has finished.
+    let mut reader = Reader::default();
+    reader.progress.begin(0);
+    let mut write = |bytes: &[u8], now| {
+        reader.drain(&mut &bytes[..], now).unwrap();
+        view(&mut reader.progress, now, Outcome::Running)
+    };
+    write(b"@setup tools\nDownloading Command Line Tools\n", 0);
+    for minute in 1..=9 {
+        let now = write(format!("\rDownloading: {minute}.25%").as_bytes(), minute * 60);
+        assert_eq!((&now["idle"], &now["locked"]), (&0.into(), &true.into()));
+        let now = row(&now, "tools")["now"].clone();
+        assert_eq!(now, format!("Downloading: {minute}.25%"));
+    }
+    let now = write(b"\rDownloading: 100.00%\nDone.\n", 600);
+    assert_eq!(
+        lines(row(&now, "tools")),
+        [
+            "Downloading Command Line Tools",
+            "Downloading: 100.00%",
+            "Done."
+        ]
+    );
+}
+
+#[test]
 fn quiet_names_what_setup_waits_for() {
     // `ps -axo pid=,ppid=,etime=,comm=`, with an unrelated program between.
     let ps = "    1     0 01-02:03:04 /sbin/launchd
@@ -372,6 +400,11 @@ fn a_renamed_or_emptied_log_keeps_the_window_going() {
     // Emptied in place, below what was read.
     fs::write(&renamed, "three\n").unwrap();
     reader.follow(&log, &first, 3).unwrap();
+    assert_eq!(apps(&mut reader), (8, "one,two,three".into()));
+
+    // The attempt starts over in main's script, and saves where that begins.
+    let restarted = attempt(first.offset + 6, first.started);
+    reader.follow(&log, &restarted, 4).unwrap();
     assert_eq!(apps(&mut reader), (8, "one,two,three".into()));
 
     // The next attempt writes to the new file. A saved offset past its end

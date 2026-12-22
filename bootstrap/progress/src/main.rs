@@ -109,19 +109,16 @@ fn open_log(path: &Path, offset: u64) -> io::Result<BufReader<File>> {
 #[derive(Default)]
 struct Reader {
     progress: Progress,
-    /// The attempt's offset and start, and its log.
-    log: Option<(u64, u64, BufReader<File>)>,
+    /// When the attempt started, and its log. An attempt that starts over in
+    /// main's script saves a new offset, but it is still the same attempt.
+    log: Option<(u64, BufReader<File>)>,
     partial: Vec<u8>,
 }
 
 impl Reader {
     fn follow(&mut self, path: &Path, attempt: &Attempt, now: u64) -> io::Result<()> {
         let mut log = match self.log.take() {
-            Some((offset, started, log))
-                if (offset, started) == (attempt.offset, attempt.started) =>
-            {
-                log
-            }
+            Some((started, log)) if started == attempt.started => log,
             _ => {
                 self.partial.clear();
                 self.progress.begin(attempt.started);
@@ -134,7 +131,7 @@ impl Reader {
             log.rewind()?;
         }
         self.drain(&mut log, now)?;
-        self.log = Some((attempt.offset, attempt.started, log));
+        self.log = Some((attempt.started, log));
         self.progress.settle(attempt.outcome, now);
         Ok(())
     }
@@ -157,6 +154,16 @@ impl Reader {
                         self.progress.observe(line.trim_end(), now);
                     }
                     self.partial.clear();
+                } else if !self.partial.starts_with(b"@") {
+                    // softwareupdate redraws its progress with "\r" and ends
+                    // the line only when it has finished. Markers and Nix's
+                    // events mean nothing until they are complete.
+                    let text = self.partial.trim_ascii_end().len();
+                    if let Some(at) = self.partial[..text].iter().rposition(|&b| b == b'\r') {
+                        self.partial.drain(..at);
+                    }
+                    let line = String::from_utf8_lossy(&self.partial);
+                    self.progress.redraw(&line, now);
                 }
             }
             let len = bytes.len();

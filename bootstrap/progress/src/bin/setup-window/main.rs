@@ -18,7 +18,7 @@ use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate,
     NSApplicationPresentationOptions, NSApplicationTerminateReply, NSBackingStoreType, NSMenu,
     NSMenuItem, NSRequestUserAttentionType, NSRunningApplication, NSScreen, NSWindow,
-    NSWindowStyleMask, NSWorkspace,
+    NSWindowCollectionBehavior, NSWindowStyleMask, NSWorkspace,
 };
 use objc2_foundation::{NSError, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
 use objc2_web_kit::{
@@ -163,6 +163,10 @@ impl App {
         };
         window.setTitle(&NSString::from_str(NAME));
         window.setContentMinSize(NSSize::new(540.0, 420.0));
+        // The lock returns with another style. AppKit raises an exception when
+        // the full-screen style changes outside its own transition (seen when
+        // setting it), and that would end this program.
+        window.setCollectionBehavior(NSWindowCollectionBehavior::FullScreenNone);
         window.center();
 
         // SAFETY: plain configuration on the main thread. The controller keeps

@@ -256,6 +256,14 @@ impl Progress {
         }
     }
 
+    /// A line that is not finished yet says what the step does right now.
+    pub fn redraw(&mut self, line: &str, now: u64) {
+        self.active = now;
+        if let Some(text) = plain(line) {
+            self.rows[self.step].now = text;
+        }
+    }
+
     fn mark(&mut self, marker: &str, now: u64) {
         if let Some(command) = marker.strip_prefix("failed ") {
             // The innermost script reports first. "exit" ends a script that

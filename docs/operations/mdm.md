@@ -41,19 +41,71 @@ adds about 10 KB.
 
 ## Prompts a profile cannot answer
 
-Activation removes two more prompts, because no profile key covers them:
+Activation removes two more kinds of prompt, because no profile key covers them:
 
-- **Password boxes for privileged helpers.**
-  [authorization-rights.nix](../../modules/darwin/authorization-rights.nix) lets
-  an administrator's app install its own helper, as OrbStack does, without
-  asking for the password. Any program running as an administrator can then
-  install a root helper without a box. That adds no new power here, because
-  [sudo.nix](../../modules/darwin/sudo.nix) already gives the owner's account
-  root without a password. A macOS update may restore the box until the next
-  rebuild.
+- **Administrator password boxes.** See the next section.
 - **"Downloaded from the internet" warnings.** Homebrew marks each app it
   installs. [homebrew.nix](../../modules/darwin/homebrew.nix) removes the mark
   from a declared app only while its signature matches `apps.nix`.
+
+### Administrator password boxes
+
+[authorization-rights.nix](../../modules/darwin/authorization-rights.nix) lets
+whoever is logged in as an administrator pass every macOS box that only asks
+for an administrator's password. Someone logged in with an ordinary account
+still gets the box.
+
+| No password for an administrator | Still asks |
+| --- | --- |
+| Installing software, helper tools and system extensions | Login window, screen lock, fast user switching |
+| An app that wants to run something as administrator | FileVault and encrypted disks |
+| Locked parts of System Settings, such as Users & Groups, Network, Sharing and Privacy & Security | Keychains, including the system keychain |
+| Moving or deleting protected files in Finder | Trusting a certificate |
+| Quitting another account's process, or attaching a debugger | Device management's own enroll and unenroll requests, but see "Removing a profile" below |
+| Changing VPN, network or content filter settings | Anything that needs the real password or the account's owner, such as Touch ID settings and Safari's saved passwords |
+| Opening an app Gatekeeper blocked | Restarting while someone else is logged in |
+
+Two kinds of administrator box also stay. macOS refuses changes to its catch-all
+rules, which cover any request that no named rule matches. Rules that an app
+adds itself are left alone, because the app puts its own rule back. Those are
+the boxes for profiling or stopping a process in Instruments, for updating the
+developer disk images Xcode shares, and for UniFi Endpoint's remote desktop.
+
+The table follows Apple's rules and prompt texts. Which boxes really stop is
+unconfirmed until someone tries them on each Mac.
+
+**The trade-off.** Any program running in an administrator's login session can
+now change system settings, install software and get root without asking.
+[sudo.nix](../../modules/darwin/sudo.nix) already gives the owner's account root
+without a password, so this mostly removes a question, not a barrier. Two boxes
+need a closer look:
+
+- **Privacy & Security switches.** No command grants those permissions, even
+  for root. With this change, whoever can click on the screen can turn them on,
+  and that includes an agent that controls the screen.
+- **Removing a profile.** System Settings asks for this under the same name
+  (`system.privilege.admin`) as every app that wants to run something as
+  administrator, so that box goes too, possibly also for the profile that keeps
+  the Mac enrolled. That comes from reading the program in macOS 27.0.1, not
+  from trying it. The box protected little: root can already run
+  `profiles remove`.
+
+Activation reads the rules from the Mac itself and changes nothing if the
+login, screen lock, FileVault, keychain or device management rules depend on
+one it changes or has changed. Apps can edit those rules: ChatGPT's computer use adds
+itself to the screen unlock. A macOS update can bring a box back until the
+next rebuild. To list the decision for every rule without changing any:
+
+```sh
+cargo run --manifest-path modules/darwin/authorization-rights/Cargo.toml -- --dry-run
+```
+
+**Going back.** Removing the module does not restore Apple's rules. Remove its
+import from [default.nix](../../modules/darwin/default.nix), rebuild, then run
+`sudo /usr/bin/security authorizationdb reset`. That deletes the Mac's copy of
+the rules, and macOS builds a new one from Apple's list. It also drops what
+other apps added, so they have to add it again. Nobody has run it on these Macs
+yet.
 
 ## Travel setup choices
 

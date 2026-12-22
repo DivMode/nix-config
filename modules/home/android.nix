@@ -37,7 +37,12 @@ let
   androidHome = "${androidSdk}/libexec/android-sdk";
 in
 {
-  home.packages = [ jdk ];
+  home.packages = [
+    jdk
+    # Shows and controls a phone's screen over adb. The caller picks the adb
+    # through ADB=; the wrapper's own copy never reaches PATH.
+    pkgs.scrcpy
+  ];
 
   home.sessionVariables = {
     JAVA_HOME = jdk.home;

@@ -1,42 +1,41 @@
-//! What the setup window says, worked out from the setup log.
+//! What setup is doing, worked out from its log. The window's page
+//! (bin/setup-window/page.html) puts it into words, and comes from main while
+//! this program changes only with a new package. Raise the number in the page's
+//! `setup-view` when the message of `Progress::view` changes its meaning.
 
 use crate::nix::{plain, Nix, Running};
-use crate::text::{capital, span, tidy};
+use crate::text::{capital, tidy};
 use serde_json::{json, Value};
 use std::collections::VecDeque;
 
-/// The `@setup` marker a script prints as each step begins, and the row's name.
-/// The scripts run them in this order, and the final rebuild repeats some.
-const STEPS: [(&str, &str); 11] = [
-    ("preparing", "Getting ready"),
-    ("tools", "Apple's command line tools"),
-    ("clone", "Setup files"),
-    ("nix", "Nix, which installs the rest"),
-    ("enrollment", "Access to your passwords"),
-    ("network", "Cloudflare app"),
-    ("secrets", "Your private settings"),
-    ("build", "Building your Mac's system"),
-    ("apps", "Apps"),
-    // Homebrew runs before the rest of the activation, so this step also
-    // applies the person's own settings.
-    (XCODE, "Your settings and Xcode"),
-    ("final", "Final checks"),
+/// The `@setup` marker a script prints as each step begins. The scripts run
+/// them in this order, and the final rebuild repeats some.
+const STEPS: [&str; 11] = [
+    "preparing",
+    "tools",
+    "clone",
+    "nix",
+    "enrollment",
+    "network",
+    "secrets",
+    "build",
+    "apps",
+    XCODE,
+    "final",
 ];
 const XCODE: &str = "xcode";
 
 fn index(marker: &str) -> Option<usize> {
-    STEPS.iter().position(|step| step.0 == marker)
+    STEPS.iter().position(|step| *step == marker)
 }
 
 /// Lines kept for each step. The complete text stays in the setup log.
 pub const LINES: usize = 5000;
-/// Running jobs named under the live text.
+/// Running jobs sent at a time.
 const JOBS: usize = 4;
-/// Without news for this long, the header says what is still running.
-const QUIET: u64 = 60;
 /// Without news for this long, setup counts as stuck and the Mac is unlocked.
 const STUCK: u64 = 5 * 60;
-/// Failures in a row at one step before the window says a retry won't help.
+/// Failures in a row at one step that show a retry won't help.
 const HOPELESS: u64 = 3;
 
 /// Only the private root state can finish or fail an attempt.
@@ -72,7 +71,9 @@ pub struct Progress {
 struct Failure {
     step: usize,
     times: u64,
-    reason: String,
+    /// What setup said about it, and the command that ended it.
+    problem: Option<String>,
+    command: Option<String>,
 }
 
 #[derive(Default)]
@@ -178,19 +179,6 @@ impl Brew {
 fn app_name(token: &str) -> String {
     let token = token.rsplit('/').next().unwrap_or(token);
     token.split('-').map(capital).collect::<Vec<_>>().join(" ")
-}
-
-/// Setup's own errors that need more than their text.
-fn explain(cause: &str) -> String {
-    match cause {
-        "Waiting for network." => "This Mac is not connected to the internet.",
-        "Waiting for device settings." => "Apple has not sent this Mac's settings yet.",
-        "Connect request failed." | "Cannot read the managed Connect item." => {
-            "The server that keeps your passwords did not answer correctly."
-        }
-        cause => cause,
-    }
-    .into()
 }
 
 impl Progress {
@@ -314,7 +302,7 @@ impl Progress {
         let cause = |prefix: &str| {
             let head = text.get(..prefix.len())?;
             let cause = text[prefix.len()..].trim();
-            (head == prefix && !cause.is_empty()).then(|| explain(cause))
+            (head == prefix && !cause.is_empty()).then(|| cause.to_owned())
         };
         let text = if let Some(cause) = cause("ERROR: ") {
             self.problem.insert(cause).clone()
@@ -349,7 +337,8 @@ impl Progress {
                 self.failure = Some(Failure {
                     step: self.step,
                     times: before.map_or(0, |failure| failure.times) + 1,
-                    reason: self.reason(),
+                    problem: self.problem.clone().or_else(|| self.warning.clone()),
+                    command: self.command.clone(),
                 });
             }
         }
@@ -357,20 +346,6 @@ impl Progress {
 
     pub fn idle(&self, now: u64) -> u64 {
         now.saturating_sub(self.active)
-    }
-
-    fn reason(&self) -> String {
-        let reason = self
-            .problem
-            .clone()
-            .or_else(|| self.warning.clone())
-            .or_else(|| Some(format!("This command failed: {}", self.command.as_ref()?)))
-            .unwrap_or_else(|| format!("\"{}\" did not finish", STEPS[self.step].1));
-        if reason.ends_with(['.', '!', '?']) {
-            reason
-        } else {
-            reason + "."
-        }
     }
 
     /// The step that keeps failing. A retry on its way there changes nothing.
@@ -392,7 +367,7 @@ impl Progress {
             return if failed { "failed" } else { "waiting" };
         }
         // Setup finishes without Xcode, which Apple sends on its own schedule.
-        if STEPS[index].0 == XCODE && !self.xcode_ready {
+        if STEPS[index] == XCODE && !self.xcode_ready {
             return "later";
         }
         if self.rows[index].began.is_none() {
@@ -401,8 +376,9 @@ impl Progress {
         "done"
     }
 
-    /// One message for the window. `processes` is what setup runs right now,
-    /// when somebody looked: an empty list means setup itself is gone.
+    /// One message for the window: facts, which the page puts into words.
+    /// `processes` is what setup runs right now, when somebody looked: an empty
+    /// list means setup itself is gone.
     pub fn view(
         &self,
         now: u64,
@@ -411,178 +387,95 @@ impl Progress {
         processes: Option<&[Running]>,
         sent: &mut [u64; STEPS.len()],
     ) -> Value {
-        let all = STEPS.len();
-        let end = self.ended.unwrap_or(now);
-        let stopped = outcome == Outcome::Running && processes.is_some_and(<[_]>::is_empty);
-        let stuck = self.idle(now) >= STUCK;
+        let idle = self.idle(now);
+        let stuck = idle >= STUCK;
         let hopeless = self.hopeless();
-        let reason = self
-            .failure
-            .as_ref()
-            .map_or_else(String::new, |f| f.reason.clone());
-        let mut running = self.nix.running(now);
-        if running.is_empty() {
-            running = processes.unwrap_or_default().to_vec();
+        let phase = match outcome {
+            Outcome::Done => "done",
+            Outcome::Failed(_) => "failed",
+            Outcome::Running if processes.is_some_and(<[_]>::is_empty) => "stopped",
+            Outcome::Running if self.waiting => "waiting",
+            Outcome::Running if stuck => "stuck",
+            Outcome::Running => "running",
+        };
+        let busy = matches!(phase, "running" | "stuck");
+        let brew = self.brew.as_ref().and_then(|brew| brew.now.clone());
+        let building = self.nix.summary();
+        let mut jobs = Vec::new();
+        if busy {
+            jobs = self.nix.running(now);
+            if jobs.is_empty() {
+                jobs = processes.unwrap_or_default().to_vec();
+            }
         }
-        if outcome != Outcome::Running || stopped || self.waiting {
-            running.clear();
-        }
+        // What a quiet setup waits for. The process Homebrew runs says less
+        // than the app it is for.
+        let still = match (&building, &brew) {
+            (None, Some(app)) if busy => Some(app.clone()),
+            _ => jobs.first().map(|job| job.label.clone()),
+        };
+        let more = jobs.len().saturating_sub(JOBS);
+        jobs.truncate(JOBS);
 
-        let mut finished = 0;
+        let end = self.ended.unwrap_or(now);
         let rows: Vec<_> = STEPS
             .iter()
             .zip(&self.rows)
             .zip(sent.iter_mut())
             .enumerate()
-            .map(|(index, (((_, title), row), sent))| {
+            .map(|(index, ((id, row), sent))| {
                 let state = self.state(index, outcome);
-                finished += usize::from(state == "done");
-                let now_text = match state {
-                    "failed" => reason.clone(),
-                    "working" => {
-                        let brew = self.brew.as_ref().and_then(|brew| brew.now.clone());
-                        self.nix
-                            .summary()
-                            .or(brew)
-                            .unwrap_or_else(|| row.now.clone())
-                    }
-                    "later" if xcode_delivered => {
-                        "Xcode has arrived. The next update finishes it.".into()
-                    }
-                    "later" => "Apple has not sent Xcode yet. The next update adds it.".into(),
-                    "skipped" => "Skipped".into(),
-                    _ => String::new(),
-                };
-                let took = match state {
-                    "waiting" | "skipped" => None,
-                    _ => row
-                        .took
-                        .or(row.began.map(|began| end.saturating_sub(began))),
-                };
+                let took = row
+                    .took
+                    .or(row.began.map(|began| end.saturating_sub(began)));
                 let mut view = row.lines.news(sent);
-                view["title"] = json!(title);
+                view["id"] = json!(id);
                 view["state"] = json!(state);
-                view["now"] = json!(now_text);
-                view["time"] = json!(took.map(span));
+                view["seconds"] = json!(took.filter(|_| state != "waiting"));
+                view["now"] = json!((state == "working").then(|| {
+                    building
+                        .clone()
+                        .or(brew.clone())
+                        .unwrap_or_else(|| row.now.clone())
+                }));
                 view
             })
             .collect();
 
-        let step = format!("Step {} of {all}", self.step + 1);
-        let step = match self.tries {
-            0 | 1 => step,
-            tries => format!("{step} · Try {tries}"),
-        };
-        let again = match outcome {
-            Outcome::Failed(seconds @ 1..) => {
-                format!("Trying again in {}:{:02}.", seconds / 60, seconds % 60)
-            }
-            _ => "Trying again now.".into(),
-        };
-        let (kicker, title, note) = match (outcome, hopeless) {
-            (Outcome::Done, _) => (
-                if finished == all {
-                    format!("All {all} steps finished")
-                } else {
-                    format!("{finished} of {all} steps finished")
-                },
-                "Your Mac is ready",
-                if self.xcode_ready {
-                    "Everything is set up.".into()
-                } else {
-                    "Everything except Xcode is set up.".into()
-                },
-            ),
-            (Outcome::Running, _) if stopped => (
-                step,
-                "Setup stopped",
-                "It was interrupted, and starts again by itself soon.".into(),
-            ),
-            (_, Some(failure)) => (
-                step,
-                "Setup can't fix this by itself",
-                format!(
-                    "{reason} \"{}\" has failed {} times in a row. {again}",
-                    STEPS[failure.step].1, failure.times
-                ),
-            ),
-            (Outcome::Failed(_), _) => (step, "Setup stopped", format!("{reason} {again}")),
-            (Outcome::Running, _) if self.waiting => (
-                step,
-                "Waiting for Apple",
-                if self.idle(now) < QUIET {
-                    "Setup continues by itself as soon as this Mac's settings arrive.".into()
-                } else {
-                    "Setup continues by itself as soon as this Mac's settings arrive. If this \
-                     lasts, check that the Mac is on the \"nix-config travel-mac\" list in Apple \
-                     Business."
-                        .to_owned()
-                },
-            ),
-            (Outcome::Running, _) if stuck => (
-                step,
-                "Setup may be stuck",
-                "Nothing has changed for a while. You can use this Mac meanwhile, and setup \
-                 carries on if it can."
-                    .into(),
-            ),
-            (Outcome::Running, _) => (
-                step,
-                "Setting up your Mac",
-                "Keep this Mac plugged in and online. You can use it as soon as setup is \
-                 finished."
-                    .into(),
-            ),
-        };
-        let (tone, activity) = match (outcome, self.idle(now)) {
-            (Outcome::Done, _) => ("good", "Finished".into()),
-            (Outcome::Failed(_), _) => ("bad", "Stopped".into()),
-            _ if stopped => ("bad", "Stopped".into()),
-            (_, idle) if self.waiting => ("quiet", format!("Waiting for {}", span(idle))),
-            (_, 0..=9) => ("good", "Active now".into()),
-            (_, idle @ 10..QUIET) => ("good", format!("Last activity {} ago", span(idle))),
-            (_, idle) => {
-                let brew = self.brew.as_ref().and_then(|brew| brew.now.as_ref());
-                let still = match (self.nix.summary(), brew) {
-                    (None, Some(app)) => app.split(',').next(),
-                    _ => running.first().map(|first| first.label.as_str()),
-                };
-                let still = still.map_or_else(String::new, |label| {
-                    let (first, rest) = label.split_at(1);
-                    format!(", still {}{rest}", first.to_lowercase())
-                });
-                ("quiet", format!("Quiet for {}{still}", span(idle)))
-            }
-        };
-
-        let more = running.len().saturating_sub(JOBS);
-        let mut jobs: Vec<_> = running
-            .iter()
-            .take(JOBS)
-            .map(|job| {
-                let text = format!("{} for {}", job.label, span(job.seconds));
-                json!({ "text": text, "output": job.output })
-            })
-            .collect();
-        if more > 0 {
-            jobs.push(json!({ "text": format!("and {more} more"), "output": "" }));
-        }
-
         let total = if outcome == Outcome::Done { end } else { now };
+        let done = outcome == Outcome::Done;
         json!({
-            "kicker": kicker,
-            "title": title,
-            "note": note,
-            "total": span(total.saturating_sub(self.started.unwrap_or(total))),
-            "tone": tone,
-            "activity": activity,
-            "progress": if outcome == Outcome::Done { all } else { self.step },
-            "of": all,
-            "current": (outcome != Outcome::Done).then_some(self.step),
-            "open": (outcome != Outcome::Done).then_some(hopeless.map_or(self.step, |f| f.step)),
+            // The app itself reads these three.
+            "phase": phase,
+            "open": (!done).then_some(hopeless.map_or(self.step, |failure| failure.step)),
             // Nobody works on this Mac while setup does, and only then.
-            "locked": outcome == Outcome::Running && !stopped && !stuck && hopeless.is_none(),
-            "jobs": jobs,
+            "locked": matches!(phase, "running" | "waiting") && !stuck && hopeless.is_none(),
+            "attempt": self.tries,
+            "step": self.step,
+            "total": total.saturating_sub(self.started.unwrap_or(total)),
+            "idle": idle,
+            "still": still,
+            "jobs": jobs
+                .iter()
+                .map(|job| json!({
+                    "label": job.label,
+                    "seconds": job.seconds,
+                    "output": job.output,
+                }))
+                .collect::<Vec<_>>(),
+            "more": more,
+            "retry": match outcome {
+                Outcome::Failed(seconds) => Some(seconds),
+                _ => None,
+            },
+            "failure": self.failure.as_ref().map(|failure| json!({
+                "step": failure.step,
+                "times": failure.times,
+                "hopeless": hopeless.is_some(),
+                "problem": failure.problem,
+                "command": failure.command,
+            })),
+            "xcode": xcode_delivered,
             "rows": rows,
         })
     }

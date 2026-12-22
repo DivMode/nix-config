@@ -210,15 +210,30 @@ fn working(ps: &str, setup: u32) -> Vec<Running> {
     leaves
 }
 
+/// One downloaded version of a file: a new one is a new inode.
+type Version = (u64, i64, i64);
+
+fn version(path: &Path) -> Option<Version> {
+    let file = fs::metadata(path).ok()?;
+    Some((file.ino(), file.mtime(), file.mtime_nsec()))
+}
+
 struct Window {
     child: Child,
     pipe: ChildStdin,
     sent: [u64; Progress::NOTHING_SENT.len()],
+    page: Option<Version>,
 }
 
 impl Window {
     /// `background` brings back only the Dock icon, after the person quit.
-    fn launch(uid: u32, app: &Path, background: bool) -> io::Result<Option<Self>> {
+    /// Without a page the app shows its own.
+    fn launch(
+        uid: u32,
+        app: &Path,
+        background: bool,
+        page: Option<(&Path, Version)>,
+    ) -> io::Result<Option<Self>> {
         let executable =
             fs::metadata(app).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
         if uid < 501 || fs::metadata("/dev/console")?.uid() != uid || !executable {
@@ -231,6 +246,7 @@ impl Window {
             .args(["/usr/bin/sudo", "-n", "-H", "-u", &format!("#{uid}"), "--"])
             .arg(app)
             .args(background.then_some("--background"))
+            .args(page.map(|(path, _)| path))
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -240,13 +256,14 @@ impl Window {
             child,
             pipe,
             sent: Progress::NOTHING_SENT,
+            page: page.map(|(_, version)| version),
         }))
     }
 }
 
 fn main() -> io::Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).map(PathBuf::from).collect();
-    let [state, log, app, interval] = args.as_slice() else {
+    let [state, log, app, page, interval] = args.as_slice() else {
         return Err(io::ErrorKind::InvalidInput.into());
     };
     let interval = interval
@@ -258,11 +275,15 @@ fn main() -> io::Result<()> {
     let mut window: Option<Window> = None;
     let mut next_launch = Instant::now();
     let mut background = false;
+    // Main's page (run_main_copy in ../../../scripts/bootstrap.sh), unless a
+    // window that showed it ended by itself.
+    let mut refused = None;
     let mut processes = None;
     let mut next_probe = Instant::now();
     while let Some(attempt) = Attempt::read(state, interval)? {
         let now = clock();
         reader.follow(log, &attempt, now)?;
+        let latest = version(page);
         if let Some(ui) = &mut window {
             if let Some(status) = ui.child.try_wait()? {
                 // Only the Close button's successful exit acknowledges setup.
@@ -271,11 +292,22 @@ fn main() -> io::Result<()> {
                     break;
                 }
                 background = status.success();
+                if !background {
+                    refused = ui.page.or(refused);
+                }
                 window = None;
+            } else if latest.is_some() && latest != ui.page && latest != refused {
+                // An attempt brought a new page. The old window ends once it
+                // no longer hears from here and sees the new one.
+                window = None;
+                next_launch = Instant::now();
             }
         }
         if window.is_none() && Instant::now() >= next_launch {
-            match Window::launch(attempt.uid, app, background) {
+            let shown = latest
+                .filter(|_| latest != refused)
+                .map(|version| (page.as_path(), version));
+            match Window::launch(attempt.uid, app, background, shown) {
                 Ok(opened) => window = opened,
                 Err(err) => eprintln!("Setup window unavailable ({})", err.kind()),
             }

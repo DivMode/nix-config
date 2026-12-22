@@ -1,5 +1,5 @@
 use super::*;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 fn feed(progress: &mut Progress, now: u64, lines: &[&str]) {
     for line in lines {
@@ -14,17 +14,15 @@ fn view(progress: &mut Progress, now: u64, outcome: Outcome) -> Value {
     progress.view(now, outcome, false, None, &mut sent)
 }
 
-fn row<'a>(view: &'a Value, title: &str) -> &'a Value {
+fn row<'a>(view: &'a Value, id: &str) -> &'a Value {
     let mut rows = view["rows"].as_array().unwrap().iter();
-    rows.find(|row| row["title"] == title).unwrap()
+    rows.find(|row| row["id"] == id).unwrap()
 }
 
 fn lines(row: &Value) -> Vec<&str> {
     let lines = row["lines"].as_array().unwrap().iter();
     lines.map(|line| line.as_str().unwrap()).collect()
 }
-
-const SYSTEM: &str = "Building your Mac's system";
 
 /// Lines of real `nix build --log-format internal-json` runs (Nix 2.34) that
 /// downloaded hello, built sample-tool, and failed to build sample-app.
@@ -67,27 +65,30 @@ fn real_nix_events_read_as_plain_lines_and_say_what_runs_now() {
     feed(&mut progress, 0, &["@setup build"]);
     feed(&mut progress, 10, &DOWNLOAD);
     let now = view(&mut progress, 12, Outcome::Running);
-    assert_eq!(row(&now, SYSTEM)["now"], "Downloading hello 2.12.3");
+    assert_eq!(row(&now, "build")["now"], "Downloading hello 2.12.3");
 
     feed(&mut progress, 20, &DOWNLOADED);
     feed(&mut progress, 20, &BUILD);
     let now = view(&mut progress, 62, Outcome::Running);
     assert_eq!(
-        row(&now, SYSTEM)["now"],
+        row(&now, "build")["now"],
         "Building sample-tool 1.2.0, 2 of 4"
     );
     assert_eq!(
-        now["jobs"][0]["text"],
-        "Building sample-tool 1.2.0 for 42 sec"
+        now["jobs"],
+        json!([{
+            "label": "Building sample-tool 1.2.0",
+            "seconds": 42,
+            "output": "Compiling sample v1.2.0",
+        }])
     );
-    assert_eq!(now["jobs"][0]["output"], "Compiling sample v1.2.0");
 
     feed(&mut progress, 62, &[BUILT]);
     feed(&mut progress, 63, &BROKEN);
     let now = view(&mut progress, 64, Outcome::Failed(5));
     let reason = "Cannot build 'sample-app-2.1.drv'.";
     assert_eq!(
-        lines(row(&now, SYSTEM)),
+        lines(row(&now, "build")),
         [
             "This package will be fetched (30.3 KiB download, 110.4 KiB unpacked)",
             "Downloaded hello 2.12.3",
@@ -98,7 +99,7 @@ fn real_nix_events_read_as_plain_lines_and_say_what_runs_now() {
             "Reason: builder failed with exit code 1.",
         ]
     );
-    assert_eq!(row(&now, SYSTEM)["now"], reason);
+    assert_eq!(now["failure"]["problem"], reason);
 }
 
 #[test]
@@ -116,9 +117,10 @@ fn a_stalled_download_is_not_activity() {
             &[r#"@nix {"action":"result","fields":[101,31063],"id":289283227254789,"type":106}"#],
         );
     }
+    let now = view(&mut progress, 250, Outcome::Running);
     assert_eq!(
-        view(&mut progress, 250, Outcome::Running)["activity"],
-        "Quiet for 4 min, still downloading hello 2.12.3"
+        (&now["idle"], &now["still"]),
+        (&240.into(), &"Downloading hello 2.12.3".into())
     );
 }
 
@@ -130,13 +132,10 @@ fn steps_follow_the_log_and_never_claim_more_than_happened() {
         .drain(&mut &b"@setup tools\nDone.\n@setup sec"[..], 130)
         .unwrap();
     let now = view(&mut reader.progress, 131, Outcome::Running);
-    assert_eq!(row(&now, "Getting ready")["state"], "done");
-    assert_eq!(row(&now, "Getting ready")["time"], "30 sec");
-    assert_eq!(
-        (&now["current"], &now["kicker"]),
-        (&1.into(), &"Step 2 of 11".into())
-    );
-    assert_eq!(row(&now, "Setup files")["state"], "waiting");
+    assert_eq!(row(&now, "preparing")["state"], "done");
+    assert_eq!(row(&now, "preparing")["seconds"], 30);
+    assert_eq!((&now["step"], &now["total"]), (&1.into(), &31.into()));
+    assert_eq!(row(&now, "clone")["state"], "waiting");
 
     // The log cannot end setup. Only root's private state can.
     reader
@@ -147,21 +146,20 @@ fn steps_follow_the_log_and_never_claim_more_than_happened() {
         .unwrap();
     let now = view(&mut reader.progress, 141, Outcome::Running);
     assert_eq!(
-        (&now["current"], &now["title"]),
-        (&10.into(), &"Setting up your Mac".into())
+        (&now["open"], &now["phase"]),
+        (&10.into(), &"running".into())
     );
 
     let now = view(&mut reader.progress, 150, Outcome::Done);
     assert_eq!(
-        (&now["title"], &now["open"]),
-        (&"Your Mac is ready".into(), &Value::Null)
+        (&now["open"], &now["phase"]),
+        (&Value::Null, &"done".into())
     );
-    assert_eq!(row(&now, "Cloudflare app")["state"], "skipped");
-    assert_eq!(row(&now, "Your settings and Xcode")["state"], "later");
-    assert_eq!(now["note"], "Everything except Xcode is set up.");
+    assert_eq!(row(&now, "network")["state"], "skipped");
+    assert_eq!(row(&now, "xcode")["state"], "later");
     feed(&mut reader.progress, 151, &["@setup xcode-ready"]);
     let now = view(&mut reader.progress, 152, Outcome::Done);
-    assert_eq!(row(&now, "Your settings and Xcode")["state"], "done");
+    assert_eq!(row(&now, "xcode")["state"], "done");
 }
 
 #[test]
@@ -183,7 +181,7 @@ fn a_failure_blames_the_step_and_command_that_ran_not_homebrew() {
     progress.begin(0);
     feed(&mut progress, 0, &homebrew);
     let now = view(&mut progress, 1, Outcome::Running);
-    assert_eq!(row(&now, "Apps")["now"], "Installing Linearmouse, 2 of 2");
+    assert_eq!(row(&now, "apps")["now"], "Installing Linearmouse, 2 of 2");
 
     // The final rebuild runs Homebrew again.
     feed(
@@ -202,16 +200,23 @@ fn a_failure_blames_the_step_and_command_that_ran_not_homebrew() {
         ],
     );
     let now = view(&mut progress, 5, Outcome::Failed(20));
-    assert_eq!(row(&now, "Your settings and Xcode")["state"], "done");
-    assert_eq!(row(&now, "Final checks")["state"], "failed");
+    assert_eq!(row(&now, "xcode")["state"], "done");
+    assert_eq!(row(&now, "final")["state"], "failed");
+    assert_eq!(now["retry"], 20);
     assert_eq!(
-        now["note"],
-        "This command failed: sudo -n visudo -c. Trying again in 0:20."
+        now["failure"],
+        json!({
+            "step": 10,
+            "times": 1,
+            "hopeless": false,
+            "problem": null,
+            "command": "sudo -n visudo -c",
+        })
     );
 }
 
 #[test]
-fn a_step_that_keeps_failing_ends_in_plain_words_until_setup_gets_past_it() {
+fn a_step_that_keeps_failing_is_hopeless_until_setup_gets_past_it() {
     // The next launchd tick after a failure, not a whole interval after it.
     let failed = Attempt::parse("501 80 100 failed 77", 230, 235, 120).unwrap();
     assert_eq!(failed.outcome, Outcome::Failed(105));
@@ -232,31 +237,32 @@ fn a_step_that_keeps_failing_ends_in_plain_words_until_setup_gets_past_it() {
     // A different failure in between starts the count again.
     for lines in [&network[..], &broken, &broken] {
         let now = attempt(0, lines, Outcome::Failed(65));
-        assert_eq!(now["title"], "Setup stopped");
+        assert_eq!(now["failure"]["hopeless"], false);
     }
     let now = attempt(30, &broken, Outcome::Failed(65));
-    assert_eq!(now["title"], "Setup can't fix this by itself");
-    assert_eq!(
-        now["note"],
-        "The settings file is damaged. \"Final checks\" has failed 3 times in a row. Trying \
-         again in 1:05."
-    );
+    let failure = json!({
+        "step": 10,
+        "times": 3,
+        "hopeless": true,
+        "problem": "The settings file is damaged.",
+        "command": null,
+    });
+    assert_eq!(now["failure"], failure);
     // The next try neither hides the reason nor takes the Mac away again.
     let now = attempt(60, &network[..1], Outcome::Running);
-    assert_eq!(now["title"], "Setup can't fix this by itself");
+    assert_eq!(now["failure"], failure);
     assert_eq!((&now["open"], &now["locked"]), (&10.into(), &false.into()));
-    let failing = row(&now, "Final checks");
-    assert_eq!(failing["now"], "The settings file is damaged.");
+    assert_eq!(row(&now, "final")["state"], "failed");
     // What every try printed is still there to read.
-    assert_eq!(lines(failing).len(), 5);
+    assert_eq!(lines(row(&now, "final")).len(), 5);
 
     // Another step fails instead: setup did get further, or somewhere else.
     let now = attempt(90, &network, Outcome::Failed(20));
-    assert_eq!(now["title"], "Setup stopped");
+    assert_eq!(now["failure"]["hopeless"], false);
     let now = attempt(120, &broken[..2], Outcome::Running);
     assert_eq!(
-        (&now["title"], &now["locked"]),
-        (&"Setting up your Mac".into(), &true.into())
+        (&now["failure"], &now["locked"]),
+        (&Value::Null, &true.into())
     );
 }
 
@@ -266,37 +272,21 @@ fn the_mac_is_locked_only_while_setup_moves() {
     progress.begin(0);
     feed(&mut progress, 0, &["@setup build"]);
     feed(&mut progress, 10, &BUILD);
-    let mut locked = |now, outcome, processes: Option<&[Running]>| {
+    let mut look = |now, outcome, processes: Option<&[Running]>| {
         progress.settle(outcome, now);
         let mut sent = Progress::NOTHING_SENT;
         let view = progress.view(now, outcome, false, processes, &mut sent);
-        (
-            view["locked"] == true,
-            view["title"].as_str().unwrap().to_owned(),
-        )
+        json!([view["phase"], view["locked"]])
     };
-    let words = |locked: bool, title: &str| (locked, title.to_owned());
-    assert_eq!(
-        locked(309, Outcome::Running, None),
-        words(true, "Setting up your Mac")
-    );
-    assert_eq!(
-        locked(310, Outcome::Running, None),
-        words(false, "Setup may be stuck")
-    );
+    assert_eq!(look(309, Outcome::Running, None), json!(["running", true]));
+    assert_eq!(look(310, Outcome::Running, None), json!(["stuck", false]));
     // Setup's own process is gone, whatever its state file says.
     assert_eq!(
-        locked(20, Outcome::Running, Some(&[])),
-        words(false, "Setup stopped")
+        look(20, Outcome::Running, Some(&[])),
+        json!(["stopped", false])
     );
-    assert_eq!(
-        locked(20, Outcome::Failed(9), None),
-        words(false, "Setup stopped")
-    );
-    assert_eq!(
-        locked(20, Outcome::Done, None),
-        words(false, "Your Mac is ready")
-    );
+    assert_eq!(look(20, Outcome::Failed(9), None), json!(["failed", false]));
+    assert_eq!(look(20, Outcome::Done, None), json!(["done", false]));
 }
 
 #[test]
@@ -316,11 +306,12 @@ fn quiet_names_what_setup_waits_for() {
     let mut sent = Progress::NOTHING_SENT;
     let now = progress.view(240, Outcome::Running, false, Some(&found), &mut sent);
     assert_eq!(
-        now["activity"],
-        "Quiet for 4 min, still running softwareupdate"
+        (&now["idle"], &now["still"]),
+        (&240.into(), &"Running softwareupdate".into())
     );
-    assert_eq!(now["jobs"][0]["text"], "Running softwareupdate for 4 min");
-    assert_eq!(now["jobs"][1]["text"], "Running tee for 1 sec");
+    let job = |index: usize| (&now["jobs"][index]["label"], &now["jobs"][index]["seconds"]);
+    assert_eq!(job(0), (&"Running softwareupdate".into(), &240.into()));
+    assert_eq!(job(1), (&"Running tee".into(), &1.into()));
     assert!(working(ps, 999).is_empty());
 }
 
@@ -329,23 +320,17 @@ fn late_apple_settings_keep_the_same_attempt_running() {
     let mut progress = Progress::default();
     progress.begin(0);
     feed(&mut progress, 0, &["@setup waiting"]);
-    let now = view(&mut progress, 59, Outcome::Running);
-    assert_eq!(now["title"], "Waiting for Apple");
-    assert!(!now["note"].as_str().unwrap().contains("list"));
-    let now = view(&mut progress, 60, Outcome::Running);
-    assert!(now["note"]
-        .as_str()
-        .unwrap()
-        .contains("\"nix-config travel-mac\" list"));
+    let mut look = |now, line: Option<&str>| {
+        feed(&mut progress, now, line.as_slice());
+        let view = view(&mut progress, now, Outcome::Running);
+        json!([view["phase"], view["locked"], view["attempt"], view["step"]])
+    };
+    assert_eq!(look(299, None), json!(["waiting", true, 1, 0]));
+    // Apple gives no deadline. Do not hold the Mac for it.
+    assert_eq!(look(300, None), json!(["waiting", false, 1, 0]));
     assert_eq!(
-        (&now["activity"], &now["current"]),
-        (&"Waiting for 1 min".into(), &0.into())
-    );
-    feed(&mut progress, 61, &["@setup preparing"]);
-    let now = view(&mut progress, 62, Outcome::Running);
-    assert_eq!(
-        (&now["title"], &now["kicker"]),
-        (&"Setting up your Mac".into(), &"Step 1 of 11".into())
+        look(301, Some("@setup preparing")),
+        json!(["running", true, 1, 0])
     );
 }
 
@@ -363,8 +348,8 @@ fn a_renamed_or_emptied_log_keeps_the_window_going() {
     };
     let apps = |reader: &mut Reader| {
         let now = view(&mut reader.progress, 9, Outcome::Running);
-        let apps = lines(row(&now, "Apps")).join(",");
-        (now["current"].as_u64().unwrap(), apps)
+        let apps = lines(row(&now, "apps")).join(",");
+        (now["step"].as_u64().unwrap(), apps)
     };
     let mut reader = Reader::default();
     fs::write(&log, "an older attempt\n@setup apps\none\n").unwrap();
@@ -413,7 +398,7 @@ fn a_huge_log_stays_small_and_each_line_is_sent_once() {
         let view = reader
             .progress
             .view(2, Outcome::Running, false, None, &mut sent);
-        row(&view, "Getting ready").clone()
+        row(&view, "preparing").clone()
     };
     let all = next(&reader);
     assert_eq!((&all["first"], lines(&all).len()), (&10.into(), kept));

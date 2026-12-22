@@ -1,7 +1,14 @@
 <!doctype html>
+<!-- Everything the setup window shows and says. A travel Mac gets this file from
+     main at each attempt (run_main_copy in scripts/bootstrap.sh), so a merged
+     change needs no new package. Do not move it: released packages ask for it
+     by this path. The app falls back to the copy built into it when this one is
+     cut short, breaks, or carries another setup-view number. That number is the
+     version of the message `update` gets (Progress::view in ../../progress.rs). -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="setup-view" content="1">
 <!-- Nothing loads but this page. Log text only ever enters through textContent. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-setup'; script-src 'nonce-setup'">
 <title>Setup Your Mac</title>
@@ -193,10 +200,111 @@ li.open { display: flex; flex-direction: column; flex: 1 0 auto; }
 
 <script nonce="setup">
 "use strict";
+// The steps by the name of their marker in the setup scripts.
+const STEPS = {
+  preparing: "Getting ready",
+  tools: "Apple's command line tools",
+  clone: "Setup files",
+  nix: "Nix, which installs the rest",
+  enrollment: "Access to your passwords",
+  network: "Cloudflare app",
+  secrets: "Your private settings",
+  build: "Building your Mac's system",
+  apps: "Apps",
+  // Homebrew runs before the rest of the activation, so this step also applies
+  // the person's own settings.
+  xcode: "Your settings and Xcode",
+  final: "Final checks",
+};
+// Lines of setup's own that need more than their text.
+const PLAIN = {
+  "Waiting for network.": "This Mac is not connected to the internet.",
+  "Waiting for device settings.": "Apple has not sent this Mac's settings yet.",
+  "Connect request failed.": "The server that keeps your passwords did not answer correctly.",
+  "Cannot read the managed Connect item.": "The server that keeps your passwords did not answer correctly.",
+};
+const SPOKEN = { waiting: "waiting", working: "working", done: "done", failed: "stopped", later: "not finished", skipped: "" };
+// Without news for this long, say what is still running.
+const QUIET = 60;
+
 const $ = (id) => document.getElementById(id);
 const send = (message) => webkit.messageHandlers.setup.postMessage(message);
 const set = (node, text) => { if (node.textContent !== text) node.textContent = text; };
-const WORDS = { waiting: "waiting", working: "working", done: "done", failed: "stopped", later: "not finished", skipped: "" };
+const plain = (text) => PLAIN[text] ?? text;
+const nameOf = (row) => STEPS[row.id] ?? row.id;
+const span = (seconds) => {
+  const minutes = Math.floor(seconds / 60);
+  if (seconds < 60) return `${seconds} sec`;
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+};
+
+function reason({ failure, rows }) {
+  if (!failure) return "";
+  const text = failure.problem ? plain(failure.problem)
+    : failure.command ? `This command failed: ${failure.command}`
+    : `"${nameOf(rows[failure.step])}" did not finish`;
+  return /[.!?]$/.test(text) ? text : text + ".";
+}
+
+// What a row says under its name.
+function now(row, view) {
+  switch (row.state) {
+    case "working": return plain(row.now);
+    case "failed": return reason(view);
+    case "skipped": return "Skipped";
+    case "later": return view.xcode ? "Xcode has arrived. The next update finishes it."
+      : "Apple has not sent Xcode yet. The next update adds it.";
+  }
+  return "";
+}
+
+function heading(view) {
+  const all = view.rows.length;
+  const step = `Step ${view.step + 1} of ${all}` + (view.attempt > 1 ? ` · Try ${view.attempt}` : "");
+  const again = view.retry
+    ? `Trying again in ${Math.floor(view.retry / 60)}:${String(view.retry % 60).padStart(2, "0")}.`
+    : "Trying again now.";
+  const { phase, failure } = view;
+  if (phase === "done") {
+    const done = view.rows.filter((row) => row.state === "done").length;
+    const later = view.rows.some((row) => row.state === "later");
+    return [
+      done === all ? `All ${all} steps finished` : `${done} of ${all} steps finished`,
+      "Your Mac is ready",
+      later ? "Everything except Xcode is set up." : "Everything is set up.",
+    ];
+  }
+  if (phase === "stopped") return [step, "Setup stopped", "It was interrupted, and starts again by itself soon."];
+  if (failure?.hopeless) {
+    const failed = `"${nameOf(view.rows[failure.step])}" has failed ${failure.times} times in a row.`;
+    return [step, "Setup can't fix this by itself", `${reason(view)} ${failed} ${again}`];
+  }
+  if (phase === "failed") return [step, "Setup stopped", `${reason(view)} ${again}`];
+  if (phase === "waiting") {
+    const soon = "Setup continues by itself as soon as this Mac's settings arrive.";
+    const check = ' If this lasts, check that the Mac is on the "nix-config travel-mac" list in Apple Business.';
+    return [step, "Waiting for Apple", view.idle < QUIET ? soon : soon + check];
+  }
+  if (phase === "stuck") {
+    return [step, "Setup may be stuck",
+      "Nothing has changed for a while. You can use this Mac meanwhile, and setup carries on if it can."];
+  }
+  return [step, "Setting up your Mac",
+    "Keep this Mac plugged in and online. You can use it as soon as setup is finished."];
+}
+
+// The dot's colour and the words beside it.
+function activity({ phase, idle, still }) {
+  if (phase === "done") return ["good", "Finished"];
+  if (phase === "failed" || phase === "stopped") return ["bad", "Stopped"];
+  if (phase === "waiting") return ["quiet", `Waiting for ${span(idle)}`];
+  if (idle < 10) return ["good", "Active now"];
+  if (idle < QUIET) return ["good", `Last activity ${span(idle)} ago`];
+  // "Installing Google Chrome, 3 of 12" without the count
+  const what = still ? `, still ${still[0].toLowerCase()}${still.slice(1).split(",")[0]}` : "";
+  return ["quiet", `Quiet for ${span(idle)}${what}`];
+}
+
 const rows = [];
 let shown;
 let said;
@@ -230,13 +338,13 @@ function settle(row) {
   if (row.log.clientHeight) row.log.scrollTop = row.following ? row.log.scrollHeight : row.top;
 }
 
-function paint(row, view, jobs) {
+function paint(row, view, words, jobs) {
   row.li.dataset.state = view.state;
-  set(row.title, view.title);
-  set(row.state, ", " + WORDS[view.state] + " ");
-  set(row.now, view.now);
-  set(row.time, view.time ?? "");
-  row.log.setAttribute("aria-label", "What happened in " + view.title);
+  set(row.title, nameOf(view));
+  set(row.state, `, ${SPOKEN[view.state]} `);
+  set(row.now, words);
+  set(row.time, view.seconds === null ? "" : span(view.seconds));
+  row.log.setAttribute("aria-label", "What happened in " + nameOf(view));
 
   const height = row.log.scrollHeight;
   for (let drop = view.first - (row.first ?? view.first); drop > 0; drop--) row.lines.firstChild?.remove();
@@ -246,7 +354,7 @@ function paint(row, view, jobs) {
   if (!row.following && row.log.clientHeight) row.log.scrollTop -= height - row.log.scrollHeight;
   for (const text of view.lines) {
     const line = document.createElement("div");
-    line.textContent = text;
+    line.textContent = plain(text);
     row.lines.append(line);
   }
   while (row.jobs.children.length > jobs.length) row.jobs.lastChild.remove();
@@ -257,8 +365,8 @@ function paint(row, view, jobs) {
       row.jobs.append(line);
     }
     const [text, output] = row.jobs.children[index].childNodes;
-    set(text, job.text);
-    set(output, job.output && "  " + job.output);
+    set(text, job.label ? `${job.label} for ${span(job.seconds)}` : `and ${job.more} more`);
+    set(output, job.output ? "  " + job.output : "");
   });
   if (row.following) settle(row);
   // A step that has not started has nothing to open.
@@ -277,19 +385,31 @@ function show(open) {
   });
 }
 
+// Both functions are the app's: it calls them with each message of the reader,
+// and with whether each row is open.
 function update(view, open) {
   const list = document.querySelector("main").getBoundingClientRect();
   const before = rows[shown]?.li.getBoundingClientRect();
   const watching = !before || (before.top < list.bottom && before.bottom > list.top);
   const reading = rows.some((row) => !row.following && !row.panel.hidden);
 
-  document.body.dataset.tone = view.tone;
-  document.body.toggleAttribute("data-alert", view.current !== null && view.title !== "Setting up your Mac");
-  for (const id of ["kicker", "title", "total", "activity", "note"]) set($(id), view[id]);
-  $("bar").max = view.of;
-  $("bar").value = view.progress;
-  $("close").hidden = view.current !== null;
-  view.rows.forEach((row, index) => paint(rows[index] ??= build(index), row, index === view.current ? view.jobs : []));
+  const done = view.phase === "done";
+  const [kicker, title, note] = heading(view);
+  const [tone, news] = activity(view);
+  document.body.dataset.tone = tone;
+  document.body.toggleAttribute("data-alert", !done && (view.phase !== "running" || Boolean(view.failure?.hopeless)));
+  set($("kicker"), kicker);
+  set($("title"), title);
+  set($("note"), note);
+  set($("activity"), news);
+  set($("total"), span(view.total));
+  $("bar").max = view.rows.length;
+  $("bar").value = done ? view.rows.length : view.step;
+  $("close").hidden = !done;
+  const jobs = view.more ? [...view.jobs, { more: view.more }] : view.jobs;
+  view.rows.forEach((row, index) => {
+    paint(rows[index] ??= build(index), row, now(row, view), !done && index === view.step ? jobs : []);
+  });
   show(open);
 
   // Bring a new step into a small window, but never pull them from what they
@@ -298,8 +418,8 @@ function update(view, open) {
     rows[view.open].li.scrollIntoView({ block: "nearest" });
   }
   shown = view.open ?? undefined;
-  const news = view.title + (view.open === null ? "" : ". " + view.rows[view.open].title);
-  if (news !== said) $("spoken").textContent = said = news;
+  const speech = title + (view.open === null ? "" : ". " + nameOf(view.rows[view.open]));
+  if (speech !== said) $("spoken").textContent = said = speech;
 }
 
 // The reader is gone. What it said so far stays readable.
@@ -308,7 +428,7 @@ function lost() {
   document.body.toggleAttribute("data-alert", true);
   $("title").textContent = "No news from setup";
   $("activity").textContent = "Not connected";
-  $("note").textContent = "This window no longer hears from setup, which does not need it. You can close it.";
+  $("note").textContent = "This window lost touch with setup. Setup does not need the window, so you can close it.";
   $("close").hidden = false;
   for (const row of rows) row.jobs.replaceChildren();
 }

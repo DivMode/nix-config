@@ -141,8 +141,10 @@ rec {
         install -m 0644 ${./progress/src/bin/setup-window/setup.icns} "$app/Resources/setup.icns"
         install -m 0644 ${windowInfo} "$app/Info.plist"
         # The linker signed the program alone. Seal the icon and Info.plist too.
+        # Nothing may be written into the bundle after this: main's page goes
+        # beside it.
         codesign --force --sign - "scripts/${window}"
-        codesign --verify --strict "scripts/${window}"
+        codesign --verify --strict --deep "scripts/${window}"
         ${pkgs.llvmPackages.llvm}/bin/llvm-otool -L scripts/bootstrap-progress scripts/${baseNameOf launcher} "$app/MacOS/setup-window" |
           grep -v ':$' > linked
         cat linked
@@ -150,8 +152,11 @@ rec {
         grep -F /WebKit.framework/ linked
         install -m 0644 ${../scripts/bootstrap.sh} scripts/bootstrap.sh
         install -m 0755 ${./postinstall} scripts/postinstall
-        # The reader starts exactly this program.
+        # The reader starts exactly this program, and main has its page.
         grep -F "\$package/''${app#scripts/}/MacOS/setup-window" scripts/bootstrap.sh
+        page=src/bin/setup-window/page.html
+        [[ -s ${./progress}/$page ]]
+        grep -F " bootstrap/progress/$page " scripts/bootstrap.sh
         # Preflight with Apple's plist reader. Never call the volume manager
         # or run the daemon, even on a builder with a real console session.
         (
@@ -367,6 +372,8 @@ rec {
       )
       rcodesign sign -C /dev/null "''${timestamp[@]}" --pem-file "$pem" \
         "$tmp/unsigned.pkg" "$output"
+      /usr/sbin/pkgutil --expand-full "$output" "$tmp/signed"
+      /usr/bin/codesign --verify --strict --deep --verbose=2 "$tmp/signed/component.pkg/Scripts/${window}"
       /usr/bin/shasum -a 256 "$output"
       /usr/bin/codesign -d -r- "$tmp/scripts/${baseNameOf launcher}"
       if [[ $1 == --self-test ]]; then

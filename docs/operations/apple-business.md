@@ -243,7 +243,7 @@ for both `com.cloudflare.1dot1dot1dot1.macos.warp.daemon` and
 
 Before the first setup, verify the built-in Apple Business service is the
 default for new Macs, the travel token can read its own item, the network
-policy is ready, both Apple-delivered installers and the pinned Cloudflare
+policy is ready, the Apple-delivered installer and the pinned Cloudflare
 download are available and verified, Xcode
 is licensed and a clean build is installed. Use `./scripts/rebuild.sh`.
 A rebuild installs the commands without running them. Check registered
@@ -410,9 +410,10 @@ volume and clones this repository. From there it runs the clone's
 Each attempt starts in the installed `bootstrap.sh`, which downloads `main`'s
 as `bootstrap-main.sh` and restarts in it, so a merged fix to it or to
 `setup-mac.sh` reaches the Mac on its next attempt (GitHub caches the file for
-five minutes). Offline, the installed copy continues. Only the installer's own
-files need a new package: the `postinstall` script, the launcher, the window
-program, the two `launchd` jobs and what `bootstrap.sh` does before that
+five minutes). The [setup window's page](#the-setup-window) comes along.
+Offline, the installed copy continues. Only the installer's own files need a
+new package: the `postinstall` script, the launcher, the window's app and its
+reader, the two `launchd` jobs and what `bootstrap.sh` does before that
 download. A run in progress keeps the commit it started with when `main` moves.
 
 The
@@ -477,6 +478,17 @@ never in a file that others could read. Setup waits for neither program.
   the window stays unlocked until an attempt gets past that step.
 - newsyslog renames a large log under a running attempt, which goes on writing
   to `/var/log/nix-config-bootstrap.log.0`. The reader follows it there.
+
+Everything the window shows and says is in
+[one page](../../bootstrap/progress/src/bin/setup-window/page.html): layout,
+colours, icons, step names and sentences. Merge a change to it and the next
+attempt fetches it as `/Library/Management/nix-config/setup-window.html`, beside
+the signed app. The window then opens again with it. The app shows the copy built
+into it when there is no such file, when the file is cut short or has another
+`setup-view` number, and after a window with it broke.
+
+That number is the version of the reader's message. A change of the message, of
+the lines made from the log, of the steps or of the lock needs a new package.
 
 ## Loss or theft
 

@@ -391,9 +391,16 @@ nix_unfinished() {
 
 # The reader can follow the existing private log, but the outcome comes
 # only from root. Never pipe setup through the UI or wait for dismissal.
+# Released readers need these five fields: keep them on main.
 progress_state() {
   printf '%s %s %s %s %s\n' "$uid" "$offset" "$started" "$1" "$$" > "$state/progress.new" &&
     mv -f "$state/progress.new" "$state/progress"
+}
+
+# get_main REPOSITORY FILE OUTPUT
+get_main() {
+  curl -q --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --max-time 15 \
+    -o "$3" "${1%.git}/raw/main/$2" && [[ -s $3 ]]
 }
 
 # Start over in main's copy of this script, so that a fix reaches a Mac without
@@ -402,17 +409,23 @@ progress_state() {
 # Without the settings, GitHub or a script that parses, this copy continues.
 # The installed copy is never replaced: each attempt starts in it and fetches
 # again, so a bad main heals with its next merge.
+# The setup window's page comes along. The window checks it and has its own, so
+# setup goes on without it. An unchanged page keeps its file, because the
+# reader opens a new window for a new one.
 run_main_copy() {
   local settings=$1 current=$package/bootstrap-main.sh repository
   [[ -z ${SETUP_STARTED:-} ]] || return 0
   [[ -e $settings ]] || settings=$state/settings
   managed_file "$settings" || return 0
   repository=$(managed_repository "$settings") || return 0
-  if ! curl -q --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --max-time 15 \
-    -o "$work/bootstrap.sh" "${repository%.git}/raw/main/scripts/bootstrap.sh" ||
-    [[ ! -s $work/bootstrap.sh ]] || ! bash -n "$work/bootstrap.sh"; then
+  if ! get_main "$repository" scripts/bootstrap.sh "$work/bootstrap.sh" ||
+    ! bash -n "$work/bootstrap.sh"; then
     echo "Cannot get main's setup script. Continuing with the installed one." >&2
     return 0
+  fi
+  if ! get_main "$repository" bootstrap/progress/src/bin/setup-window/page.html "$work/window.html" ||
+    ! install -C -m 0644 -o root -g wheel "$work/window.html" "$package/setup-window.html"; then
+    echo "Cannot get main's setup window. Continuing with the one here." >&2
   fi
   # The user runs it too, with --prepare, and cannot read $work.
   install -m 0644 -o root -g wheel "$work/bootstrap.sh" "$current"
@@ -544,7 +557,7 @@ fi
 if [[ ${1:-} == --progress ]]; then
   eligible || exit 0
   exec "$package/bootstrap-progress" "$state" "$log" \
-    "$package/Setup Your Mac.app/Contents/MacOS/setup-window" "$2"
+    "$package/Setup Your Mac.app/Contents/MacOS/setup-window" "$package/setup-window.html" "$2"
 fi
 if [[ ${1:-} == --unattended ]]; then
   shift

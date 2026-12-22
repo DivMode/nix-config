@@ -3,13 +3,16 @@
 //!
 //! While setup runs the window holds the whole screen, and the reader's
 //! messages say when. Nothing else may keep it there: a reader that ends or
-//! falls silent, and a window that hangs, both give the Mac back.
+//! falls silent, a window that hangs and a page that breaks all give the Mac
+//! back.
 
+mod page;
 mod rows;
 
+use block2::RcBlock;
 use dispatch2::{DispatchQueue, MainThreadBound};
 use objc2::rc::Retained;
-use objc2::runtime::{ProtocolObject, Sel};
+use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly, Message};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate,
@@ -17,7 +20,7 @@ use objc2_app_kit::{
     NSMenuItem, NSRequestUserAttentionType, NSRunningApplication, NSScreen, NSWindow,
     NSWindowStyleMask, NSWorkspace,
 };
-use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{NSError, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
 use objc2_web_kit::{
     WKErrorDomain, WKNavigationDelegate, WKScriptMessage, WKScriptMessageHandler,
     WKUserContentController, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore,
@@ -31,7 +34,8 @@ use std::time::{Duration, Instant};
 
 const NAME: &str = "Setup Your Mac";
 
-/// The reader writes every second. Without news for this long, let go.
+/// The reader writes every second. Without news for this long, let go. The page
+/// has as long to answer.
 const SILENT: Duration = Duration::from_secs(15);
 
 const NORMAL: NSWindowStyleMask = NSWindowStyleMask::Titled
@@ -62,6 +66,8 @@ struct State {
     /// Closing the window ends the program: setup is done, or its reader gone.
     finished: Cell<bool>,
     heard: Cell<Option<Instant>>,
+    /// Since when the page owes an answer.
+    asked: Cell<Option<Instant>>,
 }
 
 define_class!(
@@ -124,8 +130,7 @@ define_class!(
     unsafe impl WKNavigationDelegate for App {
         #[unsafe(method(webViewWebContentProcessDidTerminate:))]
         fn page_died(&self, _page: &WKWebView) {
-            // The reader starts a new window and sends it everything again.
-            std::process::exit(1);
+            broken();
         }
     }
 );
@@ -140,7 +145,7 @@ impl App {
         unsafe { msg_send![super(this), init] }
     }
 
-    fn open(&self) {
+    fn open(&self, html: &str) {
         let mtm = self.mtm();
         let frame = NSRect::new(NSPoint::ZERO, normal_size(mtm));
         // SAFETY: created on the main thread. Rust owns the window, so AppKit
@@ -174,9 +179,10 @@ impl App {
             let page =
                 WKWebView::initWithFrame_configuration(WKWebView::alloc(mtm), frame, &settings);
             page.setNavigationDelegate(Some(ProtocolObject::from_ref(self)));
-            page.loadHTMLString_baseURL(&NSString::from_str(include_str!("page.html")), None);
+            page.loadHTMLString_baseURL(&NSString::from_str(html), None);
             page
         };
+        self.ivars().asked.set(Some(Instant::now()));
         // A dropped file or link would replace the page.
         page.unregisterDraggedTypes();
         window.setContentView(Some(&page));
@@ -245,10 +251,22 @@ impl App {
 
     fn run(&self, script: &str) {
         if let Some(ui) = self.ivars().ui.get() {
-            // SAFETY: no completion handler, so no result to interpret.
+            let asked = &self.ivars().asked;
+            asked.set(asked.get().or(Some(Instant::now())));
+            let app = self.retain();
+            let answer = RcBlock::new(move |_: *mut AnyObject, error: *mut NSError| {
+                if !error.is_null() {
+                    broken();
+                }
+                app.ivars().asked.set(None);
+            });
+            // SAFETY: WebKit calls the block on the main thread, and nothing
+            // interprets the result.
             unsafe {
-                ui.page
-                    .evaluateJavaScript_completionHandler(&NSString::from_str(script), None);
+                ui.page.evaluateJavaScript_completionHandler(
+                    &NSString::from_str(script),
+                    Some(&answer),
+                );
             }
         }
     }
@@ -257,6 +275,7 @@ impl App {
     fn act(&self, message: &str) {
         match message {
             "ready" => {
+                self.ivars().asked.set(None);
                 self.listen();
                 if !self.ivars().background {
                     self.show();
@@ -273,45 +292,59 @@ impl App {
         }
     }
 
-    fn listen(&self) {
+    /// Runs a closure with this object on the main thread, from any other.
+    fn on_main(&self) -> impl Fn(Box<dyn FnOnce(&App) + Send>) + Send + 'static {
         let app = Arc::new(MainThreadBound::new(self.retain(), self.mtm()));
-        let on_main = move |act: Box<dyn FnOnce(&App) + Send>| {
+        move |act| {
             let app = app.clone();
             DispatchQueue::main().exec_async(move || {
                 if let Some(mtm) = MainThreadMarker::new() {
                     act(app.get(mtm));
                 }
             });
-        };
-        let watch = on_main.clone();
+        }
+    }
+
+    fn listen(&self) {
+        let on_main = self.on_main();
         std::thread::spawn(move || {
             for line in std::io::stdin().lock().lines().map_while(Result::ok) {
                 on_main(Box::new(move |app| app.update(&line)));
             }
-            on_main(Box::new(App::lose));
-            // The next reader opens its own window, which replaces this one.
+            // The reader opens another window for a new page, and a new reader
+            // opens its own. Either replaces this one, once it can be seen.
+            let mut seconds = 0;
             while alone() {
                 std::thread::sleep(Duration::from_secs(1));
+                seconds += 1;
+                if seconds == 3 {
+                    on_main(Box::new(App::lose));
+                }
             }
+            std::thread::sleep(Duration::from_secs(1));
             std::process::exit(0);
         });
+    }
+
+    fn watch(&self) {
+        let on_main = self.on_main();
         std::thread::spawn(move || loop {
             std::thread::sleep(Duration::from_secs(5));
             let (answer, answered) = mpsc::channel();
-            watch(Box::new(move |app| {
-                if app
-                    .ivars()
-                    .heard
-                    .get()
-                    .is_some_and(|heard| heard.elapsed() > SILENT)
-                {
+            on_main(Box::new(move |app| {
+                let late = |since: &Cell<Option<Instant>>| {
+                    since.get().is_some_and(|since| since.elapsed() > SILENT)
+                };
+                if late(&app.ivars().asked) {
+                    broken();
+                }
+                if late(&app.ivars().heard) {
                     app.lose();
                 }
                 let _ = answer.send(());
             }));
             if answered.recv_timeout(SILENT).is_err() {
-                // This window hangs. Only its end returns the Mac.
-                std::process::exit(1);
+                broken();
             }
         });
     }
@@ -326,12 +359,18 @@ impl App {
         let rows = state.rows.get_or_init(|| RefCell::new(Rows::new(count)));
         rows.borrow_mut()
             .follow(view["open"].as_u64().map(|row| row as usize));
-        state.finished.set(view["current"].is_null());
+        state.finished.set(view["phase"] == "done");
         self.lock(view["locked"] == Value::Bool(true));
         // Re-encoded JSON is a JavaScript literal, whatever the log contained.
         let open = rows.borrow().open();
         self.run(&format!("update({view},{open:?})"));
     }
+}
+
+/// Only the end of a window that hangs returns the Mac. The reader opens
+/// another, shows it the built-in page and sends it everything again.
+fn broken() -> ! {
+    std::process::exit(1);
 }
 
 fn normal_size(mtm: MainThreadMarker) -> NSSize {
@@ -393,6 +432,7 @@ fn menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     bar
 }
 
+/// setup-window [--background] [PAGE]
 fn main() {
     // The classes are found by name, which the linker cannot see. Without this
     // one symbol, -dead_strip_dylibs (../../../../default.nix) drops WebKit.
@@ -402,8 +442,15 @@ fn main() {
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
     app.setMainMenu(Some(&menu(mtm)));
-    let delegate = App::new(std::env::args().any(|arg| arg == "--background"), mtm);
+    let (background, page): (Vec<_>, Vec<_>) = std::env::args_os()
+        .skip(1)
+        .partition(|arg| arg == "--background");
+    let page = page
+        .first()
+        .and_then(|path| std::fs::read_to_string(path).ok());
+    let delegate = App::new(!background.is_empty(), mtm);
     app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
-    delegate.open();
+    delegate.open(&page::choose(page));
+    delegate.watch();
     app.run();
 }

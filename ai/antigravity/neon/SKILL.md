@@ -1,6 +1,6 @@
 ---
 name: neon
-description: Use the local agy CLI outside T3 Code when the user names Gemini 4 Neon for review or a second opinion. In T3 Code or for Neon implementation, use neon-delegate. Delegation and independent reviews default to codex-delegate.
+description: Use the local agy CLI outside T3 Code when the user names Gemini 4 Neon for review or a second opinion. In T3 Code or for Neon implementation, use neon-delegate. Outside T3 Code, delegation and independent reviews default to codex-delegate.
 ---
 
 # Gemini 4 Neon through agy

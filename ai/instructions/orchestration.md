@@ -38,7 +38,7 @@ acceptance criteria in every remote brief, including reviews. A link alone is in
    For Codex, set `reasoningEffort` or `model_reasoning_effort` to the chosen effort on starts, resumes and reviews.
    **Out of usage never stops work** (2026-12-19): a usage limit or an unavailable provider, effort or tier sends the
    same brief at once to the next with usage, named choice included. Reviews: Neon, Astra `high`, Opus.
-   Workers: Opus, Astra `xhigh`, Neon. Start at the chosen one; wrap once, skip failures. None left: report it, do the rest.
+   Workers: Opus, Astra `xhigh`, Neon; outside T3 Astra, Opus, Neon. Start at the chosen one; wrap once, skip failures. None left: report it, do the rest.
 
 2. **List, then reuse, then create.** List existing sessions first and reattach to the one
    that owns the task. Name new workers for their task or issue and use the correct project directory.

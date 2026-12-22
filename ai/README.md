@@ -479,7 +479,7 @@ The brief is the same `delegation/assignment.md`, linked beside its `SKILL.md`.
 
 `claude-skills/conduct` is for a Claude thread inside T3 Code
 (`modules/darwin/t3code.nix`). `/conduct <task>` makes that thread the lead.
-It uses the same Codex defaults and named overrides as global Roles. Children
+It uses the same T3 defaults and named overrides as global Roles. Children
 commit and push their work to a named branch, without a pull request. The lead
 verifies it, dispatches a fresh review with access to the actual diff, and
 opens and merges the pull request.

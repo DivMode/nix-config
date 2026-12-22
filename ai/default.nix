@@ -48,8 +48,9 @@
   # tool Codex does not have. Linked under ~/.claude/skills beside the shared
   # ones above.
   claudeSkills = {
-    # Explicit Claude worker requests. codexOrchestrator.delegateSkill is
-    # the default for delegation and independent reviews.
+    # Claude workers: the default for implementation in T3 Code, and explicit
+    # requests elsewhere, where codexOrchestrator.delegateSkill is the default
+    # for delegation and independent reviews.
     opus-delegate = ./claude-skills/opus-delegate;
     # Delegation to Gemini 4 Neon, when the owner names Neon: T3 Code's
     # delegate_task on the Antigravity provider, or the agy CLI elsewhere.

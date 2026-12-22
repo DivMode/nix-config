@@ -166,7 +166,7 @@ let
       "For Codex, set `reasoningEffort` or `model_reasoning_effort` to the chosen effort on starts, resumes and reviews."
       "**Out of usage never stops work** (2026-12-19): a usage limit or an unavailable provider, effort or tier sends the"
       "same brief at once to the next with usage, named choice included. Reviews: Neon, Astra `high`, Opus."
-      "Workers: Opus, Astra `xhigh`, Neon. Start at the chosen one; wrap once, skip failures. None left: report it, do the rest."
+      "Workers: Opus, Astra `xhigh`, Neon; outside T3 Astra, Opus, Neon. Start at the chosen one; wrap once, skip failures. None left: report it, do the rest."
       "**Reconcile before you open.**"
       "**Implementation and review stay separate**"
       "**Implementation workers do not self-approve**"

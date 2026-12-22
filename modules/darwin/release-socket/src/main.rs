@@ -1,14 +1,14 @@
-use release_socket::{request, serve, ServeConfig, EX_USAGE};
+use release_socket::{listen, request, serve, ServeConfig, EX_USAGE};
 use std::collections::BTreeMap;
 use std::env;
 use std::ffi::OsString;
 use std::io;
 use std::os::fd::FromRawFd;
-use std::os::unix::net::UnixStream;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: release-socket request <socket> <sha>\n       release-socket serve --repository <dir> --worktree <dir> --branch <name> --lock <file> --log <file> -- <command> [args...]";
+const USAGE: &str = "usage: release-socket request <socket> <sha>\n       release-socket listen <dir> <command> [args...]\n       release-socket serve --repository <dir> --worktree <dir> --branch <name> --lock <file> --log <file> -- <command> [args...]";
 
 fn serve_config(mut args: impl Iterator<Item = OsString>) -> Result<ServeConfig, String> {
     let mut options = BTreeMap::new();
@@ -74,9 +74,21 @@ fn main() -> ExitCode {
                 EX_USAGE
             }
         },
+        Some("listen") => match (args.next(), args.collect::<Vec<_>>()) {
+            // launchd's inetdCompatibility (Wait = true) passes the listening
+            // socket as standard input.
+            (Some(directory), command) if !command.is_empty() => listen(
+                directory.into(),
+                unsafe { UnixListener::from_raw_fd(0) },
+                command,
+            ),
+            _ => {
+                eprintln!("{USAGE}");
+                EX_USAGE
+            }
+        },
         Some("serve") => match serve_config(args) {
-            // launchd's inetdCompatibility (Wait = false) passes the accepted
-            // connection as standard input.
+            // `listen` passes the accepted connection as standard input.
             Ok(config) => serve(&config, unsafe { UnixStream::from_raw_fd(0) }),
             Err(error) => {
                 eprintln!("release-socket: {error}\n{USAGE}");

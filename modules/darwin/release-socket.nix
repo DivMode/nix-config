@@ -6,15 +6,15 @@
   ...
 }:
 let
-  inherit (lib) escapeShellArg getExe';
+  inherit (lib) escapeShellArg getExe getExe';
 
   # Releases asked for over a Unix socket. A self-hosted GitHub Actions job
   # (which runs as the runner account and holds no credentials) connects,
   # sends one commit SHA, and receives the release's output and exit status
-  # (./release-socket/src/lib.rs). launchd owns the socket and starts the
-  # service only when a connection arrives, so nothing stays resident between
-  # releases. Which repositories and commands is machine identity, so they
-  # come from the ignored local.nix, keyed by a service name:
+  # (./release-socket/src/lib.rs). launchd owns the socket and keeps one small
+  # listener per service running, which starts a server for each connection.
+  # Which repositories and commands is machine identity, so they come from the
+  # ignored local.nix, keyed by a service name:
   #
   #   releaseSockets.<name> = {
   #     repository = "/abs/path/to/canonical/checkout";
@@ -49,8 +49,9 @@ let
 
   # On 2026-12-19 tccd logged responsible_path=/nix/store/…/bin/release-socket
   # even with /bin/zsh waiting for it. The signed parent in ./agent-launcher.nix
-  # now owns the request. This child only loads the release environment, then
-  # becomes the server with the accepted socket still on stdin (Wait = false).
+  # now owns the request. The listener starts this script for each connection.
+  # It only loads the release environment, then becomes the server with the
+  # accepted socket still on stdin.
   home = config.home-manager.users.${local.user};
   shell = import ../../lib/shell.nix { inherit pkgs; };
   serve = shell.writeShellScript "serve-release" ''
@@ -58,12 +59,15 @@ let
     . ${config.system.build.setEnvironment}
     . ${home.home.sessionVariablesPackage}/etc/profile.d/hm-session-vars.sh
     export PATH="$PATH:/opt/homebrew/bin:${home.xdg.dataHome}/mise/shims"
-    exec ${lib.getExe package} serve "$@"
+    exec ${getExe package} serve "$@"
   '';
 
-  serveArgs =
+  listenArgs =
     name: service:
     [
+      (getExe package)
+      "listen"
+      service.repository
       "${serve}"
       "--repository"
       service.repository
@@ -127,13 +131,23 @@ lib.mkIf (services != { }) {
       lib.nameValuePair "release-socket-${name}" {
         enable = true;
         config = {
-          ProgramArguments = serveArgs name service;
+          ProgramArguments = listenArgs name service;
           Sockets.Listeners = {
             SockPathName = "${directory name}/release.sock";
             # The 0750 directory controls access. 0666 lets the runner use the owner's socket.
             SockPathMode = 438;
           };
-          inetdCompatibility.Wait = false;
+          # Pass the listening socket to one resident listener. Started for
+          # each release instead, the service asked macOS for the external
+          # volume every time and waited behind whatever permission dialog was
+          # on screen (`listen` in ./release-socket/src/lib.rs).
+          inetdCompatibility.Wait = true;
+          RunAtLoad = true;
+          KeepAlive = true;
+          # A rebuild that changes this agent stops it first. The listener then
+          # lets a running release finish, and launchd must not kill it at the
+          # default 5 seconds (`exit timeout`, launchctl print, 2026-12-22).
+          ExitTimeOut = 1800;
           # A release waits behind nobody's agents. Without this, launchd ran it
           # as spawn type daemon (3): on 2026-12-22, 754 of 797 process samples
           # of one release read priority 20 (ps -o pri), while agent work and

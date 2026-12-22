@@ -49,6 +49,14 @@ let
     (bundle "com.lujjjh.LinearMouse" ''anchor apple generic and identifier "com.lujjjh.LinearMouse" and (certificate leaf[field.1.2.840.113635.100.6.1.9] /* exists */ or ${developerID "C5686NKYJ7"})'')
     (bundle "cc.ffitch.shottr" ''anchor apple generic and identifier "cc.ffitch.shottr" and (certificate leaf[field.1.2.840.113635.100.6.1.9] /* exists */ or ${developerID ''"2Y683PRQWN"''})'')
   ];
+  # First setup runs the Nix installer and the first activation before the
+  # launcher above exists. macOS holds the program launchd starts responsible
+  # for them. On 2026-12-22 that was /bin/bash, with no grant: tccd
+  # "Handling access request to kTCCServiceSystemPolicyAllFiles, from
+  # Sub:{/bin/bash} ... Denied", then "System Policy: vifs deny(1)
+  # file-write-create /private/etc/fstab". The setup package starts its job
+  # through its own copy of the launcher instead.
+  setup = client "path" metadata.launcher launcherClient.CodeRequirement;
   # Camera and Microphone are deny-only.
   # ScreenCapture and ListenEvent allow denial or standard-user approval only.
   # apple/device-management release 27.3, mdm/profiles/com.apple.TCC.configuration-profile-policy.yaml
@@ -106,7 +114,8 @@ pkgs.writeText "agent-privacy.plist" (
         PayloadDisplayName = displayName;
         Services =
           lib.genAttrs services (
-            service: clients ++ lib.optionals (travel || service == "Accessibility") helpers
+            service:
+            clients ++ lib.optionals (travel || service == "Accessibility") helpers ++ lib.optional travel setup
           )
           // {
             # tccd TCCAccessRequestIndirect, 2026-12-20 00:50:58 HST: the T3
@@ -238,6 +247,23 @@ pkgs.writeText "agent-privacy.plist" (
         enrollment."com.cloudflare.warp"
       )
     ]
+    ++ lib.optional travel {
+      # ../power.nix applies only after the first activation. Until then the
+      # Mac kept the default one-minute sleep timer and dropped off the network
+      # throughout setup (pmset -g custom and -g log, 2026-12-22).
+      # https://github.com/apple/device-management/blob/release/mdm/profiles/com.apple.MCX(EnergySaver).yaml
+      PayloadType = "com.apple.MCX";
+      PayloadVersion = 1;
+      PayloadUUID = "804815E9-A3DF-4550-B13C-3AC1CD31D77C";
+      PayloadIdentifier = "${identifier}.privacy.energy";
+      PayloadDisplayName = "Energy Saver";
+      # Minutes, with 0 for never. Keep equal to power.sleep in ../power.nix.
+      "com.apple.EnergySaver.desktop.ACPower" = {
+        "System Sleep Timer" = 0;
+        "Disk Sleep Timer" = 0;
+        "Display Sleep Timer" = 30;
+      };
+    }
     ++ lib.optional travel {
       PayloadType = "com.apple.SetupAssistant.managed";
       PayloadVersion = 1;

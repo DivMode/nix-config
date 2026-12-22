@@ -345,7 +345,9 @@ pkgs.runCommand "apple-business-check"
       } as $travelOnly |
       $studio == ["com.apple.TCC.configuration-profile-policy", "com.apple.applicationaccess",
         "com.apple.notificationsettings", "com.apple.servicemanagement", "com.apple.system-extension-policy"] and
-      $travel == ($studio + [range(3) | "com.apple.ManagedClient.preferences"] + [$setup] | sort) and
+      $travel == ($studio + [range(3) | "com.apple.ManagedClient.preferences"] + ["com.apple.MCX", $setup] | sort) and
+      (.[1].PayloadContent[] | select(.PayloadType == "com.apple.MCX")
+        | ."com.apple.EnergySaver.desktop.ACPower"."System Sleep Timer") == 0 and
       (.[1].PayloadContent[] | select(.PayloadType == $setup) | .SkipSetupItems | sort) == [
         "Accessibility", "AppStore", "Appearance", "AppleID", "Biometric", "Diagnostics", "Intelligence",
         "Keyboard", "LiquidGlass", "OSShowcase", "Payment", "Privacy", "Restore", "Siri", "TapToSetup",
@@ -357,7 +359,7 @@ pkgs.runCommand "apple-business-check"
       all(.[0] | rules[]; .RuleValue != $team) and
       (.[1] | rules) == ((.[0] | rules) + [{RuleType: "TeamIdentifier", RuleValue: $team}] | sort)
     ' studio.json travel.json
-    echo 'PASS: separate preference domains in one travel profile, setup skips and the WARP background rule only on travel'
+    echo 'PASS: separate preference domains in one travel profile, setup skips, no sleep and the WARP background rule only on travel'
     jq -es --arg bundle '${metadata.warp.identifier}' '
       def alerts: [.PayloadContent[] | select(.PayloadType == "com.apple.notificationsettings") | .NotificationSettings[]];
       (.[0] | alerts) as $studio | (.[1] | alerts) as $travel |
@@ -365,8 +367,9 @@ pkgs.runCommand "apple-business-check"
       ($travel | sort) == ($studio + [{BundleIdentifier: $bundle, NotificationsEnabled: true, AlertType: 2}] | sort)
     ' studio.json travel.json
     echo 'PASS: only travel permissions add Cloudflare One alerts'
-    jq -es '
-      map(.PayloadContent[0].Services | del(.AppleEvents) | map_values(sort)) as [$studio, $travel] |
+    jq -es --arg setup '${metadata.launcher}' '
+      map(.PayloadContent[0].Services | del(.AppleEvents)) as [$plain, $granted] |
+      ([$plain, $granted] | map(map_values(sort))) as [$studio, $travel] |
       ($studio.Accessibility - $studio.SystemPolicyAllFiles) as $helpers |
       ($helpers | map(.Identifier) | sort) == ["cc.ffitch.shottr", "com.lujjjh.LinearMouse", "org.pqrs.Karabiner-Core-Service"] and
       all($studio | del(.Accessibility)[]; . == $studio.SystemPolicyAllFiles) and
@@ -374,9 +377,12 @@ pkgs.runCommand "apple-business-check"
       ([$travel.Camera, $travel.Microphone, $travel.ListenEvent, $travel.ScreenCapture] | all(. == null)) and
       ($helpers - $travel.Accessibility) == [] and
       all($travel.Accessibility[]; .Authorization == "Allow") and
-      all($travel[]; . == $travel.Accessibility)
+      all($travel[]; . == $travel.Accessibility) and
+      all($studio[][]; .Identifier != $setup) and
+      ($travel.SystemPolicyAllFiles | map(select(.Identifier == $setup) | [.IdentifierType, .CodeRequirement])) ==
+        [["path", $granted.SystemPolicyAllFiles[0].CodeRequirement]]
     ' studio.json travel.json
-    echo 'PASS: all general travel grants include the three helpers limited to Accessibility on Studio'
+    echo 'PASS: all general travel grants include the setup launcher and the three helpers limited to Accessibility on Studio'
     jq -es --arg home '${example.homeDirectory}' '
       all(.[]; .PayloadContent[0].Services.AppleEvents == [{
         Identifier: ($home + "/.t3/runtime/launcher/t3"),

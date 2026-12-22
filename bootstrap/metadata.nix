@@ -2,6 +2,9 @@ rec {
   identifier = "org.nix-config.bootstrap";
   version = "1.1.1";
   name = "nix-config bootstrap ${version}";
+  directory = "/Library/Management/nix-config";
+  # launchd starts this signed program, so the privacy profile can name it.
+  launcher = "${directory}/nix-agent-launcher";
   # The signed asset is published outside this repository; its URL and
   # digest are appleBusiness.bootstrapUrl and bootstrapSha256 in local.nix.
   warp = rec {

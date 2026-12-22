@@ -370,6 +370,12 @@ the setup package had no status row.
 
 ## Completion
 
+The travel profile keeps the Mac awake from enrollment. The
+[power settings](../../modules/darwin/power.nix) apply only after the first
+activation, and macOS sleeps after one minute by default. The profile also
+gives the setup job's launcher the file access that writing `/etc/fstab`
+needs. macOS checks the program `launchd` starts, not the installer it runs.
+
 Apple Business (the MDM) sends the installer, window app and settings
 independently. The installer starts on delivery, even after login. At the first active
 administrator session it starts the window and checks for setup and privacy

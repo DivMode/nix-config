@@ -153,6 +153,10 @@ mini itself:
 - The Mac is enrolled and its settings are installed. It runs the travel
   configuration built from `main`, and Cloudflare One reaches Connect at home.
 
+Requirement 13 is not met yet. After this run the owner still saw boxes on the
+mini: the network share asking to connect, macOS asking for the password to that
+share's saved login, and "downloaded from the internet" for two apps.
+
 Not proven yet: an erase and rejoin, 1.1.4 on an empty Mac, and recovery after a
 restart or power cut.
 

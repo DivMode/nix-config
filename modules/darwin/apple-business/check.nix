@@ -165,9 +165,9 @@ let
     /usr/bin/plutil -convert json -o ../travel.json "$TF_VAR_profile"
     ${lib.getExe pkgs.jq} -e '
       [.PayloadContent[] | select(.PayloadType == "com.apple.ManagedClient.preferences")] |
-      select(length == 4 and all(.[]; (.PayloadContent | length) == 1)
-        and (map(.PayloadIdentifier) | unique | length) == 4
-        and (map(.PayloadUUID) | unique | length) == 4) |
+      select(length == 5 and all(.[]; (.PayloadContent | length) == 1)
+        and (map(.PayloadIdentifier) | unique | length) == 5
+        and (map(.PayloadUUID) | unique | length) == 5) |
       map(.PayloadContent) | add | map_values(.Forced[0].mcx_preference_settings)' ../travel.json > domains
     ${lib.getExe pkgs.jq} -e --rawfile secret ../warp-token '
       .["com.cloudflare.warp"] == {
@@ -348,7 +348,7 @@ pkgs.runCommand "apple-business-check"
       } as $travelOnly |
       $studio == ["com.apple.TCC.configuration-profile-policy", "com.apple.applicationaccess",
         "com.apple.notificationsettings", "com.apple.servicemanagement", "com.apple.system-extension-policy"] and
-      $travel == ($studio + [range(4) | "com.apple.ManagedClient.preferences"] + ["com.apple.MCX", $setup] | sort) and
+      $travel == ($studio + [range(5) | "com.apple.ManagedClient.preferences"] + ["com.apple.MCX", $setup] | sort) and
       (.[1].PayloadContent[] | select(.PayloadType == "com.apple.MCX")
         | ."com.apple.EnergySaver.desktop.ACPower"."System Sleep Timer") == 0 and
       (.[1].PayloadContent[] | select(.PayloadType == $setup) | .SkipSetupItems | sort) == [

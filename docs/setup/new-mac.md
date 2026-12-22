@@ -290,10 +290,12 @@ temporary key file afterward. Verification uses OpenSSH without credentials.
   `Karabiner-Elements.app` — see the linked section for why that distinction
   matters.
 - Complete the [LinearMouse first run](../../modules/home/mouse.md).
-- Finish Raycast's welcome screens and record Command-Space as its hotkey
-  ([why Nix can't](../../modules/home/launchers.md)).
-- Press Command-Shift-2 once and allow Shottr to record the screen. No profile
-  can approve that.
+- Check that Command-Space opens Raycast. Without Apple Business, finish its
+  welcome screens and record that hotkey first. Then import the other Mac's
+  hotkeys and settings ([how, and why Nix can't](../../modules/home/launchers.md)).
+- Allow Shottr to record the screen when it asks, at its first start or first
+  capture. No profile can approve that. Without Apple Business, also turn on
+  copying after a capture and turn off telemetry in Shottr's settings.
 - Connect a microphone, hold Caps Lock + S, and allow FluidVoice to use it. No
   profile can approve a microphone. Then download **Ripple** in FluidVoice's
   cleanup models.

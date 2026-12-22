@@ -114,12 +114,14 @@ pkgs.writeText "agent-privacy.plist" (
           }) (lib.concatMap (app: app.notifications) shared)
           # By 2026-12-22 the travel Mac had shown its owner 53 alerts from tccd
           # ("Device Control and Data Access Added", one per app with
-          # Accessibility below) and 6 about background software. They report
-          # what this profile allows and need no answer. Turning off
-          # BTMNotificationAgent is how others silence the second kind
+          # Accessibility below) and 6 about background software. Those report
+          # what this profile allows and need no answer. The cost: macOS's
+          # texts suggest that tccd also announces an app it blocked, and that
+          # would then go unseen. Turning off BTMNotificationAgent is how
+          # others silence the second kind
           # (https://kb.filewave.com/books/profiles-apple/page/background-login-items-notification-suppression-macos-ventura).
-          # Whether macOS 27 obeys it for tccd is unproven, and two vendors
-          # say those alerts cannot be suppressed.
+          # Whether macOS 27 obeys either is unproven here, and for tccd a
+          # vendor says it does not (../../../docs/operations/mdm.md).
           ++
             map
               (BundleIdentifier: {
@@ -241,6 +243,23 @@ pkgs.writeText "agent-privacy.plist" (
     ++ lib.optional travel (
       preferences "5F3C6C0E-8E0B-4B0C-9C57-2D7F6B1E4A93" "chrome" "Google Chrome" "com.google.Chrome" {
         Forced = [ { mcx_preference_settings = (import ../chrome-policy.nix).managed; } ];
+      }
+    )
+    # Raycast keeps its hotkeys in an encrypted database, but reads these two
+    # from a profile, once, at its first launch: no welcome screens, and
+    # Command-Space opens Raycast (manual.raycast.com/enterprise/mdm-deployment;
+    # Raycast 2.18.1's program contains both names). The page is written for
+    # company plans and does not say whether they work without one.
+    ++ lib.optional travel (
+      preferences "F30BF971-4FDC-44D8-B607-639E465C7AA8" "raycast" "Raycast" "com.raycast.macos" {
+        Forced = [
+          {
+            mcx_preference_settings = {
+              SkipInitialSetup = true;
+              ReplaceDefaultLauncher = true;
+            };
+          }
+        ];
       }
     )
     ++ lib.optionals (travel && enrollment != { }) [

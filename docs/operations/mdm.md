@@ -31,7 +31,7 @@ accounts out of that group.
 Both profiles bypass the screen capture alert. The single **nix-config
 travel-mac** setting also enables Cloudflare One alerts and background
 services. Its managed preferences carry the launcher's signing requirement,
-expected login, setup keys, WARP settings and
+expected login, setup keys, WARP settings, Raycast's first-launch settings and
 [Chrome's policy](../../modules/darwin/chrome-policy.nix), which installs and
 turns on the declared extensions. Keep profile output private. The Studio
 profile contains none of these travel preferences.
@@ -204,5 +204,7 @@ keys still grant access. For Accessibility, macOS 27 shows a notification for
 each app when the profile arrives. It needs no answer. The profile turns off
 that sender (`com.apple.tccd`) and the one that announces background software
 (`com.apple.BTMNotificationAgent`), also for software this repository did not
-add. Nobody has yet seen whether macOS obeys the first one;
+add. The first one probably also reports an app that macOS blocked, so look in
+System Settings > Privacy & Security when an app fails without a reason. Nobody
+has yet seen here whether macOS 27 obeys either setting. For the first,
 [a vendor says it cannot be suppressed](https://support.activtrak.com/hc/en-us/articles/56996204379803-macOS-27-Golden-Gate-s-Impact-on-ActivTrak-Deployments).

@@ -175,9 +175,9 @@ let
         auth_client_secret: ($secret | rtrimstr("\n")), service_mode: "warp",
         auto_connect: 0, switch_locked: true, onboarding: false
       }' domains >/dev/null
-    # Chrome asks before it turns on an extension that is not force-installed.
+    # Chrome asks before it turns on an extension that its policy doesn't install.
     ${lib.getExe pkgs.jq} -e '.["com.google.Chrome"].ExtensionSettings | length > 0 and
-      all(.[]; .installation_mode == "force_installed" and (.update_url | startswith("https://")))' \
+      all(.[]; (.installation_mode | IN("force_installed", "normal_installed")) and (.update_url | startswith("https://")))' \
       domains >/dev/null
     echo "diagnostic $(<../warp-token)" >&2
     # Feed the actual rendered preferences to the packaged Mac's preflight.

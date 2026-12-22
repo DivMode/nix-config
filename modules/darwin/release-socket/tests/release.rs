@@ -272,6 +272,35 @@ fn a_commit_pushed_after_the_last_release_is_fetched_and_checked_out() {
     assert_eq!(head(&fixture.config.repository), first);
 }
 
+// A commit that drops an ignore rule turns the files an earlier release
+// generated under it into untracked ones, which the next release would refuse.
+#[test]
+fn generated_files_a_commit_stops_ignoring_do_not_block_the_next_release() {
+    let fixture = fixture(
+        "echo \"at $(git rev-parse HEAD)\"\nif [ -e .gitignore ]; then mkdir -p generated && : > generated/output; fi\nexit 3\n",
+    );
+    let origin = fixture.temp.0.join("origin");
+    let release = |sha: &str| {
+        let (mut client, server) = connect(fixture.config.clone());
+        client.write_all(format!("{sha}\n").as_bytes()).unwrap();
+        let (output, code) = collect(&mut client);
+        server.join().unwrap();
+        assert_eq!(code, 3, "{output}");
+    };
+
+    fs::write(origin.join(".gitignore"), "generated/\n").unwrap();
+    git(&origin, &["add", ".gitignore"]);
+    git(&origin, &["commit", "--quiet", "-m", "ignore"]);
+    release(&git(&origin, &["rev-parse", "HEAD"]));
+    assert!(fixture.config.worktree.join("generated/output").exists());
+
+    git(&origin, &["rm", "--quiet", ".gitignore"]);
+    git(&origin, &["commit", "--quiet", "-m", "stop ignoring"]);
+    let unignored = git(&origin, &["rev-parse", "HEAD"]);
+    release(&unignored);
+    release(&unignored);
+}
+
 #[test]
 fn a_worktree_with_local_changes_is_refused() {
     let fixture = fixture(RECORDING_ENTRY);

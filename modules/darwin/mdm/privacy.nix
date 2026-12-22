@@ -11,44 +11,33 @@ let
   metadata = import ../../../bootstrap/metadata.nix;
   inherit (metadata) warp;
   displayName = "Local application permissions";
-  client = IdentifierType: Identifier: CodeRequirement: {
-    inherit IdentifierType Identifier CodeRequirement;
-    Authorization = "Allow";
-  };
-  bundle = client "bundleID";
-  developerID =
-    team:
-    "certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = ${team}";
-  signed =
-    id: team: bundle id ''identifier "${id}" and anchor apple generic and ${developerID team}'';
+  apps = import ./apps.nix { inherit lib; };
+  inherit (apps) client developerID;
+  # Cloudflare One runs only on the travel Mac. Its alert style and background
+  # jobs are added there below.
+  shared =
+    lib.filter (app: app != null) (lib.attrValues apps.casks)
+    ++ lib.attrValues (removeAttrs apps.others [ "warp" ]);
+  installed = shared ++ [ apps.others.warp ];
+
   t3 =
     client "path" "${local.homeDirectory}/.t3/runtime/launcher/t3"
       "identifier t3 and anchor apple generic and ${developerID "ARK85ZXQ4Z"}";
-  computerUse = signed "com.openai.sky.CUAService" ''"2DC432GLL2"'';
+  computerUse = lib.findFirst (
+    c: c.Identifier == "com.openai.sky.CUAService"
+  ) null apps.casks.chatgpt.clients;
 
-  # Match the team ID quoting from codesign -d -r- (2026-12-19). install-agent
-  # fills in the one machine-local requirement outside the Nix store.
+  # install-agent fills in the one machine-local requirement outside the Nix
+  # store.
   launcherClient = client "path" launcher "@REQUIREMENT@";
+  # Every app gets every service on both Macs. The launcher comes first.
+  # Playwright's ad-hoc chrome-headless-shell stays out: it has only a cdhash
+  # and a versioned, user-writable cache path.
   clients = [
     launcherClient
     t3
-    (signed "com.t3tools.t3code" "ARK85ZXQ4Z")
-    (signed "com.mitchellh.ghostty" ''"24VZTF6M5V"'')
-    (bundle "com.raycast.macos" ''anchor apple generic and identifier "com.raycast.macos" and (certificate leaf[field.1.2.840.113635.100.6.1.9] /* exists */ or ${developerID "SY64MV22J9"})'')
-    (signed "com.openai.codex" ''"2DC432GLL2"'')
-    computerUse
-    (signed "com.FluidApp.app" "V4J43B279J")
-    (bundle "io.github.divmode.baredeck" ''identifier "io.github.divmode.baredeck" and certificate root = H"a61be629062b9e8792895297391d234a3d21e95c"'')
-    (bundle "com.google.Chrome" ''(identifier "com.google.Chrome" or identifier "com.google.Chrome.beta" or identifier "com.google.Chrome.dev" or identifier "com.google.Chrome.canary") and anchor apple generic and ${developerID "EQHXZ8M8AV"}'')
-    # Playwright's ad-hoc chrome-headless-shell has only a cdhash and a versioned, user-writable cache path.
-  ];
-  # Travel grants these helpers the same services as the other clients.
-  # The Studio limits them to Accessibility.
-  helpers = [
-    (signed "org.pqrs.Karabiner-Core-Service" "G43BCU2T37")
-    (bundle "com.lujjjh.LinearMouse" ''anchor apple generic and identifier "com.lujjjh.LinearMouse" and (certificate leaf[field.1.2.840.113635.100.6.1.9] /* exists */ or ${developerID "C5686NKYJ7"})'')
-    (bundle "cc.ffitch.shottr" ''anchor apple generic and identifier "cc.ffitch.shottr" and (certificate leaf[field.1.2.840.113635.100.6.1.9] /* exists */ or ${developerID ''"2Y683PRQWN"''})'')
-  ];
+  ]
+  ++ lib.concatMap (app: app.clients) installed;
   # First setup runs the Nix installer and the first activation before the
   # launcher above exists. macOS holds the program launchd starts responsible
   # for them. On 2026-12-22 UTC that was /bin/bash, with no grant: tccd
@@ -112,27 +101,22 @@ pkgs.writeText "agent-privacy.plist" (
         PayloadUUID = "E1A81DF5-88D4-4532-B3F7-105699A970B4";
         PayloadIdentifier = "${identifier}.privacy.files";
         PayloadDisplayName = displayName;
-        Services =
-          lib.genAttrs services (
-            service:
-            clients ++ lib.optionals (travel || service == "Accessibility") helpers ++ lib.optional travel setup
-          )
-          // {
-            # tccd TCCAccessRequestIndirect, 2026-12-20 00:50:58 HST: the T3
-            # launcher was denied Apple Events to SkyComputerUseService.
-            # https://developer.apple.com/documentation/devicemanagement/privacypreferencespolicycontrol/services-data.dictionary
-            # https://developer.apple.com/documentation/devicemanagement/privacypreferencespolicycontrol/services-data.dictionary/identity
-            AppleEvents = [
-              (
-                t3
-                // {
-                  AEReceiverIdentifier = computerUse.Identifier;
-                  AEReceiverIdentifierType = computerUse.IdentifierType;
-                  AEReceiverCodeRequirement = computerUse.CodeRequirement;
-                }
-              )
-            ];
-          };
+        Services = lib.genAttrs services (_: clients ++ lib.optional travel setup) // {
+          # tccd TCCAccessRequestIndirect, 2026-12-20 00:50:58 HST: the T3
+          # launcher was denied Apple Events to SkyComputerUseService.
+          # https://developer.apple.com/documentation/devicemanagement/privacypreferencespolicycontrol/services-data.dictionary
+          # https://developer.apple.com/documentation/devicemanagement/privacypreferencespolicycontrol/services-data.dictionary/identity
+          AppleEvents = [
+            (
+              t3
+              // {
+                AEReceiverIdentifier = computerUse.Identifier;
+                AEReceiverIdentifierType = computerUse.IdentifierType;
+                AEReceiverCodeRequirement = computerUse.CodeRequirement;
+              }
+            )
+          ];
+        };
       }
       (
         {
@@ -167,20 +151,10 @@ pkgs.writeText "agent-privacy.plist" (
         PayloadIdentifier = "${identifier}.privacy.notifications";
         PayloadDisplayName = "Application notifications";
         NotificationSettings =
-          map
-            (BundleIdentifier: {
-              inherit BundleIdentifier;
-              NotificationsEnabled = true;
-            })
-            [
-              "com.t3tools.t3code"
-              "com.raycast.macos"
-              "com.openai.codex"
-              "com.FluidApp.app"
-              "io.github.divmode.baredeck"
-              "com.google.Chrome"
-              "com.mitchellh.ghostty"
-            ]
+          map (BundleIdentifier: {
+            inherit BundleIdentifier;
+            NotificationsEnabled = true;
+          }) (lib.concatMap (app: app.notifications) shared)
           ++ lib.optional travel {
             BundleIdentifier = warp.identifier;
             NotificationsEnabled = true;
@@ -193,22 +167,18 @@ pkgs.writeText "agent-privacy.plist" (
         PayloadUUID = "1DE479C6-3021-4C92-9954-107BC47C652B";
         PayloadIdentifier = "${identifier}.privacy.loginitems";
         PayloadDisplayName = "Managed login items";
+        # A team rule covers every login item, helper and daemon it signs.
         Rules = [
           (rule "LabelPrefix" "org.nixos." "nix-darwin launchd jobs")
           (rule "LabelPrefix" "org.nix-community.home." "Home Manager launchd agents")
-          (rule "TeamIdentifier" "2DC432GLL2" "OpenAI")
-          (rule "TeamIdentifier" "SY64MV22J9" "Raycast")
-          (rule "TeamIdentifier" "V4J43B279J" "FluidVoice")
-          (rule "TeamIdentifier" "EQHXZ8M8AV" "Google")
-          (rule "TeamIdentifier" "ARK85ZXQ4Z" "T3 Code")
-          (rule "TeamIdentifier" "24VZTF6M5V" "Ghostty")
-          (rule "TeamIdentifier" "G43BCU2T37" "Karabiner-Elements")
-          (rule "TeamIdentifier" "HUAQ24HBR6" "OrbStack and its privileged helper")
-          (rule "TeamIdentifier" "C5686NKYJ7" "LinearMouse")
-          (rule "TeamIdentifier" "2Y683PRQWN" "Shottr")
-          (rule "TeamIdentifier" "2BUA8C4S2C" "1Password browser helper and launcher")
-          (rule "BundleIdentifier" "io.github.divmode.baredeck" "BareDeck")
         ]
+        ++ map (
+          app:
+          if app.team == null then
+            rule "BundleIdentifier" (lib.head app.clients).Identifier app.name
+          else
+            rule "TeamIdentifier" app.team app.name
+        ) shared
         ++ lib.optional travel (
           rule "TeamIdentifier" warp.teamIdentifier "Travel network daemon and updater"
         );
@@ -218,8 +188,12 @@ pkgs.writeText "agent-privacy.plist" (
         PayloadVersion = 1;
         PayloadUUID = "48E865A2-E321-4751-9939-AAEFF5B607B6";
         PayloadIdentifier = "${identifier}.privacy.systemextensions";
-        PayloadDisplayName = "Karabiner-Elements virtual HID device";
-        AllowedSystemExtensions.G43BCU2T37 = [ "org.pqrs.Karabiner-DriverKit-VirtualHIDDevice" ];
+        PayloadDisplayName = "System extensions";
+        AllowedSystemExtensions = lib.listToAttrs (
+          map (app: lib.nameValuePair app.team app.systemExtensions) (
+            lib.filter (app: app.systemExtensions != [ ]) installed
+          )
+        );
       }
     ]
     # On the first enrollment only the launcher plist appeared on disk.

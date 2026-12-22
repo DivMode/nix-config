@@ -7,7 +7,17 @@
   unattended,
   ...
 }:
+let
+  apps = import ./mdm/apps.nix { inherit lib; };
+  declared = map (cask: cask.name) config.homebrew.casks;
+in
 {
+  # A new cask without its identities would ask the owner for every permission.
+  assertions = map (name: {
+    assertion = apps.casks ? ${name};
+    message = "The cask \"${name}\" has no entry in modules/darwin/mdm/apps.nix. Add its app's signed identities there, or null if it installs no app.";
+  }) declared;
+
   # Vendor CLIs must also be visible to noninteractive deploy shells. The
   # default brew shellenv integration runs only from /etc/zshrc; the installed
   # CLI was absent from an editor-launched login shell's PATH on 2026-09-20.

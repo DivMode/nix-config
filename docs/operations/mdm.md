@@ -5,27 +5,34 @@ profile to each [enrolled Mac](../setup/abm.md#set-up-a-mac) through its built-i
 management. Review the [privacy policy](../../modules/darwin/mdm/privacy.nix)
 before enrollment.
 
-Both profiles request 19 services, including Full Disk Access, Accessibility
-and access to personal data, for the signed launch agent parent, the T3
-launcher, T3 Code, Ghostty, Raycast, ChatGPT, its computer-use service,
-Fluid, BareDeck and Chrome. The travel profile intentionally requests all
-19 services for Karabiner's core service, LinearMouse and Shottr too, and for
-the setup package's own copy of the launch agent parent.
-On the Studio those three helpers get only Accessibility. Actual use of
-these permissions by each application is unconfirmed.
+Both profiles give every app this repository installs the same 19 services,
+including Full Disk Access, Accessibility and access to personal data. Those
+are all the services Apple lets a profile allow. The signed launch agent parent
+and the T3 launcher get them too, and on the travel Mac so does the setup
+package's own copy of the launch agent parent. Actual use of these permissions
+by each application is unconfirmed.
+
+[apps.nix](../../modules/darwin/mdm/apps.nix) lists the apps and the signed
+identities behind them. The same list enables each app's notifications and
+approves its login items, background helpers and system extensions. A Homebrew
+cask without an entry there fails the build, and `null` marks a cask that
+installs no app. Two programs stay out because nothing stable identifies them:
+Herdr Server and Playwright's headless browser are signed ad hoc.
 
 Both profiles allow just one Apple Events pairing. The T3 launcher can
 send events to ChatGPT's computer-use service.
 All members of `staff` can run jobs under the signed parent. Keep untrusted
 accounts out of that group.
 
-Both profiles bypass the screen capture alert, enable notifications for
-seven apps, approve managed login items and allow Karabiner's virtual HID
-system extension. The single **nix-config travel-mac** setting also enables
-Cloudflare One alerts and background services. Its managed preferences
-carry the launcher's signing requirement, expected login, setup keys and
-WARP settings. Keep profile output private. The Studio profile contains
-none of these travel preferences.
+Both profiles bypass the screen capture alert. The single **nix-config
+travel-mac** setting also enables Cloudflare One alerts and background
+services. Its managed preferences carry the launcher's signing requirement,
+expected login, setup keys and WARP settings. Keep profile output private. The
+Studio profile contains none of these travel preferences.
+
+Apple Business accepts a profile of
+[less than 1 MB](https://support.apple.com/guide/business/custom-configuration-axmcf4de99c4/web).
+Both are about 0.56 MB, and each identity adds about 10 KB.
 
 ## Travel setup choices
 
@@ -99,9 +106,22 @@ Run `sudo -n /usr/bin/profiles show -type configuration` and look for
 `org.nix-config.agent-launcher.privacy`. Test the actual jobs before
 leaving the Mac unattended.
 
-The TCC payload can only deny camera and microphone access. Screen
-recording and input monitoring still need interactive approval. Bypassing
-the screen capture alert does not grant recording permission.
-Automation grants need a specific receiving application. Playwright's
-ad-hoc signed headless browser has no stable requirement or protected
-installation path.
+Apple does not let a profile grant the following, so an app can still ask for
+them once. The first four rows come from Apple's
+[privacy payload](https://github.com/apple/device-management/blob/release/mdm/profiles/com.apple.TCC.configuration-profile-policy.yaml)
+(release 27.3).
+
+| Permission | What Apple allows |
+| --- | --- |
+| Camera, microphone | A profile can only deny them. |
+| Screen recording, input monitoring | A profile can deny them or let a standard user approve them. Bypassing the screen capture alert does not grant recording. |
+| Automation (Apple Events) | Each rule must name one sending and one receiving app. No rule covers every receiver. |
+| Location, Developer Tools | The payload has no key for them. |
+| Local network | [Apple's TN3179](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy) says device management cannot configure it. |
+
+macOS 27 deprecates the Accessibility, Bluetooth and speech recognition keys in
+favor of
+[app settings](https://github.com/apple/device-management/blob/release/declarative/declarations/configurations/app.settings.yaml).
+Those only suggest an answer, and the user still confirms once per app. The old
+keys still grant access. For Accessibility, macOS 27 shows a notification for
+each app when the profile arrives. It needs no answer.

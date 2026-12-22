@@ -430,6 +430,8 @@ checked_revision=$("$source_path/scripts/require-pushed.sh" "$REPO_ROOT")
 [[ "$checked_revision" == "$NIX_CONFIG_REVISION" ]] || { warn "Checkout changed during build. Rerun setup."; exit 1; }
 if $unattended; then /usr/bin/sudo -n /bin/bash /Library/Management/nix-config/bootstrap.sh --check; fi
 run_switch "$source_path"
+# rebuild.sh records the revision itself and refuses any other commit.
+export NIX_CONFIG_EXPECTED_REVISION="$NIX_CONFIG_REVISION"
 unset NIX_CONFIG_SETUP_BOOTSTRAP NIX_CONFIG_REVISION
 
 if $unattended; then echo '@setup final'; fi

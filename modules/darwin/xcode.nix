@@ -126,8 +126,43 @@ in
           return 1
         fi
       }
+      # Older runtimes stay installed after an Xcode update, and test runs keep
+      # picking them. On iOS 27.0 the home screen aborts seconds after a cold
+      # boot (-[RBSAssertion dealloc] in its wallpaper snapshot), and macOS
+      # shows each abort as "SpringBoard quit unexpectedly". Only the runtime is
+      # removed, never a device or its data, and
+      # `xcodebuild -downloadPlatform iOS -buildVersion <version>` restores it.
+      # simctl shuts down booted devices before it deletes their runtime, so a
+      # runtime in use waits for the next rebuild.
+      remove_old_ios_runtimes() {
+        ios_devices=$(${asUser} /usr/bin/xcrun simctl list devices booted -j) || return 1
+        ios_runtimes=$(${asUser} /usr/bin/xcrun simctl runtime list -j) || return 1
+        old_runtimes=$(printf '%s' "$ios_runtimes" | \
+          ${lib.getExe pkgs.jq} -r --arg sdk "$ios_sdk" --argjson devices "$ios_devices" '
+            def parts: split(".") | map(tonumber);
+            .[]
+            | select(.platformIdentifier == "com.apple.platform.iphonesimulator" and .deletable)
+            | select((.version | parts) < ($sdk | parts))
+            | [ .identifier, .version,
+                (if ($devices.devices[.runtimeIdentifier] // []) == [] then "unused" else "booted" end) ]
+            | @tsv
+          ') || return 1
+        [ -n "$old_runtimes" ] || return 0
+        printf '%s\n' "$old_runtimes" | while IFS="$(printf '\t')" read -r id version use; do
+          if [ "$use" = booted ]; then
+            echo >&2 "keeping the iOS $version Simulator runtime: a simulator is running on it"
+          else
+            echo >&2 "removing the outdated iOS $version Simulator runtime..."
+            ${asUser} /usr/bin/xcrun simctl runtime delete "$id" </dev/null || return 1
+          fi
+        done
+      }
       ios_available=false
       ensure_ios_runtime${deferDownload}
+      if [ "$ios_available" = true ]; then
+        remove_old_ios_runtimes \
+          || echo >&2 "warning: outdated iOS Simulator runtimes were not removed, retry on the next rebuild"
+      fi
 
       # Xcode 27 ships without the Metal shader compiler, so any project with a
       # .metal file fails with "cannot execute tool 'metal' due to missing

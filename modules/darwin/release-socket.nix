@@ -24,7 +24,7 @@ let
   #   };
   #
   # The service refuses a second release while one runs. It fetches the branch
-  # into refs/release-socket/origin/<branch> so ordinary fetches can update
+  # into refs/release-socket/<worktree name>/<branch> so ordinary fetches can update
   # origin/<branch> independently. It accepts only a full SHA on the freshly
   # fetched branch, moves the dedicated worktree to that SHA and runs `command`
   # there with the SHA appended. A dirty worktree or a path that is not a
@@ -134,6 +134,11 @@ lib.mkIf (services != { }) {
             SockPathMode = 438;
           };
           inetdCompatibility.Wait = false;
+          # A release waits behind nobody's agents. Without this, launchd ran it
+          # as spawn type daemon (3): on 2026-12-22, 754 of 797 process samples
+          # of one release read priority 20 (ps -o pri), while agent work and
+          # runner jobs ran at 31 (./github-runners.nix).
+          ProcessType = "Interactive";
           # The service writes its own log; this catches a shell that fails
           # before the service starts.
           StandardErrorPath = log name;

@@ -272,6 +272,43 @@ fn a_commit_pushed_after_the_last_release_is_fetched_and_checked_out() {
     assert_eq!(head(&fixture.config.repository), first);
 }
 
+// One push asks two services of the same repository at the same moment.
+#[test]
+fn another_service_fetching_the_same_repository_does_not_block_this_one() {
+    let fixture = fixture(RECORDING_ENTRY);
+    let first = head(&fixture.config.repository);
+    let (mut client, server) = connect(fixture.config.clone());
+    client.write_all(format!("{first}\n").as_bytes()).unwrap();
+    assert_eq!(collect(&mut client).1, 3);
+    server.join().unwrap();
+
+    let origin = fixture.temp.0.join("origin");
+    git(
+        &origin,
+        &["commit", "--quiet", "--allow-empty", "-m", "next"],
+    );
+    let next = git(&origin, &["rev-parse", "HEAD"]);
+    // What a fetch in progress leaves in the repository: a lock on its ref.
+    for name in git(
+        &fixture.config.repository,
+        &["for-each-ref", "--format=%(refname)", "refs/release-socket"],
+    )
+    .lines()
+    {
+        let lock = fixture.config.repository.join(".git").join(name);
+        fs::write(lock.with_extension("lock"), "").unwrap();
+    }
+    let (mut client, server) = connect(ServeConfig {
+        worktree: fixture.temp.0.join("second"),
+        lock: fixture.temp.0.join("second-lock"),
+        ..fixture.config
+    });
+    client.write_all(format!("{next}\n").as_bytes()).unwrap();
+    let (output, code) = collect(&mut client);
+    assert_eq!(code, 3, "{output}");
+    server.join().unwrap();
+}
+
 // A commit that drops an ignore rule turns the files an earlier release
 // generated under it into untracked ones, which the next release would refuse.
 #[test]

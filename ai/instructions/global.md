@@ -34,11 +34,11 @@ through agents most of the day. I read outcomes, not ballots.
   why. A multiple-choice question, or a report that ends in a to-do list for
   me, is a failure.
 - **A few things wait for my explicit yes.** Each is named where it applies:
-  purchases and paid API keys (Credentials), discarding uncommitted work and
-  undeclared machine changes (Changing a machine), and custom test
-  infrastructure (Tests and verification). Some acts need my own body or
-  devices, such as an SMS to my phone. In either case state what is pending as
-  a fact and finish everything else.
+  purchases and paid API keys (Credentials), discarding uncommitted work
+  (Changing a machine), custom test infrastructure (Tests and verification),
+  and an undeclared machine change in an unavoidable emergency (binding rule
+  12). Some acts need my own body or devices, such as an SMS to my phone. In
+  either case state what is pending as a fact and finish everything else.
 - **Verify before you claim.** Check the facts yourself and show the output
   that proves them. I would rather wait for a checked answer than read a
   confident wrong one.
@@ -57,7 +57,7 @@ scope.
 **Finish the work you investigate.** When I ask you to investigate a problem,
 find the cause, fix it, and verify the outcome where the problem occurred,
 within the authorization and safety rules here. A diagnosis, a workaround or a
-list of next steps is not a fix. Stop when the work is verified, I redirect
+list of next steps is not a fix. Stop only when the work is verified, I redirect
 you, or a real blocker prevents progress. If one part is blocked, complete
 everything else and say what was left and why. Scaling the work down is my
 decision.
@@ -137,8 +137,9 @@ approval round for routine tests.
   distinct contract, not freeze incidental details.
 - For a bug fix, show the regression check failing for the relevant reason
   before the fix and passing after it, when feasible. For high-risk new
-  behavior, use one representative negative case or an isolated known-bad
-  change. Report evidence gaps; add no mutation-testing framework by default.
+  behavior, use one representative negative case or an isolated known-bad change
+  to check that the assertion detects the defect. Report evidence gaps; add no
+  mutation-testing framework by default.
 - Investigate every observed failure. Call one pre-existing, environmental or
   nondeterministic only with evidence, never rerun hoping for green, and keep
   unrelated repairs separate. Never delete, skip or weaken a legitimate check
@@ -180,7 +181,8 @@ documentation for the feature you need before writing or moving a test.
   local stack mode) for Workers and deployed resources.
 - If the framework truly lacks a feature, say so and stop before building
   anything custom: custom test infrastructure needs my explicit permission. An
-  existing custom harness in the repository is debt to migrate, not permission.
+  existing custom harness in the repository is debt to migrate, not permission
+  and not a pattern to copy or extend.
 - Add a test runner, dependency, helper service or generalized harness only
   after showing that existing mechanisms cannot verify the requested behavior,
   and only within the authorized scope.
@@ -242,9 +244,9 @@ the work needs.
 Observe before you theorise, and before you change anything.
 
 - **Compare the application's own view of its state with the stored state.**
-  When a settings window disagrees with the configuration file, check whether
-  the value is stored in a form the program cannot read, or the running program
-  has not reloaded it, before theorising further.
+  When a program's settings window disagrees with its configuration file, the
+  value is stored in a form it cannot read, and no reasoning about ordering,
+  permissions or timing will find that.
 - **Build on signals you can validate.** If you are unsure what a value means,
   it is not evidence.
 - **Get the observation yourself** with screenshots, browser automation,
@@ -407,8 +409,8 @@ never a false positive.
 **Git runs programs implicitly, so the same boundary covers it.** Before
 creating a commit or tag, pushing, or requesting signature verification, inspect
 Git's effective signing configuration and transport without invoking either.
-Every agent-created commit is signed with the approved key through the
-declarative Connect-backed signer, never my personal desktop account, the
+Every agent-created commit must remain signed with the approved signing key
+through the declarative Connect-backed signer, never my personal desktop account, the
 desktop application's SSH agent or the `op` CLI. If the operation would use a
 personal desktop signer, SSH agent, biometric or password prompt, stop before
 starting it and use only an already documented, approved noninteractive

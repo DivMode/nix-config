@@ -71,9 +71,9 @@ configuration; applications own mutable history, auth, caches and sessions.
 
 ## Activation safety
 
-- Homebrew activation cleanup stays `"uninstall"`. Never use `"zap"`, which can
+- Homebrew activation cleanup must remain `"uninstall"`. Never use `"zap"`, which can
   remove associated application data.
-- Activation fails on unmanaged-file collisions. Never silently overwrite, move
+- Activation must fail on unmanaged-file collisions. Never silently overwrite, move
   or delete existing home-directory files.
 - Activation runs on every rebuild, so an entry that restarts an application
   must first check that its input changed, with `cmp -s` against the desired
@@ -114,9 +114,9 @@ configuration; applications own mutable history, auth, caches and sessions.
   declare exactly those bytes. Applications using the `Defaults` library store
   enums as JSON, so the correct value contains literal double quotes (see
   `modules/home/mouse.nix`). When an application's settings window disagrees
-  with its plist, the value may be stored in a form it cannot decode, or the
-  running application may have read the domain before activation wrote it. Check
-  which.
-- A comment that names a root cause carries the evidence that proves it: the
+  with its plist, the value is stored in a form it cannot decode. The one other
+  cause recorded here is an application relaunched before activation wrote its
+  domain (`mouse.nix`, `restartLinearMouse`).
+- A comment that names a root cause must carry the evidence that proves it: the
   source file, the log line, the stored bytes. Write anything unproven as a
   hypothesis; a confident wrong comment misdirects whoever debugs next.

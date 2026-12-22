@@ -1,5 +1,17 @@
-{ lib, pkgs, ... }:
 {
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+{
+  # Home Manager checks the file after a change. Ghostty 1.3.1 empties a regular
+  # file it writes its output to, even one opened for appending: on 2026-12-22
+  # UTC this step cut the travel Mac's setup log from 226,734,077 to 622 bytes.
+  # A pipe keeps the log, the message and, with activation's pipefail, the status.
+  xdg.configFile."ghostty/config".onChange =
+    lib.mkForce "${lib.getExe config.programs.ghostty.package} +validate-config --config-file=${config.xdg.configHome}/ghostty/config 2>&1 | cat";
+
   # Ghostty is the terminal; Herdr provides the persistent workspace and pane
   # management, so a plain terminal emulator is enough.
   programs.ghostty = {

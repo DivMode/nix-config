@@ -19,6 +19,7 @@ in
     ./fseventsd-guard.nix
     ./github-ssh.nix
     ./homebrew.nix
+    ./job-names.nix
     ./launchd-store.nix
     ./log-rotation.nix
     ./membrake.nix

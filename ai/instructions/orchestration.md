@@ -103,8 +103,9 @@ acceptance criteria in every remote brief, including reviews. A link alone is in
     after. Rebuild and verify through the repository's own scripts, never a hand-assembled activation command.
 
 13. **Work in the intended checkout.** Confirm the repository root from the checkout itself before reading or
-    changing anything. If you find two checkouts of one project, determine the canonical one from the
-    configuration's project map, remotes and recent activity, use it, and say which you chose.
+    changing anything, and never let a convenient copy become a second source of truth. If you find two
+    checkouts of one project, determine the canonical one from the configuration's project map, remotes and
+    recent activity, use it, and say which you chose.
 
 14. **No hidden fleets.** The active coordinator owns orchestration. A worker may use its own subagents where
     they clearly help (genuine breadth, or an independent adversarial read), but must not spawn a fleet that

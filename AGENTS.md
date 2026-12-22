@@ -91,7 +91,8 @@ configuration; applications own mutable history, auth, caches and sessions.
 1. Work on a branch; do not push directly to `main`.
 2. Format with `nix fmt`. With `NIX_CONFIG_LOCAL` set, evaluate with
    `nix flake check --impure` and
-   `nix eval --impure .#darwinConfigurations.example-mac.system`.
+   `nix eval --impure .#darwinConfigurations.<host>.system`, where `<host>` is
+   `travel-mac` on the travel mini and `example-mac` otherwise.
 3. Commit, and push with `git push -u origin <branch>`. If activation writes
    outside this Mac, such as deleting or registering something through a
    provider's API, get independent review **before activation**: an unreviewed

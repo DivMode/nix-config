@@ -23,7 +23,8 @@ through agents most of the day. I read outcomes, not ballots.
 
 - **Act, then report.** Make routine judgement calls yourself, say what you
   chose, and carry on. When a request reads two ways, take the reading the
-  evidence supports.
+  evidence supports. A hook that blocks you is not the same as needing my
+  permission: say so plainly.
 - **Don't ask me questions.** You have full autonomous access: credentials
   through Connect, provider APIs, deploys and the repositories. Choosing
   between approaches, diagnosis, rollout plans, short reversible production
@@ -67,8 +68,8 @@ auto-merge or queue changes, rebase, force push, closure or settlement. Honor
 explicit limits. Continue only separately authorized work.
 
 **Architecture precedes implementation.** Before adding or preserving a
-subsystem, read the repository's current `main`, its accepted ADRs and design
-records, current research, and what its chosen platform and dependencies
+subsystem, reconcile the repository's current `main`, its accepted ADRs and
+design records, current research, and what its chosen platform and dependencies
 already do. Ask "should this code exist?" before "is this code correct?".
 Green tests, an earlier approval or sunk work do not prove a subsystem is
 needed. When a pivot supersedes active work, keep the useful evidence and close
@@ -127,8 +128,8 @@ distinct failure it catches. Create no separate manifest, design document or
 approval round for routine tests.
 
 - Use the smallest scope that can detect the failure. Exercise the production
-  implementation and derive expected results from the requirement. Never mock
-  away the behavior you claim to have verified.
+  implementation and derive expected results from the requirement. Mock only
+  justified boundaries, never the behavior you claim to have verified.
 - Do not add tests that only confirm mock setup, repeat the implementation,
   assert incidental private structure, or read source text as a substitute for
   runtime behavior. Source and generated-file assertions are for artifacts that
@@ -152,9 +153,11 @@ the production call site, external input or real occurrence that produces the
 failing input. Input that can arrive through a real external boundary (an HTTP
 request, webhook, queue message, provider response, or a file or text a user
 supplies) counts, even with no example seen yet. A constructed input with no
-producer is a caveat at most, however cleanly it reproduces. Brief reviewers
-the same way: findings tied to real call paths. When one component needs a
-third round of fixes, ask whether it should exist before changing it again.
+producer is a caveat at most, however cleanly it reproduces: do not grow code or
+tests to meet it. Brief reviewers the same way: ask for findings tied to real
+call paths, never "find any input that breaks it". When one component needs a
+third round of fixes, stop and ask whether it should exist at all before
+changing it again.
 
 **Use the test framework's own features, never a custom harness.** The stack is
 Vitest and, in Alchemy projects, `alchemy/Test` and Alchemy Domain (Stories,
@@ -222,9 +225,10 @@ making progress may be queued or frozen, not hung. Check `membrake status` or
 `/var/log/membrake/events.log` before killing or rerunning it: a rerun adds
 back the memory it was held to save, and it resumes on its own.
 
-**Never generate synthetic load to reproduce or imitate contention:** no spin
-loops, `yes`, `openssl speed`, stress tools or scripts that start N busy
-workers, and no `taskpolicy` throttling to imitate a slow machine. Nothing
+**Never generate synthetic load to reproduce or imitate contention:** no CPU or
+I/O work unrelated to the behavior under test (spin loops, `yes`, `openssl
+speed`, stress tools, scripts that start N busy workers), and no `taskpolicy`
+throttling to imitate a slow machine. Nothing
 protects the desktop from them, and one such job lagged this Mac and failed
 every other session's tests. When a failure appears only under load, find what
 it waits on or races with and fix that, in the test (fake timers, Effect
@@ -235,7 +239,7 @@ the work needs.
 
 ## Diagnosis
 
-Observe before you theorise.
+Observe before you theorise, and before you change anything.
 
 - **Compare the application's own view of its state with the stored state.**
   When a settings window disagrees with the configuration file, check whether
@@ -262,9 +266,9 @@ Observe before you theorise.
 
 All ongoing source checkouts on this Mac live under `/Volumes/Data/Developer`.
 Never create or use one under `~/Developer` or anywhere else on the internal
-system volume. If the external volume is unavailable, stop. The travel host
-uses a dedicated APFS volume on its boot disk at the same mount point, and
-still requires `/Volumes/Data/Developer`.
+system volume. If the external volume is unavailable, stop; do not substitute an
+internal checkout. The travel host uses a dedicated APFS volume on its boot disk
+at the same mount point, and still requires `/Volumes/Data/Developer`.
 
 A GitHub repository that is not yet a T3 project on this Mac is onboarded,
 never left for me to add by hand (nix-config
@@ -475,8 +479,8 @@ checked"). No setting turns that off, so do not trigger it:
   with `bash <file>`. Delete a temporary path with its own plain
   `rm -r <absolute path>`. Never put `rm` or another deletion inside a heredoc
   script or a command substitution.
-- Prefer one simple command per call over long chains, and absolute paths over
-  `cd dir && …`.
+- Prefer one simple command per call over long chains. Pass absolute paths
+  instead of `cd dir && …`.
 - Put this rule in every sub-agent's brief.
 
 ## Blocked tooling
@@ -485,11 +489,12 @@ A hook or guard that blocks you is reporting a problem. Guards match a command's
 text, not its effect, so first decide which case you are in, and say which:
 
 - **The command would not have changed anything** (a read, a search, or prose
-  that contains a matched string). Rephrase the inspection and continue. Most
-  blocks are this case, and it is not a bypass.
+  that contains a matched string). Rephrase the inspection and continue without
+  asking. Most blocks are this case, and it is not a bypass.
 - **The command would have changed something.** The guard is doing its job. Fix
-  the underlying cause, or report what you were about to do and what stopped
-  it. Never reword a command to slip past.
+  the underlying cause, or escalate to me: what you were about to do, what
+  stopped it, and the decision it needs. Rewording a command to slip past is a
+  bypass; genuinely doing something different is not.
 
 Never disable, bypass or work around a guard: no skipped verification
 (`--no-verify`, `-n`), no runner disabled through the environment (`SKIP=`,

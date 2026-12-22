@@ -1,4 +1,10 @@
-{ inputs, lib, ... }:
+{
+  config,
+  inputs,
+  lib,
+  pkgs,
+  ...
+}:
 {
   nix.channel.enable = false;
   nix.settings.experimental-features = [
@@ -70,6 +76,16 @@
     };
     options = "--delete-older-than 7d";
   };
+
+  # Collect with Nix 2.36, which can delete a Mac app that has been opened:
+  # NixOS/nix#16626 stops root from changing the app's mode first, which macOS
+  # refuses. With 2.35.6 a run on 2026-12-22 stopped at an old Ghostty.app
+  # ("fchmodat ... Operation not permitted") with 56.5 GB of dead paths left.
+  # Among them were paths from 5 to 12 December whose generations the Sunday run
+  # of 20 December had already dropped, so that run probably stopped there too.
+  # The job run with 2.36 the same day removed them all and exited 0.
+  # Remove this once `nix.package` is 2.36 or newer.
+  launchd.daemons.nix-gc.command = lib.mkForce "${pkgs.nixVersions.nix_2_36}/bin/nix-collect-garbage ${config.nix.gc.options}";
 
   # No scheduled store optimisation on macOS. It hard-links identical store
   # files through /nix/store/.links, one flat directory (559,144 entries,

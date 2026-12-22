@@ -81,10 +81,9 @@ let
     # Older runtimes stay installed after an Xcode update, and test runs keep
     # picking them. On iOS 27.0 the home screen aborts seconds after a cold
     # boot (-[RBSAssertion dealloc] in its wallpaper snapshot), and macOS
-    # shows each abort as "SpringBoard quit unexpectedly". Only the runtime is
-    # removed, never a device or its data, and
-    # `xcodebuild -downloadPlatform iOS -buildVersion <version>
-    # -architectureVariant arm64` restores it.
+    # shows each abort as "SpringBoard quit unexpectedly". `xcodebuild
+    # -downloadPlatform iOS -buildVersion <version> -architectureVariant arm64`
+    # restores one.
     # simctl shuts down booted devices before it deletes their runtime, so a
     # runtime in use waits for the next rebuild.
     remove_old_ios_runtimes() {
@@ -110,11 +109,40 @@ let
         fi
       done
     }
+    # A simulated device can't start without its runtime, and each keeps
+    # gigabytes: 15 devices for iOS 27.0 and 27.1 held 37 GB on the Studio with
+    # 18 GB free (2026-12-22), and the owner had them deleted. A device goes
+    # only when its iOS is older than the SDK's and no longer installed, so one
+    # that is briefly unavailable after an Xcode update stays.
+    remove_old_ios_devices() {
+      ios_devices=$(${asUser} /usr/bin/xcrun simctl list devices -j) || return 1
+      ios_runtimes=$(${asUser} /usr/bin/xcrun simctl runtime list -j) || return 1
+      old_devices=$(printf '%s' "$ios_devices" | \
+        ${lib.getExe pkgs.jq} -r --arg sdk "$ios_sdk" --argjson runtimes "$ios_runtimes" '
+          def parts($separator): split($separator) | map(tonumber);
+          "com.apple.CoreSimulator.SimRuntime.iOS-" as $prefix
+          | [ $runtimes[].runtimeIdentifier ] as $installed
+          | .devices | to_entries[]
+          | .key as $runtime
+          | select($runtime | startswith($prefix))
+          | select(($runtime | ltrimstr($prefix) | parts("-")) < ($sdk | parts(".")))
+          | select($installed | index($runtime) == null)
+          | .value[] | select(.isAvailable == false)
+          | [ .udid, .name ] | @tsv
+        ') || return 1
+      [ -n "$old_devices" ] || return 0
+      printf '%s\n' "$old_devices" | while IFS="$(printf '\t')" read -r id name; do
+        echo >&2 "removing the simulator $name: its iOS version is gone..."
+        ${asUser} /usr/bin/xcrun simctl delete "$id" </dev/null || return 1
+      done
+    }
     ios_available=false
     ensure_ios_runtime${deferDownload}
     if [ "$ios_available" = true ]; then
       remove_old_ios_runtimes \
         || echo >&2 "warning: outdated iOS Simulator runtimes were not removed, retry on the next rebuild"
+      remove_old_ios_devices \
+        || echo >&2 "warning: simulators without a runtime were not removed, retry on the next rebuild"
     fi
 
     # Xcode 27 ships without the Metal shader compiler, so any project with a

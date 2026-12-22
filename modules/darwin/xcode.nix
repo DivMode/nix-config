@@ -17,7 +17,7 @@ let
   developer = "${xcode}/Contents/Developer";
   # Only the two optional components can wait: a failed download must not stop
   # the rest of the setup, and the job below tries again.
-  deferDownload = lib.optionalString travel " || echo >&2 'warning: optional Xcode component pending, trying again after the next app change or rebuild'";
+  deferDownload = lib.optionalString travel " || echo >&2 'warning: optional Xcode component pending, trying again at the next login or rebuild'";
 
   # mas must run inside the signed-in user's GUI session: the App Store
   # download daemons answer that session, not root's (mas-cli/mas#1221, where
@@ -215,9 +215,11 @@ in
 
   # Apple Business can deliver Xcode after setup has finished, and macOS updates
   # it by itself. Either way the new Xcode needs its license, simulator and Metal
-  # Toolchain, without waiting for a rebuild. So this runs when an app is
-  # installed, updated or removed, and when setup finishes. For an Xcode that is
-  # already set up it only compares two version numbers.
+  # Toolchain, without waiting for a rebuild. So this runs when an app is added
+  # to /Applications, replaced or removed there, and when setup finishes. Each
+  # login starts it too (../home/login-apps.nix), for a run that failed or that a
+  # restart cut off. For an Xcode that is already set up it only compares two
+  # version numbers.
   launchd.daemons.xcode-setup = lib.mkIf travel {
     serviceConfig = {
       ProgramArguments = launchd.waitForStore [ "${finishXcode}" ];

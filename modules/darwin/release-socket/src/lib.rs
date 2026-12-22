@@ -148,14 +148,15 @@ pub fn request(socket: &Path, sha: &str, output: &mut impl Write) -> i32 {
 
 /// Starts `command` for each connection, with the connection as its standard
 /// input, until SIGTERM. Then it takes no more connections and returns once
-/// every command has ended, so replacing the service never cuts a release off.
+/// every command has ended or launchd's exit timeout kills it.
 ///
 /// macOS asks its privacy service about the external volume once for each
 /// process launchd starts, and what that process starts reuses the answer.
 /// Those questions queue behind any permission dialog on screen: on 2026-12-22
-/// a test browser's dialog held a release for five minutes. Reading `directory`
-/// here asks when the service starts, not when a release does.
-pub fn listen(directory: PathBuf, listener: UnixListener, command: Vec<OsString>) -> i32 {
+/// a test browser's dialog held a release for five minutes. Reading `file` here
+/// asks when the service starts, not when a release does. It has to be a read:
+/// opening a directory on that volume asked nothing.
+pub fn listen(file: PathBuf, listener: UnixListener, command: Vec<OsString>) -> i32 {
     let Some((program, args)) = command.split_first() else {
         return EX_USAGE;
     };
@@ -174,11 +175,8 @@ pub fn listen(directory: PathBuf, listener: UnixListener, command: Vec<OsString>
     let accepting = Arc::new(Mutex::new(Some(running)));
     let open = Arc::clone(&accepting);
     thread::spawn(move || {
-        if let Err(error) = fs::read_dir(&directory) {
-            eprintln!(
-                "release-socket: cannot read {}: {error}",
-                directory.display()
-            );
+        if let Err(error) = fs::read(&file) {
+            eprintln!("release-socket: cannot read {}: {error}", file.display());
         }
         loop {
             let connection = match listener.accept() {

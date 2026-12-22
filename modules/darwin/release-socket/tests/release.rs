@@ -435,7 +435,7 @@ fn the_listener_serves_each_release_and_finishes_the_last_one_before_it_stops() 
     let config = &fixture.config;
     let mut listener = Command::new(binary)
         .arg("listen")
-        .arg(&config.repository)
+        .arg(config.repository.join(".git/HEAD"))
         .args([binary, "serve", "--branch", "main", "--repository"])
         .arg(&config.repository)
         .arg("--worktree")

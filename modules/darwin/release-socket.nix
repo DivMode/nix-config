@@ -67,7 +67,7 @@ let
     [
       (getExe package)
       "listen"
-      service.repository
+      "${service.repository}/.git/HEAD"
       "${serve}"
       "--repository"
       service.repository
@@ -144,10 +144,11 @@ lib.mkIf (services != { }) {
           inetdCompatibility.Wait = true;
           RunAtLoad = true;
           KeepAlive = true;
-          # A rebuild that changes this agent stops it first. The listener then
-          # lets a running release finish, and launchd must not kill it at the
-          # default 5 seconds (`exit timeout`, launchctl print, 2026-12-22).
-          ExitTimeOut = 1800;
+          # A rebuild that changes this agent stops it first, and a release
+          # still running when this runs out is killed with it. 60 seconds is
+          # the most launchd gives an agent, whatever is asked for; the default
+          # is 5 (`exit timeout`, launchctl print, 2026-12-22).
+          ExitTimeOut = 60;
           # A release waits behind nobody's agents. Without this, launchd ran it
           # as spawn type daemon (3): on 2026-12-22, 754 of 797 process samples
           # of one release read priority 20 (ps -o pri), while agent work and

@@ -8,7 +8,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: release-socket request <socket> <sha>\n       release-socket listen <dir> <command> [args...]\n       release-socket serve --repository <dir> --worktree <dir> --branch <name> --lock <file> --log <file> -- <command> [args...]";
+const USAGE: &str = "usage: release-socket request <socket> <sha>\n       release-socket listen <file> <command> [args...]\n       release-socket serve --repository <dir> --worktree <dir> --branch <name> --lock <file> --log <file> -- <command> [args...]";
 
 fn serve_config(mut args: impl Iterator<Item = OsString>) -> Result<ServeConfig, String> {
     let mut options = BTreeMap::new();
@@ -77,8 +77,8 @@ fn main() -> ExitCode {
         Some("listen") => match (args.next(), args.collect::<Vec<_>>()) {
             // launchd's inetdCompatibility (Wait = true) passes the listening
             // socket as standard input.
-            (Some(directory), command) if !command.is_empty() => listen(
-                directory.into(),
+            (Some(file), command) if !command.is_empty() => listen(
+                file.into(),
                 unsafe { UnixListener::from_raw_fd(0) },
                 command,
             ),

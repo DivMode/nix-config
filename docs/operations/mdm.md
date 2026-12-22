@@ -34,6 +34,16 @@ Apple Business accepts a profile of
 [less than 1 MB](https://support.apple.com/guide/business/custom-configuration-axmcf4de99c4/web).
 Both are about 0.56 MB, and each identity adds about 10 KB.
 
+## Prompts a profile cannot answer
+
+Activation removes one more prompt, because no profile key covers it:
+
+- **Password boxes for privileged helpers.**
+  [authorization-rights.nix](../../modules/darwin/authorization-rights.nix) lets
+  an administrator's app install its own helper, as OrbStack does, without
+  asking for the password. A macOS update may restore the box until the next
+  rebuild.
+
 ## Travel setup choices
 
 The same setting requests [Setup Assistant skips](https://developer.apple.com/documentation/devicemanagement/skipkeys)

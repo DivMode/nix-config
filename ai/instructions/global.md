@@ -86,11 +86,11 @@ which files each agent owns before several run at once.
 
 ## Visual work
 
-3D scenes, animations, games, web pages and illustrations should look finished,
-not like the simplest version that works. Put real effort into lighting,
-materials, motion, composition and detail without waiting to be asked.
+3D scenes, animations and games should look finished, not like the simplest
+version that works. Put real effort into lighting, materials, motion,
+composition and detail without waiting to be asked.
 
-When you delegate visual work, put this line in the task itself:
+When you delegate one of these, put this line in the task itself:
 `Make visuals look better.`
 
 The repository's own art direction, references and visual acceptance checks

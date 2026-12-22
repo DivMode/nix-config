@@ -241,7 +241,7 @@ let
     # Visual work (owner, 2026-12-21): Claude Opus 5.6 keeps it simple unless
     # asked. The quoted line is the one Anthropic's Opus 5.6 prompting guide
     # gives for the message that asks for the work, so a brief carries it.
-    "3D scenes, animations, games, web pages and illustrations should look finished,"
+    "3D scenes, animations and games should look finished, not like the simplest"
     "`Make visuals look better.`"
 
     # Everything else that was asked for explicitly.

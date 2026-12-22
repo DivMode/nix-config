@@ -19,9 +19,9 @@ today and is structured so NixOS servers can be added later.
   - `gh` is wrapped (`scripts/gh-private-names-guard.sh`) and refuses a
     matching write to a public repository before it posts.
 
-  `scripts/install-hooks.sh` installs the hooks (`rebuild.sh` and `setup-mac.sh`
-  run it) in this repository and every checkout listed in `publicProjects`.
-  Every repository not listed there is private, except this one
+  Install the hooks with `scripts/install-hooks.sh`, in a fresh clone before the
+  first commit. It covers this repository and every checkout listed in
+  `publicProjects`; `rebuild.sh` and `setup-mac.sh` run it too. Every repository not listed there is private, except this one
   (`projects.nixconfig`). Audit the whole tree with
   `scripts/check-private-names.sh --tree`.
 - Keep machine identity in the ignored `local.nix`, and put only generic

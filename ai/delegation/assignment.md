@@ -17,8 +17,8 @@ of the original requirements. The template below assigns implementation.
 # Assignment: <one-line objective>
 
 ## OBJECTIVE
-<One concrete feature or behavior. For visual work (3D scene, animation, game, web page,
-illustration) add this line: Make visuals look better.>
+<One concrete feature or behavior. For a 3D scene, animation or game add this line:
+Make visuals look better.>
 
 ## ACCEPTANCE CRITERIA
 <Observable requirements that show the feature works. Passing tests alone is not sufficient.>

@@ -36,14 +36,15 @@ let
   # only the direct call can say NoUI. `mount volume` drew three kinds of box:
   # "There was a problem connecting to the server" (2026-08-27), and on a new
   # Mac "You are attempting to connect to the server", then "NetAuthAgent wants
-  # to access key" (2026-12-22). They come from NetAuthAgent, a separate
-  # process, so redirecting this command's output never hid them. With NoUI a
-  # failure is only a result code (NetFS.h, kNAUIOptionNoUI).
+  # to access key" (2026-12-22). Other processes draw them, so redirecting this
+  # command's output never hid them. NoUI (NetFS.h, kNAUIOptionNoUI) turns off
+  # the first two and the password question, but not the last one, which is the
+  # Keychain's own. Only passing the password keeps NetFS out of the Keychain.
   #
   # usage: osascript -l JavaScript mount-share.js URL ACCOUNT < PASSWORD
-  # Prints NetFS's result, 0 when the share is mounted. An empty password leaves
-  # NetFS to look in the login Keychain. The URL is an argument, never part of
-  # the source, so a share name can never be parsed as code.
+  # Prints NetFS's result, 0 when the share is mounted. Without a password NetFS
+  # looks in the login Keychain. The URL is an argument, never part of the
+  # source, so a share name can never be parsed as code.
   mountShare = pkgs.writeText "mount-share.js" ''
     ObjC.import("Foundation");
     ObjC.bindFunction("NetFSMountURLSync", ["int", ["id", "id", "id", "id", "id", "id", "void *"]]);
@@ -109,19 +110,6 @@ let
         esac
       }
 
-      # From Connect on every mount, not from the login Keychain. An item that
-      # `security` saved there still made macOS ask before NetAuthAgent could
-      # use it (2026-12-22), and the Keychain can still be locked when this
-      # agent starts.
-      readPassword() {
-        ${
-          if passwordReference == null then
-            ":"
-          else
-            "timeout 20 ${pkgs.python3}/bin/python3 -I ${../../scripts}/onepassword-connect-read.py ${escapeShellArg connectEnv} ${escapeShellArg passwordReference} || true"
-        }
-      }
-
       # Reconcile one share. Idempotent: this runs at login AND on a timer, so
       # doing nothing when the share is already there is the common path.
       reconcile() {
@@ -145,14 +133,24 @@ let
         # The ACCOUNT is in the URL deliberately. It matches the form the
         # existing mounts already have, //<account>@<server>/<share>, and
         # without a password it is half the key of the Keychain lookup.
-        result=$(readPassword | timeout 60 /usr/bin/osascript -l JavaScript ${mountShare} \
+        password=
+        ${lib.optionalString (passwordReference != null) ''
+          # Never fall back to the Keychain here. NetAuthSysAgent may not use an
+          # item that `security` saved, even one that lists it, and macOS then
+          # asks for the login password (securityd, 2026-12-22: "ACL partition
+          # mismatch: client apple: ACL ( "apple-tool:" )").
+          password=$(timeout 20 ${pkgs.python3}/bin/python3 -I ${../../scripts}/onepassword-connect-read.py \
+            ${escapeShellArg connectEnv} ${escapeShellArg passwordReference}) || return 1
+          [ -n "$password" ] || return 1
+        ''}
+        result=$(printf %s "$password" | timeout 60 /usr/bin/osascript -l JavaScript ${mountShare} \
           "smb://''${account}@''${server}/''${share}" "$account" 2>&1) || true
         # 17 is EEXIST: the share is already mounted under another server name.
         if [ "$result" = 0 ] || [ "$result" = 17 ]; then
           return 0
         fi
 
-        printf 'could not mount smb://%s/%s: %s\n' "$server" "$share" "$result" >&2
+        printf 'could not mount smb://%s/%s: %s\n' "$server" "$share" "''${result:-no answer}" >&2
         return 1
       }
 

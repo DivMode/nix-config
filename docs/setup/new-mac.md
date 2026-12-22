@@ -265,11 +265,12 @@ authorization failure for a vault outside the token's scope.
 ### Network shares
 
 `modules/home/network-shares.nix` mounts the declared SMB shares at login and
-reconciles them on a timer, without ever drawing a box. The password is never in
-this repository or in `local.nix`: each mount reads
-`local.networkShares.passwordReference` through Connect. Leave it null to use the
-password that Finder saved in the login Keychain instead. A share that cannot be
-mounted is only reported in `~/Library/Logs/mount-network-shares.log`.
+reconciles them on a timer. The password is never in this repository or in
+`local.nix`: each mount reads `local.networkShares.passwordReference` through
+Connect, so macOS has nothing to ask. A share that cannot be mounted is only
+reported in `~/Library/Logs/mount-network-shares.log`. Leave the reference null to
+use the password that Finder saved in the login Keychain instead; macOS can then
+ask before it is used.
 
 A Bonjour server name resolves only on the server's own network, so away from it
 nothing is mounted. The travel Mac therefore always keeps downloads in its own

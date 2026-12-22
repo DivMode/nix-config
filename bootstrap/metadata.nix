@@ -1,6 +1,6 @@
 rec {
   identifier = "org.nix-config.bootstrap";
-  version = "1.1.0";
+  version = "1.1.1";
   name = "nix-config bootstrap ${version}";
   # The signed asset is published outside this repository; its URL and
   # digest are appleBusiness.bootstrapUrl and bootstrapSha256 in local.nix.

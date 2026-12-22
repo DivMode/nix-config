@@ -1,4 +1,5 @@
-//! Install from the root-only signing directory, or issue a separate travel identity.
+//! Install from the root-only signing directory, issue a separate travel
+//! identity, or sign the setup package's copy with it.
 use std::env;
 use std::fs::{self, Permissions};
 use std::io;
@@ -141,6 +142,40 @@ fn certificate_requirement(identifier: &str, certificate: &str) -> io::Result<St
     ))
 }
 
+fn compile_requirement(expected: &str) -> io::Result<()> {
+    run(
+        "csreq",
+        &["-r", &format!("={expected}"), "-b", "requirement"],
+    )?;
+    Ok(())
+}
+
+/// Sign `source` with identity.pem as `output` and verify the result.
+fn sign(source: &str, identifier: &str, output: &str, expected: &str) -> io::Result<()> {
+    run(
+        "rcodesign",
+        &[
+            "sign",
+            "-C",
+            "/dev/null",
+            "--timestamp-url",
+            "none",
+            "--pem-file",
+            "identity.pem",
+            "--binary-identifier",
+            identifier,
+            "--code-requirements-file",
+            "requirement",
+            "--code-signature-flags",
+            "runtime",
+            source,
+            output,
+        ],
+    )?;
+    verify(output, expected)?;
+    Ok(())
+}
+
 fn verify(path: &str, expected: &str) -> io::Result<String> {
     run(
         "codesign",
@@ -185,6 +220,11 @@ fn main() -> io::Result<()> {
             }
             return Ok(());
         }
+        [_, action, source, identifier, output] if action == "sign" => {
+            let expected = requirement(identifier)?;
+            compile_requirement(&expected)?;
+            return sign(source, identifier, output, &expected);
+        }
         _ => {}
     }
     let [_, source, launcher, identifier, template] = args.as_slice() else {
@@ -193,10 +233,7 @@ fn main() -> io::Result<()> {
         ));
     };
     let expected = requirement(identifier)?;
-    run(
-        "csreq",
-        &["-r", &format!("={expected}"), "-b", "requirement"],
-    )?;
+    compile_requirement(&expected)?;
     // Compare the unsigned input bytes. Signing changes the Mach-O itself,
     // including the signing time, even if the input is identical.
     let input = fs::read(source)?;
@@ -204,27 +241,7 @@ fn main() -> io::Result<()> {
         || !Path::new(launcher).try_exists()?
         || verify(launcher, &expected).is_err()
     {
-        run(
-            "rcodesign",
-            &[
-                "sign",
-                "-C",
-                "/dev/null",
-                "--timestamp-url",
-                "none",
-                "--pem-file",
-                "identity.pem",
-                "--binary-identifier",
-                identifier,
-                "--code-requirements-file",
-                "requirement",
-                "--code-signature-flags",
-                "runtime",
-                source,
-                "launcher.new",
-            ],
-        )?;
-        verify("launcher.new", &expected)?;
+        sign(source, identifier, "launcher.new", &expected)?;
         // All local staff accounts can run jobs with the launcher's grants,
         // while the separate CI runner cannot execute it and only root can replace it.
         run("/usr/sbin/chown", &["root:staff", "launcher.new"])?;

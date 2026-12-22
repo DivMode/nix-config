@@ -153,12 +153,19 @@ mini itself:
 - The Mac is enrolled and its settings are installed. It runs the travel
   configuration built from `main`, and Cloudflare One reaches Connect at home.
 
-Requirement 13 is not met yet. After this run the owner still saw boxes on the
-mini: the network share asking to connect, macOS asking for the password to that
-share's saved login, and "downloaded from the internet" for two apps.
+After that run the owner still saw boxes: the network share asking to connect,
+macOS asking for the password to that share's saved login, and "downloaded from
+the internet" for two apps. The shares now mount without a window, and the two
+app boxes were left over from before setup cleared that mark. Whether a Mac set
+up from empty shows none is proven only by the reset below.
+
+Microphone, camera, location and screen recording stay one approval per app on
+each Mac. No management profile can grant them, and macOS 27's combined box needs
+a delivery method Apple Business does not accept (checked 2026-12-22).
 
 Not proven yet: an erase and rejoin, 1.1.4 on an empty Mac, and recovery after a
-restart or power cut.
+restart or power cut. The owner resets the mini as the full test. The Studio
+joins Apple Business only after that (2026-12-22).
 
 ## Facts from Apple behind these decisions
 

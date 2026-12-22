@@ -197,6 +197,13 @@ impl App {
         }
     }
 
+    /// A new style takes the keyboard from the page: the focused accessibility
+    /// element was then the window, and the page in a window never restyled.
+    fn restyle(ui: &Window, style: NSWindowStyleMask) {
+        ui.window.setStyleMask(style);
+        ui.window.makeFirstResponder(Some(&ui.page));
+    }
+
     fn lock(&self, on: bool) {
         let Some(ui) = self.ivars().ui.get() else {
             return;
@@ -208,7 +215,7 @@ impl App {
                 app.unhide(None);
                 ui.window.deminiaturize(None);
                 app.setPresentationOptions(KIOSK);
-                ui.window.setStyleMask(NSWindowStyleMask::Borderless);
+                Self::restyle(ui, NSWindowStyleMask::Borderless);
             }
             // The normal window level keeps macOS's own prompts above this one.
             let screen = ui
@@ -231,7 +238,7 @@ impl App {
             }
         } else if changed {
             app.setPresentationOptions(NSApplicationPresentationOptions::Default);
-            ui.window.setStyleMask(NORMAL);
+            Self::restyle(ui, NORMAL);
             ui.window.setTitle(&NSString::from_str(NAME));
             ui.window.setContentSize(normal_size(self.mtm()));
             ui.window.center();

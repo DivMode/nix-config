@@ -46,7 +46,9 @@ let
       ];
       RunAtLoad = true;
       StartInterval = interval;
-      ProcessType = "Background";
+      # Someone is waiting for this. Every child of a Background job runs at
+      # priority 4 on the efficiency cores, and at 31 here (ps -o pri).
+      ProcessType = "Interactive";
     }
   );
   shell = import ../lib/shell.nix { inherit pkgs; };

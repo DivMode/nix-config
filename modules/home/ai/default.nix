@@ -914,32 +914,6 @@ in
         ".config/nix-config/ai/mcp-registry.json".source = mcpRegistryJson;
       };
 
-    # Retire the removed gate-evidence pilot (#446). Its activation turned on
-    # T3's Labs Workflows and wrote this receipt: "enabled" when it set the
-    # key, "preserved" when the owner had already chosen. Drop only a key it
-    # set and still true, so T3 falls back to its default (off). This runs
-    # before linkGeneration unlinks ~/.t3/workflows, the reverse of the
-    # opt-in order; nix-darwin removes the definitions after both.
-    home.activation.t3RetireGateEvidence =
-      lib.hm.dag.entryBetween [ "linkGeneration" ] [ "writeBoundary" ]
-        ''
-          (
-            receipt="$HOME/.t3/userdata/.nix-config-workflows-v1"
-            file="$HOME/.t3/userdata/settings.json"
-            if [[ -L "$receipt" || ! -f "$receipt" ]]; then exit 0; fi
-            if [[ -v DRY_RUN ]]; then exit 0; fi
-            if [[ "$(<"$receipt")" == enabled && -f "$file" && ! -L "$file" ]]; then
-              (
-                ${import ../../../lib/t3-settings.nix {
-                  inherit pkgs;
-                  transform = "'select(type == \"object\" and .workflowsEnabled == true) | del(.workflowsEnabled)'";
-                }}
-              )
-            fi
-            /bin/rm "$receipt"
-          )
-        '';
-
     # config.toml mixes a small set of durable preferences with state Codex
     # writes itself: plugin and marketplace registrations, project trust,
     # generated MCP paths, timestamps, and desktop settings. Overlay only the

@@ -13,7 +13,10 @@
 #   --check    warn about each missing kubeconfig and the command that writes it
 #              (rebuild.sh runs this; it never fails a rebuild)
 #   --restore  run the owning project's recipe for each missing kubeconfig
-#              (setup-mac.sh runs this). A project not yet cloned is reported, not fatal.
+#              (setup-mac.sh runs this)
+#
+# Neither mentions a kubeconfig whose project isn't cloned: only that project can
+# write or use it. On a new Mac the warning looked like a failed setup (2026-12-22).
 set -euo pipefail
 
 mode="${1:-}"
@@ -43,14 +46,10 @@ entries=$(LOCAL_PATH="$local_file" nix eval --impure --raw --expr '
 status=0
 while IFS=$'\t' read -r name project recipe; do
   file="$HOME/.kube/$name"
-  [[ -f "$file" ]] && continue
+  [[ -f "$file" || ! -f "$project/justfile" ]] && continue
   command="just --justfile $project/justfile $recipe"
   if [[ "$mode" == --check ]]; then
     echo "warning: $file is missing; write it with: $command" >&2
-    continue
-  fi
-  if [[ ! -f "$project/justfile" ]]; then
-    echo "warning: $file is missing and $project is not cloned yet; after cloning, run: $command" >&2
     continue
   fi
   echo "==> writing $file ($command)"

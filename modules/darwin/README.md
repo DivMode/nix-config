@@ -211,9 +211,10 @@ outside nix-config.
 save-panel, screenshot, widget, login-window, and scrolling baseline. Finder's
 Column View does not guarantee a fixed number of visible columns.
 
-Screenshots are stored in the writable `~/Documents/Screenshots` directory
-created collision-safely by Home Manager. Tap-to-click and battery percentage
-are intentionally unset for the desktop baseline.
+Screenshots saved to a file go to the writable `~/Documents/Screenshots`
+directory created collision-safely by Home Manager. Command-Shift-2 copies an
+area to the clipboard instead (`../home/launchers.nix`). Tap-to-click and
+battery percentage are intentionally unset for the desktop baseline.
 
 `fseventsd-guard.nix` works around a macOS 27.0/27.0.1 bug (FB25046068): after
 heavy file churn, fseventsd pins a core for days and its heap grows without

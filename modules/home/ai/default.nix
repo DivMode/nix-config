@@ -455,6 +455,9 @@ let
       # The profile's link, not a store path: it outlives a garbage
       # collection under a long-running session.
       CLAUDE_CODE_SHELL = "${config.home.profileDirectory}/bin/zsh";
+      # Nix moves the impeccable skill. Its engine (0.1.55) can otherwise stop
+      # design work to ask for an update once its server names a minimum version.
+      IMPECCABLE_NO_UPDATE_CHECK = "1";
     }
     // ai.shellGuard.environment;
 

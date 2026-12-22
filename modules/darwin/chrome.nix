@@ -115,8 +115,9 @@ let
   #    orphaned Chrome policy receipt". That is a self-inflicted outage: the
   #    guard fired on a condition macOS creates on purpose.
   #
-  # The alternative is a real .mobileconfig configuration profile, which is both
-  # mandatory AND boot-durable. The travel Mac's MDM sends one. Without MDM a
+  # The alternative is a real .mobileconfig configuration profile, which is
+  # mandatory and which macOS itself puts back at boot. The travel Mac's MDM sends
+  # one; whether it is back before Chrome starts is unmeasured. Without MDM a
   # profile has to be approved by hand in System Settings on every machine,
   # which is exactly the manual step docs/setup/new-mac.md exists to eliminate. Writing to
   # /Library/Preferences instead would survive boot but only ever be a

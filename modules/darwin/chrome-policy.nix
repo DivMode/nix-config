@@ -83,9 +83,10 @@ rec {
   # Chrome uninstalls a force-installed extension that leaves the list (see
   # ./chrome.nix). macOS is expected to put a profile's settings back before
   # Chrome starts after a boot, which nobody has measured here. If Chrome ever
-  # starts first, it removes the extensions with their local data and installs
-  # them again, still without a click, once the policy is back. That would show
-  # as Loom or 1Password asking for a new sign-in after a restart.
+  # starts first, it removes the extensions with their local data, and they may
+  # stay away until Chrome is quit and reopened: on 2026-12-20 a running Chrome
+  # did not pick up a late policy file (./chrome.nix). That would show as Loom or
+  # 1Password missing, or asking for a new sign-in, after a restart.
   managed = policy // {
     ExtensionSettings = builtins.mapAttrs (
       id: update_url:

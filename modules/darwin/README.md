@@ -218,7 +218,9 @@ Column View does not guarantee a fixed number of visible columns.
 
 Screenshots saved to a file go to the writable `~/Documents/Screenshots`
 directory created collision-safely by Home Manager. Shottr's
-Command-Shift-2 copies to the clipboard instead (`../home/shottr.nix`). Tap-to-click and
+Command-Shift-2 copies to the clipboard instead (`../home/shottr.nix`). On the
+Studio, which no MDM manages, macOS keeps a rebuild from T3 Code out of Shottr's
+settings, so turn the copy on once in Shottr. Tap-to-click and
 battery percentage are intentionally unset for the desktop baseline.
 
 `fseventsd-guard.nix` works around a macOS 27.0/27.0.1 bug (FB25046068): after

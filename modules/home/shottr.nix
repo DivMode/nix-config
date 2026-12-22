@@ -1,7 +1,8 @@
 # Shottr: screenshot capture, annotation and OCR. The cask is declared in
-# ../darwin/homebrew.nix. Shottr runs with its own defaults, except that
-# telemetry is off and every capture is also copied to the clipboard, which the
-# owner asked for on 2026-12-22. Its hotkeys stay its own; Command-Shift-2 is an
+# ../darwin/homebrew.nix, and ./login-apps.nix opens it. Shottr runs with its own
+# defaults, except that telemetry is off and every capture is also copied to the
+# clipboard, which the owner asked for on 2026-12-22. On the Studio both have to
+# be set in Shottr itself, once (below). Its hotkeys stay its own; Command-Shift-2 is an
 # area.
 #
 # Shottr is sandboxed, so its preferences live in
@@ -50,8 +51,8 @@ in
         shottrPreferences="$HOME/Library/Containers/${domain}/Data/Library/Preferences/${domain}.plist"
         if [[ -r $shottrPreferences ]]; then
           shottrSettingsChanged=$(${pkgs.python3}/bin/python3 -I ${./defaults-changed.py} ${domain} ${pkgs.writeText "shottr-settings.json" (builtins.toJSON settings)})
-        else
-          echo "note: this rebuild cannot read Shottr's settings, so it leaves Shottr as it is" >&2
+        elif [[ -e $shottrPreferences ]]; then
+          echo "note: macOS keeps this rebuild out of Shottr's settings; in Shottr, turn copying after a capture on and telemetry off once" >&2
         fi
         shottrWasRunning=0
         if [[ $shottrSettingsChanged == changed && -n "$(/usr/bin/lsappinfo find bundleid=${domain})" ]]; then

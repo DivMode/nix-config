@@ -292,6 +292,8 @@ temporary key file afterward. Verification uses OpenSSH without credentials.
 - Complete the [LinearMouse first run](../../modules/home/mouse.md).
 - Finish Raycast's welcome screens and record Command-Space as its hotkey
   ([why Nix can't](../../modules/home/launchers.md)).
+- Press Command-Shift-2 once and allow Shottr to record the screen. No profile
+  can approve that.
 - Connect a microphone, hold Caps Lock + S, and allow FluidVoice to use it. No
   profile can approve a microphone. Then download **Ripple** in FluidVoice's
   cleanup models.

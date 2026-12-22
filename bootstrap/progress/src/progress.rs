@@ -183,17 +183,18 @@ fn app_name(token: &str) -> String {
     token.split('-').map(capital).collect::<Vec<_>>().join(" ")
 }
 
-/// The part of a redrawn line that moves only when the work does: the number
-/// before "%", or the first column of curl's meter. A stalled curl goes on
-/// redrawing its clock and speeds every second.
+/// The number in a redrawn line that moves only when the work does: the one
+/// before "%", as in "Downloading iOS 27.0 Simulator: 12.3%", or else the first,
+/// as in "Downloading... (12.3 MB of 838.9 MB downloaded)" and the first column
+/// of curl's meter. A stalled curl goes on redrawing its clock and speeds.
 fn reached(line: &str) -> &str {
-    match line.split_once('%') {
-        Some((before, _)) => {
-            let word = before.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
-            &before[word.len()..]
-        }
-        None => line.split(' ').next().unwrap_or_default(),
+    let number = |c: char| c.is_ascii_digit() || c == '.';
+    if let Some((before, _)) = line.split_once('%') {
+        return &before[before.trim_end_matches(number).len()..];
     }
+    let from = line.find(|c: char| c.is_ascii_digit());
+    let rest = &line[from.unwrap_or(line.len())..];
+    &rest[..rest.len() - rest.trim_start_matches(number).len()]
 }
 
 impl Progress {
@@ -280,7 +281,7 @@ impl Progress {
         self.reached = reached(&text).into();
         self.active = now;
         // curl's meter is columns of numbers that say nothing to a person.
-        if text.contains('%') {
+        if !text.starts_with(|c: char| c.is_ascii_digit()) {
             self.rows[self.step].now = text;
         }
     }

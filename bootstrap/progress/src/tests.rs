@@ -316,6 +316,14 @@ fn a_redrawn_line_is_activity_while_its_count_moves() {
         ]
     );
 
+    // `xcodebuild -downloadComponent MetalToolchain` counts bytes, not percent.
+    for part in 1..=4 {
+        let line = format!("Downloading... ({part}.5 MB of 838.9 MB downloaded)\r");
+        let now = write(line.as_bytes(), 600 + part * 20);
+        assert_eq!(now["idle"], 0);
+        assert_eq!(row(&now, "tools")["now"], line.trim_end());
+    }
+
     // `curl -L URL -o FILE` in the Nix installer, whose server stopped sending:
     // its clock and speeds still change every second.
     write(b"\r  1 42.9M    1  488k    0     0   967k      0  0:00:45 --:--:--  0:00:45  967k", 700);
@@ -328,7 +336,9 @@ fn a_redrawn_line_is_activity_while_its_count_moves() {
     }
     let now = write(b"\r  2 42.9M    2  976k    0     0   108k      0  0:06:46  0:05:01  0:06:37     0", 1001);
     assert_eq!((&now["idle"], &now["locked"]), (&300.into(), &false.into()));
-    assert_eq!(row(&now, "tools")["now"], "Done.");
+    // Its columns of numbers say nothing to a person, and are not shown.
+    let shown = "Downloading... (4.5 MB of 838.9 MB downloaded)";
+    assert_eq!(row(&now, "tools")["now"], shown);
 }
 
 #[test]

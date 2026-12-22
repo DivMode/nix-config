@@ -20,6 +20,10 @@ let
   # opt-out (Library/Homebrew/cask/quarantine.rb; 5.0.0 deprecated
   # --no-quarantine) and no profile key covers it, so remove the mark here, only
   # from an app whose whole bundle still verifies against ./mdm/apps.nix.
+  #
+  # Not plain --strict: that also refuses Finder marks, which are not part of
+  # the signed code and which Chrome's files can carry ("Disallowed xattr
+  # com.apple.FinderInfo", travel Mac, 2026-12-22).
   openWithoutWarning = shell.writeShellApplication {
     name = "open-apps-without-warning";
     text = ''
@@ -27,7 +31,7 @@ let
         app=$1 requirement=$2
         shift 2
         /usr/bin/xattr -p com.apple.quarantine "$app" >/dev/null 2>&1 || continue
-        if /usr/bin/codesign --verify --deep --strict --test-requirement="=$requirement" "$app"; then
+        if /usr/bin/codesign --verify --deep --strict=symlinks --test-requirement="=$requirement" "$app"; then
           echo >&2 "removing the download warning from $app..."
           /usr/bin/find "$app" ! -type l -xattrname com.apple.quarantine \
             -exec /usr/bin/xattr -d com.apple.quarantine {} + \

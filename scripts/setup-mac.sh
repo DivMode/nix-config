@@ -207,6 +207,11 @@ if [[ ${1:-} == --unattended ]]; then
   unset SUDO_ASKPASS
   export NIX_CONFIG_UNATTENDED=1
   exec 3<&0 </dev/null
+  # For the setup window, when what failed printed no reason itself. The text is
+  # this script's source, never a value. A failure inside $() can be harmless.
+  report_failure() { (( BASH_SUBSHELL )) || echo "@setup failed ${1%%$'\n'*}" >&2; }
+  set -E
+  trap 'report_failure "$BASH_COMMAND"' ERR
 else
   # Manual recovery can supply the travel Mac's item reference for a missing note.
   unset NIX_CONFIG_UNATTENDED
@@ -361,6 +366,7 @@ if $unattended; then
   cat <&3 > "$connect_tmp"
   exec 3<&-
   chmod 0600 "$connect_tmp"
+  echo '@setup network'
   ensure_travel_warp
   connect_accepts "$connect_tmp"
   mv "$connect_tmp" "$CONNECT_ENV"

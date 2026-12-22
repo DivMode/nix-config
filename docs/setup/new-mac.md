@@ -290,6 +290,11 @@ temporary key file afterward. Verification uses OpenSSH without credentials.
   `Karabiner-Elements.app` — see the linked section for why that distinction
   matters.
 - Complete the [LinearMouse first run](../../modules/home/mouse.md).
+- Finish Raycast's welcome screens and record Command-Space as its hotkey
+  ([why Nix can't](../../modules/home/launchers.md)).
+- Connect a microphone, hold Caps Lock + S, and allow FluidVoice to use it. No
+  profile can approve a microphone. Then download **Ripple** in FluidVoice's
+  cleanup models.
 
 On a Mac enrolled in Apple Business, the **Local application permissions**
 profile approves Karabiner's background items, driver extension and

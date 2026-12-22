@@ -14,9 +14,12 @@ let
   # which no configuration can declare, so on a new home directory they are
   # simply off: after the first restart on 2026-10-06 LinearMouse was not
   # running until it was started by hand four minutes after boot, and the
-  # mouse scrolled the trackpad's way until then.
+  # mouse scrolled the trackpad's way until then. On the travel Mac Raycast had
+  # never been opened when its owner first pressed its hotkey (2026-12-22).
   apps = {
     "com.lujjjh.LinearMouse" = "/Applications/LinearMouse.app";
+    "com.FluidApp.app" = "/Applications/FluidVoice.app";
+    "com.raycast.macos" = "/Applications/Raycast.app";
   }
   # Both hosts can open the desktop at login. Only the Studio serves ~/.t3,
   # through the app until t3-service-handoff.nix moves it to the service.

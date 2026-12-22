@@ -79,9 +79,10 @@ in
   #
   # Every value below was READ BACK from ~/Library/Preferences/com.FluidApp.app
   # with plutil rather than guessed, and every one of them is a plain bool,
-  # string, integer or real — so none is exposed to the Defaults-library JSON
-  # encoding that cost a day in mouse.nix. Anything stored as CFData is
-  # deliberately absent; see the hotkey note below and fluidvoice.md.
+  # string, integer or real, or a dictionary of strings — so none is exposed to
+  # the Defaults-library JSON encoding that cost a day in mouse.nix. Anything
+  # stored as CFData is deliberately absent; see the hotkey note below and
+  # fluidvoice.md.
   #
   # Home Manager applies these with `defaults import`, which MERGES rather than
   # replaces. Verified on 2026-08-27 against the LinearMouse domain, which this
@@ -114,15 +115,35 @@ in
     SelectedDictationPromptID = "__FLUID_1__";
 
     # ── Model and provider ───────────────────────────────────────────────
-    # Parakeet TDT v2 runs on-device, which is the reason this application is
-    # here rather than a hosted dictation service.
-    SelectedSpeechModel = "parakeet-tdt-v2";
+    # The owner's choice, read back on 2026-12-22 after they picked both in the
+    # app: Fluid Speech Pro turns speech into text and Fluid 1.1 Ripple cleans
+    # it up. Both run on-device, which is the reason this application is here
+    # rather than a hosted dictation service. Until then this file still named
+    # Parakeet TDT v2, so the next rebuild would have undone the choice.
+    #
+    # The models themselves are the app's downloads. It fetches a missing speech
+    # model at the first dictation (ASRService.performEnsureAsrReady); a missing
+    # cleanup model waits for its Download button.
+    SelectedSpeechModel = "fluid-parakeet-pro";
     SelectedProviderID = "fluid-1";
-    FluidIntelligenceSelectedModelID = "fluid-1";
+    FluidIntelligenceSelectedModelID = "fluid-1.1-ripple";
+    # The app stores the cleanup model a second time per provider, under both
+    # names, and drops a selection its own list lacks (ContentView.swift,
+    # loadProviderState). Each value replaces the whole dictionary, so a second
+    # provider added in the app belongs here too.
+    SelectedModelByProvider = {
+      "fluid-1" = "fluid-1.1-ripple";
+      "custom:fluid-1" = "fluid-1.1-ripple";
+    };
+    AvailableModelsByProvider = {
+      "fluid-1" = [ "fluid-1.1-ripple" ];
+      "custom:fluid-1" = [ "fluid-1.1-ripple" ];
+    };
     PrivateAIProviderContextTokenLimit = 4096;
 
     # ── Presentation ─────────────────────────────────────────────────────
-    LaunchAtStartup = true;
+    # LaunchAtStartup is absent: the app overwrites it with macOS's own login
+    # item state (SettingsStore+LaunchAtStartup.swift). login-apps.nix starts it.
     ShowInDock = false;
     # Two keys, not one duplicate: ShowInDock is the preference, and
     # IntendedDockVisibility is what the application restores from after it has

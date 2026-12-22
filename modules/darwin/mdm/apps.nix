@@ -193,12 +193,6 @@ in
       path = "/Applications/Keka.app";
       xcode = [ "com.aone.keka" ];
     };
-    shottr = app {
-      name = "Shottr";
-      team = "2Y683PRQWN";
-      path = "/Applications/Shottr.app";
-      xcode = [ "cc.ffitch.shottr" ];
-    };
     # Adobe's own requirement names only its team, so these are narrower. Its
     # update helper stays out: ../adobe-updates.nix keeps it from running.
     adobe-acrobat-pro = app {

@@ -6,7 +6,7 @@ description: Store, update, read, delete or organise 1Password credentials on th
 # 1Password through Connect
 
 Everything goes through the self-hosted Connect server. Never run `op` for
-item data, never use the desktop app or a signed-in session, and never read the
+item data, never use 1Password's desktop app or signed-in session, and never read the
 Connect environment file yourself: the commands below read it.
 
 ## Store or update a credential

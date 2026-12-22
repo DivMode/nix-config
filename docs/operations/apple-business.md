@@ -176,7 +176,7 @@ Bump [the version](../../bootstrap/metadata.nix) for a new asset.
 
 The API lists packages. In the signed-in session, use
 [**Devices → macOS Packages**](https://support.apple.com/guide/business/axm8e397e77d/web)
-to check the three current packages. Reuse matching entries. Register only
+to check the two current packages. Reuse matching entries. Register only
 missing versions from this table and select **Save**. Never recreate an
 older installer.
 
@@ -184,7 +184,6 @@ older installer.
 | --- | --- | --- | --- |
 | `nix-config bootstrap 1.1.1` | `appleBusiness.bootstrapUrl` | `appleBusiness.bootstrapSha256` | `org.nix-config.bootstrap` |
 | `swiftDialog 3.1.1` | `https://github.com/swiftDialog/swiftDialog/releases/download/v3.1.1/dialog-3.1.1-5000.pkg` | `58a77a5e963099c04e545c27f5b3abd8c2dbfdb6394101f31477a78242726c93` | `au.csiro.dialog` |
-| `Cloudflare One 2026.9.3927.0` | `https://downloads.cloudflareclient.com/v1/download/macos/version/2026.9.3927.0` | `6e5a3b00be447d5cf64c44ca967fcc522638e07405f38d86814c39eb0056e02d` | `com.cloudflare.1dot1dot1dot1.macos` |
 
 Use the package **receipt identifier** `org.nix-config.bootstrap` for the
 bootstrap bundle ID. The package installs no app bundle. Set the signed
@@ -207,6 +206,15 @@ looks up Xcode in `axm_apps`. Two matches stop the plan. With none, a
 manual `plan` warns. A license alone cannot deliver Xcode to an unassigned
 Mac. The travel host uses Command Line Tools until Xcode arrives.
 
+Keep Cloudflare One out of Apple's package list for this Mac. Apple can
+start the app before the settings arrive. Unattended setup installs the
+[pinned Cloudflare package](../../bootstrap/metadata.nix) after checking its
+managed settings. Cloudflare's [first-launch demonstration](https://cloudflare.tv/shows/agents-week/cloudflare-mesh-secure-private-networking/jvP4byOv)
+shows the personal browsing and organization choices. A managed Mac should
+register with the organization automatically. The
+[`onboarding` option](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/deployment/mdm-deployment/parameters/#onboarding)
+only controls privacy screens.
+
 The WARP client
 uses the [managed deployment](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/deployment/mdm-deployment/)
 settings in `com.cloudflare.warp`. The default daemon tunnel reaches Connect
@@ -220,7 +228,8 @@ for both `com.cloudflare.1dot1dot1dot1.macos.warp.daemon` and
 
 Before the first setup, verify the built-in Apple Business service is the
 default for new Macs, the travel token can read its own item, the network
-policy is ready, all three installers are available and verified, Xcode
+policy is ready, both Apple-delivered installers and the pinned Cloudflare
+download are available and verified, Xcode
 is licensed and a clean build is installed. Use `./scripts/rebuild.sh`.
 A rebuild installs the commands without running them. Check registered
 packages against the signed release during the first web session. No
@@ -239,7 +248,7 @@ before installing anything or reading setup preferences. A skipped
 installation records a non-secret
 reason in the installer log and the private setup log. **Setup Your Mac**
 shows it if a console session exists. Apple Business (the MDM) sends credentials
-and WARP independently even in these cases. A skip stops the installer only.
+and WARP settings independently even in these cases. A skip stops the installer only.
 Confirm the list still contains only intended Macs.
 
 ### Preparing the list once
@@ -256,7 +265,7 @@ In the same signed-in session open
 On a phone the [menu is at the top left](https://support.apple.com/guide/business/aside/axm44a94a33e/1/web/1).
 If the list is missing, choose **Add → Custom Blueprint → Continue**.
 Name it `nix-config travel-mac` and leave **People** empty. Select only
-the setting of that exact name, the three current packages in the table
+the setting of that exact name, the two current packages in the table
 and Xcode. Leave all older settings and installers unselected.
 
 The first list needs a recipient before it can be saved. Without an
@@ -294,7 +303,7 @@ Leave the Studio, default assignment and all unrelated records alone.
 4. Under **Devices → Add devices**, select just the authorized Mac.
    Select **Add → Save new changes** on an existing list or **Create
    Blueprint** for a new one. Reopen it and verify the exact devices, no
-   people, one travel setting and four apps (the three installers and Xcode).
+   people, one travel setting and three apps (the two installers and Xcode).
    Leave automatic approval unchanged. Only the owner can change **Approve
    recently added devices for management without manual review**. It may
    already be selected. If review is required, the owner checks the
@@ -339,6 +348,18 @@ the setup package had no status row.
   installer log and the private setup log locally if needed. Never publish
   raw logs or managed preferences. Keep the first administrator logged in
   and online. A Cloudflare prompt alone proves neither setup nor connectivity.
+- Check the actual files in `/Library/Managed Preferences` without printing
+  their values. On macOS 15.7.7, the installed profile contained all three
+  domains in a single preferences payload, but only the launcher file existed.
+  After one payload per domain arrived in the same profile, the setup and
+  Cloudflare files appeared and the client connected automatically. Verify
+  the managed registration and tunnel separately from the app's presence.
+- For the first-launch choice, compare the installer's `Opening Cloudflare
+  WARP app` event with the client's configuration lookup. On the first Mac,
+  the client launched in Setup Assistant before account creation and reported
+  `available_configs=[]`. It exited at account creation without a selection.
+  Once the profile arrived, the client reported managed mode, onboarding
+  off and a connected tunnel. Verify this sequence again on a fresh install.
 
 ## Completion
 
@@ -482,7 +503,7 @@ planned deletion, replacement or recipient change.
 After applying, read back the full profile privately. Verify the launcher
 requirement and login, permissions, notifications, background services,
 setup and WARP preferences. Check the list, if present, for that single
-setting, the three current packages, Xcode and unchanged recipients.
+setting, the two current packages, Xcode and unchanged recipients.
 Confirm a clean plan. Retirement is a separate, one-time operation.
 Only after verifying ownership, recoverability and zero assignments across
 all lists may an authorized operator retire the obsolete bootstrap, WARP,

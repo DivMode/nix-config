@@ -135,6 +135,8 @@ pkgs.writeText "agent-privacy.plist" (
           forceBypassScreenCaptureAlert = true;
         }
         // lib.optionalAttrs travel {
+          allowAssistant = false;
+          allowAppleIntelligenceReport = false;
           allowDiagnosticSubmission = false;
           # Restrictions for apps on an already enrolled Mac. Skipping the
           # Intelligence pane below only affects setup still ahead of it.
@@ -251,10 +253,16 @@ pkgs.writeText "agent-privacy.plist" (
         "TermsOfAddress"
         "Accessibility" # Additional users only.
         "Appearance"
+        "Wallpaper" # macOS 14.1–15.
+        "OSShowcase" # macOS 26.1–26.
+        "LiquidGlass" # macOS 27+.
+        "AppleID"
+        "Biometric"
         "Privacy"
         "Diagnostics"
         "iCloudDiagnostics"
         "Intelligence"
+        "Siri"
         "AppStore"
         "Payment"
         "UpdateCompleted"

@@ -265,10 +265,12 @@ pkgs.runCommand "apple-business-check"
           travel.json > "$work/duplicate.json"
         /usr/bin/plutil -convert xml1 -o "$work/duplicate.mobileconfig" "$work/duplicate.json"
         # OpenTofu 1.11's mock provider cannot import or change prior state on
-        # refresh. Seed two devices in one mock apply. Later runs use the real
-        # count and empty configured set, with the production lifecycle intact.
+        # refresh. Seed both devices and all three former package assignments.
+        # Later plans use the real relationships and production lifecycle.
         jq '.variable.seed_members.default = .resource.axm_blueprint.mac.device_ids |
           .locals.list_count = .resource.axm_blueprint.mac.count |
+          .locals.list_packages = .resource.axm_blueprint.mac.package_ids |
+          .resource.axm_blueprint.mac.package_ids = "''${length(var.seed_members) > 0 ? data.axm_packages.all.packages[*].id : local.list_packages}" |
           .resource.axm_blueprint.mac.count = "''${length(var.seed_members) > 0 ? 1 : local.list_count}" |
           .resource.axm_blueprint.mac.device_ids = "''${var.seed_members}"' "$1" > "$work/main.tf.json"
       fi
@@ -335,7 +337,8 @@ pkgs.runCommand "apple-business-check"
       (.[0] | types) as $studio | (.[1] | types) as $travel |
       "com.apple.SetupAssistant.managed" as $setup |
       {
-        allowDiagnosticSubmission: false, allowExternalIntelligenceIntegrations: false, allowGenmoji: false,
+        allowAssistant: false, allowAppleIntelligenceReport: false, allowDiagnosticSubmission: false,
+        allowExternalIntelligenceIntegrations: false, allowGenmoji: false,
         allowImagePlayground: false, allowMailSmartReplies: false, allowMailSummary: false,
         allowNotesTranscription: false, allowNotesTranscriptionSummary: false, allowSafariSummary: false,
         allowWritingTools: false
@@ -344,8 +347,9 @@ pkgs.runCommand "apple-business-check"
         "com.apple.notificationsettings", "com.apple.servicemanagement", "com.apple.system-extension-policy"] and
       $travel == ($studio + [range(3) | "com.apple.ManagedClient.preferences"] + [$setup] | sort) and
       (.[1].PayloadContent[] | select(.PayloadType == $setup) | .SkipSetupItems | sort) == [
-        "Accessibility", "AppStore", "Appearance", "Diagnostics", "Intelligence", "Keyboard", "Payment", "Privacy",
-        "Restore", "TapToSetup", "TermsOfAddress", "UpdateCompleted", "Welcome", "iCloudDiagnostics"
+        "Accessibility", "AppStore", "Appearance", "AppleID", "Biometric", "Diagnostics", "Intelligence",
+        "Keyboard", "LiquidGlass", "OSShowcase", "Payment", "Privacy", "Restore", "Siri", "TapToSetup",
+        "TermsOfAddress", "UpdateCompleted", "Wallpaper", "Welcome", "iCloudDiagnostics"
       ] and
       (.[0] | restrictions | map(if .PayloadType == "com.apple.applicationaccess"
         then . + $travelOnly else . end)) == (.[1] | restrictions) and

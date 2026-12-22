@@ -261,6 +261,55 @@ run_nix() {
     NIX_CONFIG_LOCAL="$LOCAL_FILE" "$NIX_BIN" "$@"
 }
 
+warp_settings_ready() {
+  local prefs="/Library/Managed Preferences/com.cloudflare.warp.plist" key
+  [[ -f $prefs && ! -L $prefs && $(/usr/bin/stat -f '%u:%Lp' "$prefs") =~ ^0:[46][04][04]$ ]] || return 1
+  # Keep enrollment values out of shell variables, arguments and logs.
+  for key in organization auth_client_id auth_client_secret; do
+    /usr/bin/sudo -n /usr/bin/plutil -extract "$key" raw -expect string -o - "$prefs" 2>/dev/null |
+      /usr/bin/grep '[^[:space:]]' >/dev/null || return 1
+  done
+  /usr/bin/sudo -n /usr/bin/plutil -extract onboarding raw -expect bool -o - "$prefs" 2>/dev/null |
+    /usr/bin/grep -Fx false >/dev/null
+}
+
+ensure_travel_warp() {
+  local app="/Applications/Cloudflare WARP.app" legacy="/Applications/Cloudflare 1.1.1.1.app"
+  local metadata="$REPO_ROOT/bootstrap/metadata.nix" id team version pkg="" installed receipt
+  id=$(run_nix eval --raw --file "$metadata" warp.identifier)
+  team=$(run_nix eval --raw --file "$metadata" warp.teamIdentifier)
+  version=$(run_nix eval --raw --file "$metadata" warp.version)
+  if [[ ! -e $app && ! -L $app ]]; then
+    pkg=$(run_nix build --no-link --print-out-paths "git+file://$REPO_ROOT#travel-warp")
+    LC_ALL=C /usr/sbin/pkgutil --check-signature "$pkg" |
+      /usr/bin/grep -E "^[[:space:]]*1[.] Developer ID Installer: .+ [(]${team}[)]$" >/dev/null \
+      || { warn "Cannot verify the Cloudflare installer."; exit 1; }
+    /usr/bin/sudo -n /bin/bash /Library/Management/nix-config/bootstrap.sh --check
+    # Never repair a partial install or let the vendor's preinstall remove a legacy app.
+    /usr/sbin/pkgutil --pkgs | /usr/bin/awk -v id="$id" '$0 == id { found=1 } END { exit (!NR || found) }' \
+      || { warn "Cannot confirm that the Cloudflare receipt is absent."; exit 1; }
+    [[ ! -e $app && ! -L $app && ! -e $legacy && ! -L $legacy ]] \
+      || { warn "Conflicting Cloudflare installation. Refusing to overwrite it."; exit 1; }
+  fi
+  warp_settings_ready || { warn "Waiting for managed Cloudflare enrollment settings."; exit 1; }
+  if [[ -n $pkg ]]; then
+    /usr/bin/sudo -n /usr/sbin/installer -pkg "$pkg" -target /
+  fi
+
+  # The vendor's PackageInfo omits the final .0 of CFBundleShortVersionString.
+  # Verify a fresh install and retries alike. Never downgrade an updated client.
+  [[ -d $app && ! -L $app && $(/usr/bin/stat -f %u "$app") == 0 && -x $app/Contents/Resources/CloudflareWARP ]] \
+    || { warn "Invalid Cloudflare installation."; exit 1; }
+  /usr/bin/codesign --verify --strict --deep \
+    -R="anchor apple generic and identifier \"$id\" and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = \"$team\"" "$app"
+  installed=$(/usr/bin/plutil -extract CFBundleShortVersionString raw -expect string -o - "$app/Contents/Info.plist")
+  receipt=$(/usr/sbin/pkgutil --pkg-info-plist "$id" | /usr/bin/plutil -extract pkg-version raw -expect string -o - -)
+  [[ $installed =~ ^[0-9]+([.][0-9]+){3}$ && $receipt == "${installed%.0}" ]] \
+    || { warn "Unexpected Cloudflare version or receipt."; exit 1; }
+  printf '%s\n' "$version" "$installed" | /usr/bin/sort -VC \
+    || { warn "Refusing to replace an older Cloudflare installation."; exit 1; }
+}
+
 read_local_attr() {
   local attr="$1"
   SETUP_LOCAL="$LOCAL_FILE" \
@@ -312,6 +361,7 @@ if $unattended; then
   cat <&3 > "$connect_tmp"
   exec 3<&-
   chmod 0600 "$connect_tmp"
+  ensure_travel_warp
   connect_accepts "$connect_tmp"
   mv "$connect_tmp" "$CONNECT_ENV"
   trap - EXIT

@@ -158,6 +158,8 @@ let
     locals = {
       has_list = "\${length(local.blueprints) == 1}";
       studio_devices = "\${flatten([for b in data.axm_blueprints.all.blueprints : tolist(data.axm_blueprint.members[b.id].device_ids) if b.name == \"${studioName}\"])}";
+      # WARP's postinstall opens the app. Unattended setup installs it
+      # only after its managed preferences arrive.
       expected = {
         ${bootstrap.name} = {
           inherit (bootstrap) identifier;
@@ -165,7 +167,6 @@ let
           hash = if bootstrapSha256 == null then "" else lib.toLower bootstrapSha256;
         };
         ${bootstrap.dialog.name} = { inherit (bootstrap.dialog) url identifier hash; };
-        ${bootstrap.warp.name} = { inherit (bootstrap.warp) url identifier hash; };
       };
       notification_payloads = "\${regexall(\"<key>PayloadType</key>[[:space:]]*<string>com[.]apple[.]notificationsettings</string>\", sensitive(file(var.profile)))}";
       packages = "\${{for name in keys(local.expected) : name => [for p in data.axm_packages.all.packages : p if p.name == name]}}";

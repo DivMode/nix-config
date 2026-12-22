@@ -44,6 +44,16 @@ let
   item = local.onePassword.installerSigningReference or null;
 in
 rec {
+  travel-warp =
+    let
+      inherit (import ./metadata.nix) warp;
+    in
+    pkgs.fetchurl {
+      name = "Cloudflare-WARP-${warp.version}.pkg";
+      inherit (warp) url;
+      sha256 = warp.hash;
+    };
+
   bootstrap-preflight =
     pkgs.runCommand "nix-config-bootstrap-preflight"
       {

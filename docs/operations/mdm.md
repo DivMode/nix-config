@@ -7,9 +7,9 @@ before enrollment.
 
 Both profiles give every app this repository installs the same 19 services,
 including Full Disk Access, Accessibility and access to personal data. Those
-are all the services Apple lets a profile allow. The signed launch agent parent
-and the T3 launcher get them too, and on the travel Mac so does the setup
-package's own copy of the launch agent parent. Actual use of these permissions
+are all the services Apple lets a profile allow without naming a second app.
+The signed launch agent parent and the T3 launcher get them too, and on the
+travel Mac so does the setup package's own copy of the launch agent parent. Actual use of these permissions
 by each application is unconfirmed.
 
 [apps.nix](../../modules/darwin/mdm/apps.nix) lists the apps and the signed
@@ -36,13 +36,16 @@ Both are about 0.56 MB, and each identity adds about 10 KB.
 
 ## Prompts a profile cannot answer
 
-Activation removes one more prompt, because no profile key covers it:
+Activation removes two more prompts, because no profile key covers them:
 
 - **Password boxes for privileged helpers.**
   [authorization-rights.nix](../../modules/darwin/authorization-rights.nix) lets
   an administrator's app install its own helper, as OrbStack does, without
   asking for the password. A macOS update may restore the box until the next
   rebuild.
+- **"Downloaded from the internet" warnings.** Homebrew marks each app it
+  installs. [homebrew.nix](../../modules/darwin/homebrew.nix) removes the mark
+  from a declared app only while its signature matches `apps.nix`.
 
 ## Travel setup choices
 

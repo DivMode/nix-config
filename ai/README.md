@@ -427,16 +427,17 @@ Deleting that directory cannot disarm the rule.
 ### Codex delegation (codex-orchestrator)
 
 An explicit worker choice applies only to the role named. In T3 the default
-lead and implementation model is GPT-6.3 Astra at `xhigh`. A fresh Gemini 4
+lead and implementation model is Claude Opus 5.6 at `xhigh`. A fresh Gemini 4
 Neon reviewer runs at `high`. Guard denials and model mismatches stop that
 piece; a usage limit or an unavailable provider, effort or tier moves the same
 brief to the next provider (global rule 1), in T3 and elsewhere. Outside T3, Codex defaults to `high` with `medium` available
 for simple low-risk work, fresh Codex reviews at `high`, moving on per
 global rule 1 on Codex exhaustion.
 
-T3 Code uses `delegate_task` with provider `codex`, the selected `reasoningEffort`
-and `serviceTier: "default"`. An explicit Fast request selects `"priority"`
-until turned off or the session ends, including resumes and reviews.
+When Codex is named or reached by fallback, T3 Code uses `delegate_task` with
+provider `codex`, the selected `reasoningEffort` and `serviceTier: "default"`.
+An explicit Fast request selects `"priority"` until turned off or the session
+ends, including resumes and reviews.
 Delegation leaves the interactive model and effort unchanged.
 
 Outside T3, Claude Code uses the pinned `codex-orchestrator` plugin and the
@@ -454,6 +455,7 @@ in their brief and the coordinator checks their work directly.
 worktree, single-correction, and acceptance discipline, with the Agent tool as
 the mechanism instead of a runner, journal, and guard hook. Claude picks the
 model, effort, and agent type per piece when the owner names Claude or Opus.
+In T3 Code it is the default worker, at the target in global rule 1.
 All three delegation skills write their briefs
 from `delegation/assignment.md`, copied beside each `SKILL.md`, so they cannot
 drift.
@@ -477,7 +479,7 @@ The brief is the same `delegation/assignment.md`, linked beside its `SKILL.md`.
 
 `claude-skills/conduct` is for a Claude thread inside T3 Code
 (`modules/darwin/t3code.nix`). `/conduct <task>` makes that thread the lead.
-It uses the same Codex defaults and named overrides as global Roles. Children
+It uses the same T3 defaults and named overrides as global Roles. Children
 commit and push their work to a named branch, without a pull request. The lead
 verifies it, dispatches a fresh review with access to the actual diff, and
 opens and merges the pull request.

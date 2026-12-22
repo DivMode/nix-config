@@ -34,7 +34,7 @@ which playbook steps never apply here.
   model mismatch and stop that piece; never bypass the guard or lower the effort.
 - Include the extra safeguards from `neon-delegate` in every Neon brief, including
   reviews. Neon lacks the push, heavy-command and `op` hooks. Follow
-  `opus-delegate` for named Claude work. Global T3 rules govern both skills.
+  `opus-delegate` for Claude work. Global T3 rules govern both skills.
 - `schedule_task` for recurring work, only when the owner asks for it.
 - Send messages only to children this thread started. Never `t3_thread_send`,
   interrupt or steer any other thread: the owner forbids anything that nudges

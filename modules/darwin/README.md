@@ -233,10 +233,11 @@ Claude, Codex and Antigravity, pinned to this Mac's launchers (`claude`, `codex`
 `agy`) so T3 threads keep the managed hooks and guards. It enables all three
 and lets T3 read their usage limits. T3 requires locking each whole instance
 to grant usage access, so users cannot edit or remove them in Settings.
-New threads default to GPT-6.3 Astra at xhigh effort on standard service.
-It remains the sole favorite. When the
-policy changes, activation updates a saved model selection only if it matches
-the previous default exactly. These defaults, thread preferences and the dismissed GitHub
+New threads default to Claude Opus 5.6 at xhigh effort, which is also the sole
+favorite. When the policy changes, activation updates a saved default model or
+favorite only if it matches the previous one exactly. T3 watches that saved
+file, so a default carried forward this way reaches a running server without a
+restart. These defaults, thread preferences and the dismissed GitHub
 star prompt are unlocked. Activation refuses to overwrite a policy it did not
 write. Processes T3 Code starts cannot reach the local network until T3 Code
 is allowed under Privacy & Security → Local Network (measured 2026-11-25: a

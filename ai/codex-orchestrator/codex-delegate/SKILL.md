@@ -5,7 +5,9 @@ description: Delegate to Codex through T3 Code or the guarded CLI. Follow global
 
 # Delegate work to Codex
 
-Use Codex for delegated implementation, including generic requests for "sub-agents".
+Outside T3 Code, use Codex for delegated implementation, including generic requests for
+"sub-agents". In T3 Code the default worker is Claude Opus 5.6: use Codex there only when the
+owner names it or global rule 1's fallback reaches it.
 Follow the user's latest choice for the work they name. For Claude workers use `opus-delegate`,
 for Gemini 4 Neon use `neon-delegate`. A named implementation worker does not select the reviewer.
 Use the active client's own tools. If the selected provider is out of usage, or it, its effort or its tier is
@@ -18,8 +20,9 @@ Leave interactive preferences alone.
 ## In T3 Code
 
 Call `orchestrator_capabilities` before the first `delegate_task` in the thread. Confirm the
-provider, model and selected options. Use global rule 1's worker target (GPT-6.3 Astra
-`xhigh`, standard speed) unless the owner overrides it. A usage limit or an unavailable option moves the
+provider, model and selected options. Unless the owner overrides it, the Codex worker target is
+`target: { providerInstanceId: "codex", model: "gpt-6.3-astra", options: { reasoningEffort: "xhigh", serviceTier: "default" } }`.
+A usage limit or an unavailable option moves the
 brief on as above. Report a guard denial or a model mismatch and stop that piece; never bypass a guard.
 Use [assignment.md](assignment.md) for the brief, including the repository rules,
 scope, checks, the pushed branch it must leave, and the prohibition on pull requests, merges or deploys.

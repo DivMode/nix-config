@@ -58,23 +58,21 @@ let
       settings."providerInstances.codex" = managedInstance "codex";
       settings."providerInstances.antigravity" = managedInstance "antigravity";
       settings.defaultModelSelection = unlocked {
-        instanceId = "codex";
-        model = "gpt-6.3-astra";
+        instanceId = "claudeAgent";
+        model = "claude-opus-5-6";
         options = [
           {
-            id = "reasoningEffort";
+            id = "effort";
             value = "xhigh";
-          }
-          {
-            id = "serviceTier";
-            value = "default";
           }
         ];
       };
+      # The favorite follows the default: T3 also marks it `favorite` in the
+      # model list agents read before they delegate (orchestrator_capabilities).
       settings.favorites = unlocked [
         {
-          provider = "codex";
-          model = "gpt-6.3-astra";
+          provider = "claudeAgent";
+          model = "claude-opus-5-6";
         }
       ];
       # T3 starts a thread in its default runtime mode, full access, unless a
@@ -158,7 +156,8 @@ let
 
   # T3 v0.1.15's serverSettings.ts watches settings.json and gives saved
   # choices precedence over unlocked defaults. Carry a saved copy of the old
-  # default forward only when the policy changes. Leave custom choices alone.
+  # default model or favorite forward, whole, only when the policy changes.
+  # Leave custom choices alone.
   migrateDefault = shell.writeShellApplication {
     name = "migrate-t3code-default";
     text = ''
@@ -168,10 +167,13 @@ let
         inherit pkgs;
         transform = ''
           --slurpfile old ${lib.escapeShellArg target} --slurpfile new ${policy} '
-            $old[0].settings.defaultModelSelection.value as $previous |
-            $new[0].settings.defaultModelSelection.value as $desired |
-            select($previous != null and .defaultModelSelection == $previous and $previous != $desired) |
-            .defaultModelSelection = $desired
+            . as $saved |
+            reduce ("defaultModelSelection", "favorites") as $key (.;
+              $old[0].settings[$key].value as $previous |
+              if $previous != null and .[$key] == $previous
+              then .[$key] = $new[0].settings[$key].value else . end
+            ) |
+            select(. != $saved)
           '
         '';
       }}

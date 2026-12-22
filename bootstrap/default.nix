@@ -68,7 +68,8 @@ let
     export PATH=/usr/bin:/bin:/usr/sbin:/sbin
     # An empty root installs no file but leaves a receipt. With --nopayload the
     # finished 1.1.1 install left none (pkgutil --pkg-info, 2026-12-22 UTC).
-    mkdir root
+    # The receipt records this directory as /, and the signer's umask is 077.
+    mkdir -m 0755 root
     pkgbuild --root root --scripts "$1" \
       --identifier ${identifier} --version ${version} --install-location / component.pkg
     # InstallEnterpriseApplication needs the product archive's Distribution.
@@ -85,6 +86,7 @@ let
     xmllint --xpath \
       '/pkg-info[@identifier="${identifier}" and @version="${version}"]' expanded/component.pkg/PackageInfo
     [[ -d expanded/component.pkg/Payload && -z $(ls -A expanded/component.pkg/Payload) ]]
+    [[ $(lsbom expanded/component.pkg/Bom) == $'.\t40755\t0/0' ]]
     # The travel Mac reads the repository from its device preferences.
     if grep -r -I -i -E 'githubusercontent|github(\.com)?[:/][A-Za-z0-9_.-]+/' expanded; then
       echo "The package names a repository" >&2
@@ -308,7 +310,7 @@ rec {
           echo "The stored certificate does not match the stored private key" >&2
           exit 1
         fi
-        cat "$tmp/certificate.pem" "$tmp/private_key.pem" > "$2"
+        { cat "$tmp/certificate.pem"; echo; cat "$tmp/private_key.pem"; } > "$2"
       }
       pem="$tmp/identity.pem"
       timestamp=()

@@ -148,6 +148,9 @@ default for new Macs.
 ### Signing and portal registration
 
 Build from the public checkout on macOS with Apple's Command Line Tools.
+Merge the release before publishing it: the package runs `main`'s
+`scripts/bootstrap.sh`, which must already accept what the package passes.
+
 Set `NIX_CONFIG_LOCAL` to the absolute path of the Studio's ignored file
 for the real signature. The self-test uses a temporary disposable key,
 disables timestamping and checks for the expected untrusted signer.
@@ -168,8 +171,9 @@ and the setup job after publishing. A download alone does not run setup.
 The signer uses nixpkgs `rcodesign`, Connect and a private temporary
 directory. It first signs the setup launcher with the travel identity in
 `onePassword.travelLauncherReference`, which the travel profile names, then
-the package with `onePassword.installerSigningReference`. It prints the signed package's SHA-256 and checks the signature
-with `pkgutil`. It has no upload step. Verify Developer ID Installer trust
+the package with `onePassword.installerSigningReference`. It prints the
+signed package's SHA-256 and checks the signature with `pkgutil`. It has no
+upload step. Verify Developer ID Installer trust
 before publishing. Attach **only the signed package** to a versioned public
 release outside this repository: the signature names the signing
 organization, which this public repository must not. Keep each URL immutable

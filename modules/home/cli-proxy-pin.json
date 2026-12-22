@@ -1,8 +1,8 @@
 {
   "gateway": {
-    "version": "8.1.31",
+    "version": "8.1.36",
     "repository": "router-for-me/CLIProxyAPI",
-    "sourceHash": "sha256-FB7ibdniicFqwBgXyTWXLiBKf2/e+UmHCTtZ2y1lwlI=",
+    "sourceHash": "sha256-lvRc0zDFCIm+L2OYS6G4KEMqGXwMyVE/5iM+vQtv6nA=",
     "vendorHash": "sha256-0Z+YLc70yYGHhsEqqLoHCsZe5n9lIFLiRQ+yzejqDfg="
   },
   "manager": {

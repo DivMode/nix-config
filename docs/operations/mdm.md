@@ -205,6 +205,6 @@ each app when the profile arrives. It needs no answer. The profile turns off
 that sender (`com.apple.tccd`) and the one that announces background software
 (`com.apple.BTMNotificationAgent`), also for software this repository did not
 add. The first one probably also reports an app that macOS blocked, so look in
-System Settings > Privacy & Security when an app fails without a reason. Nobody
-has yet seen here whether macOS 27 obeys either setting. For the first,
+System Settings > Privacy & Security when an app fails without a reason. macOS
+27 obeys the second. Nobody has yet seen here whether it obeys the first:
 [a vendor says it cannot be suppressed](https://support.activtrak.com/hc/en-us/articles/56996204379803-macOS-27-Golden-Gate-s-Impact-on-ActivTrak-Deployments).

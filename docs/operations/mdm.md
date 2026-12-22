@@ -201,4 +201,8 @@ favor of
 [app settings](https://github.com/apple/device-management/blob/release/declarative/declarations/configurations/app.settings.yaml).
 Those only suggest an answer, and the user still confirms once per app. The old
 keys still grant access. For Accessibility, macOS 27 shows a notification for
-each app when the profile arrives. It needs no answer.
+each app when the profile arrives. It needs no answer. The profile turns off
+that sender (`com.apple.tccd`) and the one that announces background software
+(`com.apple.BTMNotificationAgent`), also for software this repository did not
+add. Nobody has yet seen whether macOS obeys the first one;
+[a vendor says it cannot be suppressed](https://support.activtrak.com/hc/en-us/articles/56996204379803-macOS-27-Golden-Gate-s-Impact-on-ActivTrak-Deployments).

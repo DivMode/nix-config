@@ -99,6 +99,43 @@ pkgs.writeText "agent-privacy.plist" (
     PayloadIdentifier = "${identifier}.privacy";
     PayloadDisplayName = displayName;
     PayloadContent = [
+      # First, so that the alerts it turns off are off before the grants cause
+      # them. That macOS applies payloads in this order is a guess.
+      {
+        PayloadType = "com.apple.notificationsettings";
+        PayloadVersion = 1;
+        PayloadUUID = "69EA173D-1084-4073-AD45-D0EFB22E5A76";
+        PayloadIdentifier = "${identifier}.privacy.notifications";
+        PayloadDisplayName = "Application notifications";
+        NotificationSettings =
+          map (BundleIdentifier: {
+            inherit BundleIdentifier;
+            NotificationsEnabled = true;
+          }) (lib.concatMap (app: app.notifications) shared)
+          # By 2026-12-22 the travel Mac had shown its owner 53 alerts from tccd
+          # ("Device Control and Data Access Added", one per app with
+          # Accessibility below) and 6 about background software. They report
+          # what this profile allows and need no answer. Turning off
+          # BTMNotificationAgent is how others silence the second kind
+          # (https://kb.filewave.com/books/profiles-apple/page/background-login-items-notification-suppression-macos-ventura).
+          # Whether macOS 27 obeys it for tccd is unproven, and two vendors
+          # say those alerts cannot be suppressed.
+          ++
+            map
+              (BundleIdentifier: {
+                inherit BundleIdentifier;
+                NotificationsEnabled = false;
+              })
+              [
+                "com.apple.BTMNotificationAgent"
+                "com.apple.tccd"
+              ]
+          ++ lib.optional travel {
+            BundleIdentifier = warp.identifier;
+            NotificationsEnabled = true;
+            AlertType = 2;
+          };
+      }
       {
         PayloadType = "com.apple.TCC.configuration-profile-policy";
         PayloadVersion = 1;
@@ -148,23 +185,6 @@ pkgs.writeText "agent-privacy.plist" (
           allowWritingTools = false;
         }
       )
-      {
-        PayloadType = "com.apple.notificationsettings";
-        PayloadVersion = 1;
-        PayloadUUID = "69EA173D-1084-4073-AD45-D0EFB22E5A76";
-        PayloadIdentifier = "${identifier}.privacy.notifications";
-        PayloadDisplayName = "Application notifications";
-        NotificationSettings =
-          map (BundleIdentifier: {
-            inherit BundleIdentifier;
-            NotificationsEnabled = true;
-          }) (lib.concatMap (app: app.notifications) shared)
-          ++ lib.optional travel {
-            BundleIdentifier = warp.identifier;
-            NotificationsEnabled = true;
-            AlertType = 2;
-          };
-      }
       {
         PayloadType = "com.apple.servicemanagement";
         PayloadVersion = 1;

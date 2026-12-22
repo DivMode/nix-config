@@ -185,7 +185,7 @@ let
     ${lib.getExe pkgs.jq} -e '.["${metadata.identifier}"]' domains > prefs
     ${lib.getExe pkgs.jq} -e --arg login '${example.user}' --slurpfile profile ../travel.json '
       .["${app.agentPrivacy.identifier}.privacy"] |
-      select(.LauncherRequirement == $profile[0].PayloadContent[0].Services.SystemPolicyAllFiles[0].CodeRequirement
+      select(.LauncherRequirement == $profile[0].PayloadContent[1].Services.SystemPolicyAllFiles[0].CodeRequirement
         and .ExpectedLogin == $login)' domains > privacy
     (
       source ${../../../scripts/bootstrap.sh}
@@ -371,7 +371,7 @@ pkgs.runCommand "apple-business-check"
     ' studio.json travel.json
     echo 'PASS: only travel permissions add Cloudflare One alerts'
     jq -es --arg setup '${metadata.launcher}' '
-      map(.PayloadContent[0].Services | del(.AppleEvents)) as [$plain, $granted] |
+      map(.PayloadContent[1].Services | del(.AppleEvents)) as [$plain, $granted] |
       ([$plain, $granted] | map(map_values(sort))) as [$studio, $travel] |
       all($studio[]; . == $studio.Accessibility) and
       ($studio | keys) == ($travel | keys) and
@@ -388,7 +388,7 @@ pkgs.runCommand "apple-business-check"
     ' studio.json travel.json
     echo 'PASS: both Macs grant every app the same services, and only travel adds the setup launcher and Acrobat'
     jq -es --arg home '${example.homeDirectory}' '
-      all(.[]; .PayloadContent[0].Services.AppleEvents == [{
+      all(.[]; .PayloadContent[1].Services.AppleEvents == [{
         Identifier: ($home + "/.t3/runtime/launcher/t3"),
         IdentifierType: "path",
         CodeRequirement: "identifier t3 and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = ARK85ZXQ4Z",
@@ -401,7 +401,7 @@ pkgs.runCommand "apple-business-check"
 
     # The Studio needs only its own locally rendered profile and the API reader.
     mkdir studio
-    requirement=$(jq -r '.PayloadContent[0].Services.SystemPolicyAllFiles[0].CodeRequirement' travel.json)
+    requirement=$(jq -r '.PayloadContent[1].Services.SystemPolicyAllFiles[0].CodeRequirement' travel.json)
     sed "s/@REQUIREMENT@/$requirement/g" ${studioPrivacy} > studio/privacy.mobileconfig
     cd studio
     unset AB_LAUNCHER_READER AB_BOOTSTRAP_READER AB_WARP_READER

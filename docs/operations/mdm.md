@@ -131,9 +131,9 @@ Leave Location Services and Screen Time visible so the owner can turn them
 on. Tracking also requires Find My Mac. Keep the personal Apple Account,
 security and update choices available. After login, the travel configuration
 requests Dark appearance, US region, automatic downloads and installation
-of macOS updates, and automatic App Store updates. Only unattended setup seeds English and the U.S. keyboard.
-Verify dictation language and update status on the Mac. These local defaults
-cannot select earlier questions.
+of macOS updates, and automatic App Store updates. Only unattended setup
+seeds English and the U.S. keyboard. Verify dictation language and update
+status on the Mac. These local defaults cannot select earlier questions.
 
 Travel disables Siri, automatic diagnostic submissions and Apple Intelligence
 reports. It requests skips for Siri, analytics, Apple Intelligence, Apple

@@ -1,133 +1,456 @@
 use super::*;
+use serde_json::{json, Value};
+
+fn feed(progress: &mut Progress, now: u64, lines: &[&str]) {
+    for line in lines {
+        progress.observe(line, now);
+    }
+}
+
+/// A window that has seen nothing yet, looking at `now`.
+fn view(progress: &mut Progress, now: u64, outcome: Outcome) -> Value {
+    progress.settle(outcome, now);
+    let mut sent = Progress::NOTHING_SENT;
+    progress.view(now, outcome, false, None, &mut sent)
+}
+
+fn row<'a>(view: &'a Value, id: &str) -> &'a Value {
+    let mut rows = view["rows"].as_array().unwrap().iter();
+    rows.find(|row| row["id"] == id).unwrap()
+}
+
+fn lines(row: &Value) -> Vec<&str> {
+    let lines = row["lines"].as_array().unwrap().iter();
+    lines.map(|line| line.as_str().unwrap()).collect()
+}
+
+/// Lines of real `nix build --log-format internal-json` runs (Nix 2.34) that
+/// downloaded hello, built sample-tool, and failed to build sample-app.
+const DOWNLOAD: [&str; 8] = [
+    r#"@nix {"action":"msg","level":3,"msg":"this path will be fetched (30.3 KiB download, 110.4 KiB unpacked):"}"#,
+    r#"@nix {"action":"msg","level":3,"msg":"  /nix/store/39d1dayyys20hmc4mzliz43m8gnrj5bc-hello-2.12.3"}"#,
+    r#"@nix {"action":"start","id":289283227254791,"level":0,"parent":0,"text":"","type":103}"#,
+    r#"@nix {"action":"result","fields":[0,1,0,0],"id":289283227254791,"type":105}"#,
+    r#"@nix {"action":"start","fields":["/nix/store/39d1dayyys20hmc4mzliz43m8gnrj5bc-hello-2.12.3","https://cache.nixos.org","local"],"id":289283227254794,"level":3,"parent":289283227254793,"text":"copying path '/nix/store/39d1dayyys20hmc4mzliz43m8gnrj5bc-hello-2.12.3' from 'https://cache.nixos.org'","type":100}"#,
+    r#"@nix {"action":"start","fields":["https://cache.nixos.org/nar/1lnb4bfcc0a9wbwfc069ng1s3gvayhi3k8h4qahbjhf64ab6z0w8.nar.zst"],"id":289283227254795,"level":4,"parent":289283227254794,"text":"downloading 'https://cache.nixos.org/nar/1lnb4bfcc0a9wbwfc069ng1s3gvayhi3k8h4qahbjhf64ab6z0w8.nar.zst'","type":101}"#,
+    r#"@nix {"action":"result","fields":[0,0,0,0],"id":289283227254795,"type":105}"#,
+    r#"@nix {"action":"result","fields":[19131,31063,0,0],"id":289283227254795,"type":105}"#,
+];
+const DOWNLOADED: [&str; 3] = [
+    r#"@nix {"action":"stop","id":289283227254795}"#,
+    r#"@nix {"action":"result","fields":[113096,113096,0,0],"id":289283227254794,"type":105}"#,
+    r#"@nix {"action":"stop","id":289283227254794}"#,
+];
+const BUILD: [&str; 5] = [
+    r#"@nix {"action":"msg","level":3,"msg":"these 3 derivations will be built:"}"#,
+    r#"@nix {"action":"start","id":274031798386702,"level":0,"parent":0,"text":"","type":104}"#,
+    r#"@nix {"action":"start","fields":["/nix/store/rk9p2ya6xvhj2kn4vy6mbjv0ymlzbqsr-sample-tool-1.2.0.drv","",1,1],"id":274031798386706,"level":3,"parent":0,"text":"building '/nix/store/rk9p2ya6xvhj2kn4vy6mbjv0ymlzbqsr-sample-tool-1.2.0.drv'","type":105}"#,
+    r#"@nix {"action":"result","fields":[1,4,1,0],"id":274031798386702,"type":105}"#,
+    r#"@nix {"action":"result","fields":["   Compiling sample v1.2.0"],"id":274031798386706,"type":101}"#,
+];
+const BUILT: &str = r#"@nix {"action":"stop","id":274031798386706}"#;
+const BROKEN: [&str; 6] = [
+    r#"@nix {"action":"start","id":285769944006666,"level":0,"parent":0,"text":"","type":104}"#,
+    r#"@nix {"action":"start","fields":["/nix/store/4z7xhdzhbzq2p4xnsz9arrvrjn913hxl-sample-app-2.1.drv","",1,1],"id":285769944006670,"level":3,"parent":0,"text":"building '/nix/store/4z7xhdzhbzq2p4xnsz9arrvrjn913hxl-sample-app-2.1.drv'","type":105}"#,
+    r#"@nix {"action":"result","fields":["cc: error: no input files"],"id":285769944006670,"type":101}"#,
+    r#"@nix {"action":"result","fields":[1,2,0,1],"id":285769944006666,"type":105}"#,
+    r#"@nix {"action":"stop","id":285769944006670}"#,
+    r#"@nix {"action":"msg","column":null,"file":null,"level":0,"line":null,"msg":"\u001b[31;1merror:\u001b[0m Cannot build '\u001b[35;1m/nix/store/4z7xhdzhbzq2p4xnsz9arrvrjn913hxl-sample-app-2.1.drv\u001b[0m'.\n       Reason: \u001b[31;1mbuilder failed with exit code 1\u001b[0m."}"#,
+];
 
 #[test]
-fn interleaved_nix_activities_report_measurements_only() {
+fn real_nix_events_read_as_plain_lines_and_say_what_runs_now() {
     let mut progress = Progress::default();
-    progress.observe("@setup build");
-    progress.observe(
-        r#"@nix {"action":"start","type":105,"id":42,"fields":["/nix/store/private-name.drv"]}"#,
+    progress.begin(0);
+    feed(&mut progress, 0, &["@setup build"]);
+    feed(&mut progress, 10, &DOWNLOAD);
+    let now = view(&mut progress, 12, Outcome::Running);
+    assert_eq!(row(&now, "build")["now"], "Downloading hello 2.12.3");
+
+    feed(&mut progress, 20, &DOWNLOADED);
+    feed(&mut progress, 20, &BUILD);
+    let now = view(&mut progress, 62, Outcome::Running);
+    assert_eq!(
+        row(&now, "build")["now"],
+        "Building sample-tool 1.2.0, 2 of 4"
     );
-    let view = progress.commands(false, 0, Outcome::Running).join("\n");
-    assert!(view.contains("Builds started 1"));
-    assert!(!view.contains("private-name"));
+    assert_eq!(
+        now["jobs"],
+        json!([{
+            "label": "Building sample-tool 1.2.0",
+            "seconds": 42,
+            "output": "Compiling sample v1.2.0",
+        }])
+    );
 
-    for line in [
-        r#"@nix {"action":"start","type":103,"id":1}"#,
-        r#"@nix {"action":"start","type":104,"id":2}"#,
-        r#"@nix {"action":"start","type":101,"id":3,"text":"private URL"}"#,
-        r#"@nix {"action":"result","type":105,"id":3,"fields":[524288,1048576,0,0]}"#,
-        r#"@nix {"action":"result","type":105,"id":2,"fields":[3,9,2,1]}"#,
-        r#"@nix {"action":"result","type":105,"id":1,"fields":[12,20,0,0]}"#,
-        r#"@nix {"action":"result","type":105,"id":3,"fields":[1048576,1048576,0,0]}"#,
-        r#"@nix {"action":"stop","id":3}"#,
-        r#"@nix {"action":"result","type":105,"id":1,"fields":[99,"bad"]}"#,
-        r#"@nix {"action":"msg","msg":"private\nbutton1: enable"}"#,
-        "@nix {",
-    ] {
-        progress.observe(line);
-    }
-    let view = progress.commands(false, 11, Outcome::Running).join("\n");
-    for text in [
-        "Paths 12/20",
-        "Builds 3/9 +2 running (1 failed)",
-        "1.0 MiB",
-        "Last activity 11 s ago",
-    ] {
-        assert!(view.contains(text), "{view}");
-    }
-    assert!(!view.contains("private") && !view.contains("button1"));
+    feed(&mut progress, 62, &[BUILT]);
+    feed(&mut progress, 63, &BROKEN);
+    let now = view(&mut progress, 64, Outcome::Failed(5));
+    let reason = "Cannot build 'sample-app-2.1.drv'.";
+    assert_eq!(
+        lines(row(&now, "build")),
+        [
+            "This package will be fetched (30.3 KiB download, 110.4 KiB unpacked)",
+            "Downloaded hello 2.12.3",
+            "These 3 packages will be built",
+            "Built sample-tool 1.2.0 (42 sec)",
+            "Could not build sample-app 2.1",
+            &format!("error: {reason}"),
+            "Reason: builder failed with exit code 1.",
+        ]
+    );
+    assert_eq!(now["failure"]["problem"], reason);
 }
 
 #[test]
-fn partial_log_lines_and_cask_output_cannot_inject_commands_or_finish_setup() {
+fn a_stalled_download_is_not_activity() {
+    let mut progress = Progress::default();
+    progress.begin(0);
+    feed(&mut progress, 0, &["@setup build"]);
+    feed(&mut progress, 10, &DOWNLOAD);
+    for now in 11..=250 {
+        // Nix repeats both of these for as long as nothing moves.
+        feed(&mut progress, now, &DOWNLOAD[7..]);
+        feed(
+            &mut progress,
+            now,
+            &[r#"@nix {"action":"result","fields":[101,31063],"id":289283227254789,"type":106}"#],
+        );
+    }
+    let now = view(&mut progress, 250, Outcome::Running);
+    assert_eq!(
+        (&now["idle"], &now["still"]),
+        (&240.into(), &"Downloading hello 2.12.3".into())
+    );
+}
+
+#[test]
+fn steps_follow_the_log_and_never_claim_more_than_happened() {
     let mut reader = Reader::default();
-    reader.drain(&mut &b"@setup ap"[..]).unwrap();
+    reader.progress.begin(100);
     reader
-        .drain(&mut &b"ps\n==> Installing Cask private-token\nbutton1: enable\n@setup done\n"[..])
+        .drain(&mut &b"@setup tools\nDone.\n@setup sec"[..], 130)
         .unwrap();
-    let view = reader
-        .progress
-        .commands(false, 0, Outcome::Running)
-        .join("\n");
-    assert!(view.contains("Installing app 1"));
-    assert!(!view.contains("private-token") && !view.contains("button1"));
+    let now = view(&mut reader.progress, 131, Outcome::Running);
+    assert_eq!(row(&now, "preparing")["state"], "done");
+    assert_eq!(row(&now, "preparing")["seconds"], 30);
+    assert_eq!((&now["step"], &now["total"]), (&1.into(), &31.into()));
+    assert_eq!(row(&now, "clone")["state"], "waiting");
+
+    // The log cannot end setup. Only root's private state can.
+    reader
+        .drain(
+            &mut &b"rets\n@setup done\n@setup xcode\n@setup final\n"[..],
+            140,
+        )
+        .unwrap();
+    let now = view(&mut reader.progress, 141, Outcome::Running);
+    assert_eq!(
+        (&now["open"], &now["phase"]),
+        (&10.into(), &"running".into())
+    );
+
+    let now = view(&mut reader.progress, 150, Outcome::Done);
+    assert_eq!(
+        (&now["open"], &now["phase"]),
+        (&Value::Null, &"done".into())
+    );
+    assert_eq!(row(&now, "network")["state"], "skipped");
+    assert_eq!(row(&now, "xcode")["state"], "later");
+    feed(&mut reader.progress, 151, &["@setup xcode-ready"]);
+    let now = view(&mut reader.progress, 152, Outcome::Done);
+    assert_eq!(row(&now, "xcode")["state"], "done");
 }
 
 #[test]
-fn connect_via_fallback_does_not_confirm_warp_enrollment() {
+fn a_failure_blames_the_step_and_command_that_ran_not_homebrew() {
+    // `brew bundle --verbose`, as Homebrew's bundle/installer.rb prints it.
+    let homebrew = [
+        "@setup apps",
+        "Homebrew bundle (unattended)...",
+        "Using example-tap",
+        "Installing google-chrome",
+        "Installing linearmouse",
+        "Fetching downloads for: google-chrome and linearmouse",
+        "==> Installing Cask google-chrome",
+        "🍺  google-chrome was successfully installed!",
+        "==> Installing Cask linearmouse",
+        "Error: linearmouse: a warning Homebrew carried on after",
+    ];
     let mut progress = Progress::default();
-    progress.observe("@setup enrollment");
-    progress.observe("@setup secrets");
-    let view = progress.commands(false, 0, Outcome::Done);
-    let rows: Vec<_> = progress::titles().zip(view.iter()).collect();
-    assert!(rows
-        .iter()
-        .any(|(name, row)| *name == "Connect enrollment" && row.contains("success")));
-    assert!(rows
-        .iter()
-        .any(|(name, row)| *name == "Cloudflare WARP" && row.contains("pending")));
-    progress.warp_delivered = true;
-    let view = progress.commands(false, 0, Outcome::Done);
-    assert!(view[4].contains("pending, statustext: Delivered"));
+    progress.begin(0);
+    feed(&mut progress, 0, &homebrew);
+    let now = view(&mut progress, 1, Outcome::Running);
+    assert_eq!(row(&now, "apps")["now"], "Installing Linearmouse, 2 of 2");
+
+    // The final rebuild runs Homebrew again.
+    feed(
+        &mut progress,
+        2,
+        &["@setup xcode", "@setup xcode-ready", "@setup final"],
+    );
+    feed(&mut progress, 3, &homebrew);
+    feed(
+        &mut progress,
+        4,
+        &[
+            "@setup xcode",
+            "@setup failed sudo -n visudo -c",
+            "@setup failed as_user /bin/bash setup-mac.sh",
+        ],
+    );
+    let now = view(&mut progress, 5, Outcome::Failed(20));
+    assert_eq!(row(&now, "xcode")["state"], "done");
+    assert_eq!(row(&now, "final")["state"], "failed");
+    assert_eq!(now["retry"], 20);
+    assert_eq!(
+        now["failure"],
+        json!({
+            "step": 10,
+            "times": 1,
+            "hopeless": false,
+            "problem": null,
+            "command": "sudo -n visudo -c",
+        })
+    );
 }
 
 #[test]
-fn xcode_delivery_alone_is_not_readiness_and_never_blocks_completion() {
+fn a_step_that_keeps_failing_is_hopeless_until_setup_gets_past_it() {
+    // The next launchd tick after a failure, not a whole interval after it.
+    let failed = Attempt::parse("501 80 100 failed 77", 230, 235, 120).unwrap();
+    assert_eq!(failed.outcome, Outcome::Failed(105));
+    assert!(Attempt::parse("501 80 100 failed 77", 230, 500, 120).is_none());
+
     let mut progress = Progress::default();
-    progress.observe("@setup xcode");
-    let view = progress.commands(false, 0, Outcome::Done).join("\n");
-    assert!(view.contains("index: 8, status: pending, statustext: Waiting"));
-    assert!(view.contains("progress: 8\nprogresstext: Your Mac is ready"));
-    assert!(view.ends_with("button1text: Done\nbutton1: enable"));
-    assert!(progress.commands(true, 0, Outcome::Running)[8].contains("Delivered"));
-    progress.observe("@setup xcode-ready");
-    progress.observe("@setup final");
-    progress.observe("@setup apps");
-    let view = progress.commands(true, 0, Outcome::Running);
-    assert!(view[8].contains("Ready") && view[9].contains("Working"));
+    let mut attempt = |start: u64, lines: &[&str], outcome| {
+        progress.begin(start);
+        feed(&mut progress, start, lines);
+        view(&mut progress, start + 5, outcome)
+    };
+    let network = ["@setup tools", "ERROR: Waiting for network."];
+    let broken = [
+        "@setup tools",
+        "@setup final",
+        "ERROR: The settings file is damaged.",
+    ];
+    // A different failure in between starts the count again.
+    for lines in [&network[..], &broken, &broken] {
+        let now = attempt(0, lines, Outcome::Failed(65));
+        assert_eq!(now["failure"]["hopeless"], false);
+    }
+    let now = attempt(30, &broken, Outcome::Failed(65));
+    let failure = json!({
+        "step": 10,
+        "times": 3,
+        "hopeless": true,
+        "problem": "The settings file is damaged.",
+        "command": null,
+    });
+    assert_eq!(now["failure"], failure);
+    // The next try neither hides the reason nor takes the Mac away again.
+    let now = attempt(60, &network[..1], Outcome::Running);
+    assert_eq!(now["failure"], failure);
+    assert_eq!((&now["open"], &now["locked"]), (&10.into(), &false.into()));
+    assert_eq!(row(&now, "final")["state"], "failed");
+    // What every try printed is still there to read.
+    assert_eq!(lines(row(&now, "final")).len(), 5);
+
+    // Another step fails instead: setup did get further, or somewhere else.
+    let now = attempt(90, &network, Outcome::Failed(20));
+    assert_eq!(now["failure"]["hopeless"], false);
+    let now = attempt(120, &broken[..2], Outcome::Running);
+    assert_eq!(
+        (&now["failure"], &now["locked"]),
+        (&Value::Null, &true.into())
+    );
+}
+
+#[test]
+fn the_mac_is_locked_only_while_setup_moves() {
+    let mut progress = Progress::default();
+    progress.begin(0);
+    feed(&mut progress, 0, &["@setup build"]);
+    feed(&mut progress, 10, &BUILD);
+    let mut look = |now, outcome, processes: Option<&[Running]>| {
+        progress.settle(outcome, now);
+        let mut sent = Progress::NOTHING_SENT;
+        let view = progress.view(now, outcome, false, processes, &mut sent);
+        json!([view["phase"], view["locked"]])
+    };
+    assert_eq!(look(309, Outcome::Running, None), json!(["running", true]));
+    assert_eq!(look(310, Outcome::Running, None), json!(["stuck", false]));
+    // Setup's own process is gone, whatever its state file says.
+    assert_eq!(
+        look(20, Outcome::Running, Some(&[])),
+        json!(["stopped", false])
+    );
+    assert_eq!(look(20, Outcome::Failed(9), None), json!(["failed", false]));
+    assert_eq!(look(20, Outcome::Done, None), json!(["done", false]));
+}
+
+#[test]
+fn a_redrawn_line_is_activity_while_its_count_moves() {
+    // softwareupdate prints "\rDownloading: %.2f%%" and ends no line until the
+    // download has finished.
+    let mut reader = Reader::default();
+    reader.progress.begin(0);
+    let mut write = |bytes: &[u8], now| {
+        reader.drain(&mut &bytes[..], now).unwrap();
+        view(&mut reader.progress, now, Outcome::Running)
+    };
+    write(b"@setup tools\nDownloading Command Line Tools\n", 0);
+    for minute in 1..=9 {
+        let now = write(format!("\rDownloading: {minute}.25%").as_bytes(), minute * 60);
+        assert_eq!((&now["idle"], &now["locked"]), (&0.into(), &true.into()));
+        let now = row(&now, "tools")["now"].clone();
+        assert_eq!(now, format!("Downloading: {minute}.25%"));
+    }
+    let now = write(b"\rDownloading: 100.00%\nDone.\n", 600);
+    assert_eq!(
+        lines(row(&now, "tools")),
+        [
+            "Downloading Command Line Tools",
+            "Downloading: 100.00%",
+            "Done."
+        ]
+    );
+
+    // `xcodebuild -downloadComponent MetalToolchain` counts bytes, not percent.
+    for part in 1..=4 {
+        let line = format!("Downloading... ({part}.5 MB of 838.9 MB downloaded)\r");
+        let now = write(line.as_bytes(), 600 + part * 20);
+        assert_eq!(now["idle"], 0);
+        assert_eq!(row(&now, "tools")["now"], line.trim_end());
+    }
+
+    // `curl -L URL -o FILE` in the Nix installer, whose server stopped sending:
+    // its clock and speeds still change every second.
+    write(b"\r  1 42.9M    1  488k    0     0   967k      0  0:00:45 --:--:--  0:00:45  967k", 700);
+    write(b"\r  2 42.9M    2  976k    0     0   967k      0  0:00:45  0:00:01  0:00:44  967k", 701);
+    for meter in [
+        "\r  2 42.9M    2  976k    0     0   484k      0  0:01:30  0:00:02  0:01:28  484k",
+        "\r  2 42.9M    2  976k    0     0   161k      0  0:04:31  0:00:06  0:04:25     0",
+    ] {
+        write(meter.as_bytes(), 900);
+    }
+    let now = write(b"\r  2 42.9M    2  976k    0     0   108k      0  0:06:46  0:05:01  0:06:37     0", 1001);
+    assert_eq!((&now["idle"], &now["locked"]), (&300.into(), &false.into()));
+    // Its columns of numbers say nothing to a person, and are not shown.
+    let shown = "Downloading... (4.5 MB of 838.9 MB downloaded)";
+    assert_eq!(row(&now, "tools")["now"], shown);
+}
+
+#[test]
+fn quiet_names_what_setup_waits_for() {
+    // `ps -axo pid=,ppid=,etime=,comm=`, with an unrelated program between.
+    let ps = "    1     0 01-02:03:04 /sbin/launchd
+  700     1    05:00 /bin/bash
+  701   700    04:59 /usr/bin/sudo
+  702   701    04:00 /usr/sbin/softwareupdate
+  703     1    09:00 /usr/bin/other
+  704   700    00:01 tee
+";
+    let found = working(ps, 700);
+    let mut progress = Progress::default();
+    progress.begin(0);
+    feed(&mut progress, 0, &["@setup tools"]);
+    let mut sent = Progress::NOTHING_SENT;
+    let now = progress.view(240, Outcome::Running, false, Some(&found), &mut sent);
+    assert_eq!(
+        (&now["idle"], &now["still"]),
+        (&240.into(), &"Running softwareupdate".into())
+    );
+    let job = |index: usize| (&now["jobs"][index]["label"], &now["jobs"][index]["seconds"]);
+    assert_eq!(job(0), (&"Running softwareupdate".into(), &240.into()));
+    assert_eq!(job(1), (&"Running tee".into(), &1.into()));
+    assert!(working(ps, 999).is_empty());
 }
 
 #[test]
 fn late_apple_settings_keep_the_same_attempt_running() {
-    let mut reader = Reader::default();
-    reader.drain(&mut &b"@setup waiting\n"[..]).unwrap();
-    let body = r#"Apple is still sending this Mac's setup settings from the "nix-config travel-mac" list in Apple Business. This normally takes a few minutes. Setup continues by itself as soon as they arrive."#;
-    let hint = r#"If it says "Waiting for Apple" for more than a minute, check that the Mac is on the "nix-config travel-mac" list (step 10)."#;
-    for (seconds, expected) in [(59, body.to_owned()), (60, format!("{body}<br>{hint}"))] {
-        let commands = reader.progress.commands(false, seconds, Outcome::Running);
-        assert!(commands.contains(&"title: Waiting for Apple".to_owned()));
-        assert!(commands.contains(&format!("message: {expected}")));
-        assert!(commands.contains(&"progress: 0".to_owned()));
-        let view = commands.join("\n");
-        assert!(!view.contains("Retry") && !view.contains("fail") && !view.contains("Error"));
-    }
-    reader.drain(&mut &b"@setup preparing\n"[..]).unwrap();
-    let view = reader
-        .progress
-        .commands(false, 0, Outcome::Running)
-        .join("\n");
-    assert!(view.contains("title: Setup Your Mac") && view.contains("Preparing setup"));
-    assert!(!view.contains("Waiting for Apple") && !view.contains(hint));
-    reader.drain(&mut &b"@setup tools\n"[..]).unwrap();
-    assert!(reader.progress.commands(false, 0, Outcome::Running)[0].contains("Working"));
+    let mut progress = Progress::default();
+    progress.begin(0);
+    feed(&mut progress, 0, &["@setup waiting"]);
+    let mut look = |now, line: Option<&str>| {
+        feed(&mut progress, now, line.as_slice());
+        let view = view(&mut progress, now, Outcome::Running);
+        json!([view["phase"], view["locked"], view["attempt"], view["step"]])
+    };
+    assert_eq!(look(299, None), json!(["waiting", true, 1, 0]));
+    // Apple gives no deadline. Do not hold the Mac for it.
+    assert_eq!(look(300, None), json!(["waiting", false, 1, 0]));
+    assert_eq!(
+        look(301, Some("@setup preparing")),
+        json!(["running", true, 1, 0])
+    );
 }
 
 #[test]
-fn failure_after_a_skipped_tick_counts_down_and_the_next_attempt_resets() {
-    let failed = Attempt::parse("501 80 100 running", 100, 100, 120).unwrap();
-    assert!(failed.outcome == Outcome::Running);
-    let failed = Attempt::parse("501 80 100 failed", 230, 235, 120).unwrap();
-    let view = Progress::default()
-        .commands(false, 0, failed.outcome)
-        .join("\n");
-    assert!(view.contains("Error during Preparing setup · Retrying in 105 s"));
-    assert!(!view.contains("button1"));
-    let mut progress = Progress::default();
-    progress.observe("ERROR: Waiting for device settings.");
-    let view = progress.commands(false, 0, failed.outcome).join("\n");
-    assert!(view.contains("Waiting for Apple to deliver setup settings · Retrying in 105 s"));
-    let retry = Attempt::parse("501 200 340 running", 340, 341, 120).unwrap();
-    assert_ne!(retry.offset, failed.offset);
-    assert!(retry.outcome == Outcome::Running);
-    assert!(Attempt::parse("501 80 100 failed", 230, 500, 120).is_none());
+fn an_emptied_log_keeps_the_window_going() {
+    let dir = std::env::temp_dir().join(format!("setup-window-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let log = dir.join("log");
+    let attempt = |offset, started| Attempt {
+        uid: 501,
+        offset,
+        started,
+        outcome: Outcome::Running,
+        setup: 1,
+    };
+    let apps = |reader: &mut Reader| {
+        let now = view(&mut reader.progress, 9, Outcome::Running);
+        let apps = lines(row(&now, "apps")).join(",");
+        (now["step"].as_u64().unwrap(), apps)
+    };
+    let mut reader = Reader::default();
+    fs::write(&log, "an older attempt\n@setup apps\none\n").unwrap();
+    let first = attempt(17, 1);
+    reader.follow(&log, &first, 1).unwrap();
+    assert_eq!(apps(&mut reader), (8, "one".into()));
+
+    // Another program emptied it in place, below what was read.
+    fs::write(&log, "two\n").unwrap();
+    reader.follow(&log, &first, 2).unwrap();
+    assert_eq!(apps(&mut reader), (8, "one,two".into()));
+
+    // The attempt starts over in main's script, and saves where that begins.
+    let restarted = attempt(first.offset + 6, first.started);
+    reader.follow(&log, &restarted, 3).unwrap();
+    assert_eq!(apps(&mut reader), (8, "one,two".into()));
+
+    // The next attempt. A saved offset past the end reads what is there.
+    fs::write(&log, "@setup apps\nthree\n").unwrap();
+    reader.follow(&log, &attempt(9999, 4), 4).unwrap();
+    assert_eq!(apps(&mut reader), (8, "one,two,Try 2,three".into()));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_huge_log_stays_small_and_each_line_is_sent_once() {
+    let mut reader = Reader::default();
+    reader.progress.begin(0);
+    let kept = progress::LINES;
+    let mut log = vec![b'x'; 1 << 20];
+    log.extend_from_slice(b" ends the line nobody can read\n");
+    for line in 0..kept + 10 {
+        log.extend_from_slice(format!("line {line}\n").as_bytes());
+    }
+    reader.drain(&mut log.as_slice(), 1).unwrap();
+    let mut sent = Progress::NOTHING_SENT;
+    let mut next = |reader: &Reader| {
+        let view = reader
+            .progress
+            .view(2, Outcome::Running, false, None, &mut sent);
+        row(&view, "preparing").clone()
+    };
+    let all = next(&reader);
+    assert_eq!((&all["first"], lines(&all).len()), (&10.into(), kept));
+    assert_eq!(
+        (lines(&all)[0], lines(&all)[kept - 1]),
+        ("line 10", "line 5009")
+    );
+    assert!(lines(&next(&reader)).is_empty());
+    reader.drain(&mut &b"one more\n"[..], 3).unwrap();
+    assert_eq!(lines(&next(&reader)), ["one more"]);
 }

@@ -54,22 +54,28 @@ if the screens appear.
 
 ## After login
 
-Stay logged in and online. **Setup Your Mac** opens when the installer and
-window app are present and the first administrator is logged in. Cloudflare
+Stay logged in and online. **Setup Your Mac** opens by itself once the
+installer has arrived and the first administrator is logged in. Cloudflare
 One should connect automatically. A choice between personal browsing and
 organization security means the client needs a settings check. Leave the
 choice unanswered and check [delivery](../operations/apple-business.md#check-delivery-after-login).
-The setup window shows the current step, activity and retries if
-something fails. The finish message is **Your Mac is ready**. Xcode can
-still be pending.
+The window fills the screen while setup works, and the Mac cannot be used for
+anything else until then. The current step is open and shows what is happening.
+Click any earlier step to read what it did, and scroll up to read back.
+
+If something fails, or nothing changes for five minutes, the window shrinks and
+the Mac is yours to use. The window says why, and what is still running. Closing
+it stops nothing: click its icon in the Dock to bring it back. The finish
+message is **Your Mac is ready**. Xcode can still be pending.
 
 - **No window** or **Waiting for Apple** — check [delivery for this Mac](../operations/apple-business.md#check-delivery-after-login)
   before changing anything. Avoid erasing the Mac or starting another installer.
-  The window's “step 10” refers to the assignment check in step 3 above.
   To check without typing, open **Finder**, press **Command-Shift-C** and
   open the startup disk. Look in **Library → Management → nix-config** for
-  the setup files and **Library → Application Support → Dialog** for the
-  window app. Neither is expected in the regular Applications folder.
+  the setup files and **Setup Your Mac**. The app is not expected in the
+  regular Applications folder.
+- **Setup can't fix this by itself** — the same step failed three times in a
+  row. Tell an agent what the window says.
 - **Wrong login** — automatic setup stopped before making disk changes.
   Check the short account name against the expected login privately.
 - **Intel processor** — this setup requires Apple silicon.

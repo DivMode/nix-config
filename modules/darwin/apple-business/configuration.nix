@@ -166,7 +166,6 @@ let
           url = if bootstrapUrl == null then "" else bootstrapUrl;
           hash = if bootstrapSha256 == null then "" else lib.toLower bootstrapSha256;
         };
-        ${bootstrap.dialog.name} = { inherit (bootstrap.dialog) url identifier hash; };
       };
       notification_payloads = "\${regexall(\"<key>PayloadType</key>[[:space:]]*<string>com[.]apple[.]notificationsettings</string>\", sensitive(file(var.profile)))}";
       packages = "\${{for name in keys(local.expected) : name => [for p in data.axm_packages.all.packages : p if p.name == name]}}";

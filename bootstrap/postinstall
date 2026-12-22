@@ -27,11 +27,18 @@ skip_setup() {
 eligible || skip_setup "$skip_reason"
 
 umask 022
-for dir in /Library/Management "$package" "$package/ui" /Library/LaunchDaemons; do
+for dir in /Library/Management "$package" /Library/LaunchDaemons; do
   if [[ ! -e $dir && ! -L $dir ]]; then install -d -m 0755 -o root -g wheel "$dir"; fi
   secure_directory "$dir"
 done
 install -m 0644 -o root -g wheel "$scripts/bootstrap.sh" "$package/"
+# A new window needs its reader stopped, which would open the old one again.
+window="Setup Your Mac.app"
+if ! diff -r "$scripts/$window" "$package/$window" >/dev/null 2>&1; then
+  stop_setup_job org.nix-config.bootstrap.progress
+  rm -rf "${package:?}/$window"
+  cp -R "$scripts/$window" "$package/"
+fi
 # launchd keeps the definition it loaded, and a running job its old program.
 # Reload a job only when this version changes either, so that a second delivery
 # of the same version never interrupts a setup.

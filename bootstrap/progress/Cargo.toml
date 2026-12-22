@@ -6,3 +6,42 @@ publish = false
 
 [dependencies]
 serde_json = "1"
+
+# The window only. The reader links none of these.
+block2 = "0.6"
+dispatch2 = { version = "0.3", default-features = false, features = ["alloc", "objc2"] }
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+  "NSApplication",
+  "NSGraphics",
+  "NSMenu",
+  "NSMenuItem",
+  "NSResponder",
+  "NSRunningApplication",
+  "NSScreen",
+  "NSView",
+  "NSWindow",
+  "NSWorkspace",
+] }
+objc2-foundation = { version = "0.3", default-features = false, features = [
+  "NSArray",
+  "NSError",
+  "NSGeometry",
+  "NSObject",
+  "NSString",
+  "NSURL",
+] }
+objc2-web-kit = { version = "0.3", default-features = false, features = [
+  "WKError",
+  "WKNavigation",
+  "WKNavigationDelegate",
+  "WKScriptMessage",
+  "WKScriptMessageHandler",
+  "WKUserContentController",
+  "WKWebView",
+  "WKWebViewConfiguration",
+  "WKWebsiteDataStore",
+  "block2",
+  "objc2-app-kit",
+  "objc2-core-foundation",
+] }

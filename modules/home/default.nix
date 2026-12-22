@@ -79,6 +79,7 @@ in
     ./screensaver.nix
     ./secrets.nix
     ./skydive.nix
+    ./shottr.nix
     ./sparkle.nix
     ./t3-ensure-project.nix
     ./t3-service-handoff.nix

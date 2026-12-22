@@ -152,18 +152,23 @@ path. `dock.py` treats a bookmark that no longer resolves to its own path as
 stale and drops it, both on activation and, via `dock.py --refresh-stale`, on
 every `mount-network-shares` pass.
 
-`chrome.nix` is the single Chrome policy file. It declares Google's real Gmail
-PWA through Chrome's supported `WebAppInstallForceList` platform policy. The
-Loom and 1Password extensions are not in that policy: they are Chrome
-external-extension files in
+`chrome-policy.nix` is the single Chrome policy. It declares Google's real Gmail
+PWA through Chrome's supported `WebAppInstallForceList` platform policy, and the
+Loom and 1Password extensions.
+
+On the travel Mac the Apple Business profile delivers all of it
+(`mdm/privacy.nix`). The extensions are force-installed there, so nobody has to
+turn them on. No MDM manages the Studio, so there `chrome.nix` writes the policy
+as a file, and the extensions are Chrome external-extension files in
 `/Library/Application Support/Google/Chrome/External Extensions`, which survive
 boot.
+
 Chrome—not Nix—creates the native `~/Applications/Chrome Apps.localized/Gmail.app`
 shim after each profile first processes the policy, and the Dock pins it right
-after Chrome. The policy's `custom_icon` gives the shim the Gmail icon even
-before the profile is signed in; after signing in, quit and reopen Chrome once.
+after Chrome. After signing in to Google, quit and reopen Chrome
+once.
 
-That generated policy file carries only keys that are mandatory-only upstream,
+The Studio's generated policy file carries only keys that are mandatory-only upstream,
 and the receipt guard and reconciler daemon around it exist only for those.
 `WebAppInstallForceList` is `RECOMMENDED_PROHIBITED`, so Chrome accepts it
 only as a forced value, and without MDM the only source of forced values is
@@ -173,7 +178,7 @@ is not enough: a one-shot cannot repair a wipe that happens after it exits, and
 on 2026-08-31 that is exactly what happened — the daemon ran, took its
 "hash matches, nothing to do" exit, and macOS rebuilt the directory afterwards.
 
-Extensions used to be force-installed from that file too. Chrome uninstalls a
+Extensions used to be force-installed from the Studio's file too. Chrome uninstalls a
 force-installed extension as soon as it leaves the list. On 2026-12-20 Chrome
 was reopened at login before the reconciler restored the file, still showed no
 mandatory policy an hour later, and 1Password's toolbar button and native
@@ -202,18 +207,20 @@ display **Managed by your organization**. Nix owns only the public install URL
 and window behavior. Chrome still owns profile selection, sign-in, cookies,
 history, Gmail sessions, and the derived app shim. On a new Mac, open or restart
 Chrome after the first switch, verify `WebAppInstallForceList` in
-`chrome://policy`, enable Loom and 1Password when Chrome offers them, and reload the Dock after
-Gmail.app appears. Activation
-refuses to overwrite a Chrome policy file it did not create or that changed
-outside nix-config.
+`chrome://policy`, on the Studio enable Loom and 1Password when Chrome offers
+them, and reload the Dock after Gmail.app appears. Activation there refuses to
+overwrite a Chrome policy file it did not create or that changed outside
+nix-config.
 
 `macos-defaults.nix` owns a deliberately small Finder, keyboard-repeat,
 save-panel, screenshot, widget, login-window, and scrolling baseline. Finder's
 Column View does not guarantee a fixed number of visible columns.
 
 Screenshots saved to a file go to the writable `~/Documents/Screenshots`
-directory created collision-safely by Home Manager. Command-Shift-2 copies an
-area to the clipboard instead (`../home/launchers.nix`). Tap-to-click and
+directory created collision-safely by Home Manager. Shottr's
+Command-Shift-2 copies to the clipboard instead (`../home/shottr.nix`). On the
+Studio, which no MDM manages, macOS keeps a rebuild from T3 Code out of Shottr's
+settings, so turn the copy on once in Shottr. Tap-to-click and
 battery percentage are intentionally unset for the desktop baseline.
 
 `fseventsd-guard.nix` works around a macOS 27.0/27.0.1 bug (FB25046068): after

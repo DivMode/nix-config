@@ -20,6 +20,7 @@ let
     "com.lujjjh.LinearMouse" = "/Applications/LinearMouse.app";
     "com.FluidApp.app" = "/Applications/FluidVoice.app";
     "com.raycast.macos" = "/Applications/Raycast.app";
+    "cc.ffitch.shottr" = "/Applications/Shottr.app";
   }
   # Both hosts can open the desktop at login. Only the Studio serves ~/.t3,
   # through the app until t3-service-handoff.nix moves it to the service.

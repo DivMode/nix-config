@@ -278,6 +278,10 @@ in
     # file above names the store the build uses (manages_instance_until in
     # src/service.rs, 2.5.1). The daemon exits once idle after that file
     # changes, and the next build starts it again.
+    #
+    # `kache daemon status` and `kache doctor` call this job outdated, because
+    # its command starts with Home Manager's /bin/sh wrapper, and advise
+    # `kache daemon install`. Don't: that replaces this job's file.
     launchd.agents.kache = {
       enable = true;
       config = {
@@ -340,23 +344,26 @@ in
     '';
 
     # `run` preserves Home Manager's dry-run behavior.
-    home.activation.ensureCacheDirectories = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      run mkdir -p ${
-        lib.escapeShellArgs [
-          (cacheDir "xdg")
-          (cacheDir "bun")
-          (cacheDir "nuget/packages")
-          (cacheDir "puppeteer")
-          (cacheDir "uv")
-          (cacheDir "homebrew")
-          (cacheDir "cargo")
-          (cacheDir "rustup")
-          (cacheDir "kache")
-          "${local.homeDirectory}/Library/Logs/kache"
-        ]
-      }
-      run mkdir -p -m 700 ${lib.escapeShellArg (cacheDir "tmp")}
-      run ln -sfn ${cargoConfig} ${lib.escapeShellArg (cacheDir "cargo/config.toml")}
-    '';
+    # Before the launch agents: kache's starts at once and needs these.
+    home.activation.ensureCacheDirectories =
+      lib.hm.dag.entryBetween [ "setupLaunchAgents" ] [ "writeBoundary" ]
+        ''
+          run mkdir -p ${
+            lib.escapeShellArgs [
+              (cacheDir "xdg")
+              (cacheDir "bun")
+              (cacheDir "nuget/packages")
+              (cacheDir "puppeteer")
+              (cacheDir "uv")
+              (cacheDir "homebrew")
+              (cacheDir "cargo")
+              (cacheDir "rustup")
+              (cacheDir "kache")
+              "${local.homeDirectory}/Library/Logs/kache"
+            ]
+          }
+          run mkdir -p -m 700 ${lib.escapeShellArg (cacheDir "tmp")}
+          run ln -sfn ${cargoConfig} ${lib.escapeShellArg (cacheDir "cargo/config.toml")}
+        '';
   };
 }

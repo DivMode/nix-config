@@ -3,6 +3,7 @@ local.nix
 .setup-mac.env
 result
 result-*
+target/
 .direnv/
 .DS_Store
 

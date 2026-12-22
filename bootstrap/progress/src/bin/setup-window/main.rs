@@ -166,7 +166,10 @@ impl App {
         // The lock returns with another style. AppKit raises an exception when
         // the full-screen style changes outside its own transition (seen when
         // setting it), and that would end this program.
-        window.setCollectionBehavior(NSWindowCollectionBehavior::FullScreenNone);
+        window.setCollectionBehavior(
+            NSWindowCollectionBehavior::FullScreenNone
+                | NSWindowCollectionBehavior::FullScreenDisallowsTiling,
+        );
         window.center();
 
         // SAFETY: plain configuration on the main thread. The controller keeps

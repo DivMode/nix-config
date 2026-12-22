@@ -476,8 +476,8 @@ never in a file that others could read. Setup waits for neither program.
 - After three failures in a row at one step the window says **Setup can't fix
   this by itself**, with the reason and the last lines. Setup keeps trying, and
   the window stays unlocked until an attempt gets past that step.
-- newsyslog renames a large log under a running attempt, which goes on writing
-  to `/var/log/nix-config-bootstrap.log.0`. The reader follows it there.
+- A download that stops moving counts as no change, even while its tool keeps
+  redrawing a clock.
 
 Everything the window shows and says is in
 [one page](../../bootstrap/progress/src/bin/setup-window/page.html): layout,

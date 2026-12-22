@@ -290,7 +290,7 @@ fn the_mac_is_locked_only_while_setup_moves() {
 }
 
 #[test]
-fn a_line_that_is_only_redrawn_is_activity() {
+fn a_redrawn_line_is_activity_while_its_count_moves() {
     // softwareupdate prints "\rDownloading: %.2f%%" and ends no line until the
     // download has finished.
     let mut reader = Reader::default();
@@ -315,6 +315,20 @@ fn a_line_that_is_only_redrawn_is_activity() {
             "Done."
         ]
     );
+
+    // `curl -L URL -o FILE` in the Nix installer, whose server stopped sending:
+    // its clock and speeds still change every second.
+    write(b"\r  1 42.9M    1  488k    0     0   967k      0  0:00:45 --:--:--  0:00:45  967k", 700);
+    write(b"\r  2 42.9M    2  976k    0     0   967k      0  0:00:45  0:00:01  0:00:44  967k", 701);
+    for meter in [
+        "\r  2 42.9M    2  976k    0     0   484k      0  0:01:30  0:00:02  0:01:28  484k",
+        "\r  2 42.9M    2  976k    0     0   161k      0  0:04:31  0:00:06  0:04:25     0",
+    ] {
+        write(meter.as_bytes(), 900);
+    }
+    let now = write(b"\r  2 42.9M    2  976k    0     0   108k      0  0:06:46  0:05:01  0:06:37     0", 1001);
+    assert_eq!((&now["idle"], &now["locked"]), (&300.into(), &false.into()));
+    assert_eq!(row(&now, "tools")["now"], "Done.");
 }
 
 #[test]
@@ -363,10 +377,10 @@ fn late_apple_settings_keep_the_same_attempt_running() {
 }
 
 #[test]
-fn a_renamed_or_emptied_log_keeps_the_window_going() {
+fn an_emptied_log_keeps_the_window_going() {
     let dir = std::env::temp_dir().join(format!("setup-window-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
-    let (log, renamed) = (dir.join("log"), dir.join("log.0"));
+    let log = dir.join("log");
     let attempt = |offset, started| Attempt {
         uid: 501,
         offset,
@@ -385,33 +399,20 @@ fn a_renamed_or_emptied_log_keeps_the_window_going() {
     reader.follow(&log, &first, 1).unwrap();
     assert_eq!(apps(&mut reader), (8, "one".into()));
 
-    // newsyslog renames it, and the running attempt writes on to that file.
-    fs::rename(&log, &renamed).unwrap();
-    fs::write(&log, "turned over\n").unwrap();
-    let mut old = fs::OpenOptions::new().append(true).open(&renamed).unwrap();
-    old.write_all(b"two\n").unwrap();
+    // Another program emptied it in place, below what was read.
+    fs::write(&log, "two\n").unwrap();
     reader.follow(&log, &first, 2).unwrap();
     assert_eq!(apps(&mut reader), (8, "one,two".into()));
-    // A reader that starts only now finds the attempt as well.
-    let mut late = Reader::default();
-    late.follow(&log, &first, 2).unwrap();
-    assert_eq!(apps(&mut late), (8, "one,two".into()));
-
-    // Emptied in place, below what was read.
-    fs::write(&renamed, "three\n").unwrap();
-    reader.follow(&log, &first, 3).unwrap();
-    assert_eq!(apps(&mut reader), (8, "one,two,three".into()));
 
     // The attempt starts over in main's script, and saves where that begins.
     let restarted = attempt(first.offset + 6, first.started);
-    reader.follow(&log, &restarted, 4).unwrap();
-    assert_eq!(apps(&mut reader), (8, "one,two,three".into()));
+    reader.follow(&log, &restarted, 3).unwrap();
+    assert_eq!(apps(&mut reader), (8, "one,two".into()));
 
-    // The next attempt writes to the new file. A saved offset past its end
-    // reads what is there.
-    fs::write(&log, "@setup apps\nfour\n").unwrap();
+    // The next attempt. A saved offset past the end reads what is there.
+    fs::write(&log, "@setup apps\nthree\n").unwrap();
     reader.follow(&log, &attempt(9999, 4), 4).unwrap();
-    assert_eq!(apps(&mut reader), (8, "one,two,three,Try 2,four".into()));
+    assert_eq!(apps(&mut reader), (8, "one,two,Try 2,three".into()));
     fs::remove_dir_all(dir).unwrap();
 }
 

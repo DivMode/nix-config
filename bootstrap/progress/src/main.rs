@@ -88,22 +88,13 @@ fn clock() -> u64 {
         .as_secs()
 }
 
-/// Where an attempt writes, from its first byte. newsyslog renames a large log
-/// under a running attempt, which keeps writing to the renamed file, and starts
-/// an empty one for the next (../../modules/darwin/apple-business/default.nix).
+/// The log from the attempt's first byte, or all of it when it was emptied since.
 fn open_log(path: &Path, offset: u64) -> io::Result<BufReader<File>> {
-    let mut renamed = path.as_os_str().to_owned();
-    renamed.push(".0");
-    for candidate in [path, Path::new(&renamed)] {
-        let Ok(mut file) = File::open(candidate) else {
-            continue;
-        };
-        if file.metadata()?.len() >= offset {
-            file.seek(SeekFrom::Start(offset))?;
-            return Ok(BufReader::with_capacity(256 * 1024, file));
-        }
+    let mut file = File::open(path)?;
+    if file.metadata()?.len() >= offset {
+        file.seek(SeekFrom::Start(offset))?;
     }
-    File::open(path).map(BufReader::new)
+    Ok(BufReader::with_capacity(256 * 1024, file))
 }
 
 #[derive(Default)]
@@ -155,9 +146,9 @@ impl Reader {
                     }
                     self.partial.clear();
                 } else if !self.partial.starts_with(b"@") {
-                    // softwareupdate redraws its progress with "\r" and ends
-                    // the line only when it has finished. Markers and Nix's
-                    // events mean nothing until they are complete.
+                    // softwareupdate and curl redraw how far they are with
+                    // "\r" and end the line only when they have finished.
+                    // Markers and Nix's events mean nothing until complete.
                     let text = self.partial.trim_ascii_end().len();
                     if let Some(at) = self.partial[..text].iter().rposition(|&b| b == b'\r') {
                         self.partial.drain(..at);

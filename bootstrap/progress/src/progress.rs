@@ -63,6 +63,8 @@ pub struct Progress {
     warning: Option<String>,
     command: Option<String>,
     failure: Option<Failure>,
+    /// How far the redrawn line was.
+    reached: String,
     nix: Nix,
     brew: Option<Brew>,
 }
@@ -181,6 +183,19 @@ fn app_name(token: &str) -> String {
     token.split('-').map(capital).collect::<Vec<_>>().join(" ")
 }
 
+/// The part of a redrawn line that moves only when the work does: the number
+/// before "%", or the first column of curl's meter. A stalled curl goes on
+/// redrawing its clock and speeds every second.
+fn reached(line: &str) -> &str {
+    match line.split_once('%') {
+        Some((before, _)) => {
+            let word = before.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+            &before[word.len()..]
+        }
+        None => line.split(' ').next().unwrap_or_default(),
+    }
+}
+
 impl Progress {
     /// Another attempt starts from the first step. What earlier attempts
     /// printed stays readable in its row.
@@ -256,10 +271,16 @@ impl Progress {
         }
     }
 
-    /// A line that is not finished yet says what the step does right now.
+    /// A line that is not finished yet: a download that redraws how far it is.
     pub fn redraw(&mut self, line: &str, now: u64) {
+        let Some(text) = plain(line) else { return };
+        if self.reached == reached(&text) {
+            return;
+        }
+        self.reached = reached(&text).into();
         self.active = now;
-        if let Some(text) = plain(line) {
+        // curl's meter is columns of numbers that say nothing to a person.
+        if text.contains('%') {
             self.rows[self.step].now = text;
         }
     }

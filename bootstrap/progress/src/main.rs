@@ -174,7 +174,6 @@ impl Window {
             &header.1,
             "--button1text",
             "Setting up…",
-            "--button1disabled",
             "--progress",
             &progress::REQUIRED.to_string(),
             "--width",
@@ -185,6 +184,11 @@ impl Window {
         for title in progress::titles() {
             command.args(["--listitem", title]);
         }
+        // Options without a value go last, as swiftDialog's own launcher puts
+        // them (reorderArguments in dialogcli.swift). With this one before
+        // --progress, Dialog 3.1.1 ran on macOS 27.3.1 without ever opening a
+        // window.
+        command.arg("--button1disabled");
         let child = command.stdout(Stdio::null()).spawn()?;
         Ok(Some(Self {
             child,

@@ -337,7 +337,13 @@ fn prepare(config: &ServeConfig, sha: &str) -> Result<(), String> {
     )?;
     // Without --refmap= Git also applies remote.origin.fetch, so even an
     // explicit destination can race an ordinary fetch updating origin/<branch>.
-    let target = format!("refs/release-socket/origin/{}", config.branch);
+    // Two services of one repository can fetch at the same moment, and Git
+    // refuses the second lock on a shared ref, so each has its own.
+    let service = worktree
+        .file_name()
+        .ok_or_else(|| format!("{} has no name", worktree.display()))?
+        .to_string_lossy();
+    let target = format!("refs/release-socket/{service}/{}", config.branch);
     git(
         repository,
         &[

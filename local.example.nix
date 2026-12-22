@@ -185,7 +185,7 @@
   # Releases asked for over a Unix socket by a job on those runners
   # (modules/darwin/release-socket.nix). launchd starts the service only when
   # a job connects to /var/lib/release-sockets/<name>/release.sock. The service
-  # fetches the branch into refs/release-socket/origin/<branch>, checks that
+  # fetches the branch into refs/release-socket/<worktree name>/<branch>, checks that
   # the SHA is on that branch, moves its own worktree to the SHA and runs
   # `command` with the SHA appended. Needs githubRunners. Omit to run none.
   # Each service logs to ~/Library/Logs/release-socket-<name>.log.

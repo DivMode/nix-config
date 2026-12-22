@@ -1,9 +1,11 @@
-# Application launcher hotkeys
+# Launcher and screenshot hotkeys
 
-Home Manager disables only macOS symbolic hotkey 64, **Show Spotlight search**,
-which releases Command–Space. Spotlight indexing and Finder's separate search
-shortcut remain enabled. The activation deliberately updates one nested entry
-instead of replacing the complete `AppleSymbolicHotKeys` dictionary.
+`launchers.nix` declares three macOS symbolic hotkeys and leaves every other
+entry of the `AppleSymbolicHotKeys` dictionary alone:
+
+- 64, **Show Spotlight search**: off, which releases Command–Space for Raycast.
+- 65, **Show Finder search window**: off. Spotlight indexing stays on.
+- 31, **Copy picture of selected area to the clipboard**: Command–Shift–2.
 
 Raycast owns the other half of the binding. In Raycast Settings → General, set
 **Raycast Hotkey** to Command–Space. Raycast stores this setting in its encrypted

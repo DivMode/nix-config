@@ -252,8 +252,8 @@ function now(row, view) {
     case "working": return plain(row.now);
     case "failed": return reason(view);
     case "skipped": return "Skipped";
-    case "later": return view.xcode ? "Xcode has arrived. The next update finishes it."
-      : "Apple has not sent Xcode yet. The next update adds it.";
+    case "later": return view.xcode ? "Xcode is installed. A later update finishes its downloads and setup."
+      : "Apple has not sent Xcode yet. Once it arrives, a later update sets it up.";
   }
   return "";
 }
@@ -271,7 +271,7 @@ function heading(view) {
     return [
       done === all ? `All ${all} steps finished` : `${done} of ${all} steps finished`,
       "Your Mac is ready",
-      later ? "Everything except Xcode is set up." : "Everything is set up.",
+      later ? "Xcode is not finished yet. Everything else is set up." : "Everything is set up.",
     ];
   }
   if (phase === "stopped") return [step, "Setup stopped", "It was interrupted, and starts again by itself soon."];

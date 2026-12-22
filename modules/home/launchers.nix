@@ -9,7 +9,7 @@ let
   # which REPLACES the whole `AppleSymbolicHotKeys` dictionary, silently
   # deleting every shortcut not re-enumerated in Nix — Mission Control and the
   # Spaces-switching bindings (79, 80, 81, 82, 164) among them. `-dict-add`
-  # merges a single entry instead, so only the two Spotlight IDs are touched.
+  # merges a single entry instead, so only the IDs declared here are touched.
   #
   # The payload is generated with `lib.generators.toPlist`, the same generator
   # CustomUserPreferences uses, rather than hand-written XML. That is what makes
@@ -24,59 +24,74 @@ let
   # pane can repopulate and re-enable it.
   #
   # parameters = [ ASCII character; virtual key code; modifier mask ]
-  #   32      = Space character
-  #   49      = Space virtual key code
+  #   32, 49  = Space
+  #   50, 19  = 2
   #   1048576 = Command
+  #   1179648 = Command+Shift
   #   1572864 = Command+Option
-  spotlightHotkeys = {
+  symbolicHotkeys = {
+    # Copy the selected area of the screen to the clipboard, moved here from
+    # macOS's Control-Command-Shift-4. The owner takes screenshots with
+    # Command-Shift-2, which was Shottr's area key until 2026-12-22. Shottr
+    # keeps asking an unlicensed user to buy it (shottr.cc/purchase.html), and
+    # macOS's own capture also needs no Screen Recording approval.
+    "31" = hotkeyEntry 1 [
+      50
+      19
+      1179648
+    ];
     # Show Spotlight search — freed for Raycast, which binds Command-Space.
-    "64" = 1048576;
+    "64" = hotkeyEntry 0 [
+      32
+      49
+      1048576
+    ];
     # Show Finder search window. Spotlight's other shortcut; disabled because
     # Spotlight is unused. This is not Finder's own Command-F search, and
     # Spotlight indexing stays enabled so Raycast file search keeps working.
-    "65" = 1572864;
+    "65" = hotkeyEntry 0 [
+      32
+      49
+      1572864
+    ];
   };
 
   # `enabled` is an integer rather than a boolean to match the representation
   # macOS itself writes for the neighbouring shortcut entries.
-  hotkeyEntry = modifiers: {
-    enabled = 0;
+  hotkeyEntry = enabled: parameters: {
+    inherit enabled;
     value = {
-      parameters = [
-        32
-        49
-        modifiers
-      ];
+      inherit parameters;
       type = "standard";
     };
   };
 
-  disableSpotlightHotkey = id: modifiers: ''
+  writeHotkey = id: entry: ''
     run /usr/bin/defaults write com.apple.symbolichotkeys AppleSymbolicHotKeys \
       -dict-add ${lib.escapeShellArg id} ${
-        lib.escapeShellArg (lib.generators.toPlist { escape = true; } (hotkeyEntry modifiers))
+        lib.escapeShellArg (lib.generators.toPlist { escape = true; } entry)
       }
   '';
 in
 {
-  # Only the two Spotlight shortcut IDs are touched, so input-source shortcuts,
+  # Only the declared shortcut IDs are touched, so input-source shortcuts,
   # Mission Control, and every unrelated symbolic hotkey survive untouched.
   #
   # Written, and `activateSettings -u` run, only when the stored entries differ
   # from these: the owner's rule (2026-10-06) is that a rebuild refreshes
   # nothing whose settings did not change. ./defaults-changed.py compares just
-  # the two declared IDs inside the shared AppleSymbolicHotKeys dictionary.
-  home.activation.disableSpotlightHotkeys = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-    spotlightHotkeysChanged=$(${pkgs.python3}/bin/python3 -I ${./defaults-changed.py} \
+  # the declared IDs inside the shared AppleSymbolicHotKeys dictionary.
+  home.activation.symbolicHotkeys = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+    symbolicHotkeysChanged=$(${pkgs.python3}/bin/python3 -I ${./defaults-changed.py} \
       com.apple.symbolichotkeys ${
-        pkgs.writeText "spotlight-hotkeys.json" (
+        pkgs.writeText "symbolic-hotkeys.json" (
           builtins.toJSON {
-            AppleSymbolicHotKeys = lib.mapAttrs (_: hotkeyEntry) spotlightHotkeys;
+            AppleSymbolicHotKeys = symbolicHotkeys;
           }
         )
       })
-    if [[ $spotlightHotkeysChanged == changed ]]; then
-      ${lib.concatStrings (lib.mapAttrsToList disableSpotlightHotkey spotlightHotkeys)}
+    if [[ $symbolicHotkeysChanged == changed ]]; then
+      ${lib.concatStrings (lib.mapAttrsToList writeHotkey symbolicHotkeys)}
       run /System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings -u
     fi
   '';

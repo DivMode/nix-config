@@ -393,6 +393,29 @@ progress_state() {
     mv -f "$state/progress.new" "$state/progress"
 }
 
+# Replace the installed script with main's, then start over in it, so that a
+# fix reaches a Mac without a new signed package. On 2026-12-22 UTC the travel
+# Mac's retries all stopped at a check in the installed copy. Setup already
+# runs main's code as root. Without the settings, GitHub or a script that
+# parses, the installed copy continues.
+run_main_copy() {
+  local settings=$1 repository
+  [[ -z ${SETUP_STARTED:-} ]] || return 0
+  [[ -e $settings ]] || settings=$state/settings
+  managed_file "$settings" || return 0
+  repository=$(managed_repository "$settings") || return 0
+  if ! curl -q --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --max-time 30 \
+    -o "$work/bootstrap.sh" "${repository%.git}/raw/main/scripts/bootstrap.sh" ||
+    [[ ! -s $work/bootstrap.sh ]] || ! bash -n "$work/bootstrap.sh"; then
+    echo "Cannot get main's setup script. Continuing with the installed one." >&2
+    return 0
+  fi
+  install -m 0644 -o root -g wheel "$work/bootstrap.sh" "$package/bootstrap.sh.new"
+  # A rename keeps the text this shell is still reading.
+  mv -f "$package/bootstrap.sh.new" "$package/bootstrap.sh"
+  exec /usr/bin/env SETUP_STARTED="$started" /bin/bash "$package/bootstrap.sh" --unattended
+}
+
 unattended() {
   local endpoint fallback vault item travel_token client_id client_secret
   [[ $EUID == 0 && $# == 0 ]] || fail "Expected root and no arguments."
@@ -410,7 +433,7 @@ unattended() {
     exec /bin/launchctl bootout system/org.nix-config.bootstrap
   fi
   if [[ ! -f $state/done ]]; then
-    started=$(date +%s)
+    started=${SETUP_STARTED:-$(date +%s)}
     exec </dev/null >>"$log" 2>&1
     # The administrator reads it to diagnose a failed attempt, like
     # /var/log/system.log. Setup writes no credential to it.
@@ -424,6 +447,10 @@ unattended() {
     # a power loss so successful cleanup also removes interrupted writes.
     work=$state/run
     install -d -m 0700 "$work"
+    local preferences="/Library/Managed Preferences/org.nix-config.bootstrap.plist"
+    local privacy="/Library/Managed Preferences/org.nix-config.agent-launcher.privacy.plist"
+    # Before anything that can fail for a reason main could fix.
+    run_main_copy "$preferences"
     account=$(stat -f %Su /dev/console)
     require_console_account "$account"
     uid=$(id -u "$account")
@@ -440,13 +467,13 @@ unattended() {
         echo "Setup window unavailable. Continuing setup." >&2
       fi
     fi
-    local preferences="/Library/Managed Preferences/org.nix-config.bootstrap.plist"
-    local privacy="/Library/Managed Preferences/org.nix-config.agent-launcher.privacy.plist"
     if ! wait_for_settings "$preferences" "$privacy" "" ||
       ! eligible; then
       if [[ -n ${offset:-} ]]; then progress_state stopped; fi
       return 0
     fi
+    # The first attempt can start before Apple delivers the settings.
+    run_main_copy "$preferences"
     check_login "$account" "$privacy"
     if [[ -s $state/wrong-login ]]; then
       if [[ -n ${offset:-} ]]; then progress_state stopped; fi
@@ -467,6 +494,8 @@ unattended() {
     expires=$(date -u -v+4H +%Y%m%d%H%M%SZ)
     printf '#%s ALL=(root) NOTAFTER=%s NOPASSWD:SETENV: ALL\n' "$uid" "$expires" > "$candidate"
     chmod 0440 "$candidate"
+    # Check this rule only. visudo -c also demands mode 0440 of every other
+    # rule, and nix-darwin's is a link to a 0444 store file, which sudo accepts.
     visudo -cf "$candidate"
     destination=/private/etc/sudoers.d/nix-config-bootstrap
     if [[ -e $destination || -L $destination ]]; then
@@ -478,7 +507,6 @@ unattended() {
     cp "$candidate" "$state/sudoers"
     mv -f "$candidate" "$destination"
     rule=$destination
-    visudo -c
     as_user sudo -n -k /usr/bin/true
     as_user /bin/bash "$package/bootstrap.sh" --repository "$repository" --prepare
     # The flake decides which hosts exist; a Host it lacks never switches.

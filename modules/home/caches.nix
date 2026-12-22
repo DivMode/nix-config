@@ -40,6 +40,11 @@ let
   #   tmp/*            each temp entry, except the agent root below
   #   tmp/claude-UID/*/*  one Claude Code session or task inside a project folder
   #   rust/*/*         one build directory, so an active sibling is kept
+  #
+  # Some repositories write the worktree a build directory belongs to into its
+  # `.gate-worktree`. Once that worktree is gone nothing can build there again,
+  # so the directory goes the same night instead of a week later. On 2026-12-22
+  # ten of them held 48 GB, all under a week old, with 5 GB of the volume free.
   pruneDays = 7;
   pruneCaches = shell.writeShellApplication {
     name = "prune-caches";
@@ -57,20 +62,26 @@ let
       # mode 0555), where `rm -rf` cannot unlink the files; the failure then
       # stopped every run from 2026-10-30 on with exit 1, nothing was pruned
       # for four weeks, and on 2026-11-25 the volume was full (4.9 GB free)
-      # and a CI VM's disk went read-only. So: restore the owner's write bit
-      # inside the entry first (chmod -R does not follow symlinks), and count
-      # what still fails instead of stopping.
+      # and a CI VM's disk went read-only. So: restore the owner's access
+      # inside the entry first (-P, because plain chmod -R follows an entry that
+      # is itself a symlink, and sessions leave links into worktrees here), and
+      # count what still fails instead of stopping. The write bit alone is not
+      # enough: rm has to read a directory to empty it, so a test's mode 0200
+      # directory failed every run from 2026-12-10 to 2026-12-21.
+      remove() {
+        chmod -RP u+rwX -- "$1" 2>/dev/null || true
+        if rm -rf -- "$1"; then
+          deleted=$((deleted + 1))
+        else
+          failed=$((failed + 1))
+        fi
+      }
       prune() {
         local entry
         for entry in "$@"; do
           [ -e "$entry" ] || continue
           if [ -z "$(find "$entry" -type f \( -atime -${toString pruneDays} -o -mtime -${toString pruneDays} \) -print -quit 2>/dev/null)" ]; then
-            chmod -R u+w -- "$entry" 2>/dev/null || true
-            if rm -rf -- "$entry"; then
-              deleted=$((deleted + 1))
-            else
-              failed=$((failed + 1))
-            fi
+            remove "$entry"
           fi
         done
       }
@@ -79,8 +90,13 @@ let
         [ "$(basename "$entry")" = "$agents" ] || prune "$entry"
       done
       prune "$root/tmp/$agents"/*/*
+      for marker in "$root"/rust/*/.gate-worktree; do
+        # Repositories' own cleanup and kache's may delete one meanwhile.
+        worktree=$(head -n 1 "$marker" 2>/dev/null) || continue
+        [ -z "$worktree" ] || [ -e "$worktree" ] || remove "$(dirname "$marker")"
+      done
       prune "$root"/rust/*/*
-      echo "$(date -u +%FT%TZ) prune-caches: deleted $deleted entries untouched for ${toString pruneDays} days, $failed could not be removed"
+      echo "$(date -u +%FT%TZ) prune-caches: deleted $deleted entries untouched for ${toString pruneDays} days or built for a deleted worktree, $failed could not be removed"
       [ "$failed" -eq 0 ]
     '';
   };

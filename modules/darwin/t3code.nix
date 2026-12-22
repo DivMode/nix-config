@@ -1,5 +1,4 @@
 {
-  config,
   lib,
   local,
   pkgs,
@@ -214,50 +213,10 @@ let
       /bin/chmod 0644 "$receipt"
     '';
   };
-
-  # Retire the removed gate-evidence pilot (#446). Remove its definitions
-  # directory only while it holds exactly what install-t3code-workflows
-  # published: the 0:555 directory with only `definitions` (0:555, regular
-  # 0:444 .ts files) and the receipt `sha256` (0:444) that matches them.
-  retireWorkflows = shell.writeShellApplication {
-    name = "retire-t3code-workflows";
-    text = ''
-      retired=${lib.escapeShellArg "${directory}/nix-config-workflows"}
-      definitions="$retired/definitions"
-      receipt="$retired/sha256"
-      if [[ ! -e "$retired" && ! -L "$retired" ]]; then exit 0; fi
-      refuse() {
-        echo "Refusing to remove an unmanaged T3 workflow directory: $retired" >&2
-        exit 1
-      }
-      mode() { /usr/bin/stat -f '%u:%Lp' "$1"; }
-      if [[ -L "$retired" || ! -d "$retired" || $(mode "$retired") != 0:555 ||
-            -L "$definitions" || ! -d "$definitions" || $(mode "$definitions") != 0:555 ||
-            -L "$receipt" || ! -f "$receipt" || ! -s "$receipt" || $(mode "$receipt") != 0:444 ]]; then
-        refuse
-      fi
-      shopt -s dotglob nullglob
-      members=("$retired"/*)
-      if (( ''${#members[@]} != 2 )); then refuse; fi
-      for file in "$definitions"/*; do
-        if [[ "$file" != *.ts || -L "$file" || ! -f "$file" || $(mode "$file") != 0:444 ]]; then refuse; fi
-      done
-      actual=$(${config.nix.package}/bin/nix-hash --type sha256 "$definitions")
-      if [[ -z "$actual" || "$actual" != "$(<"$receipt")" ]]; then refuse; fi
-      /bin/chmod -R u+w "$retired"
-      /bin/rm -r "$retired"
-    '';
-  };
 in
 {
   system.activationScripts.extraActivation.text = lib.mkAfter ''
     echo "installing the T3 Code machine policy..."
     ${lib.getExe installPolicy}
-  '';
-  # postActivation runs after Home Manager, which first turns Workflows off
-  # and unlinks ~/.t3/workflows (modules/home/ai/default.nix). A failed
-  # activation before this point leaves the definitions in place.
-  system.activationScripts.postActivation.text = lib.mkAfter ''
-    ${lib.getExe retireWorkflows}
   '';
 }

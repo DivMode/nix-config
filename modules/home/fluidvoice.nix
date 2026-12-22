@@ -113,13 +113,6 @@ in
     DictationPromptOff = false;
     SecondaryDictationPromptOff = true;
     SelectedDictationPromptID = "__FLUID_1__";
-    # No start and stop sounds. The app plays the start sound with the
-    # microphone already open, and macOS then puts it in the mode it uses for
-    # calls: audiomxd logged "Bumping the mode to Voice chat" for FluidVoice, and
-    # for no other app, on 2026-12-20 to 22. That this mode is why other sound
-    # got quieter during dictation is a guess. The app itself has no setting that
-    # lowers sound.
-    TranscriptionStartSound = "fluid_sfx_0";
 
     # ── Model and provider ───────────────────────────────────────────────
     # The owner's choice, read back on 2026-12-22 after they picked both in the

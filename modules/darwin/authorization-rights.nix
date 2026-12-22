@@ -1,43 +1,49 @@
 { lib, pkgs, ... }:
 let
-  shell = import ../../lib/shell.nix { inherit pkgs; };
-
-  # An app that installs its own root helper with SMJobBless asks macOS for this
-  # right. Apple's rule wants an administrator's password, so OrbStack Helper
-  # stopped the travel Mac's unattended setup in December 2026 with a password
-  # box (authd, 06:40:50 UTC, right after ../home/orbstack.nix ran
-  # `orb config`). UniFi Endpoint and Adobe Acrobat name the same right in their
-  # programs. `is-admin` is Apple's own rule for "the asking user is an
-  # administrator", without the password.
+  # macOS asks for an administrator's password through named "rights" that
+  # authd evaluates. OrbStack Helper stopped the travel Mac's unattended setup
+  # that way in December 2026 (com.apple.ServiceManagement.blesshelper, authd,
+  # 06:40:50 UTC, right after ../home/orbstack.nix ran `orb config`). The owner
+  # wants no such box on either Mac. This gives an administrator's programs
+  # little that is new: ./sudo.nix already lets them become root without a
+  # password. docs/operations/mdm.md lists the exceptions.
   #
-  # This gives an administrator's programs nothing new: ./sudo.nix already lets
-  # them become root without a password. SMJobBless still installs only a helper
-  # whose signature the app names. Leave other rights alone until a declared app
-  # is seen asking for one.
+  # The program reads the rights from this Mac's own copy of Apple's list, so
+  # new and missing ones need no change here. It puts `is-admin`, Apple's rule
+  # for "an administrator is logged in", in front of each right that would
+  # only ask for an administrator's password.
+  #
+  # It relies on this in Apple's authd, tag Security-61901.120.67
+  # (https://github.com/apple-oss-distributions/Security/tree/Security-61901.120.67/OSX/authd).
+  # The messages quoted here are also in the authd of macOS 27.0.1:
+  # - Rights change one at a time. server.m refuses a shared rule such as
+  #   `authenticate-admin` ("rule is prohibited"), and engine.m a right whose
+  #   name is empty or ends in a dot ("Not allowed to set wild card rules").
+  #   So nothing here can change a rule that login or the screen lock shares.
+  # - engine.m checks a change against `config.modify.`, whose first rule is
+  #   `is-root`: root gets no dialog and needs no login session.
+  # - `is-admin` tests who owns the login session, not the process
+  #   (engine_create). A daemon has none: `launchctl print system` shows "uid
+  #   unset", so CI jobs under ./github-runners.nix gain nothing.
+  # - server.m always refuses com.apple.trust-settings.admin, and engine.m
+  #   ignores the database for it.
   #
   # No profile can set a right: apple/device-management release 27.3 has no
-  # payload for it. An OS update may restore Apple's rules
-  # (https://developer.apple.com/forums/thread/780188), so every activation
-  # checks.
-  allowHelpers = shell.writeShellApplication {
-    name = "allow-privileged-helpers";
-    text = ''
-      right=com.apple.ServiceManagement.blesshelper
-      # Apple's own rule for this right has no "rule" key to extract.
-      rule=$(/usr/bin/security authorizationdb read "$right" 2>/dev/null \
-        | /usr/bin/plutil -extract rule json -o - - 2>/dev/null) || rule=""
-      if [ "$rule" != '["is-admin"]' ]; then
-        echo >&2 "letting administrators' apps install their helpers without a password..."
-        # A refusal brings the password box back. It must not stop a setup.
-        /usr/bin/security authorizationdb write "$right" is-admin \
-          || echo >&2 "warning: macOS refused the change to $right; apps that install a helper will ask for a password"
-      fi
-    '';
+  # payload for it. A macOS update can restore Apple's rules, so every
+  # activation checks.
+  openRights = pkgs.rustPlatform.buildRustPackage {
+    pname = "nix-config-authorization-rights";
+    version = "0.1.0";
+    src = ./authorization-rights;
+    cargoLock.lockFile = ./authorization-rights/Cargo.lock;
+    meta.mainProgram = "nix-config-authorization-rights";
   };
 in
 {
   # Before Home Manager's fragment, whose OrbStack step makes the request.
+  # The program prints its own warning. A box that comes back must not stop a
+  # setup.
   system.activationScripts.postActivation.text = lib.mkBefore ''
-    ${lib.getExe allowHelpers}
+    ${lib.getExe openRights} || true
   '';
 }

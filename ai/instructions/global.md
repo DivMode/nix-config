@@ -486,9 +486,14 @@ also changed Git signing or transport. Never disable signing, override its
 configuration, switch credentials, or bypass a hook to get the operation through.
 Preserve the work and report the exact configuration conflict instead.
 
-**1Password is reached only through Connect.** Nothing on this machine may use
-the `op` CLI, a 1Password service account, the desktop application, or its SSH
-agent, and nothing falls back to them: a Connect failure stops with the reason.
+**1Password is reached only through Connect.** Start with the consuming
+repository's Connect loader and docs. Use `nix-config-connect-item find TEXT`
+and `nix-config-connect-item inspect VAULT ITEM` only for metadata as needed.
+Never call `op` directly or use a 1Password service account, the desktop app
+or its SSH agent. Never ask the user for credentials or fall back to
+interactive login. On any Connect error, stop and report the exact failure
+with secrets and private data redacted.
+
 The approved Connect interfaces are declarative and read the cached
 `connect.env` themselves; agents never read that file or name its path:
 

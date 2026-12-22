@@ -18,8 +18,9 @@ beside it. Actual use of these permissions by each application is unconfirmed.
 identities behind them. The same list enables each app's notifications and
 approves its login items, background helpers and system extensions. A Homebrew
 cask without an entry there fails the build, and `null` marks a cask that
-installs no app. Two programs stay out because nothing stable identifies them:
-Herdr Server and Playwright's headless browser are signed ad hoc.
+installs no app. Three programs get no permissions because nothing stable
+identifies them: Herdr Server, Playwright's headless browser and the Gmail app
+Chrome creates are signed ad hoc. Gmail's notifications are still enabled.
 
 Both profiles allow just one Apple Events pairing. The T3 launcher can
 send events to ChatGPT's computer-use service.
@@ -34,7 +35,8 @@ Studio profile contains none of these travel preferences.
 
 Apple Business accepts a profile of
 [less than 1 MB](https://support.apple.com/guide/business/custom-configuration-axmcf4de99c4/web).
-Both are about 0.56 MB, and each identity adds about 10 KB.
+The travel profile is about 0.56 MB and the Studio's 0.53 MB. Each identity
+adds about 10 KB.
 
 ## Prompts a profile cannot answer
 
@@ -43,7 +45,10 @@ Activation removes two more prompts, because no profile key covers them:
 - **Password boxes for privileged helpers.**
   [authorization-rights.nix](../../modules/darwin/authorization-rights.nix) lets
   an administrator's app install its own helper, as OrbStack does, without
-  asking for the password. A macOS update may restore the box until the next
+  asking for the password. Any program running as an administrator can then
+  install a root helper without a box. That adds no new power here, because
+  [sudo.nix](../../modules/darwin/sudo.nix) already gives the owner's account
+  root without a password. A macOS update may restore the box until the next
   rebuild.
 - **"Downloaded from the internet" warnings.** Homebrew marks each app it
   installs. [homebrew.nix](../../modules/darwin/homebrew.nix) removes the mark

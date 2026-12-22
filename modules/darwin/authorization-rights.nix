@@ -18,8 +18,7 @@ let
   # No profile can set a right: apple/device-management release 27.3 has no
   # payload for it. An OS update may restore Apple's rules
   # (https://developer.apple.com/forums/thread/780188), so every activation
-  # checks. On macOS 27.0.1 authd refuses to change only
-  # com.apple.trust-settings.admin (the one name in its built-in list).
+  # checks.
   allowHelpers = shell.writeShellApplication {
     name = "allow-privileged-helpers";
     text = ''

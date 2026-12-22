@@ -74,7 +74,13 @@ in
         (bundle "com.google.Chrome" ''(identifier "com.google.Chrome" or identifier "com.google.Chrome.beta" or identifier "com.google.Chrome.dev" or identifier "com.google.Chrome.canary") and anchor apple generic and ${developerID "EQHXZ8M8AV"}'')
       ];
       signed = [ "com.google.GoogleUpdater" ];
-      notifiers = [ "com.google.Chrome.framework.AlertNotificationService" ];
+      notifiers = [
+        "com.google.Chrome.framework.AlertNotificationService"
+        # Gmail, which ../chrome.nix installs. Chrome signs it ad hoc on this
+        # Mac, so no permission can name it, but a notification rule needs only
+        # the identifier.
+        "com.google.Chrome.app.fmgjjmmmlfnkbppncabfkddbjimcfncm"
+      ];
     };
     chatgpt = app {
       name = "ChatGPT";

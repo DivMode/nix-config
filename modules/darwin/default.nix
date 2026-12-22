@@ -11,6 +11,7 @@ in
     ./agent-launcher.nix
     ./apple-business
     ./askpass.nix
+    ./authorization-rights.nix
     ./chrome.nix
     ./dock.nix
     ./firewall.nix

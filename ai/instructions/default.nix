@@ -61,7 +61,7 @@ let
   # but not T3's Neon workers.
   #
   # agy cuts each rule file at 24,000 bytes on a line boundary, silently, and
-  # the document is larger (43 KB on 2026-12-07). So it is split at its `## `
+  # the document is larger (39 KB on 2026-12-21). So it is split at its `## `
   # headings into at most two parts, in order, one per file. A document that
   # needs a third part has nowhere to go and fails evaluation instead of
   # being cut.
@@ -164,7 +164,7 @@ let
       "Check the target and model that ran (T3: `executedModel`); stop on a mismatch."
       "`-m gpt-6.3-astra -c 'model_reasoning_effort=\"high\"'` and add `-c 'service_tier=\"fast\"'` only in Fast mode."
       "For Codex, set `reasoningEffort` or `model_reasoning_effort` to the chosen effort on starts, resumes and reviews."
-      "**Out of usage never stops work** (2026-12-19): a usage limit or an unavailable provider, effort or tier sends the"
+      "**Out of usage never stops work**: a usage limit or an unavailable provider, effort or tier sends the"
       "same brief at once to the next with usage, named choice included. Reviews: Neon, Astra `high`, Opus."
       "Workers: Opus, Astra `xhigh`, Neon; outside T3 Astra, Opus, Neon. Start at the chosen one; wrap once, skip failures. None left: report it, do the rest."
       "**Reconcile before you open.**"
@@ -180,7 +180,7 @@ let
       "Workers return edits unreviewed. Start a fresh review after any further edit."
       "**Never open a Claude session solely to watch another one.**"
       "Keep writes in scope. Only for authorized changes, record outcomes there and commit and push completed work."
-      "Never stop with work only on this Mac (owner, 2026-12-19). Workers push a named branch, no PR;"
+      "Never stop with work only on this Mac. Workers push a named branch, no PR;"
     ];
   };
 
@@ -204,9 +204,8 @@ let
     "**List, then reuse, then create.**"
     "**Protect personal terminal sessions.**"
     "**Interrupting the coordinator does not stop the workers.**"
-    "re-list the sessions and resume following the"
-    "same named worker**"
-    "authority. Resume the worker that owns the task before creating another."
+    "**re-list the sessions and resume following the same named worker**"
+    "Resume the worker that owns the task before creating another."
 
     # Model routing. A worker's model is chosen for its piece, the
     # coordinator's own model included (owner, 2026-12-03, replacing the
@@ -214,11 +213,9 @@ let
     # likely to be softened by a well-meaning reword, so both halves of it are
     # pinned (owner, 2026-11-19: Fable whenever a piece needs it, never Fable at
     # max).
-    "**Each worker runs the model its"
-    "piece needs, the coordinator's own model included;** a fresh context, not a"
-    "different model, gives a reviewer its independence."
-    "**Fable runs whenever the coordinator judges a piece needs it,**"
-    "**at the effort that piece needs, and never at `max`.**"
+    "**Each worker runs the model its piece needs, the coordinator's own model included;**"
+    "a fresh context, not a different model, gives a reviewer its independence."
+    "**Fable runs whenever the coordinator judges a piece needs it, at the effort that piece needs, and never at `max`.**"
     "`max` runs only after `high` has visibly failed on that piece;"
 
     # The second half of each reviewer/monitor rule; the first half of each is
@@ -231,13 +228,20 @@ let
     # leaves a coordinator no way to see progress at all, which is how the
     # banned session gets opened again.
     "Its verdict is **evidence for the coordinator, not a substitute for its review and merge decision**."
-    "progress comes from the current client's status and wait tools for the"
+    "Routine progress comes from the client's own"
+    "status and wait tools for the worker that owns the work."
     "**closed immediately afterwards**."
 
     # Signalling (issue #270): the rule, and the half that keeps its own
     # tests from repeating the incident.
     "**Never signal what your own command did not start.**"
     "- Never test process-termination code against the live machine. A target that"
+
+    # Visual work (owner, 2026-12-21): Claude Opus 5.6 keeps it simple unless
+    # asked. The quoted line is the one Anthropic's Opus 5.6 prompting guide
+    # gives for the message that asks for the work, so a brief carries it.
+    "3D scenes, animations, games, web pages and illustrations should look finished,"
+    "`Make visuals look better.`"
 
     # Everything else that was asked for explicitly.
     "**Checkpoint durably.**"

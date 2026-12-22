@@ -165,9 +165,9 @@ let
     /usr/bin/plutil -convert json -o ../travel.json "$TF_VAR_profile"
     ${lib.getExe pkgs.jq} -e '
       [.PayloadContent[] | select(.PayloadType == "com.apple.ManagedClient.preferences")] |
-      select(length == 3 and all(.[]; (.PayloadContent | length) == 1)
-        and (map(.PayloadIdentifier) | unique | length) == 3
-        and (map(.PayloadUUID) | unique | length) == 3) |
+      select(length == 5 and all(.[]; (.PayloadContent | length) == 1)
+        and (map(.PayloadIdentifier) | unique | length) == 5
+        and (map(.PayloadUUID) | unique | length) == 5) |
       map(.PayloadContent) | add | map_values(.Forced[0].mcx_preference_settings)' ../travel.json > domains
     ${lib.getExe pkgs.jq} -e --rawfile secret ../warp-token '
       .["com.cloudflare.warp"] == {
@@ -175,13 +175,17 @@ let
         auth_client_secret: ($secret | rtrimstr("\n")), service_mode: "warp",
         auto_connect: 0, switch_locked: true, onboarding: false
       }' domains >/dev/null
+    # Chrome asks before it turns on an extension that is not force-installed.
+    ${lib.getExe pkgs.jq} -e '.["com.google.Chrome"].ExtensionSettings | length > 0 and
+      all(.[]; .installation_mode == "force_installed" and (.update_url | startswith("https://")))' \
+      domains >/dev/null
     echo "diagnostic $(<../warp-token)" >&2
     # Feed the actual rendered preferences to the packaged Mac's preflight.
     # No network, launchd or system preference writes.
     ${lib.getExe pkgs.jq} -e '.["${metadata.identifier}"]' domains > prefs
     ${lib.getExe pkgs.jq} -e --arg login '${example.user}' --slurpfile profile ../travel.json '
       .["${app.agentPrivacy.identifier}.privacy"] |
-      select(.LauncherRequirement == $profile[0].PayloadContent[0].Services.SystemPolicyAllFiles[0].CodeRequirement
+      select(.LauncherRequirement == $profile[0].PayloadContent[1].Services.SystemPolicyAllFiles[0].CodeRequirement
         and .ExpectedLogin == $login)' domains > privacy
     (
       source ${../../../scripts/bootstrap.sh}
@@ -344,7 +348,7 @@ pkgs.runCommand "apple-business-check"
       } as $travelOnly |
       $studio == ["com.apple.TCC.configuration-profile-policy", "com.apple.applicationaccess",
         "com.apple.notificationsettings", "com.apple.servicemanagement", "com.apple.system-extension-policy"] and
-      $travel == ($studio + [range(3) | "com.apple.ManagedClient.preferences"] + ["com.apple.MCX", $setup] | sort) and
+      $travel == ($studio + [range(5) | "com.apple.ManagedClient.preferences"] + ["com.apple.MCX", $setup] | sort) and
       (.[1].PayloadContent[] | select(.PayloadType == "com.apple.MCX")
         | ."com.apple.EnergySaver.desktop.ACPower"."System Sleep Timer") == 0 and
       (.[1].PayloadContent[] | select(.PayloadType == $setup) | .SkipSetupItems | sort) == [
@@ -367,7 +371,7 @@ pkgs.runCommand "apple-business-check"
     ' studio.json travel.json
     echo 'PASS: only travel permissions add Cloudflare One alerts'
     jq -es --arg setup '${metadata.launcher}' '
-      map(.PayloadContent[0].Services | del(.AppleEvents)) as [$plain, $granted] |
+      map(.PayloadContent[1].Services | del(.AppleEvents)) as [$plain, $granted] |
       ([$plain, $granted] | map(map_values(sort))) as [$studio, $travel] |
       all($studio[]; . == $studio.Accessibility) and
       ($studio | keys) == ($travel | keys) and
@@ -384,7 +388,7 @@ pkgs.runCommand "apple-business-check"
     ' studio.json travel.json
     echo 'PASS: both Macs grant every app the same services, and only travel adds the setup launcher and Acrobat'
     jq -es --arg home '${example.homeDirectory}' '
-      all(.[]; .PayloadContent[0].Services.AppleEvents == [{
+      all(.[]; .PayloadContent[1].Services.AppleEvents == [{
         Identifier: ($home + "/.t3/runtime/launcher/t3"),
         IdentifierType: "path",
         CodeRequirement: "identifier t3 and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = ARK85ZXQ4Z",
@@ -397,7 +401,7 @@ pkgs.runCommand "apple-business-check"
 
     # The Studio needs only its own locally rendered profile and the API reader.
     mkdir studio
-    requirement=$(jq -r '.PayloadContent[0].Services.SystemPolicyAllFiles[0].CodeRequirement' travel.json)
+    requirement=$(jq -r '.PayloadContent[1].Services.SystemPolicyAllFiles[0].CodeRequirement' travel.json)
     sed "s/@REQUIREMENT@/$requirement/g" ${studioPrivacy} > studio/privacy.mobileconfig
     cd studio
     unset AB_LAUNCHER_READER AB_BOOTSTRAP_READER AB_WARP_READER

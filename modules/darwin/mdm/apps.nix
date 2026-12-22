@@ -76,7 +76,7 @@ in
       signed = [ "com.google.GoogleUpdater" ];
       notifiers = [
         "com.google.Chrome.framework.AlertNotificationService"
-        # Gmail, which ../chrome.nix installs. Chrome signs it ad hoc on this
+        # Gmail, which ../chrome-policy.nix installs. Chrome signs it ad hoc on this
         # Mac, so no permission can name it, but a notification rule needs only
         # the identifier.
         "com.google.Chrome.app.fmgjjmmmlfnkbppncabfkddbjimcfncm"
@@ -192,6 +192,12 @@ in
       team = "4FG648TM2A";
       path = "/Applications/Keka.app";
       xcode = [ "com.aone.keka" ];
+    };
+    shottr = app {
+      name = "Shottr";
+      team = "2Y683PRQWN";
+      path = "/Applications/Shottr.app";
+      xcode = [ "cc.ffitch.shottr" ];
     };
     # Adobe's own requirement names only its team, so these are narrower. Its
     # update helper stays out: ../adobe-updates.nix keeps it from running.

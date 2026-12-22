@@ -25,8 +25,9 @@ let
       # /System/Applications/Launchpad.app does not exist and its pin rendered
       # as a question mark.
       "/System/Applications/Apps.app"
-      # The shim Chrome creates from ./chrome.nix's WebAppInstallForceList; its
-      # dark icon is a Finder custom icon (../home/chrome-app-icons.nix). After
+      # The shim Chrome creates from ./chrome-policy.nix's
+      # WebAppInstallForceList; its dark icon is a Finder custom icon
+      # (../home/chrome-app-icons.nix). After
       # signing in to Google and reopening Chrome once, the real app's shim
       # takes this same path.
       "${local.homeDirectory}/Applications/Chrome Apps.localized/Gmail.app"

@@ -35,10 +35,8 @@ let
   # The only plugin here with no published binary, so this is the one place the
   # upstream `cargo build --release` is genuinely reproduced.
   #
-  # Upstream's rust-toolchain.toml asks for 1.96.1 and nixpkgs provides 1.95.0.
-  # buildRustPackage does not read rust-toolchain.toml, so the pin is inert
-  # rather than overridden — and 1.95.0 compiles this crate, verified by
-  # building it. Revisit only if a future release actually needs 1.96 features.
+  # buildRustPackage ignores upstream's rust-toolchain.toml, which asks for
+  # 1.96.1, and uses nixpkgs' Rust: 1.99.1 in 26.11.
   spreaderBinary = pkgs.rustPlatform.buildRustPackage {
     pname = "herdr-spreader";
     version = "0.2.0";

@@ -13,10 +13,10 @@ let
   travel = host == "travel-mac";
   xcode = "/Applications/Xcode.app";
   developer = "${xcode}/Contents/Developer";
-  # Only the two optional components can wait for the next rebuild.
-  deferDownload = lib.optionalString (
-    travel && unattended
-  ) " || echo >&2 'warning: optional Xcode component pending, retry on the next rebuild'";
+  # Only the two optional components can wait for the next rebuild. Apple can
+  # stop offering the runtime for an Xcode it has not updated yet: "iOS 26.2 is
+  # not available for download" (Xcode 26.3, 2026-12-22).
+  deferDownload = lib.optionalString travel " || echo >&2 'warning: optional Xcode component pending, retry on the next rebuild'";
 
   # mas must run inside the signed-in user's GUI session: the App Store
   # download daemons answer that session, not root's (mas-cli/mas#1221, where
@@ -39,20 +39,21 @@ in
   #   in homebrew.nix). mas-cli/mas#1221 reports exactly that failure while an
   #   App Store update is pending.
   #
-  # nix-darwin's own `programs.mas` module (PR #1668, merged 2026-07-15) is the
-  # same shape as this one, but it is only on master; the pinned
-  # nix-darwin-26.05 branch does not have modules/programs/mas.nix. Replace this
-  # file with it when the pin moves to a release that carries it.
+  # Nor nix-darwin's own `programs.mas` (modules/programs/mas.nix, read at
+  # 3b80bdb, 26.11): it runs mas through plain sudo, outside the GUI session
+  # mas needs (see asUser); its "not signed in" branch is `exit 0`, which ends
+  # the whole activation; and it updates every App Store app by default.
   #
   # Install once, then leave updates to the App Store, like Chrome and ChatGPT
   # in homebrew.nix: there is no `mas update` here, so a rebuild never upgrades
   # Xcode. The App Store does not let a version be pinned, and App Store
   # submissions require a recent SDK anyway.
   #
-  # mas 6 installs as root: since Apple's CVE-2025-43411 fix it hands the
+  # mas installs as root: since Apple's CVE-2025-43411 fix it hands the
   # package to /usr/sbin/installer, re-executing itself through
-  # `sudo MAS_NO_AUTO_INDEX=1 mas ...` (Sources/mas/Utilities/Sudo.swift at
-  # v6.0.1). The NOPASSWD:SETENV entry in sudo.nix lets that run unattended.
+  # `sudo MAS_NO_AUTO_INDEX=1 mas ...`
+  # (Sources/mas/Utilities/Processes/Sudo.swift at v7.0.0). The
+  # NOPASSWD:SETENV entry in sudo.nix lets that run unattended.
   environment.systemPackages = lib.optional (!travel) pkgs.mas;
 
   # The asc CLI (./homebrew.nix) sends command telemetry by default and, once a

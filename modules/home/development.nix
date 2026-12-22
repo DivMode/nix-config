@@ -26,15 +26,15 @@ let
   # keeps itself current in the background. That is application-owned mutable
   # state, the same footing as ChatGPT.app's Sparkle updates. What Nix still
   # owns is everything declarative AROUND it: this launcher is what `claude`
-  # on PATH resolves to, and `programs.claude-code` in ../ai wraps it with the
-  # `--plugin-dir` flags, so plugins, skills, agents and instructions still
-  # come from the store. ~/.local/bin is deliberately not on the shell's PATH —
-  # reaching the native binary directly would skip that wrapping. The launcher
-  # appends it to the END of its own PATH only, because the client otherwise
-  # warns on every `claude update` that the directory is missing and advises
-  # prepending it in .zshrc, which is exactly the bypass. Last on PATH, it
-  # shadows nothing: `claude` inside a session still resolves to the wrapper
-  # (verified 2026-09-18; DISABLE_INSTALLATION_CHECKS does not silence it).
+  # on PATH resolves to, and ./ai wraps it with the `--plugin-dir` flags, so
+  # plugins, skills, agents and instructions still come from the store.
+  # ~/.local/bin is deliberately not on the shell's PATH — reaching the native
+  # binary directly would skip that wrapping. The launcher appends it to the END
+  # of its own PATH only, because the client otherwise warns on every
+  # `claude update` that the directory is missing and advises prepending it in
+  # .zshrc, which is exactly the bypass. Last on PATH, it shadows nothing:
+  # `claude` inside a session still resolves to the wrapper (verified 2026-09-18;
+  # DISABLE_INSTALLATION_CHECKS does not silence it).
   #
   # The launcher must not set DISABLE_AUTOUPDATER; that variable is the whole
   # difference between this and what it replaced.
@@ -113,7 +113,7 @@ let
     '';
   };
 
-  # Keep Bun on the stable upstream release while nixos-26.05 trails it.
+  # Keep Bun on the stable upstream release while nixpkgs trails it.
   # The nixpkgs derivation selects `src` from `finalAttrs.passthru.sources`,
   # so replacing the archives here also updates `src`. The flag suppresses
   # the warning about overriding only `version`. Drop the override when
@@ -141,10 +141,6 @@ let
                 name = "linux-aarch64";
                 hash = "sha256-JPAjC8twdHz0iSAZeiK6TgV9Z2NjgaOnZLanf3Bi8Vk=";
               };
-              x86_64-darwin = {
-                name = "darwin-x64-baseline";
-                hash = "sha256-SmgMZ8JTTq1GRUbvMvVBp03mVZeQ/5h24CnpN9DfxOw=";
-              };
               x86_64-linux = {
                 name = "linux-x64";
                 hash = "sha256-qIJw1DASw90L9B8Zd691OFHDg7F5yImuHbqCLENTO44=";
@@ -156,14 +152,14 @@ let
 
   # Grafana's kubectl-style CLI for dashboards, alerts, metrics, logs and
   # traces, agent-optimized. Rebuilt from the flake-pinned release tag rather
-  # than taken from nixpkgs as-is: nixpkgs trails upstream badly — nixos-26.05
-  # still packages 0.2.14 on 2026-08-27, against the v1.2.0 released
-  # 2026-08-25 — and ../ai loads the SAME source's claude-plugin/ directory
-  # into Claude Code, so the binary and the skills that describe it must move
-  # together. The derivation is finalAttrs-style, so overriding version and src
-  # recomputes the tag-dependent ldflags; vendorHash carries over until a Go
-  # dependency changes, at which point the build fails with the new hash,
-  # which scripts/update.sh reads from that failure and writes to the pin.
+  # than taken from nixpkgs as-is: nixpkgs trails upstream (on 2026-12-22,
+  # 26.11 packages 1.8.0 and upstream is at v1.12.0), and ../ai loads the SAME
+  # source's claude-plugin/ directory into Claude Code, so the binary and the
+  # skills that describe it must move together. The derivation is
+  # finalAttrs-style, so overriding version and src recomputes the tag-dependent
+  # ldflags; vendorHash carries over until a Go dependency changes, at which point
+  # the build fails with the new hash, which scripts/update.sh reads from that
+  # failure and writes to the pin.
   #
   # Why it is declared at all: the work monorepo's health and alert-liveness
   # scripts spawn `gcx` from PATH and hard-exit without it. On 2026-08-16 its
@@ -240,7 +236,7 @@ in
       The Claude Code launcher this configuration uses: it runs Anthropic's
       self-updating native install, bootstrapping it if absent. Declared here because
       this module owns portable developer tooling, but INSTALLED by
-      `programs.claude-code` in ../ai, which wraps it with `--plugin-dir` to
+      `programs.claude-code` in ./ai, wrapped there with `--plugin-dir` to
       load plugins. Only one of them may install it, or they collide on
       bin/claude.
     '';

@@ -19,8 +19,21 @@
 
     # `pkgs.ghostty` is Linux-only: nixpkgs cannot build Ghostty from source on
     # Darwin, so the module's default package fails to evaluate here.
-    # `ghostty-bin` is the vendor's signed macOS build, pinned by the flake.
-    package = pkgs.ghostty-bin;
+    # `ghostty-bin` is the vendor's signed macOS build.
+    #
+    # Held at the installed version. A newer one replaces the copied app, which
+    # macOS refused to a T3 Code session on 2026-12-22 (opening its Info.plist
+    # for writing: "operation not permitted"), and Home Manager copies apps
+    # before it loads launch agents, so a rebuild would stop halfway. To
+    # update, first allow T3 Code under Privacy & Security > App Management,
+    # then use plain `pkgs.ghostty-bin`.
+    package = pkgs.ghostty-bin.overrideAttrs (_: {
+      version = "1.3.1";
+      src = pkgs.fetchurl {
+        url = "https://release.files.ghostty.org/1.3.1/Ghostty.dmg";
+        hash = "sha256-GM/ysKbO6Q7q2cfTBk6AiiUqQLryFKp1LB7LeTuPX2k=";
+      };
+    });
 
     enableZshIntegration = true;
 

@@ -615,7 +615,9 @@ let
     event = "SessionStart";
     matcher = "*";
     kind = "observe";
-    timeout = 3;
+    # Only bounds a hang, so it is the longest the contract allows: these
+    # builds also run on a new Mac while it is busy with everything else.
+    timeout = 15;
     argv = [ (toString badHook) ];
   };
   supervisorFixture = pkgs.writeText "agent-hook-supervisor-fixtures.py" ''
@@ -669,6 +671,12 @@ let
             (toString supervisorFixture)
             mode
           ];
+        }
+        // lib.optionalAttrs (mode == "sleep") {
+          # Here the limit is the behaviour under test: the supervisor must stop
+          # a hung hook before the client's own deadline. It keeps one second
+          # for that however long the limit is, so a longer one only waits more.
+          timeout = 3;
         }
       )
       [

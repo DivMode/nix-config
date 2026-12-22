@@ -42,6 +42,12 @@ in
       ConfigDataInstall = true;
       CriticalUpdateInstall = true;
     };
+    # App Store updates, Xcode above all. The macOS upgrade had turned them off
+    # (appstoreagent: "Forcing AutoUpdate setting to NO due to update from
+    # previous version", travel Mac, 2026-12-21).
+    CustomSystemPreferences."/Library/Preferences/com.apple.commerce" = lib.mkIf travel {
+      AutoUpdate = true;
+    };
 
     # No `screensaver` block. askForPassword/askForPasswordDelay are not what
     # macOS 27 reads: on 2026-10-06 the domain held askForPasswordDelay = 60

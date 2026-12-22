@@ -1,7 +1,8 @@
 # Python: uv is its only owner. `python3`/`python` and `pip3`/`pip` on PATH
 # resolve through uv, uv never selects a system interpreter, and the global
 # pin applies where a project has no `.python-version`. Projects pin their
-# own version there; see the global agent policy (ai/instructions/global.md).
+# own version there and in `requires-python`, never in `mise.toml` or
+# `.tool-versions`.
 {
   config,
   lib,

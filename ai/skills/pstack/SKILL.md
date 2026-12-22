@@ -14,11 +14,6 @@ description: Use before the first change on any real engineering task (a bug, fa
 > and the leaf playbook from Route. Not for a delegated child, a stop or
 > cancel, or a read-only turn.
 
-> **Under T3 Code, as the lead, on any task this file routes, however small:**
-> once per context, when you route and before the first edit, read pmwoz's
-> adapter (Under T3 Code below) along with the playbook. Not for a child
-> working to a scoped brief, a status turn or a read-only turn.
-
 Lauren Tan's pstack (cursor/plugins, MIT) is installed read-only, pinned and
 reviewed, at one of two roots. This file picks the playbook and says how it
 applies here. Read only the playbook it names, then a principle or skill file
@@ -42,8 +37,8 @@ below it:
 1. **Managed security and privacy**, and the rest of the owner's global
    instructions: credentials, purchases, signed-in accounts, processes,
    deletion, private names, the managed hooks and guards.
-2. **Local role, model and delegation choices**: the owner's Roles and binding
-   rules; the caller's brief and every limit it sets (no merge, no deploy,
+2. **Local role, model and delegation choices**: the workers and reviewers the
+   owner's global instructions name; the caller's brief and every limit it sets (no merge, no deploy,
    hold activation, files you own); the repository's own instructions, tests,
    PR, merge and deployment process.
 3. **Goal, cancel and proof**: this file's Route rules, Goals and Waiting, and
@@ -72,7 +67,7 @@ when the owner would otherwise expect its result (a PR that was not opened):
   squashing, landing stacks, force-pushing, rebasing shared branches,
   deploying or activating.
 - Choosing models, providers, effort, panels or Fable by pstack's tables. The
-  owner's Roles and binding rules choose workers and reviewers.
+  owner's global instructions choose workers and reviewers.
 - Hot-patching, restarting or signalling running processes, apps or services;
   changing permissions, hooks or security policy.
 - Cursor-only machinery (Automations, routines, Bugbot setup, cloud agents,
@@ -107,7 +102,7 @@ change without specific authority. A hold wins over any finish mode.
   one native `watch_pull_request` per PR. Reuse it across pushes. Re-read on
   wakes, unwatch on handback or block. Never poll or schedule another PR check.
 - For the independent review procedure read `tstack/sol-loop/SKILL.md` as
-  reference only. Global rule 1 selects the reviewer. Never use Sol.
+  reference only. The owner's global instructions name the reviewer. Never use Sol.
   Require one independent final review of the actual diff and original
   criteria. Investigate real findings, allow one fix round and require a
   fresh review after edits. Unresolved findings block. Only use `council`
@@ -116,7 +111,7 @@ change without specific authority. A hold wins over any finish mode.
 - Explicit PR-ready work (`full-stop` as a requested mode) ends open and
   unmerged. Check live head, base, mergeability, non-draft status, required
   checks, approvals, unresolved reviews and holds. Report any queue or
-  auto-merge as a blocker. For `full-send`, follow global Roles for merging.
+  auto-merge as a blocker. For `full-send`, merge.
   Recheck those gates on the reviewed SHA immediately before merging under
   repository rules. A new head invalidates proof and review. Verify the
   actual merge commit on the intended base, then recheck the original
@@ -193,7 +188,7 @@ babysit, autopilot, worktree cleanup.
   `~/.config/nix-config/ai/pstack/docs/harness/claude-code.md` (read it only
   when a step names a Cursor tool); under T3 Code, through the adapter
   instead. Codex: the todolist is `update_plan`; a subagent is a delegated
-  worker under the owner's Roles; read files with the shell.
+  worker; read files with the shell.
 - Copy the playbook's steps into your plan, follow them in order, and keep its
   verification bar: prove the outcome on the real surface.
 
@@ -201,14 +196,10 @@ babysit, autopilot, worktree cleanup.
 
 The adapter is
 `~/.config/nix-config/ai/t3-pstack/skills/poteto-mode/references/t3-adapter.md`.
-The lead reads it once per context, when it routes and before the first edit,
-even for a small task, so every Cursor construct a playbook or skill names
-later (another skill, a worker, a PR loop, a Cursor feature) maps through it,
-as poteto-mode's own line requires. A child working to a scoped brief reads it
-only when its playbook names such a construct. Claude reads it whole. **Codex
-reads it with `sed -n` in windows of at most 60 lines (`1,60p`, `61,120p`,
-`121,$p`), never one `cat`**: it is about 55 KB, and Codex truncates the
-middle sections of a single read.
+Read it only when a step names a Cursor construct you cannot map from T3 Code's
+own tools, and then only the section for that construct: `grep -n '^#'` lists
+them. It is about 55 KB. **Codex reads it with `sed -n` in windows of at most 60
+lines, never one `cat`**: it truncates the middle of a long read.
 
 The adapter's mappings are used as written; this file does not restate them.
 It ranks below items 1 to 3 of Precedence, which settle these points:
@@ -216,8 +207,8 @@ It ranks below items 1 to 3 of Precedence, which settle these points:
 - `<pstack-root>` is the T3 root above. No session-start hook names it: the
   port's hooks and plugin manifests are not installed.
 - Which workers run, on which model and effort, who reviews, and whether a
-  worker is native or a `delegate_task` follow the owner's Roles and T3 Code's
-  own orchestration instructions, not the adapter's Subagents or Model per
+  worker is native or a `delegate_task` follow the owner's global instructions
+  and T3 Code's own orchestration instructions, not the adapter's Subagents or Model per
   role. Briefs follow the template at
   `~/.claude/skills/opus-delegate/assignment.md` (Nix installs it there for
   every client; Codex reads it at that path too; there is none in the T3
@@ -247,8 +238,8 @@ Never, whatever the adapter or a playbook says:
 
 ## Delegation and children
 
-- Workers, models, effort and reviewers follow the owner's Roles and binding
-  rules. Use a fresh independent reviewer for the final diff.
+- Workers, models, effort and reviewers follow the owner's global
+  instructions. Use a fresh independent reviewer for the final diff.
 - Put the playbook's absolute path in the brief's PLAYBOOK section. The child
   follows only that playbook, inside its brief, and never arms a goal. It
   delegates, posts, merges or deploys only when the brief says so.

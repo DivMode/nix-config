@@ -1,16 +1,17 @@
 ---
 name: opus-delegate
-description: Delegate implementation, debugging, review or research to Claude workers, by default for implementation in T3 Code and elsewhere when the user names Opus or Claude for that work. Follow global role defaults.
+description: Delegate implementation, debugging, review or research to Claude workers, by default for implementation in T3 Code and elsewhere when the user names Opus or Claude for that work.
 ---
 
 # Delegate work from the Opus coordinator to Claude sub-agents
 
-Use the active client's native tools. In T3 Code use `delegate_task` with global rule 1's worker
-target (Claude Opus 5.6 `xhigh`), not the routing table below, unless the owner names another model.
-Outside T3, use the Agent tool and `SendMessage` as described below. Follow global Roles for
-worker selection. A named model takes precedence over the Claude routing table. When the
-selected provider is out of usage, or it, its effort or tier is unavailable, the same brief goes at once to the next one in
-global rule 1's order; outside T3 this skill takes every piece Astra would have taken when Codex is out of usage.
+Use the active client's native tools. In T3 Code use `delegate_task` with the worker target in the
+global instructions (Claude Opus 5.6 `xhigh`), not the routing table below, unless the owner names
+another model. Outside T3, use the Agent tool and `SendMessage` as described below. A named model
+takes precedence over the Claude routing table. When the selected provider is out of usage, or it,
+its effort or tier is unavailable, the same brief goes at once to the next one (work: Opus, Astra
+`xhigh`, Neon); outside T3 this skill takes every piece Astra would have taken when Codex is out of
+usage.
 
 ## Delegate or do it yourself
 
@@ -47,7 +48,7 @@ to a named branch (no pull request, never the default branch).
 2026-12-03, replacing the 2026-10-09 rule that a worker never runs the coordinator's model). A
 worker starts with a fresh context, so sharing the coordinator's model costs it no independence.
 A reviewer's independence comes from that fresh context and from being given the diff and the
-requirement rather than your conclusions. The independent review of global rule 9 is a separate gate.
+requirement rather than your conclusions. The independent review before merging is a separate gate.
 Choose each worker's model and effort for its piece; no model is off limits because the
 coordinator runs it. Pass `subagent_type`, `model`, and `effort` on every dispatch.
 
@@ -67,12 +68,12 @@ Use `opus` or `fable` instead of `sonnet` in any row whose piece is hard enough 
 whatever model the coordinator runs.
 
 - `model` is always explicit: omitted, it silently inherits the coordinator's model instead of
-  the one chosen for the piece. `fable` whenever a piece needs it, never at `max` (global rule 7).
+  the one chosen for the piece. `fable` whenever a piece needs it, never at `max`.
 - Verify the routing after each first dispatch:
   `grep -o '"model":"[^"]*"' <the task's output file> | sort | uniq -c` prints the model the
   worker really ran. Say it in the dispatch report.
 - `effort` is the lowest level the piece needs. `max` runs only after `high` on the same model has
-  visibly failed on that piece, and never with `fable` (global rule 7).
+  visibly failed on that piece, never with `fable`, and never for a whole fan-out.
 - Tooling follows the type. A narrow read-only search goes to `Explore`, which has no edit tools and
   reads excerpts, so audits that must read whole files go to `general-purpose`; `Explore` still
   has Bash, so read-only remains an instruction for anything it runs.
@@ -103,8 +104,8 @@ too. Its REPOSITORY AND WORKTREE section carries the root check every worker run
 ## Dispatch
 
 1. Look for a worker that already owns the piece and continue it with `SendMessage` rather than
-   starting a second (global rule 2), unless it has sat idle long enough for its prompt cache to
-   go cold (global rule 10).
+   starting a second, unless it has sat idle long enough for its prompt cache to go cold: a message
+   then re-reads its whole context at full price, so brief a fresh worker.
 2. Announce one line per piece: what it does, the files it owns, and the model and effort with the
    reason.
 3. One Agent call per piece, with `description` naming the piece. Independent pieces go in the same
@@ -112,15 +113,16 @@ too. Its REPOSITORY AND WORKTREE section carries the root check every worker run
    waits until that piece is accepted. The number of workers comes from how the work splits, not a
    quota.
 4. Workers run in the background and you are notified as each finishes. Until then you know nothing
-   of its result: carry on with other work. A long run is not a stuck one (global rule 4).
+   of its result: carry on with other work. A long run is not a stuck one, and a new message from
+   the owner interrupts you, not your workers: list them and pick up where they are.
    `TaskStop` cancels a worker.
 
 ## Correct at most once
 
 When a criterion fails, send one targeted correction to the same worker with `SendMessage`: the
 failed criterion, the evidence, and what done looks like. Brief a fresh worker instead when the
-first has sat idle long enough for its prompt cache to go cold (global rule 10), or when the
-correction needs a different model or effort. Dispatch it without `isolation`, naming the existing
+first has sat idle long enough for its prompt cache to go cold, or when the correction needs a
+different model or effort. Dispatch it without `isolation`, naming the existing
 worktree's absolute path, so it continues there rather than in a new one. Either way it is the one
 correction. If the
 piece still fails, stop and bring the unresolved issue back for a fresh decision.
@@ -137,11 +139,12 @@ piece still fails, stop and bring the unresolved issue back for a fresh decision
    Account for every exception before going further.
 3. Read the actual diff, new untracked files included. Evaluate every acceptance criterion by
    observation and run the verification commands yourself.
-4. Apply global rules 1 and 9 before integrating or reporting completion. Give the fresh reviewer the actual final diff,
+4. Get a fresh independent review before integrating or reporting completion (T3: Neon `high`, then
+   Astra `high`, then Opus; elsewhere `codex-delegate`). Give the reviewer the actual final diff,
    new untracked files, original requirement and worktree's absolute path. Repeat after a correction,
    a fix after review or a combination of pieces.
-5. Integrate only within the authorized scope. Follow repository signing and PR rules.
-   Follow global Roles for merging. Cleanup requires separate authority.
+5. Integrate only within the authorized scope, following the repository's signing and PR rules, and
+   merge the reviewed head once its checks pass. Cleanup requires separate authority.
 
 After a cancel or a failure, keep the worktree exactly as it is: run the scope check and report
 what exists, for a fresh decision.

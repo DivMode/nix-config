@@ -13,10 +13,10 @@ let
   travel = host == "travel-mac";
   xcode = "/Applications/Xcode.app";
   developer = "${xcode}/Contents/Developer";
-  # Only the two optional components can wait for the next rebuild.
-  deferDownload = lib.optionalString (
-    travel && unattended
-  ) " || echo >&2 'warning: optional Xcode component pending, retry on the next rebuild'";
+  # Only the two optional components can wait for the next rebuild. Apple can
+  # stop offering the runtime for an Xcode it has not updated yet: "iOS 26.2 is
+  # not available for download" (Xcode 26.3, 2026-12-22).
+  deferDownload = lib.optionalString travel " || echo >&2 'warning: optional Xcode component pending, retry on the next rebuild'";
 
   # mas must run inside the signed-in user's GUI session: the App Store
   # download daemons answer that session, not root's (mas-cli/mas#1221, where

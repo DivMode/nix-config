@@ -33,8 +33,8 @@ prompts, clones or updates this repository at `/Volumes/Data/Developer/nix-confi
 and runs `scripts/setup-mac.sh`. The wizard writes the Connect environment
 (`~/.config/op/connect.env`, mode 600; the token never reaches `.setup-mac.env`),
 restores the selected host's Secure Note through Connect, and checks the
-host, account, home and architecture before installing the system. It seeds
-the network-share password from Connect and runs `scripts/rebuild.sh`.
+host, account, home and architecture before installing the system. Then it runs
+`scripts/rebuild.sh`.
 macOS owns the computer name. The wizard needs no 1Password desktop
 application, CLI or service account.
 
@@ -215,9 +215,8 @@ On a travel Mac, replace `#example-mac` with `#travel-mac`.
 On the Studio, the wizard can provision Connect, or you can write
 `~/.config/op/connect.env` after the first generation, mode 600, containing
 `OP_CONNECT_HOST=<url>` and `OP_CONNECT_TOKEN=<token>`.
-Replace any remaining Git/SSH placeholders in `local.nix`, run the network-share bootstrap below when
-configured, remove the install-only marker from the setup environment, and run
-the routine switch in the operations guide to apply the final identity. This distinction follows the
+Replace any remaining Git/SSH placeholders in `local.nix`, remove the
+install-only marker from the setup environment, and run the routine switch in the operations guide to apply the final identity. This distinction follows the
 [official nix-darwin installation instructions](https://github.com/nix-darwin/nix-darwin#step-2-installing-nix-darwin).
 
 ### Git
@@ -267,15 +266,15 @@ authorization failure for a vault outside the token's scope.
 
 `modules/home/network-shares.nix` mounts the declared SMB shares at login and
 reconciles them on a timer. The password is never in this repository or in
-`local.nix`; it lives in the login Keychain.
+`local.nix`: each mount reads `local.networkShares.passwordReference` through
+Connect, so macOS has nothing to ask. A share that cannot be mounted is only
+reported in `~/Library/Logs/mount-network-shares.log`. Leave the reference null to
+use the password that Finder saved in the login Keychain instead; macOS can then
+ask before it is used.
 
-On a machine with no Keychain entry yet, the setup wizard invokes
-`nix-config-bootstrap-network-share-password` with the declared server,
-account and `local.networkShares.passwordReference`; it reads the password
-through Connect and feeds it to `security` on stdin. Routine activation only
-verifies the existing Keychain entry
-and fails loudly if a configured entry is missing. Leave `passwordReference`
-null to manage the Keychain entry through Finder instead.
+A Bonjour server name resolves only on the server's own network, so away from it
+nothing is mounted. The travel Mac therefore always keeps downloads in its own
+`~/Downloads`, whatever its `local.nix` says.
 
 Commit and tag signing are mandatory and go through the declarative signer. It
 fetches the key named by `git.signingKeyReference` (vault and item IDs, ending

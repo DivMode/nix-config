@@ -440,26 +440,10 @@ export NIX_CONFIG_EXPECTED_REVISION="$NIX_CONFIG_REVISION"
 unset NIX_CONFIG_SETUP_BOOTSTRAP NIX_CONFIG_REVISION
 
 if $unattended; then echo '@setup final'; fi
-stage "Bootstrap runtime credentials" 1
-PROFILE_BIN="/etc/profiles/per-user/$MAC_USER/bin"
+stage "Apply the final configuration" 3
 # A daemon inherits no login shell. The first generation just installed
 # jq and the remaining user commands needed by the final rebuild.
-export PATH="$PROFILE_BIN:/run/current-system/sw/bin:$PATH"
-NETWORK_SHARE_BOOTSTRAP="$PROFILE_BIN/nix-config-bootstrap-network-share-password"
-NETWORK_SERVER=$(read_local_optional_attr "networkShares.server" || true)
-NETWORK_ACCOUNT=$(read_local_optional_attr "networkShares.account" || true)
-NETWORK_PASSWORD_REFERENCE=$(read_local_optional_attr "networkShares.passwordReference" || true)
-if [[ -n "$NETWORK_SERVER" && -n "$NETWORK_ACCOUNT" && -n "$NETWORK_PASSWORD_REFERENCE" ]]; then
-  if [[ ! -x "$NETWORK_SHARE_BOOTSTRAP" ]]; then
-    warn "The generated network-share bootstrap command is missing; rerun the first generation."
-    exit 1
-  fi
-  "$NETWORK_SHARE_BOOTSTRAP" "$NETWORK_SERVER" "$NETWORK_ACCOUNT" "$NETWORK_PASSWORD_REFERENCE"
-else
-  say "No network-share password bootstrap is configured."
-fi
-
-stage "Apply the final configuration" 3
+export PATH="/etc/profiles/per-user/$MAC_USER/bin:/run/current-system/sw/bin:$PATH"
 if $unattended; then /usr/bin/sudo -n /bin/bash /Library/Management/nix-config/bootstrap.sh --check; fi
 "$REPO_ROOT/scripts/rebuild.sh" "$host"
 if $unattended && [[ ! -x /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild ]]; then

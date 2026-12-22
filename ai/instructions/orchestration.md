@@ -1,5 +1,7 @@
 # Agent orchestration
 
+Repository-specific instructions belong in that repository's own `AGENTS.md` or `CLAUDE.md`.
+
 This policy loads in every local project. Claude Code reads it as user memory from `~/.claude/CLAUDE.md`,
 Codex reads it as global user instructions from `$CODEX_HOME/AGENTS.md`
 (`~/.codex/AGENTS.md`), and agy reads `~/.gemini/AGENTS.md` and `GEMINI.md`.

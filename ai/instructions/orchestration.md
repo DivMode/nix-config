@@ -17,7 +17,7 @@ acceptance criteria in every remote brief, including reviews. A link alone is in
 - **The user's latest explicit choice overrides defaults only for the role and work named.**
   Honor the model, effort and tier requested. Naming an implementer never selects the reviewer.
   "Opus" means `opus-delegate` and "Neon" means `neon-delegate`.
-  In T3 Code, new leads and implementation default to GPT-6.3 Astra `xhigh` at standard speed.
+  In T3 Code, new leads and implementation default to Claude Opus 5.6 `xhigh`.
   T3 reviews default to Gemini 4 Neon `high`. Preserve saved custom choices.
   Outside T3, "Codex", "sub-agents" or no instruction means `codex-delegate` (GPT-6.3 Astra only, `high` by default).
   Outside T3, choose `medium` only for simple, well-specified, low-risk tasks. Codex reviews there always use `high`.
@@ -30,7 +30,7 @@ acceptance criteria in every remote brief, including reviews. A link alone is in
    Never ask the user to relay prompts. In T3 Code use `delegate_task` with these defaults.
    Every T3 launch passes `runtimeMode: "full-access"`, never a lower mode or inherit; the owner never answers prompts.
    These T3 rules, the fallback below included, take precedence over skill defaults.
-   Workers use `target: { providerInstanceId: "codex", model: "gpt-6.3-astra", options: { reasoningEffort: "xhigh", serviceTier: "default" } }`.
+   Workers use `target: { providerInstanceId: "claudeAgent", model: "claude-opus-5-6", options: { effort: "xhigh" } }`.
    Reviews use `role: "review", target: { providerInstanceId: "antigravity", model: "gemini-4-neon", options: { thought_level: "high" } }`.
    Use `serviceTier: "priority"` only in Fast mode. Never use Sol or bypass guards in T3.
    Check the target and model that ran (T3: `executedModel`); stop on a mismatch. For Claude Code's CLI outside T3, use
@@ -38,7 +38,7 @@ acceptance criteria in every remote brief, including reviews. A link alone is in
    For Codex, set `reasoningEffort` or `model_reasoning_effort` to the chosen effort on starts, resumes and reviews.
    **Out of usage never stops work** (2026-12-19): a usage limit or an unavailable provider, effort or tier sends the
    same brief at once to the next with usage, named choice included. Reviews: Neon, Astra `high`, Opus.
-   Workers: Astra, Opus, Neon. Start at the chosen one; wrap once, skip failures. None left: report it, do the rest.
+   Workers: Opus, Astra `xhigh`, Neon. Start at the chosen one; wrap once, skip failures. None left: report it, do the rest.
 
 2. **List, then reuse, then create.** List existing sessions first and reattach to the one
    that owns the task. Name new workers for their task or issue and use the correct project directory.

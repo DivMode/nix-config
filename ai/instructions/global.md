@@ -133,7 +133,7 @@ absolute root. Keep project mirrors under `~/.codex/.chatgpt-projects/` as
 context only, not as registered substitutes for those source checkouts.
 
 **Match ceremony to the task.** Most work is one implementation pass by one
-agent. Delegate that pass to Codex by default, following the worker choice in
+agent. Delegate that pass by default, following the worker choice in
 Roles. Run the independent review required by rule 9. Use additional workers or parallel
 fan-outs only for genuine breadth or when another independent reading is
 warranted. Before several agents run at once, state which files each owns.

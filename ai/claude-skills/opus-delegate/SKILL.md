@@ -1,15 +1,16 @@
 ---
 name: opus-delegate
-description: Delegate implementation, debugging, review or research to Claude workers when the user names Opus or Claude for that work. Follow global role defaults.
+description: Delegate implementation, debugging, review or research to Claude workers, by default for implementation in T3 Code and elsewhere when the user names Opus or Claude for that work. Follow global role defaults.
 ---
 
 # Delegate work from the Opus coordinator to Claude sub-agents
 
-Use the active client's native tools. In T3 Code use its provider tools for Claude.
+Use the active client's native tools. In T3 Code use `delegate_task` with global rule 1's worker
+target (Claude Opus 5.6 `xhigh`), not the routing table below, unless the owner names another model.
 Outside T3, use the Agent tool and `SendMessage` as described below. Follow global Roles for
 worker selection. A named model takes precedence over the Claude routing table. When the
 selected provider is out of usage, or it, its effort or tier is unavailable, the same brief goes at once to the next one in
-global rule 1's order; this skill takes every piece Astra would have taken when Codex is out of usage.
+global rule 1's order; outside T3 this skill takes every piece Astra would have taken when Codex is out of usage.
 
 ## Delegate or do it yourself
 
@@ -50,7 +51,7 @@ requirement rather than your conclusions. The independent review of global rule 
 Choose each worker's model and effort for its piece; no model is off limits because the
 coordinator runs it. Pass `subagent_type`, `model`, and `effort` on every dispatch.
 
-Routing within an explicit Claude assignment:
+Routing within an explicit Claude assignment outside T3:
 
 | Piece | `subagent_type` | `model` | `effort` |
 | --- | --- | --- | --- |

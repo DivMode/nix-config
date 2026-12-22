@@ -49,7 +49,9 @@ main, even after Git prunes the branch commit. Without GitHub, the live
 commit must be an ancestor or merge without changing the checkout. A
 missing live revision produces a warning. For a deliberate rollback,
 `--replace-live` skips only the live ancestry check. It still requires a
-clean checkout, a pushed commit and current main.
+clean checkout, a pushed commit and current main. Unattended first setup
+skips only the `origin/main` check: it must finish on the commit its first
+switch made live.
 
 Routine rebuilding never uses the `op` CLI, a service account or the desktop
 application. Activation checks that the Connect environment

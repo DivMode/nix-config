@@ -664,7 +664,9 @@ case "${1:-}" in
     update_clone
     # Everything from here on runs from the checkout, so a fix to it reaches
     # the Mac with the next attempt instead of needing a new signed package.
-    # Released packages pass these arguments: keep them working on main.
+    # Released packages pass these arguments, and start main's copy with
+    # --unattended and SETUP_STARTED: keep all of them working on main. Without
+    # that variable run_main_copy would restart forever.
     exec /bin/bash "$TARGET/scripts/bootstrap.sh" --repository "$REPO_URL" --install-nix
     ;;
   --install-nix)

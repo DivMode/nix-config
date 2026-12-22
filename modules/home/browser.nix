@@ -1,5 +1,5 @@
 # Google Chrome is the default browser. modules/darwin/homebrew.nix installs
-# the cask and modules/darwin/chrome.nix owns its policy.
+# the cask and modules/darwin/chrome-policy.nix owns its policy.
 #
 # Declared here rather than left to Chrome's "Make Google Chrome the default
 # browser" checkbox, because that calls LaunchServices' setter, which on

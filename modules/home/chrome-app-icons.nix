@@ -5,7 +5,8 @@
 # manifest, and on macOS 26+ hands a bare manifest icon to the system, which
 # draws it shrunk inside a grey tile. Gmail's manifest offers only such a bare
 # "M". The policy's custom_icon does not stick: Chrome's silent manifest update
-# replaces it the first time the app is opened (see ../darwin/chrome.nix).
+# replaces it the first time the app is opened (see
+# ../darwin/chrome-policy.nix).
 #
 # A Finder custom icon (Get Info → paste an image; the `Icon\r` file plus the
 # custom-icon Finder flag on the bundle) is what the Dock shows instead of

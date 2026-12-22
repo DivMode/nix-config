@@ -79,10 +79,10 @@ in
   #
   # Every value below was READ BACK from ~/Library/Preferences/com.FluidApp.app
   # with plutil rather than guessed, and every one of them is a plain bool,
-  # string, integer or real, or a dictionary of strings — so none is exposed to
-  # the Defaults-library JSON encoding that cost a day in mouse.nix. Anything
-  # stored as CFData is deliberately absent; see the hotkey note below and
-  # fluidvoice.md.
+  # string, integer or real, or a dictionary of strings or string lists — so none
+  # is exposed to the Defaults-library JSON encoding that cost a day in
+  # mouse.nix. Anything stored as CFData is deliberately absent; see the hotkey
+  # note below and fluidvoice.md.
   #
   # Home Manager applies these with `defaults import`, which MERGES rather than
   # replaces. Verified on 2026-08-27 against the LinearMouse domain, which this
@@ -96,8 +96,8 @@ in
   # FluidVoice reads these at launch. Changing a value here therefore takes
   # effect at its next start; there is deliberately NO activation restart, since
   # killing the dictation app mid-sentence to apply a preference is a worse
-  # trade than waiting. The values declared here already match what is stored,
-  # so nothing needs restarting today.
+  # trade than waiting. The cleanup model needs that restart soon after a change:
+  # a running app holds it in memory and can write its old copy back.
   targets.darwin.defaults."com.FluidApp.app" = {
     # ── The hotkey, plain half ───────────────────────────────────────────
     # Push-to-talk: hold the chord, speak, release. The chord itself is CFData

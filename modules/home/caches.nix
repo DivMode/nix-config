@@ -25,21 +25,46 @@ let
   enabled = cacheDirectory != null;
   cacheDir = name: "${cacheDirectory}/${name}";
 
+  # Cargo's settings for every build, linked to CARGO_HOME/config.toml below.
+  # Each workspace compiles in a directory of its own under `rust/`: Cargo
+  # replaces the braces with a hash of the workspace's path, as `ab/cdef...`,
+  # and prune-caches deletes that directory once it is idle. Only what was asked
+  # for (programs, libraries, examples) goes to the workspace's own `target/`,
+  # which disappears with its worktree. Until 2026-12-22 a hand-made config.toml
+  # sent every build to one `rust/target`. Two worktrees of a repository
+  # overwrote each other's programs there, and it was never idle, so it had
+  # grown to 106 GB.
+  #
+  # A file and not the variable CARGO_BUILD_BUILD_DIR, for two reasons. An open
+  # app hands its shells __HM_SESS_VARS_SOURCED, which makes them skip new
+  # variables until the app restarts. And a repository's own .cargo/config.toml
+  # overrides this file, but could not override a variable.
+  #
+  # Cargo has this setting since 1.91. An older one ignores it and keeps
+  # everything in `target/` (1.88.0, tried 2026-12-22). A program without
+  # CARGO_HOME, such as one started from the Dock that does not ask a login shell
+  # for its environment, never reads this file and builds in `target/` as well.
+  cargoConfig = (pkgs.formats.toml { }).generate "cargo-config.toml" {
+    build.build-dir = cacheDir "rust/{workspace-path-hash}";
+  };
+
   # Agents leave a temp copy or build directory behind for every task,
   # worktree and review, and nothing removed them. On 2026-10-18 the cache
   # volume filled (134 MB free of 1.8 TB) mid-build: 621 GB of Rust build
   # output in per-task and per-worktree target directories under `rust/`
-  # (not set here; repositories and agents point CARGO_TARGET_DIR there) and
-  # 585 GB under `tmp/`. Delete an entry once no file inside it has been read
-  # or written for a week, so anything still in use is kept. Caches are mostly
-  # read, not written, so modification time alone is not enough; this volume
-  # records read times (atime moved on a plain read, checked 2026-10-18). The
-  # test looks at every file, not the directory's own date, which only moves
-  # when its direct children change.
+  # (repositories and agents point CARGO_TARGET_DIR there, beside the build
+  # directories of cargoConfig above) and 585 GB under `tmp/`. Delete an entry
+  # once no file inside it has been read or written for a week, so anything
+  # still in use is kept. Caches are mostly read, not written, so modification
+  # time alone is not enough; this volume records read times (atime moved on a
+  # plain read, checked 2026-10-18). The test looks at every file, not the
+  # directory's own date, which only moves when its direct children change.
   #
   #   tmp/*            each temp entry, except the agent root below
   #   tmp/claude-UID/*/*  one Claude Code session or task inside a project folder
-  #   rust/*/*         one build directory, so an active sibling is kept
+  #   rust/*/*         one workspace's build directory (`rust/ab/cdef...`), or one
+  #                    profile of a CARGO_TARGET_DIR (`rust/target-x/debug`), so
+  #                    an active sibling is kept
   #
   # Some repositories write the worktree a build directory belongs to into its
   # `.gate-worktree`. Once that worktree is gone nothing can build there again,
@@ -189,16 +214,17 @@ in
       # the launchd agent that runs its daemon. Per kache's configuration docs
       # the daemon also, by default: sweeps the store to its budget (5% of the
       # volume, at most 100 GiB); copies dependency units from another
-      # checkout into a new target directory; at most once an hour, when the
-      # machine is quiet, deletes target
-      # directories of deleted worktrees a day after their last build and
-      # units no build used for 30 days. It finds unused units by setting
-      # each fingerprint's read time just below its modification time, so a
-      # target directory last written more than a week ago, and since only
-      # read by no-op builds, looks unused to prune-caches below from that
-      # marking until its next build. If prune-caches deletes it then, the
-      # next build restores it from kache's store, or compiles whatever the
-      # store has evicted.
+      # checkout into a new target directory, but not into one of cargoConfig's,
+      # whose `{workspace-path-hash}` it does not expand, so there each unit
+      # comes from the store; at most once an hour, when the machine is
+      # quiet, deletes target directories of deleted worktrees a day after
+      # their last build and units no build used for 30 days. It finds unused
+      # units by setting each fingerprint's read time just below its
+      # modification time, so a target directory last written more than a week
+      # ago, and since only read by no-op builds, looks unused to prune-caches
+      # below from that marking until its next build. If prune-caches deletes
+      # it then, the next build restores it from kache's store, or compiles
+      # whatever the store has evicted.
       RUSTC_WRAPPER = "${config.home.profileDirectory}/bin/kache";
       # Gradle's wrapper distributions and dependency cache (~/.gradle by
       # default), which the Android build in android.nix fills by gigabytes.
@@ -252,6 +278,10 @@ in
     # file above names the store the build uses (manages_instance_until in
     # src/service.rs, 2.5.1). The daemon exits once idle after that file
     # changes, and the next build starts it again.
+    #
+    # `kache daemon status` and `kache doctor` call this job outdated, because
+    # its command starts with Home Manager's /bin/sh wrapper, and advise
+    # `kache daemon install`. Don't: that replaces this job's file.
     launchd.agents.kache = {
       enable = true;
       config = {
@@ -303,25 +333,37 @@ in
         echo "Cannot create $cacheDirectory because $cacheParent does not exist; is that volume mounted?" >&2
         exit 1
       fi
+
+      # Home Manager links files only under the home directory, so the link and
+      # this check are made here. Only a link made below is ours to replace.
+      cargoConfig=${lib.escapeShellArg (cacheDir "cargo/config.toml")}
+      if [[ ( -e "$cargoConfig" || -L "$cargoConfig" ) && "$(readlink "$cargoConfig")" != ${builtins.storeDir}/*-cargo-config.toml ]]; then
+        echo "Refusing to replace $cargoConfig, which nix-config did not create. Declare the settings you need in modules/home/caches.nix, move the file away and activate again." >&2
+        exit 1
+      fi
     '';
 
     # `run` preserves Home Manager's dry-run behavior.
-    home.activation.ensureCacheDirectories = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      run mkdir -p ${
-        lib.escapeShellArgs [
-          (cacheDir "xdg")
-          (cacheDir "bun")
-          (cacheDir "nuget/packages")
-          (cacheDir "puppeteer")
-          (cacheDir "uv")
-          (cacheDir "homebrew")
-          (cacheDir "cargo")
-          (cacheDir "rustup")
-          (cacheDir "kache")
-          "${local.homeDirectory}/Library/Logs/kache"
-        ]
-      }
-      run mkdir -p -m 700 ${lib.escapeShellArg (cacheDir "tmp")}
-    '';
+    # Before the launch agents: kache's starts at once and needs these.
+    home.activation.ensureCacheDirectories =
+      lib.hm.dag.entryBetween [ "setupLaunchAgents" ] [ "writeBoundary" ]
+        ''
+          run mkdir -p ${
+            lib.escapeShellArgs [
+              (cacheDir "xdg")
+              (cacheDir "bun")
+              (cacheDir "nuget/packages")
+              (cacheDir "puppeteer")
+              (cacheDir "uv")
+              (cacheDir "homebrew")
+              (cacheDir "cargo")
+              (cacheDir "rustup")
+              (cacheDir "kache")
+              "${local.homeDirectory}/Library/Logs/kache"
+            ]
+          }
+          run mkdir -p -m 700 ${lib.escapeShellArg (cacheDir "tmp")}
+          run ln -sfn ${cargoConfig} ${lib.escapeShellArg (cacheDir "cargo/config.toml")}
+        '';
   };
 }

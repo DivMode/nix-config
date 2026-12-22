@@ -18,9 +18,10 @@ beside it. Actual use of these permissions by each application is unconfirmed.
 identities behind them. The same list enables each app's notifications and
 approves its login items, background helpers and system extensions. A Homebrew
 cask without an entry there fails the build, and `null` marks a cask that
-installs no app. Three programs get no permissions because nothing stable
-identifies them: Herdr Server, Playwright's headless browser and the Gmail app
-Chrome creates are signed ad hoc. Gmail's notifications are still enabled.
+installs no app. Four programs get no permissions because nothing stable
+identifies them: Herdr Server, Playwright's headless browser, the Gmail app
+Chrome creates and the setup window are signed ad hoc. Gmail's notifications
+are still enabled.
 
 Both profiles allow just one Apple Events pairing. The T3 launcher can
 send events to ChatGPT's computer-use service.

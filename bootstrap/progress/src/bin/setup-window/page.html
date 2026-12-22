@@ -343,7 +343,8 @@ function paint(row, view, words, jobs) {
   set(row.title, nameOf(view));
   set(row.state, `, ${SPOKEN[view.state]} `);
   set(row.now, words);
-  set(row.time, view.seconds === null ? "" : span(view.seconds));
+  // A retry passes finished steps in no time, which says nothing.
+  set(row.time, view.seconds ? span(view.seconds) : "");
   row.log.setAttribute("aria-label", "What happened in " + nameOf(view));
 
   const height = row.log.scrollHeight;

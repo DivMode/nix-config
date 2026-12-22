@@ -267,16 +267,7 @@ in
         "com.apple.AccessibilityInspector"
       ];
     };
-    # Apple Business installs these two during setup (../../../bootstrap).
-    dialog = app {
-      name = "swiftDialog";
-      team = metadata.dialog.teamIdentifier;
-      xcode = [ metadata.dialog.identifier ];
-      notifiers = [
-        "au.csiro.dialog.notifier.alert"
-        "au.csiro.dialog.notifier.banner"
-      ];
-    };
+    # Installed during setup (../../../scripts/setup-mac.sh).
     warp = app {
       name = "Cloudflare One";
       team = metadata.warp.teamIdentifier;

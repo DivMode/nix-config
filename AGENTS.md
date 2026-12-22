@@ -21,9 +21,9 @@ today and is structured so NixOS servers can be added later.
 
   Install the hooks with `scripts/install-hooks.sh`, in a fresh clone before the
   first commit. It covers this repository and every checkout listed in
-  `publicProjects`; `rebuild.sh` and `setup-mac.sh` run it too. Every repository not listed there is private, except this one
-  (`projects.nixconfig`). Audit the whole tree with
-  `scripts/check-private-names.sh --tree`.
+  `publicProjects`; `rebuild.sh` and `setup-mac.sh` run it too. Every repository
+  not listed there is private, except this one (`projects.nixconfig`). Audit the
+  whole tree with `scripts/check-private-names.sh --tree`.
 - Keep machine identity in the ignored `local.nix`, and put only generic
   placeholders in `local.example.nix`. Load it only through an explicit
   `NIX_CONFIG_LOCAL` absolute path and `--impure`; never infer it or scan the

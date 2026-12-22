@@ -182,8 +182,8 @@ Bump [the version](../../bootstrap/metadata.nix) for a new asset.
 
 The API lists packages. In the signed-in session, use
 [**Devices → macOS Packages**](https://support.apple.com/guide/business/axm8e397e77d/web)
-to check the two current packages. Reuse matching entries. Register only
-missing versions from this table and select **Save**. Never recreate an
+to check the current package. Reuse a matching entry. Register only a
+missing version from this table and select **Save**. Never recreate an
 older installer.
 
 For every package update, keep the current registration until Apple shows
@@ -196,10 +196,12 @@ or change its management service as part of a package update.
 | Name | URL | SHA-256 | Bundle ID |
 | --- | --- | --- | --- |
 | `nix-config bootstrap 1.1.2` | `appleBusiness.bootstrapUrl` | `appleBusiness.bootstrapSha256` | `org.nix-config.bootstrap` |
-| `swiftDialog 3.1.1` | `https://github.com/swiftDialog/swiftDialog/releases/download/v3.1.1/dialog-3.1.1-5000.pkg` | `58a77a5e963099c04e545c27f5b3abd8c2dbfdb6394101f31477a78242726c93` | `au.csiro.dialog` |
+
+This package carries its own setup window. swiftDialog, which drew it up to
+1.1.2, is no longer on the list.
 
 Use the package **receipt identifier** `org.nix-config.bootstrap` for the
-bootstrap bundle ID. The package installs no app bundle. Set the signed
+bootstrap bundle ID. Apple does not track the window's app. Set the signed
 digest in `appleBusiness.bootstrapSha256`. The plan uses a single
 `axm_packages` inventory and checks each unique name, URL, SHA-256 and
 bundle ID set against [the release metadata](../../bootstrap/metadata.nix)
@@ -278,7 +280,7 @@ In the same signed-in session open
 On a phone the [menu is at the top left](https://support.apple.com/guide/business/aside/axm44a94a33e/1/web/1).
 If the list is missing, choose **Add → Custom Blueprint → Continue**.
 Name it `nix-config travel-mac` and leave **People** empty. Select only
-the setting of that exact name, the two current packages in the table
+the setting of that exact name, the current package in the table
 and Xcode. Leave all older settings and installers unselected.
 
 The first list needs a recipient before it can be saved. Without an
@@ -316,7 +318,7 @@ Leave the Studio, default assignment and all unrelated records alone.
 4. Under **Devices → Add devices**, select just the authorized Mac.
    Select **Add → Save new changes** on an existing list or **Create
    Blueprint** for a new one. Reopen it and verify the exact devices, no
-   people, one travel setting and three apps (the two installers and Xcode).
+   people, one travel setting and two apps (the installer and Xcode).
    Leave automatic approval unchanged. Only the owner can change **Approve
    recently added devices for management without manual review**. It may
    already be selected. If review is required, the owner checks the
@@ -352,13 +354,13 @@ the setup package had no status row.
   independently and gives no delivery deadline.
 - [Apple tracks application bundle IDs](https://support.apple.com/guide/business/axmeeed343b0/web).
   The installer leaves a receipt (`pkgutil --pkg-info org.nix-config.bootstrap`)
-  and no app bundle.
+  and no app that Apple tracks.
   An empty report cannot establish whether it ran. Check the registered
   downloads, hashes and signatures without exposing the URLs. Never
   broaden the recipients or remove the configuration to retry delivery.
 - On the Mac, the setup installer stages `/Library/Management/nix-config/bootstrap.sh`
-  and `/Library/LaunchDaemons/org.nix-config.bootstrap.plist`. The window
-  requires `/Library/Application Support/Dialog/Dialog.app`. Check the
+  and `/Library/LaunchDaemons/org.nix-config.bootstrap.plist`, and the window
+  as `/Library/Management/nix-config/Setup Your Mac.app`. Check the
   installer log and the private setup log locally if needed. Never publish
   raw logs or managed preferences. Keep the first administrator logged in
   and online. A Cloudflare prompt alone proves neither setup nor connectivity.
@@ -384,7 +386,7 @@ Nix installer's edit of `/etc/fstab` unless the program `launchd` started has
 file access. The setup job therefore starts through a signed launcher, and the
 profile gives it the [same 19 permissions](mdm.md) as the resident one.
 
-Apple Business (the MDM) sends the installer, window app and settings
+Apple Business (the MDM) sends the installer and settings
 independently. The installer starts on delivery, even after login. At the first active
 administrator session it starts the window and checks for setup and privacy
 settings every second. Out-of-order delivery keeps the same attempt running.
@@ -397,8 +399,7 @@ only the message is retried for the original login. It stays until
 acknowledged. That clears the names from the marker and leaves setup
 stopped. The two-minute retry schedule handles other failures. The setup
 job unloads after success.
-If the window app arrives late, the
-progress helper can still show completion during the same login. A retry
+A retry
 can resume an activated system only when the installed generation carries
 the unattended marker and the private setup state matches. A manual switch
 omits that marker and stops retries. The installer waits for an
@@ -441,13 +442,33 @@ Check `/var/log/nix-config-bootstrap.log` (readable by administrators) and
 `/private/var/db/nix-config-bootstrap/done`. Verify the activated host is
 `travel-mac`, the travel profile is present, the network client is
 connected and the privacy settings match the travel Mac’s launcher certificate. The marker
-prevents a second bootstrap. The setup window reads only progress counts
-and fixed descriptions from the private log. Connect enrollment uses the
-HTTPS fallback. The separate WARP row reports only whether its executable
-has arrived. Verify the tunnel separately. If Xcode is waiting for
+prevents a second bootstrap. Connect enrollment uses the HTTPS fallback. The
+window's Cloudflare row reports only that the app was installed. Verify the
+tunnel separately. If Xcode is waiting for
 Apple, the remaining setup can finish. An optional simulator or Metal
 download can also finish on a later rebuild. Rebuild after delivery to
 complete the license and component checks.
+
+### The setup window
+
+`/Library/LaunchDaemons/org.nix-config.bootstrap.progress.plist` runs a reader
+as root. It turns the setup log into plain lines and sends them to **Setup Your
+Mac**, an app that runs as the person at the Mac, through a pipe. The text is
+never in a file that others could read. Setup waits for neither program.
+
+- While setup runs, the window fills the screen and uses macOS's own kiosk
+  options, so nobody can quit it, switch apps or log out. It stays at the
+  normal window level: a macOS prompt still appears above it.
+- The Mac is free, and the window an ordinary one that can be closed and opened
+  again from the Dock, when setup is done, failed or waiting to retry, when
+  nothing has changed for five minutes, and when setup or the reader is gone.
+  A window that hangs ends itself.
+- The reader opens a window that ended early again within a few seconds.
+- After three failures in a row at one step the window says **Setup can't fix
+  this by itself**, with the reason and the last lines. Setup keeps trying, and
+  the window stays unlocked until an attempt gets past that step.
+- newsyslog renames a large log under a running attempt, which goes on writing
+  to `/var/log/nix-config-bootstrap.log.0`. The reader follows it there.
 
 ## Loss or theft
 
@@ -528,7 +549,7 @@ planned deletion, replacement or recipient change.
 After applying, read back the full profile privately. Verify the launcher
 requirement and login, permissions, notifications, background services,
 setup and WARP preferences. Check the list, if present, for that single
-setting, the two current packages, Xcode and unchanged recipients.
+setting, the current package, Xcode and unchanged recipients.
 Confirm a clean plan. Follow the [package update procedure](#signing-and-portal-registration)
 on each release. Retirement of the original separate settings is a one-time operation.
 Only after verifying ownership, recoverability and zero assignments across

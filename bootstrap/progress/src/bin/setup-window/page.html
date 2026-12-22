@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- Nothing loads but this page. Log text only ever enters through textContent. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-setup'; script-src 'nonce-setup'">
+<title>Setup Your Mac</title>
+<style nonce="setup">
+:root {
+  color-scheme: light dark;
+  --back: light-dark(#fdfdfe, #17181b);
+  --text: light-dark(#1d1d1f, #f5f5f7);
+  --soft: light-dark(#66666b, #a5a5ab);
+  --line: light-dark(#d5d5da, #47484c);
+  --panel: light-dark(#f0f2f6, #202125);
+  --track: light-dark(#d9dbe3, #3d3e42);
+  --thumb: light-dark(#9a9a9f, #8a8b90);
+  --hover: light-dark(#f3f4f7, #1f2024);
+  --blue: light-dark(#0a66ff, #0a84ff);
+  --green: light-dark(#28a83c, #30b94c);
+  --amber: light-dark(#c97800, #f0a020);
+  --red: light-dark(#d1302a, #ff5a50);
+}
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+/* A whole screen of it stays readable. */
+html { display: grid; place-items: center; height: 100vh; background: var(--back); }
+body {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  width: min(100vw, 1000px);
+  height: min(100vh, 1000px);
+  padding: 18px 25px 20px;
+  color: var(--text);
+  font: 14px/1.35 -apple-system, system-ui, sans-serif;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+header { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 0 20px; }
+#kicker, #activity { color: var(--soft); }
+h1 { font-size: 27px; line-height: 1.2; font-weight: 700; letter-spacing: -.01em; }
+.clock { text-align: right; padding-bottom: 3px; }
+#total { font-size: 17px; font-weight: 650; }
+#total, .time { font-variant-numeric: tabular-nums; }
+#activity::before {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: var(--green);
+}
+[data-tone=quiet] #activity::before { background: var(--amber); }
+[data-tone=bad] #activity::before { background: var(--red); }
+progress {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 8px;
+  margin-top: 16px;
+  appearance: none;
+  border-radius: 4px;
+  overflow: hidden;
+}
+progress::-webkit-progress-bar { background: var(--track); }
+progress::-webkit-progress-value { background: var(--blue); border-radius: 4px; }
+
+/* The reason and countdown belong under the heading, hints below the list. */
+#foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; order: 3; color: var(--soft); }
+main { order: 2; }
+[data-alert] #foot { order: 1; padding: 10px 14px; border-radius: 9px; color: var(--text); background: var(--panel); border-left: 4px solid var(--amber); }
+[data-alert][data-tone=bad] #foot { border-left-color: var(--red); }
+
+/* Every row stays reachable: the list scrolls once its open rows are at
+   their smallest, and they share whatever height is left over. */
+main { position: relative; flex: 1; min-height: 0; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; }
+ol { display: flex; flex-direction: column; min-height: 100%; padding: 0; list-style: none; }
+li { flex: none; border-bottom: 1px solid var(--line); }
+li.open { display: flex; flex-direction: column; flex: 1 0 auto; }
+.row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  min-height: 35px;
+  padding: 5px 15px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.row:not(:disabled):hover { background: var(--hover); }
+:focus-visible { outline: 3px solid color-mix(in srgb, var(--blue) 65%, transparent); outline-offset: -3px; border-radius: 9px; }
+.icon { flex: none; width: 20px; height: 20px; margin: 0 3px; overflow: visible; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.icon > * { display: none; }
+.icon .disc { display: inline; stroke: var(--soft); stroke-width: 1.5; }
+.words { flex: 1; min-width: 0; }
+.title { font-size: 15px; font-weight: 600; }
+.now { color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.now:empty { display: none; }
+.time { color: var(--soft); }
+.chevron { flex: none; width: 9px; height: 9px; margin: 0 4px; border: solid var(--soft); border-width: 1.7px 1.7px 0 0; transform: rotate(45deg); }
+.open .chevron { transform: translateY(-2px) rotate(135deg); }
+.row:disabled .chevron { visibility: hidden; }
+
+[data-state=waiting] .title { color: var(--soft); }
+[data-state=done] .disc { fill: var(--green); stroke: none; }
+[data-state=done] .check { display: inline; stroke: #fff; }
+[data-state=failed] .disc { fill: var(--red); stroke: none; }
+[data-state=failed] .bang { display: inline; stroke: #fff; }
+[data-state=failed] .now { color: var(--red); white-space: normal; }
+[data-state=later] .hands { display: inline; stroke: var(--soft); stroke-width: 1.5; }
+[data-state=skipped] .dash { display: inline; stroke: var(--soft); }
+[data-state=working] .icon { width: 26px; height: 26px; margin: 0; }
+[data-state=working] .disc { stroke: var(--track); stroke-width: 3; }
+[data-state=working] .arc { display: inline; stroke: var(--blue); stroke-width: 3; transform-origin: center; animation: turn 1.4s linear infinite; }
+@keyframes turn { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .arc { animation: none !important; } }
+[data-tone=bad] .arc { animation: none !important; }
+
+/* Eight lines at least, more in a taller window. The log is out of the flow,
+   so its text never makes the row taller. */
+.panel { position: relative; flex: 1 0 178px; margin: 5px 15px 16px 18px; }
+.log {
+  position: absolute;
+  inset: 0;
+  padding: 10px 16px;
+  overflow-y: scroll;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font: 13px/19.5px ui-monospace, Menlo, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: text;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.log::-webkit-scrollbar { width: 15px; }
+.log::-webkit-scrollbar-thumb { background: var(--thumb); background-clip: padding-box; border: 4px solid transparent; border-radius: 8px; min-height: 36px; }
+.cut { color: var(--soft); }
+.jobs { color: var(--blue); }
+.jobs span { color: var(--soft); }
+.newest { position: absolute; bottom: 12px; left: 50%; translate: -50%; }
+.pill {
+  padding: 5px 14px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--blue);
+  color: #fff;
+  font: 600 13px/1.4 -apple-system, system-ui, sans-serif;
+}
+.pill:focus-visible { outline-offset: 2px; }
+.newest.pill { border-radius: 15px; box-shadow: 0 2px 8px #0005; }
+</style>
+</head>
+<body>
+<header>
+  <div><p id="kicker"></p><h1 id="title"></h1></div>
+  <div class="clock"><p id="total"></p><p id="activity"></p></div>
+  <progress id="bar" aria-label="Finished steps"></progress>
+</header>
+<main><ol id="rows"></ol></main>
+<div id="foot"><p id="note"></p><button id="close" class="pill" tabindex="0" hidden>Close</button></div>
+<p id="spoken" class="spoken" role="status"></p>
+
+<template id="row">
+  <li>
+    <button class="row" tabindex="0">
+      <svg class="icon" viewBox="0 0 20 20" aria-hidden="true">
+        <circle class="disc" cx="10" cy="10" r="9"/>
+        <path class="check" d="M6 10.4l2.8 2.8 5.3-5.8"/>
+        <path class="bang" d="M10 5.4v5.4M10 14.3v.1"/>
+        <path class="hands" d="M10 5.4V10l3 1.9"/>
+        <path class="dash" d="M6.5 10h7"/>
+        <path class="arc" d="M10 1a9 9 0 1 1-8.2 5.3"/>
+      </svg>
+      <span class="words"><span class="title"></span><span class="spoken state"></span><div class="now"></div></span>
+      <span class="time"></span>
+      <span class="chevron" aria-hidden="true"></span>
+    </button>
+    <div class="panel" hidden>
+      <div class="log" role="region" tabindex="0"><div class="cut" hidden>Earlier lines are in the setup log.</div><div class="lines"></div><div class="jobs"></div></div>
+      <button class="newest pill" tabindex="0" hidden>Jump to newest</button>
+    </div>
+  </li>
+</template>
+
+<script nonce="setup">
+"use strict";
+const $ = (id) => document.getElementById(id);
+const send = (message) => webkit.messageHandlers.setup.postMessage(message);
+const set = (node, text) => { if (node.textContent !== text) node.textContent = text; };
+const WORDS = { waiting: "waiting", working: "working", done: "done", failed: "stopped", later: "not finished", skipped: "" };
+const rows = [];
+let shown;
+let said;
+
+function build(index) {
+  const li = $("row").content.firstElementChild.cloneNode(true);
+  const row = { li, first: null, following: true, top: 0 };
+  for (const name of ["row", "title", "state", "now", "time", "panel", "log", "cut", "lines", "jobs", "newest"]) {
+    row[name] = li.querySelector("." + name);
+  }
+  row.panel.id = "panel" + index;
+  row.row.setAttribute("aria-controls", row.panel.id);
+  row.row.onclick = () => send("toggle " + index);
+  row.newest.onclick = () => { row.log.scrollTop = row.log.scrollHeight; row.log.focus(); };
+  // Follow the newest line until the person scrolls away from it.
+  row.log.onscroll = () => {
+    if (!row.log.clientHeight) return;
+    row.top = row.log.scrollTop;
+    const following = row.log.scrollHeight - row.log.clientHeight - row.top < 8;
+    if (following === row.following) return;
+    row.following = following;
+    row.newest.hidden = following;
+    send((following ? "newest " : "reading ") + index);
+  };
+  new ResizeObserver(() => settle(row)).observe(row.log);
+  $("rows").append(li);
+  return row;
+}
+
+function settle(row) {
+  if (row.log.clientHeight) row.log.scrollTop = row.following ? row.log.scrollHeight : row.top;
+}
+
+function paint(row, view, jobs) {
+  row.li.dataset.state = view.state;
+  set(row.title, view.title);
+  set(row.state, ", " + WORDS[view.state] + " ");
+  set(row.now, view.now);
+  set(row.time, view.time ?? "");
+  row.log.setAttribute("aria-label", "What happened in " + view.title);
+
+  const height = row.log.scrollHeight;
+  for (let drop = view.first - (row.first ?? view.first); drop > 0; drop--) row.lines.firstChild?.remove();
+  row.first = view.first;
+  row.cut.hidden = view.first === 0;
+  // Keep the lines they are reading in place when older ones go.
+  if (!row.following && row.log.clientHeight) row.log.scrollTop -= height - row.log.scrollHeight;
+  for (const text of view.lines) {
+    const line = document.createElement("div");
+    line.textContent = text;
+    row.lines.append(line);
+  }
+  while (row.jobs.children.length > jobs.length) row.jobs.lastChild.remove();
+  jobs.forEach((job, index) => {
+    if (!row.jobs.children[index]) {
+      const line = document.createElement("div");
+      line.append(document.createTextNode(""), document.createElement("span"));
+      row.jobs.append(line);
+    }
+    const [text, output] = row.jobs.children[index].childNodes;
+    set(text, job.text);
+    set(output, job.output && "  " + job.output);
+  });
+  if (row.following) settle(row);
+  // A step that has not started has nothing to open.
+  row.row.disabled = view.state !== "working" && !row.lines.firstChild;
+}
+
+function show(open) {
+  rows.forEach((row, index) => {
+    const visible = open[index] && !row.row.disabled;
+    if (row.row.disabled) row.row.removeAttribute("aria-expanded");
+    else row.row.setAttribute("aria-expanded", visible);
+    if (row.panel.hidden !== visible) return;
+    row.panel.hidden = !visible;
+    row.li.classList.toggle("open", visible);
+    settle(row);
+  });
+}
+
+function update(view, open) {
+  const list = document.querySelector("main").getBoundingClientRect();
+  const before = rows[shown]?.li.getBoundingClientRect();
+  const watching = !before || (before.top < list.bottom && before.bottom > list.top);
+  const reading = rows.some((row) => !row.following && !row.panel.hidden);
+
+  document.body.dataset.tone = view.tone;
+  document.body.toggleAttribute("data-alert", view.current !== null && view.title !== "Setting up your Mac");
+  for (const id of ["kicker", "title", "total", "activity", "note"]) set($(id), view[id]);
+  $("bar").max = view.of;
+  $("bar").value = view.progress;
+  $("close").hidden = view.current !== null;
+  view.rows.forEach((row, index) => paint(rows[index] ??= build(index), row, index === view.current ? view.jobs : []));
+  show(open);
+
+  // Bring a new step into a small window, but never pull them from what they
+  // are reading or have scrolled to.
+  if (view.open !== shown && view.open !== null && watching && !reading) {
+    rows[view.open].li.scrollIntoView({ block: "nearest" });
+  }
+  shown = view.open ?? undefined;
+  const news = view.title + (view.open === null ? "" : ". " + view.rows[view.open].title);
+  if (news !== said) $("spoken").textContent = said = news;
+}
+
+// The reader is gone. What it said so far stays readable.
+function lost() {
+  document.body.dataset.tone = "bad";
+  document.body.toggleAttribute("data-alert", true);
+  $("title").textContent = "No news from setup";
+  $("activity").textContent = "Not connected";
+  $("note").textContent = "This window no longer hears from setup, which does not need it. You can close it.";
+  $("close").hidden = false;
+  for (const row of rows) row.jobs.replaceChildren();
+}
+
+$("close").onclick = () => send("close");
+// The standard menu offers Reload, which would empty the page.
+document.oncontextmenu = (event) => event.preventDefault();
+send("ready");
+</script>
+</body>
+</html>

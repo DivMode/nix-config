@@ -262,6 +262,9 @@ enroll() {
 cleanup() {
   local status=$?
   if (( status != 0 )); then
+    # For the setup window, when what failed printed no reason itself. The
+    # text is this script's source, never a value.
+    echo "@setup failed ${1%%$'\n'*}"
     if [[ -n ${offset:-} ]]; then progress_state failed || true; fi
     echo "Bootstrap failed (exit $status). launchd will retry." >&2
   fi
@@ -285,7 +288,7 @@ check_login() {
 }
 
 # Deliver private text as one argument in the console session, outside
-# sudo's recorded command, the bootstrap log and Dialog's shared file.
+# sudo's recorded command, the bootstrap log and the setup window.
 show_setup_message() {
   local timeout=
   if [[ ${3:-} == skip ]]; then timeout=' giving up after 60'; fi
@@ -389,7 +392,7 @@ nix_unfinished() {
 # The reader can follow the existing private log, but the outcome comes
 # only from root. Never pipe setup through the UI or wait for dismissal.
 progress_state() {
-  printf '%s %s %s %s\n' "$uid" "$offset" "$started" "$1" > "$state/progress.new" &&
+  printf '%s %s %s %s %s\n' "$uid" "$offset" "$started" "$1" "$$" > "$state/progress.new" &&
     mv -f "$state/progress.new" "$state/progress"
 }
 
@@ -416,7 +419,7 @@ unattended() {
     # /var/log/system.log. Setup writes no credential to it.
     chown root:admin "$log"
     chmod 0640 "$log"
-    trap cleanup EXIT
+    trap 'cleanup "$BASH_COMMAND"' EXIT
     trap 'exit 1' INT TERM HUP
     step "First setup $(date)"
     install -d -m 0700 "$state"
@@ -512,7 +515,8 @@ if [[ ${1:-} == --check ]]; then
 fi
 if [[ ${1:-} == --progress ]]; then
   eligible || exit 0
-  exec "$package/bootstrap-progress" "$2" "$3"
+  exec "$package/bootstrap-progress" "$state" "$log" \
+    "$package/Setup Your Mac.app/Contents/MacOS/setup-window" "$2"
 fi
 if [[ ${1:-} == --unattended ]]; then
   shift

@@ -1,28 +1,36 @@
+//! Follows the setup log and the private setup state as root, and feeds the
+//! setup window (src/bin/setup-window) through a pipe. Setup never waits for
+//! either program.
+
+mod nix;
 mod progress;
 #[cfg(test)]
 mod tests;
+mod text;
 
+use nix::Running;
 use progress::{Outcome, Progress};
-use std::fs::{self, File, OpenOptions, Permissions};
+use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
-use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Command, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-const ATTEMPT: &str = "/private/var/db/nix-config-bootstrap/progress";
-const DONE: &str = "/private/var/db/nix-config-bootstrap/done";
-const LOG: &str = "/var/log/nix-config-bootstrap.log";
-const COMMANDS: &str = "/Library/Management/nix-config/ui/commands";
-const DIALOG: &str = "/Library/Application Support/Dialog/Dialog.app/Contents/MacOS/Dialog";
 const XCODE: &str = "/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild";
-const WARP: &str = "/Applications/Cloudflare WARP.app/Contents/Resources/CloudflareWARP";
+/// Look at the processes only once the log has been silent this long.
+const SILENT: u64 = 10;
+const PROBE: Duration = Duration::from_secs(10);
+/// A window that dies comes back this soon.
+const REOPEN: Duration = Duration::from_secs(3);
 
 struct Attempt {
     uid: u32,
     offset: u64,
+    started: u64,
     outcome: Outcome,
+    setup: u32,
 }
 
 impl Attempt {
@@ -48,47 +56,95 @@ impl Attempt {
         Some(Self {
             uid,
             offset,
+            started,
             outcome,
+            setup: fields.next()?.parse().ok()?,
         })
     }
 
-    fn read(interval: u64) -> io::Result<Option<Self>> {
-        let mut file = File::open(ATTEMPT)?;
+    fn read(state: &Path, interval: u64) -> io::Result<Option<Self>> {
+        let mut file = File::open(state.join("progress"))?;
         let changed = file.metadata()?.mtime();
-        let mut state = String::new();
-        file.read_to_string(&mut state)?;
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs();
-        let Some(mut attempt) = Self::parse(&state, changed.max(0) as u64, now, interval) else {
+        let mut fields = String::new();
+        file.read_to_string(&mut fields)?;
+        let Some(mut attempt) = Self::parse(&fields, changed.max(0) as u64, clock(), interval)
+        else {
             return Ok(None);
         };
         if attempt.uid < 501 || fs::metadata("/dev/console")?.uid() != attempt.uid {
             return Ok(None);
         }
-        if Path::new(DONE).exists() {
+        if state.join("done").exists() {
             attempt.outcome = Outcome::Done;
         }
         Ok(Some(attempt))
     }
 }
 
+fn clock() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+/// Where an attempt writes, from its first byte. newsyslog renames a large log
+/// under a running attempt, which keeps writing to the renamed file, and starts
+/// an empty one for the next (../../modules/darwin/apple-business/default.nix).
+fn open_log(path: &Path, offset: u64) -> io::Result<BufReader<File>> {
+    let mut renamed = path.as_os_str().to_owned();
+    renamed.push(".0");
+    for candidate in [path, Path::new(&renamed)] {
+        let Ok(mut file) = File::open(candidate) else {
+            continue;
+        };
+        if file.metadata()?.len() >= offset {
+            file.seek(SeekFrom::Start(offset))?;
+            return Ok(BufReader::with_capacity(256 * 1024, file));
+        }
+    }
+    File::open(path).map(BufReader::new)
+}
+
 #[derive(Default)]
 struct Reader {
     progress: Progress,
+    /// The attempt's offset and start, and its log.
+    log: Option<(u64, u64, BufReader<File>)>,
     partial: Vec<u8>,
 }
 
 impl Reader {
-    fn drain(&mut self, input: &mut impl BufRead) -> io::Result<bool> {
-        let mut active = false;
+    fn follow(&mut self, path: &Path, attempt: &Attempt, now: u64) -> io::Result<()> {
+        let mut log = match self.log.take() {
+            Some((offset, started, log))
+                if (offset, started) == (attempt.offset, attempt.started) =>
+            {
+                log
+            }
+            _ => {
+                self.partial.clear();
+                self.progress.begin(attempt.started);
+                open_log(path, attempt.offset)?
+            }
+        };
+        // Emptied in place: go on from its new start, and keep the steps so far.
+        if log.get_ref().metadata()?.len() < log.stream_position()? {
+            self.partial.clear();
+            log.rewind()?;
+        }
+        self.drain(&mut log, now)?;
+        self.log = Some((attempt.offset, attempt.started, log));
+        self.progress.settle(attempt.outcome, now);
+        Ok(())
+    }
+
+    fn drain(&mut self, input: &mut impl BufRead, now: u64) -> io::Result<()> {
         loop {
             let bytes = input.fill_buf()?;
             if bytes.is_empty() {
-                return Ok(active);
+                return Ok(());
             }
-            active = true;
             for part in bytes.split_inclusive(|&b| b == b'\n') {
                 // Bound memory even for an unterminated line of build output.
                 const LIMIT: usize = 64 * 1024;
@@ -97,9 +153,8 @@ impl Reader {
                 }
                 if part.ends_with(b"\n") {
                     if self.partial.len() <= LIMIT {
-                        if let Ok(line) = std::str::from_utf8(&self.partial) {
-                            self.progress.observe(line.trim_end());
-                        }
+                        let line = String::from_utf8_lossy(&self.partial);
+                        self.progress.observe(line.trim_end(), now);
                     }
                     self.partial.clear();
                 }
@@ -110,172 +165,144 @@ impl Reader {
     }
 }
 
-struct Window {
-    child: Child,
-    file: File,
-    previous: Vec<String>,
-    launched: Instant,
+/// The programs doing setup's work: its descendants that started nothing
+/// themselves, from `ps -axo pid=,ppid=,etime=,comm=`. Names only, because
+/// arguments can be private. Empty when setup itself is gone.
+fn working(ps: &str, setup: u32) -> Vec<Running> {
+    let processes: Vec<(u32, u32, u64, &str)> = ps
+        .lines()
+        .filter_map(|line| {
+            let (pid, rest) = line.trim_start().split_once(char::is_whitespace)?;
+            let (parent, rest) = rest.trim_start().split_once(char::is_whitespace)?;
+            let (elapsed, command) = rest.trim_start().split_once(char::is_whitespace)?;
+            // [[days-]hours:]minutes:seconds
+            let (days, time) = elapsed.split_once('-').unwrap_or(("0", elapsed));
+            let seconds = time.split(':').try_fold(0, |sum: u64, part| {
+                Some(sum * 60 + part.parse::<u64>().ok()?)
+            })?;
+            Some((
+                pid.parse().ok()?,
+                parent.parse().ok()?,
+                days.parse::<u64>().ok()? * 86400 + seconds,
+                command.trim().rsplit('/').next()?,
+            ))
+        })
+        .collect();
+    let mut family: Vec<_> = processes.iter().filter(|p| p.0 == setup).collect();
+    let mut leaves = Vec::new();
+    while let Some(&(pid, _, seconds, name)) = family.pop() {
+        let before = family.len();
+        family.extend(processes.iter().filter(|p| p.1 == pid && p.0 != pid));
+        if family.len() == before {
+            leaves.push(Running {
+                label: format!("Running {name}"),
+                seconds,
+                output: String::new(),
+            });
+        }
+    }
+    // The longest-running one first: that is what setup waits for.
+    leaves.sort_by(|a, b| {
+        b.seconds
+            .cmp(&a.seconds)
+            .then_with(|| a.label.cmp(&b.label))
+    });
+    leaves
 }
 
-fn dialog(uid: u32, requirement: &str) -> io::Result<Option<Command>> {
-    if uid < 501
-        || fs::metadata("/dev/console")?.uid() != uid
-        || !Path::new(DIALOG).is_file()
-        || !Command::new("/usr/bin/codesign")
-            .args(["--verify", "--strict", "-R", requirement, DIALOG])
-            .status()?
-            .success()
-    {
-        return Ok(None);
-    }
-
-    // asuser supplies the GUI namespace. Drop root before executing Dialog.
-    let mut command = Command::new("/bin/launchctl");
-    command.args([
-        "asuser",
-        &uid.to_string(),
-        "/usr/bin/sudo",
-        "-n",
-        "-H",
-        "-u",
-        &format!("#{uid}"),
-        "--",
-        DIALOG,
-    ]);
-    command.stdin(Stdio::null()).stderr(Stdio::null());
-    Ok(Some(command))
+struct Window {
+    child: Child,
+    pipe: ChildStdin,
+    sent: [u64; Progress::NOTHING_SENT.len()],
 }
 
 impl Window {
-    fn launch(uid: u32, requirement: &str, header: (&str, String)) -> io::Result<Option<Self>> {
-        let Some(mut command) = dialog(uid, requirement)? else {
+    /// `background` brings back only the Dock icon, after the person quit.
+    fn launch(uid: u32, app: &Path, background: bool) -> io::Result<Option<Self>> {
+        let executable =
+            fs::metadata(app).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
+        if uid < 501 || fs::metadata("/dev/console")?.uid() != uid || !executable {
             return Ok(None);
-        };
-        // Only reuse our own regular file in the installer's protected
-        // directory. Never truncate a link or change an unrelated file's mode.
-        if let Ok(meta) = fs::symlink_metadata(COMMANDS) {
-            if !meta.is_file() || meta.uid() != 0 || meta.nlink() != 1 || meta.mode() & 0o022 != 0 {
-                return Err(io::ErrorKind::PermissionDenied.into());
-            }
         }
-        let file = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o644)
-            .open(COMMANDS)?;
-        file.set_permissions(Permissions::from_mode(0o644))?;
-        command.args([
-            "--commandfile",
-            COMMANDS,
-            "--title",
-            header.0,
-            "--message",
-            &header.1,
-            "--button1text",
-            "Setting up…",
-            "--progress",
-            &progress::REQUIRED.to_string(),
-            "--width",
-            "780",
-            "--height",
-            "660",
-        ]);
-        for title in progress::titles() {
-            command.args(["--listitem", title]);
-        }
-        // Options without a value go last, as swiftDialog's own launcher puts
-        // them (reorderArguments in dialogcli.swift). With this one before
-        // --progress, Dialog 3.1.1 ran on macOS 27.3.1 without ever opening a
-        // window.
-        command.arg("--button1disabled");
-        let child = command.stdout(Stdio::null()).spawn()?;
+        // asuser supplies the GUI namespace. Drop root before executing the app.
+        // The pipe is private to the two programs, so no file holds the text.
+        let mut child = Command::new("/bin/launchctl")
+            .args(["asuser", &uid.to_string()])
+            .args(["/usr/bin/sudo", "-n", "-H", "-u", &format!("#{uid}"), "--"])
+            .arg(app)
+            .args(background.then_some("--background"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let pipe = child.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?;
         Ok(Some(Self {
             child,
-            file,
-            previous: Vec::new(),
-            launched: Instant::now(),
+            pipe,
+            sent: Progress::NOTHING_SENT,
         }))
-    }
-
-    fn update(&mut self, commands: Vec<String>) -> io::Result<()> {
-        let mut delta = String::new();
-        for (index, line) in commands.iter().enumerate() {
-            // Replay the initial state while the app opens its command file.
-            if self.launched.elapsed().as_secs() < 4 || self.previous.get(index) != Some(line) {
-                delta.push_str(line);
-                delta.push('\n');
-            }
-        }
-        self.file.write_all(delta.as_bytes())?;
-        self.previous = commands;
-        Ok(())
-    }
-}
-
-impl Drop for Window {
-    fn drop(&mut self) {
-        let _ = writeln!(self.file, "quit:");
     }
 }
 
 fn main() -> io::Result<()> {
-    let mut args = std::env::args().skip(1);
-    let requirement = args.next().ok_or(io::ErrorKind::InvalidInput)?;
-    let interval = args
-        .next()
+    let args: Vec<_> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    let [state, log, app, interval] = args.as_slice() else {
+        return Err(io::ErrorKind::InvalidInput.into());
+    };
+    let interval = interval
+        .to_str()
         .and_then(|arg| arg.parse::<u64>().ok())
         .filter(|&n| n > 0)
         .ok_or(io::ErrorKind::InvalidInput)?;
-    let mut log = BufReader::new(File::open(LOG)?);
-    let mut offset = None;
     let mut reader = Reader::default();
-    let mut last_activity = Instant::now();
     let mut window: Option<Window> = None;
+    let mut next_launch = Instant::now();
+    let mut background = false;
+    let mut processes = None;
     let mut next_probe = Instant::now();
-    while let Some(attempt) = Attempt::read(interval)? {
-        if offset != Some(attempt.offset) {
-            offset = Some(attempt.offset);
-            log.seek(SeekFrom::Start(attempt.offset))?;
-            reader = Reader::default();
-            last_activity = Instant::now();
-        }
-        if reader.drain(&mut log)? {
-            last_activity = Instant::now();
-        }
+    while let Some(attempt) = Attempt::read(state, interval)? {
+        let now = clock();
+        reader.follow(log, &attempt, now)?;
         if let Some(ui) = &mut window {
             if let Some(status) = ui.child.try_wait()? {
-                // Only the Done button's successful exit acknowledges setup.
+                // Only the Close button's successful exit acknowledges setup.
                 // A failed GUI launch can race the end of installation.
                 if status.success() && attempt.outcome == Outcome::Done {
                     break;
                 }
+                background = status.success();
                 window = None;
             }
         }
-        let idle = last_activity.elapsed().as_secs();
-        if window.is_none() && Instant::now() >= next_probe {
-            let header = reader.progress.header(idle, attempt.outcome);
-            match Window::launch(attempt.uid, &requirement, header) {
+        if window.is_none() && Instant::now() >= next_launch {
+            match Window::launch(attempt.uid, app, background) {
                 Ok(opened) => window = opened,
                 Err(err) => eprintln!("Setup window unavailable ({})", err.kind()),
             }
-            next_probe = Instant::now() + Duration::from_secs(10);
+            next_launch = Instant::now() + REOPEN;
+        }
+        if attempt.outcome != Outcome::Running || reader.progress.idle(now) < SILENT {
+            processes = None;
+        } else if processes.is_none() || Instant::now() >= next_probe {
+            next_probe = Instant::now() + PROBE;
+            processes = Command::new("/bin/ps")
+                .args(["-axo", "pid=,ppid=,etime=,comm="])
+                .output()
+                .ok()
+                .filter(|ps| ps.status.success())
+                .map(|ps| working(&String::from_utf8_lossy(&ps.stdout), attempt.setup));
         }
         if let Some(ui) = &mut window {
-            let delivered =
-                |path| fs::metadata(path).is_ok_and(|m| m.is_file() && m.mode() & 0o111 != 0);
-            reader.progress.warp_delivered = delivered(WARP);
-            ui.update(
-                reader
-                    .progress
-                    .commands(delivered(XCODE), idle, attempt.outcome),
-            )?;
-        } else if attempt.outcome == Outcome::Done {
-            // Apple delivers Dialog independently. Keep the completion
-            // message available until it arrives or the console user leaves.
-            sleep(Duration::from_secs(10));
-            continue;
+            let xcode = fs::metadata(XCODE).is_ok_and(|m| m.is_file() && m.mode() & 0o111 != 0);
+            let view = reader.progress.view(
+                now,
+                attempt.outcome,
+                xcode,
+                processes.as_deref(),
+                &mut ui.sent,
+            );
+            // A window that just went away is noticed above, on the next turn.
+            let _ = writeln!(ui.pipe, "{view}");
         }
         sleep(Duration::from_secs(1));
     }

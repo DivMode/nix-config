@@ -31,7 +31,6 @@ let
         }
       ))
       (registered "id-warp" metadata.warp)
-      (registered "id-dialog" metadata.dialog)
     ];
   blueprint =
     id: name:

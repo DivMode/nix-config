@@ -4,7 +4,6 @@ let
   inherit (import ./metadata.nix)
     identifier
     version
-    dialog
     directory
     launcher
     ;
@@ -18,7 +17,22 @@ let
     # Runs before Nix exists. Drop the SDK's unused store libiconv.
     env.RUSTFLAGS = "-C link-arg=-Wl,-dead_strip_dylibs";
   };
-  # A single on-demand job spans attempts, including the final Done button.
+  # The setup window (progress/src/bin/setup-window), as an app so that it has
+  # a name and an icon in the Dock.
+  window = "Setup Your Mac.app";
+  windowInfo = pkgs.writeText "Info.plist" (
+    lib.generators.toPlist { escape = true; } {
+      CFBundleExecutable = "setup-window";
+      CFBundleIconFile = "setup";
+      CFBundleIdentifier = "org.nix-config.setup-window";
+      CFBundleName = lib.removeSuffix ".app" window;
+      CFBundlePackageType = "APPL";
+      CFBundleShortVersionString = version;
+      CFBundleVersion = version;
+      NSHighResolutionCapable = true;
+    }
+  );
+  # A single on-demand job spans attempts, including the final Close button.
   # It cannot hold up the main job, its cleanup or its launchd retry timer.
   progressPlist = pkgs.writeText "bootstrap-progress.plist" (
     lib.generators.toPlist { escape = true; } {
@@ -27,10 +41,11 @@ let
         "/bin/bash"
         "${directory}/bootstrap.sh"
         "--progress"
-        ''=anchor apple generic and identifier "${dialog.identifier}" and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = "${dialog.teamIdentifier}" and info[CFBundleShortVersionString] = "${dialog.version}" and info[CFBundleVersion] = "${dialog.build}"''
         (toString interval)
       ];
-      ProcessType = "Background";
+      # The window inherits it: a Background one would be drawn at priority 4 on
+      # the efficiency cores, like the setup job below.
+      ProcessType = "Interactive";
     }
   );
   plist = pkgs.writeText "bootstrap.plist" (
@@ -82,9 +97,7 @@ let
       '/installer-gui-script/product[@id="${identifier}" and @version="${version}"]' expanded/Distribution
     xmllint --xpath \
       '/installer-gui-script/pkg-ref[@id="${identifier}" and @version="${version}" and .="#component.pkg"]' expanded/Distribution
-    for file in "$1"/*; do
-      cmp "$file" "expanded/component.pkg/Scripts/$(basename "$file")"
-    done
+    diff -r "$1" expanded/component.pkg/Scripts
     xmllint --xpath \
       '/pkg-info[@identifier="${identifier}" and @version="${version}"]' expanded/component.pkg/PackageInfo
     [[ -d expanded/component.pkg/Payload && -z $(ls -A expanded/component.pkg/Payload) ]]
@@ -122,12 +135,23 @@ rec {
         install -m 0644 ${progressPlist} scripts/${identifier}.progress.plist
         install -m 0755 ${progress}/bin/bootstrap-progress scripts/bootstrap-progress
         install -m 0755 ${lib.getExe agentLauncher} scripts/${baseNameOf launcher}
-        ${pkgs.llvmPackages.llvm}/bin/llvm-otool -L scripts/bootstrap-progress scripts/${baseNameOf launcher} |
+        app="scripts/${window}/Contents"
+        mkdir -p "$app/MacOS" "$app/Resources"
+        install -m 0755 ${progress}/bin/setup-window "$app/MacOS/"
+        install -m 0644 ${./progress/src/bin/setup-window/setup.icns} "$app/Resources/setup.icns"
+        install -m 0644 ${windowInfo} "$app/Info.plist"
+        # The linker signed the program alone. Seal the icon and Info.plist too.
+        codesign --force --sign - "scripts/${window}"
+        codesign --verify --strict "scripts/${window}"
+        ${pkgs.llvmPackages.llvm}/bin/llvm-otool -L scripts/bootstrap-progress scripts/${baseNameOf launcher} "$app/MacOS/setup-window" |
           grep -v ':$' > linked
         cat linked
         if grep -F '/nix/store/' linked; then exit 1; fi
+        grep -F /WebKit.framework/ linked
         install -m 0644 ${../scripts/bootstrap.sh} scripts/bootstrap.sh
         install -m 0755 ${./postinstall} scripts/postinstall
+        # The reader starts exactly this program.
+        grep -F "\$package/''${app#scripts/}/MacOS/setup-window" scripts/bootstrap.sh
         # Preflight with Apple's plist reader. Never call the volume manager
         # or run the daemon, even on a builder with a real console session.
         (

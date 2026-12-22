@@ -1,4 +1,4 @@
-# Chrome's mandatory policy and the extensions every profile gets. Two deliveries
+# Chrome's mandatory policy and its extensions. Two deliveries
 # share it: ./chrome.nix writes files on the Studio, which no MDM manages, and
 # ./mdm/privacy.nix puts it in the travel Mac's Apple Business profile.
 let
@@ -18,6 +18,18 @@ rec {
     # checked 2026-10-05). Unlocking it, or linking it to the desktop app,
     # stays a step inside 1Password.
     aeblfdkhhhdcdjpifhhbdiojplfjncoa = webStore;
+  };
+
+  # The owner's other extensions, from the Studio's chrome://extensions on
+  # 2026-12-22, each id checked in the Chrome Web Store that day. Only the profile
+  # installs them. On the Studio they were added by hand, and no file repeats
+  # them there: Chrome holds an extension that comes from a file for approval.
+  switchable = {
+    bgnkhhnnamicmpeenaelnjfhikgbkllg = webStore; # AdGuard AdBlocker
+    hehggadaopoacecdllhhajmbjkdcmajg = webStore; # ChatGPT
+    inlikjemeeknofckkjolnjbpehgadgge = webStore; # Distill Web Monitor
+    lmjnegcaeklhafolokijcfjliaokphfk = webStore; # Video Download Helper
+    neebplgakaahbhdphmkckjjcegoiijjo = webStore; # Keepa - Amazon Price Tracker
   };
 
   policy = {
@@ -76,9 +88,10 @@ rec {
     ExtensionSettings.aeblfdkhhhdcdjpifhhbdiojplfjncoa.toolbar_pin = "force_pinned";
   };
 
-  # Only for delivery by MDM. `force_installed`: "Automatically install the
-  # extension without user interaction" (support.google.com/chrome/a/answer/
-  # 9867568), so nobody has to approve it in Chrome's menu.
+  # Only for delivery by MDM. `force_installed` and `normal_installed` both
+  # "automatically install the extension without user interaction"
+  # (support.google.com/chrome/a/answer/9867568), so nobody has to approve it in
+  # Chrome's menu. The first cannot be removed, the second can be switched off.
   #
   # Chrome uninstalls a force-installed extension that leaves the list (see
   # ./chrome.nix). macOS is expected to put a profile's settings back before
@@ -88,13 +101,18 @@ rec {
   # did not pick up a late policy file (./chrome.nix). That would show as Loom or
   # 1Password missing, or asking for a new sign-in, after a restart.
   managed = policy // {
-    ExtensionSettings = builtins.mapAttrs (
-      id: update_url:
-      {
-        installation_mode = "force_installed";
+    ExtensionSettings =
+      builtins.mapAttrs (
+        id: update_url:
+        {
+          installation_mode = "force_installed";
+          inherit update_url;
+        }
+        // policy.ExtensionSettings.${id} or { }
+      ) extensions
+      // builtins.mapAttrs (_: update_url: {
+        installation_mode = "normal_installed";
         inherit update_url;
-      }
-      // policy.ExtensionSettings.${id} or { }
-    ) extensions;
+      }) switchable;
   };
 }

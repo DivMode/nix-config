@@ -197,6 +197,8 @@ pkgs.writeText "agent-privacy.plist" (
         Rules = [
           (rule "LabelPrefix" "org.nixos." "nix-darwin launchd jobs")
           (rule "LabelPrefix" "org.nix-community.home." "Home Manager launchd agents")
+          # Its label is kache's own (../../home/caches.nix).
+          (rule "Label" "ninja.kunobi.kache" "Rust build cache")
         ]
         ++ map (
           app:

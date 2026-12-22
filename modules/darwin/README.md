@@ -157,7 +157,7 @@ PWA through Chrome's supported `WebAppInstallForceList` platform policy, and the
 Loom and 1Password extensions.
 
 On the travel Mac the Apple Business profile delivers all of it
-(`mdm/privacy.nix`). The extensions are force-installed there, so nobody has to
+(`mdm/privacy.nix`). It installs the owner's extensions, so nobody has to
 turn them on. No MDM manages the Studio, so there `chrome.nix` writes the policy
 as a file, and the extensions are Chrome external-extension files in
 `/Library/Application Support/Google/Chrome/External Extensions`, which survive

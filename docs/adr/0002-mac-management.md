@@ -57,6 +57,10 @@ These are decisions. Do not reopen them.
    repository, a commit, a PR, an issue or chat.
 10. **Plain words to the owner.** Explain Apple terms; don't give go/no-go
     verdicts about what the owner may do with their own Mac.
+11. **Management never comes off a Mac**, not even briefly, until the owner
+    says so (2026-12-21). No agent unenrolls, unassigns or releases a Mac.
+12. **Updating an installer includes removing the old one** from Apple
+    Business, once Apple shows no Mac uses it (2026-12-21).
 
 ## How a Mac gets set up
 
@@ -121,9 +125,12 @@ All of this is done remotely by an agent, with no Touch ID:
    private routes home, so the 1Password key on the Mac reaches nothing.
    Deleting that 1Password key can wait until the owner is home.
 
-Find My's Activation Lock would stop a thief at the first setup screen, but
-Apple does not document whether it works on a Mac under its built-in
-management. It must be tested on the mini after setup.
+**Activation Lock is off, and no way to turn it on was found** while a Mac is
+under Apple's built-in management. On 2026-12-21 an agent checked the mini's
+pages, the management settings and all 20 kinds of Mac settings in Apple
+Business: it shows the status and has no switch. So protection starts when
+the owner reports the theft and the Mac is next online. Before that, a thief
+could erase the Mac, set it up again and receive the setup keys.
 
 ## Facts from Apple behind these decisions
 
@@ -135,7 +142,7 @@ management. It must be tested on the mini after setup.
 | Configurator-added Macs appear in an "Apple Configurator" group under Devices. | That is where the owner finds the new Mac for the one tap. | [Add devices with Apple Configurator](https://support.apple.com/guide/business/add-devices-using-apple-configurator-axm200a54d59/web) |
 | The business login used on the first setup screens "becomes the only iCloud account on the device". | Signing in with the business login there would lock out the personal iCloud, so it is never done. | [Enrollment methods](https://support.apple.com/guide/business/enrollment-methods-axma9a72e8a5/web) |
 | The Apple Business API's notifications cover attribute, assigned-service and warranty changes. There is no "device added" notification. | Nothing can be told reliably that a Mac was added. | [WebhookEventType](https://developer.apple.com/documentation/applebusinessapi/webhookeventtype) |
-| Configurator-added Macs can be released during a 30-day provisional period. | Management locks in 30 days after the Mac is added. | [Add devices with Apple Configurator](https://support.apple.com/guide/business/add-devices-using-apple-configurator-axm200a54d59/web) |
+| Whoever is using a Configurator-added Mac can remove it from management during a 30-day provisional period. | Never accept that offer on the Mac. Management locks in after the 30 days. | [Add devices with Apple Configurator](https://support.apple.com/guide/business/add-devices-using-apple-configurator-axm200a54d59/web) |
 | A package that cannot update itself needs a new address for each new version. | Each installer version gets its own private path. | [Deploying packages](https://support.apple.com/guide/business/axmeeed343b0/web) |
 | Any Apps and Books permission for the API key turns on viewing and editing the payment method too. | The owner approved that, so nix-config can find Xcode. Nothing is ever bought or changed on billing. | Apple Business role editor, tested 2026-12-20 |
 | Screen Recording, Input Monitoring and Microphone can only be denied by a privacy profile, never granted. | The owner allows those once on the Studio, at the screen. | Apple's privacy profile reference |
@@ -165,7 +172,6 @@ Apple's free built-in management, which requirement 1 rules out.
   Cloudflare One stays for now because the private route home, and the
   tools that use it, still need it. Removing it would mean moving those
   off the home route first. Not decided.
-- **Activation Lock** on a Mac under built-in management: test on the mini.
 - **Rejoining after an erase:** Apple strongly implies a Mac in Apple Business
   rejoins and gets its Blueprint back, but doesn't say it outright. Confirm on
   the first real reset.

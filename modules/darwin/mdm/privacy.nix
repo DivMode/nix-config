@@ -117,11 +117,11 @@ pkgs.writeText "agent-privacy.plist" (
           # Accessibility below) and 6 about background software. Those report
           # what this profile allows and need no answer. The cost: macOS's
           # texts suggest that tccd also announces an app it blocked, and that
-          # would then go unseen. Turning off BTMNotificationAgent is how
-          # others silence the second kind
-          # (https://kb.filewave.com/books/profiles-apple/page/background-login-items-notification-suppression-macos-ventura).
-          # Whether macOS 27 obeys either is unproven here, and for tccd a
-          # vendor says it does not (../../../docs/operations/mdm.md).
+          # would then go unseen. macOS obeys the setting for
+          # BTMNotificationAgent: on 2026-12-22 the travel Mac kept its next
+          # notice off the screen (usernoted: "Ignoring … not visible"). For
+          # tccd that is unproven, and a vendor says it does not
+          # (../../../docs/operations/mdm.md).
           ++
             map
               (BundleIdentifier: {
@@ -246,10 +246,11 @@ pkgs.writeText "agent-privacy.plist" (
       }
     )
     # Raycast keeps its hotkeys in an encrypted database, but reads these two
-    # from a profile, once, at its first launch: no welcome screens, and
-    # Command-Space opens Raycast (manual.raycast.com/enterprise/mdm-deployment;
-    # Raycast 2.18.1's program contains both names). The page is written for
-    # company plans and does not say whether they work without one.
+    # from a profile, once, at its first launch after the profile arrives: no
+    # welcome screens, and Command-Space opens Raycast unless its hotkey was
+    # already changed (manual.raycast.com/enterprise/mdm-deployment). The page is
+    # written for company plans; on 2026-12-22 both worked on the travel Mac
+    # without one.
     ++ lib.optional travel (
       preferences "F30BF971-4FDC-44D8-B607-639E465C7AA8" "raycast" "Raycast" "com.raycast.macos" {
         Forced = [

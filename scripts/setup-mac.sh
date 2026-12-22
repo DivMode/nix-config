@@ -453,8 +453,8 @@ fi
 git -C "$REPO_ROOT" remote set-url origin git@github.com:DivMode/nix-config.git
 
 stage "Restore cluster kubeconfigs" 1
-# Each kubeconfig local.nix declares is written by its owning project's recipe; a
-# project not cloned yet is reported with the command to run afterwards.
+# Each kubeconfig local.nix declares is written by its owning project's recipe.
+# The first rebuild after cloning such a project names the command to run.
 if ! "$REPO_ROOT/scripts/kubeconfigs.sh" --restore; then
   warn "A kubeconfig could not be restored (see above)."
   if $unattended; then exit 1; fi

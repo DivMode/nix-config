@@ -3,6 +3,7 @@
 # the Nix volume mounts, and launchd then never retries it (see that file).
 { config, lib, ... }:
 let
+  inherit (import ../../lib/launchd.nix) launchers;
   direct =
     kind: jobs:
     lib.mapAttrsToList (name: _: "${kind}.${name}") (
@@ -10,13 +11,12 @@ let
         _: job:
         let
           service = job.serviceConfig;
-          program =
-            if service.Program != null then
-              service.Program
-            else if service.ProgramArguments != null then
-              lib.head service.ProgramArguments
-            else
-              "";
+          arguments =
+            lib.optional (service.Program != null) service.Program
+            ++ lib.optionals (service.ProgramArguments != null) service.ProgramArguments;
+          # ./job-names.nix puts a launcher in front. It doesn't wait, so the
+          # rule is about the command it starts.
+          program = lib.findFirst (argument: !lib.hasPrefix "${launchers}/" argument) "" arguments;
         in
         lib.hasPrefix "/nix/store/" program
       ) jobs

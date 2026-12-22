@@ -41,7 +41,7 @@ in
 {
   inherit backups;
 
-  # On the Studio: save the newest backup and three fresh T3 links.
+  # On the Studio: save three fresh T3 links and the newest backup.
   share = shell.writeShellApplication {
     name = "share-with-new-macs";
     runtimeInputs = [
@@ -54,19 +54,20 @@ in
       backups="$HOME/${backups}"
       status=0
 
-      newest=$(find "$backups" -type f -name '*Z-????????.rayconfig' | sort | tail -n 1)
-      {
-        basename "$newest" && echo "$(< "$backups/backup.key")" && base64 "$newest"
-      } > "$work/raycast" && note save "$vault" "${raycastNote}" "$work/raycast" || status=1
-
       # Each link adds one Mac and then stops working. Unused ones expire. The
       # address is the public one of T3 Connect, so it works away from home too.
-      host=$(jq -er .connectTunnel.hostname "$HOME/.t3/userdata/server-runtime.json")
-      for _ in 1 2 3; do
-        "$HOME/.local/bin/t3" auth pairing create --ttl 30d --label "New Mac" \
-          --base-url "https://$host/" --json |
-          jq -er '"t3code://pair?pairingUrl=" + (.pairUrl | @uri)'
-      done > "$work/t3" && note save "$vault" "${t3Note}" "$work/t3" || status=1
+      host=$(jq -er .connectTunnel.hostname "$HOME/.t3/userdata/server-runtime.json") &&
+        for _ in 1 2 3; do
+          "$HOME/.local/bin/t3" auth pairing create --ttl 30d --label "New Mac" \
+            --base-url "https://$host/" --json |
+            jq -er '"t3code://pair?pairingUrl=" + (.pairUrl | @uri)'
+        done > "$work/t3" && note save "$vault" "${t3Note}" "$work/t3" || status=1
+
+      # After the links, because Raycast may still be writing when this starts.
+      newest=$(find "$backups" -type f -name '*Z-????????.rayconfig' | sort | tail -n 1) &&
+        [[ -s $backups/backup.key ]] && {
+        basename "$newest" && echo "$(< "$backups/backup.key")" && base64 "$newest"
+      } > "$work/raycast" && note save "$vault" "${raycastNote}" "$work/raycast" || status=1
 
       exit "$status"
     '';

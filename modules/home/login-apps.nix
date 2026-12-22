@@ -50,17 +50,15 @@ let
     fi
   '';
   startApps = shell.writeShellScript "start-login-apps" (
-    lib.optionalString (!isStudio) ''
+    lib.concatStrings (lib.mapAttrsToList open apps)
+    + lib.optionalString (!isStudio) ''
       # Finish an Xcode setup that a restart cut off (../darwin/xcode.nix). It needs
       # this login's session. For a finished Xcode it does nothing.
       /usr/bin/sudo -n /bin/launchctl kickstart system/org.nixos.xcode-setup
-      # For a new Mac (./new-mac.nix). T3 comes up with its question here, so that
-      # nothing takes the keyboard from Raycast below.
+      # For a new Mac (./new-mac.nix). T3 asks its question before Raycast opens, so
+      # that it does not take the keyboard from Raycast.
       ${lib.optionalString startT3Code "${newMac.linkT3}/bin/link-t3"}
       ${newMac.restoreRaycast}/bin/restore-raycast
-    ''
-    + lib.concatStrings (lib.mapAttrsToList open apps)
-    + lib.optionalString (!isStudio) ''
       # Raycast shows its restore page once, at its first start, and closes it when
       # another window is used. So wait until the setup window is closed.
       while window=$(/usr/bin/pgrep -x setup-window); do

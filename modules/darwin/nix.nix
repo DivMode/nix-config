@@ -83,6 +83,7 @@
   # ("fchmodat ... Operation not permitted") with 56.5 GB of dead paths left.
   # Among them were paths from 5 to 12 December whose generations the Sunday run
   # of 20 December had already dropped, so that run probably stopped there too.
+  # The job run with 2.36 the same day removed them all and exited 0.
   # Remove this once `nix.package` is 2.36 or newer.
   launchd.daemons.nix-gc.command = lib.mkForce "${pkgs.nixVersions.nix_2_36}/bin/nix-collect-garbage ${config.nix.gc.options}";
 

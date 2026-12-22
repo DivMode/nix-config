@@ -127,7 +127,7 @@ let
           | select($runtime | startswith($prefix))
           | select(($runtime | ltrimstr($prefix) | parts("-")) < ($sdk | parts(".")))
           | select($installed | index($runtime) == null)
-          | .value[] | select(.isAvailable | not)
+          | .value[] | select(.isAvailable == false)
           | [ .udid, .name ] | @tsv
         ') || return 1
       [ -n "$old_devices" ] || return 0

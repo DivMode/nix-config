@@ -14,8 +14,8 @@ let
   # Theo's tstack modes as commands (`/catch-up`, `/full-send`, ...) for
   # Claude Code and Codex, linked from the reviewed SKILL.md copies in
   # `pstack.references` (babysit-pr without its Python `scripts/pr-wait`;
-  # under T3 it watches natively). sol-loop stays out: the binding rules never
-  # use Sol. leaving-pr-comments, which five of them name, is prose only and
+  # under T3 it watches natively). sol-loop stays out: Sol is never used
+  # here. leaving-pr-comments, which five of them name, is prose only and
   # comes from the same pin. Whole-directory links, as `pstack-route` below:
   # Codex lists a symlinked skill directory.
   tstackCommands =
@@ -375,24 +375,8 @@ let
   # the live file remains a normal writable file rather than a store symlink.
   codexConfig = import ../../../ai/codex { inherit pkgs; };
 
-  # The single global instruction document, composed from the tracked sources
-  # under ai/instructions and given VERBATIM to every client below (to agy split
-  # in two). One string, several destinations — and the assertions further
-  # down hold the consumers to that, to each other and to this exact value,
-  # because "by construction" is only true while nobody edits either line.
-  #
-  # A string, not a store path, and deliberately: `programs.claude-code.context`
-  # is typed `either lines path` and branches on `lib.isPath`, which is false
-  # for a derivation, so handing it one takes the `.text` branch and fails
-  # there against `home.file.<name>.text`'s `nullOr lines` type. A hard
-  # evaluation error, measured — see ai/instructions/default.nix.
-  instructions = import ai.instructions { inherit pkgs; };
-  # The names of agy's parts of that document, in order (ai/instructions):
-  # `programs.antigravity-cli.context` writes each to ~/.gemini/<name>.md.
-  agyRuleNames = [
-    "AGENTS"
-    "GEMINI"
-  ];
+  # The owner's global instructions, the same text for every client.
+  instructions = builtins.readFile ai.instructions;
 
   mcpRegistryJson = pkgs.writeText "ai-mcp-registry.json" (
     builtins.toJSON {
@@ -619,7 +603,7 @@ in
         agyClaudePlugin
       ];
 
-      context = instructions.text;
+      context = instructions;
       agents = mapAttrs claudeAgentText ai.agents;
 
       # Directory paths, which the module links as whole trees under
@@ -727,13 +711,9 @@ in
           '';
           inherit (agyUpstream) meta;
         };
-      # agy (Gemini 4 Neon) reads its global rules from ~/.gemini/AGENTS.md
-      # and ~/.gemini/GEMINI.md, the two files T3 Code also carries into its
-      # Antigravity threads: the same document, split in two to fit agy's
-      # per-file limit (ai/instructions), so Neon workers get the policy too.
-      context = builtins.listToAttrs (
-        lib.zipListsWith (name: value: { inherit name value; }) agyRuleNames instructions.agyRules
-      );
+      # ~/.gemini/AGENTS.md, agy's global rules, which T3 Code also copies
+      # into its Antigravity threads.
+      context.AGENTS = instructions;
     };
 
     # Keeps agy current whatever runs it (see the launcher above): Google's
@@ -787,83 +767,12 @@ in
     '';
 
     assertions = [
-      # The two global instruction files must carry the same bytes.
-      #
-      # `checks.<system>.agent-instructions` proves the DOCUMENT is exactly its
-      # three tracked sources, which is a different claim: it says nothing about
-      # what the two consumers below are actually handed. Adding a client-
-      # specific preamble to either one passed `nix flake check` and evaluated
-      # the whole system cleanly, shipping two different policies to the two
-      # clients — the precise drift this arrangement exists to prevent.
-      #
-      # So assert the merged file entries, after the module has written them.
-      # This is deliberately an assertion rather than a flake check: the values
-      # only exist once a host configuration is evaluated, so it fails
-      # `darwin-rebuild` and `nix eval …#system` — the two things that actually
-      # precede a change reaching the machine.
+      # Every session of every project loads this file, and it once grew to 650
+      # lines one rule at a time. Detail belongs in a skill, a hook or the
+      # repository it is about.
       {
-        assertion =
-          let
-            claude = config.home.file."${config.programs.claude-code.configDir}/CLAUDE.md";
-            codex = config.home.file.".codex/AGENTS.md";
-          in
-          claude.text != null && claude.text == codex.text;
-        message = ''
-          ~/.claude/CLAUDE.md and ~/.codex/AGENTS.md must be given identical
-          content. Both are rendered from ai/instructions; feed each of them
-          `instructions.text` and nothing else. A client-specific addition
-          belongs in that client's own configuration, not in one of these.
-        '';
-      }
-      # …and the same bytes as the canonical document, not merely as each other.
-      #
-      # The assertion above pins the two consumers TO ONE ANOTHER, which an
-      # identical wrong edit to both satisfies: give each of them a shared
-      # preamble and they still match, `checks.<system>.agent-instructions`
-      # still proves the rendered document is exactly its three tracked sources,
-      # and both clients are handed a policy that is not that document. Nothing
-      # tied either consumer to `instructions.text` itself. This does.
-      #
-      # It is a separate assertion rather than a strengthening of the one above
-      # so that each failure names its own fault: "the two files differ" and
-      # "the files agree on the wrong text" are different mistakes with
-      # different fixes. The predicate lives in ai/instructions beside the value
-      # it is about, where `checks.<system>.agent-instructions` regression-tests
-      # it against exactly this scenario.
-      {
-        assertion =
-          let
-            claude = config.home.file."${config.programs.claude-code.configDir}/CLAUDE.md";
-            codex = config.home.file.".codex/AGENTS.md";
-          in
-          instructions.consumersMatchCanonical {
-            claudeText = claude.text;
-            codexText = codex.text;
-          };
-        message = ''
-          ~/.claude/CLAUDE.md and ~/.codex/AGENTS.md must each carry the
-          canonical document byte for byte — `instructions.text`, composed from
-          ai/instructions/global.md, orchestration.md and playbooks.md.
-
-          One of them is something else. Matching each other is not enough: the
-          same wrong bytes in both files is still the wrong policy in both
-          clients. Edit the tracked sources under ai/instructions/ instead, and
-          put a client-specific addition in that client's own configuration.
-        '';
-      }
-      # agy's two rule files carry the same document: in order they are
-      # `instructions.text` byte for byte, each within agy's per-file limit.
-      {
-        assertion = instructions.agyRulesMatchCanonical (
-          map (name: config.home.file.".gemini/${name}.md".text) (
-            lib.take (builtins.length instructions.agyRules) agyRuleNames
-          )
-        );
-        message = ''
-          ~/.gemini/AGENTS.md and ~/.gemini/GEMINI.md must together carry the
-          canonical document byte for byte, each within agy's 24,000-byte
-          limit. Edit the tracked sources under ai/instructions/ instead.
-        '';
+        assertion = lib.length (lib.splitString "\n" instructions) <= 101;
+        message = "ai/global-AGENTS.md is over 100 lines. Cut it, or move the detail into a skill.";
       }
     ];
 
@@ -887,7 +796,7 @@ in
         # Codex reads this as global user instructions for every project, from
         # $CODEX_HOME/AGENTS.md — $CODEX_HOME being ~/.codex unless the
         # environment overrides it, which nothing here does.
-        ".codex/AGENTS.md".text = instructions.text;
+        ".codex/AGENTS.md".text = instructions;
 
         # opus-delegate's and neon-delegate's copies of the shared worker
         # brief, linked beside each skill's own files. Not a combined derivation handed to
@@ -898,10 +807,6 @@ in
         "${config.programs.claude-code.configDir}/skills/neon-delegate/assignment.md".source =
           ai.delegationAssignment;
 
-        # The same document as a single reviewable artifact, so the identity of
-        # what the clients were given can be checked without reading either
-        # client's directory.
-        ".config/nix-config/ai/agent-instructions.md".source = instructions.document;
         # The upstream trees stay outside plugin discovery; only the route and
         # tstackCommands above are skills.
         ".config/nix-config/ai/pstack".source = pstack.tree;
@@ -949,7 +854,7 @@ in
       if [[ -f "$codexInstructions" && ! -L "$codexInstructions" ]]; then
         if [[ -s "$codexInstructions" ]]; then
           errorEcho "Refusing to replace non-empty unmanaged file: $codexInstructions"
-          errorEcho "Move its contents into ai/instructions/, then remove it."
+          errorEcho "Move its contents into ai/global-AGENTS.md, then remove it."
           exit 1
         fi
 

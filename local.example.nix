@@ -109,7 +109,7 @@
   # onePassword.travelWarpReference = "op://ExampleVault/Travel network";
   # The Studio renders the privacy profile before the travel Mac signs its first launcher.
   # onePassword.travelLauncherReference = "op://ExampleVault/Travel launcher";
-  # appleBusiness.bootstrapUrl = "https://example.invalid/nix-config-bootstrap-1.1.0.pkg";
+  # appleBusiness.bootstrapUrl = "https://example.invalid/releases/1.1.1/installer.pkg";
   # appleBusiness.bootstrapRepository = "https://example.invalid/nix-config.git";
   # appleBusiness.bootstrapSha256 = "0000000000000000000000000000000000000000000000000000000000000000";
 

@@ -155,8 +155,15 @@ disables timestamping and checks for the expected untrusted signer.
 ```sh
 membrake exec --label "nix-config: unsigned package" -- nix build --no-link --print-out-paths .#travel-bootstrap
 membrake exec --label "nix-config: signature test" -- nix run .#sign-travel-bootstrap -- --self-test
-membrake exec --label "nix-config: sign package" -- nix run --impure .#sign-travel-bootstrap -- nix-config-bootstrap-1.1.0.pkg
+membrake exec --label "nix-config: sign package" -- nix run --impure .#sign-travel-bootstrap -- nix-config-bootstrap-1.1.1.pkg
 ```
+
+The builder wraps the scripts in a product archive. In the first macOS 15
+deployment, the Mac downloaded the signed component and stopped with
+`Could not create PKProduct` because `Distribution` was missing. Before
+signing, the build checks that this file references the versioned component
+and verifies its scripts. Verify delivery from the Mac's installer log
+and the setup job after publishing. A download alone does not run setup.
 
 The signer uses nixpkgs `rcodesign`, Connect and a private temporary
 directory. It prints the signed package's SHA-256 and checks the signature
@@ -173,9 +180,16 @@ to check the two current packages. Reuse matching entries. Register only
 missing versions from this table and select **Save**. Never recreate an
 older installer.
 
+For every package update, keep the current registration until Apple shows
+the replacement on the intended list. Verify the new entry and a clean
+plan, then check every list for the old package. Once it has no assignments,
+delete the old registration in **Devices → macOS Packages** and verify it
+is gone. Keep the stored installers for recovery. Never remove a device
+or change its management service as part of a package update.
+
 | Name | URL | SHA-256 | Bundle ID |
 | --- | --- | --- | --- |
-| `nix-config bootstrap 1.1.0` | `appleBusiness.bootstrapUrl` | `appleBusiness.bootstrapSha256` | `org.nix-config.bootstrap` |
+| `nix-config bootstrap 1.1.1` | `appleBusiness.bootstrapUrl` | `appleBusiness.bootstrapSha256` | `org.nix-config.bootstrap` |
 | `swiftDialog 3.1.1` | `https://github.com/swiftDialog/swiftDialog/releases/download/v3.1.1/dialog-3.1.1-5000.pkg` | `58a77a5e963099c04e545c27f5b3abd8c2dbfdb6394101f31477a78242726c93` | `au.csiro.dialog` |
 
 Use the package **receipt identifier** `org.nix-config.bootstrap` for the
@@ -497,10 +511,11 @@ After applying, read back the full profile privately. Verify the launcher
 requirement and login, permissions, notifications, background services,
 setup and WARP preferences. Check the list, if present, for that single
 setting, the two current packages, Xcode and unchanged recipients.
-Confirm a clean plan. Retirement is a separate, one-time operation.
+Confirm a clean plan. Follow the [package update procedure](#signing-and-portal-registration)
+on each release. Retirement of the original separate settings is a one-time operation.
 Only after verifying ownership, recoverability and zero assignments across
 all lists may an authorized operator retire the obsolete bootstrap, WARP,
-services and notifications settings and the bootstrap 1.0.0 registration.
+services and notifications settings.
 Leave any shared or uncertain record alone.
 
 ### Failed state write

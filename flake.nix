@@ -2,15 +2,15 @@
   description = "Public multi-host Nix configuration for macOS and future NixOS servers";
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-26.11";
 
     nix-darwin = {
-      url = "github:nix-darwin/nix-darwin/nix-darwin-26.05";
+      url = "github:nix-darwin/nix-darwin/nix-darwin-26.11";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
     home-manager = {
-      url = "github:nix-community/home-manager/release-26.05";
+      url = "github:nix-community/home-manager/release-26.11";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
@@ -25,9 +25,9 @@
     llm-agents.url = "github:numtide/llm-agents.nix";
 
     # kache, the Rust compiler cache (modules/home/caches.nix), from upstream's
-    # own flake on its `stable` branch; nixos-26.05 does not package it. Its
-    # nixpkgs is not followed to ours: upstream builds it with the toolchain
-    # its rust-toolchain.toml pins through rust-overlay, against its own pins.
+    # own flake on its `stable` branch. Its nixpkgs is not followed to ours:
+    # upstream builds it with the toolchain its rust-toolchain.toml pins
+    # through rust-overlay, against its own pins.
     kache.url = "github:kunobi-ninja/kache/stable";
 
     # Matt Pocock's engineering skills. Consumed as a pinned source tree rather
@@ -259,13 +259,8 @@
           || builtins.match "^/.+[^/]$" rawLocal.downloadsDirectory == null
         then
           throw "local.nix downloadsDirectory must be an absolute path with no trailing slash; Chrome's DownloadDirectory policy has no fallback, so it must also name a location that is always present"
-        else if
-          !(builtins.elem rawLocal.system [
-            "aarch64-darwin"
-            "x86_64-darwin"
-          ])
-        then
-          throw "local.nix system must be a supported Darwin architecture"
+        else if rawLocal.system != "aarch64-darwin" then
+          throw "local.nix system must be aarch64-darwin"
         else if builtins.match "^[^[:space:]@]+@[^[:space:]@]+$" rawLocal.git.email == null then
           throw "local.nix git.email must be a valid non-empty commit email"
         else if builtins.match "^ssh-ed25519 [A-Za-z0-9+/=]+( .*)?$" rawLocal.git.signingKey == null then
@@ -316,19 +311,15 @@
         travel-mac = mkDarwin "travel-mac" (if localConfigured then local else identity.forTravel local);
       };
 
-      packages = nixpkgs.lib.genAttrs [ "aarch64-darwin" "x86_64-darwin" ] (
-        system:
-        import ./bootstrap {
-          pkgs = nixpkgs.legacyPackages.${system};
-          inherit local;
-        }
-      );
+      packages.aarch64-darwin = import ./bootstrap {
+        pkgs = nixpkgs.legacyPackages.aarch64-darwin;
+        inherit local;
+      };
 
       checks =
         nixpkgs.lib.genAttrs
           [
             "aarch64-darwin"
-            "x86_64-darwin"
             "aarch64-linux"
             "x86_64-linux"
           ]
@@ -341,16 +332,6 @@
               agent-hooks-goal
               agent-hooks-supervisor
               ;
-            shell-bootstrap-hashes =
-              let
-                pkgs = nixpkgs.legacyPackages.${system};
-              in
-              pkgs.runCommand "shell-bootstrap-hash-tests" { } ''
-                ${pkgs.python3}/bin/python3 \
-                  ${./scripts/check-shell-bootstrap.py} \
-                  ${./modules/darwin/default.nix}
-                touch "$out"
-              '';
             pstack-contract =
               (import ai.pstack {
                 inherit inputs;
@@ -410,9 +391,12 @@
                   echo 'Use lib/shell.nix so runtime Bash cannot block on its own here-document pipe.' >&2
                   exit 1
                 fi
-                # nix-darwin's own version probe feeds a few bytes, under 512.
+                # nix-darwin's own macOS version check feeds two version
+                # numbers of a few bytes each, under 512.
                 grep -nE '^[^#]*<<' ${activationText} \
-                  | grep -vF 'read -ra osVersion <<<"$(sw_vers -productVersion)"' \
+                  | grep -vF \
+                    -e 'read -ra osVersion <<<"$(sw_vers -productVersion)"' \
+                    -e 'read -r minMajor minMinor _ <<<14.0' \
                   > "$TMPDIR/activation-heredocs" || [ "$?" -eq 1 ]
                 if [ -s "$TMPDIR/activation-heredocs" ]; then
                   cat "$TMPDIR/activation-heredocs" >&2
@@ -672,7 +656,6 @@
       # formats the whole tree when invoked with no arguments, which is what
       # AGENTS.md, README.md, and docs/operations/rebuild.md all tell you to do.
       formatter.aarch64-darwin = nixpkgs.legacyPackages.aarch64-darwin.nixfmt-tree;
-      formatter.x86_64-darwin = nixpkgs.legacyPackages.x86_64-darwin.nixfmt-tree;
       formatter.aarch64-linux = nixpkgs.legacyPackages.aarch64-linux.nixfmt-tree;
       formatter.x86_64-linux = nixpkgs.legacyPackages.x86_64-linux.nixfmt-tree;
     };

@@ -114,7 +114,7 @@ set `host = "travel-mac";` and `power.startOnPowerConnect = true;`, and
 remove the Studio-only fields listed above.
 
 - `user`: short macOS account name;
-- `system`: `aarch64-darwin` for Apple Silicon or `x86_64-darwin` for Intel;
+- `system`: `aarch64-darwin`;
 - `homeDirectory`: absolute `/Users/<account>` path;
 
 On the travel Mac, set `onePassword.travelLauncherReference` to the same
@@ -191,7 +191,7 @@ When the primary has no WARP tunnel route, also include
 `OP_CONNECT_FALLBACK_CF_ACCESS_CLIENT_SECRET` for the declared HTTPS replica.
 Use one `KEY=value` per line. Keep credentials out of shell arguments.
 
-Before the first nix-darwin generation, use the official nix-darwin 26.05
+Before the first nix-darwin generation, use the official nix-darwin 26.11
 bootstrap command with an export of the clean, pushed revision. The setup
 wizard checks and builds this same export before switching.
 
@@ -206,7 +206,7 @@ sudo env \
   NIX_CONFIG_SETUP_BOOTSTRAP=1 \
   NIX_CONFIG="extra-experimental-features = nix-command flakes" \
   /nix/var/nix/profiles/default/bin/nix \
-  run nix-darwin/nix-darwin-26.05#darwin-rebuild -- \
+  run nix-darwin/nix-darwin-26.11#darwin-rebuild -- \
   switch --impure --flake "path:$source_path#example-mac"
 ```
 

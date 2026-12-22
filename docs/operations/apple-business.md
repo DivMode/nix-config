@@ -254,8 +254,8 @@ operation here writes the default or releases a Mac.
 
 Use any Apple silicon Mac. Apple [confirmed at WWDC25](https://developer.apple.com/videos/play/wwdc2025/102/)
 that macOS Tahoe 26 was the final Intel release. [macOS 27](https://support.apple.com/127255)
-requires Apple silicon. The [pinned Nixpkgs 26.05 release](https://github.com/NixOS/nixpkgs/blob/a07d4ce6bee67d7c838a8a5796e75dff9caa21ef/doc/release-notes/rl-2605.section.md#L53-L62)
-still supports Intel with a deprecation warning. It is the last such release.
+requires Apple silicon, and so does the pinned Nixpkgs 26.11, which
+[dropped Intel Macs](https://nixos.org/blog/announcements/2026/nixos-2611/).
 The travel configuration and progress utility target Apple silicon.
 
 The installer checks for an existing system and verifies the processor

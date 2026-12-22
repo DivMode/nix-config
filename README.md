@@ -190,6 +190,5 @@ Keychain contents, caches, or mutable terminal sessions. See
 
 ## Later milestones
 
-1. Validate Intel Darwin if that platform is added.
-2. Add merge-safe adapters before enabling mutable AI client configuration.
-3. Add NixOS host modules when the first server is defined.
+1. Add merge-safe adapters before enabling mutable AI client configuration.
+2. Add NixOS host modules when the first server is defined.

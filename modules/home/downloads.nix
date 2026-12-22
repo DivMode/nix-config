@@ -10,9 +10,9 @@ let
 
   # Both phases check again: a volume can disappear between validation and
   # writing. /Volumes/<name> belongs to the volume mounter, not Home Manager.
-  # network-shares.nix deliberately defers mounting during install-only setup
-  # until setup-mac.sh seeds the Keychain; creating a local mountpoint here
-  # would either fail as the user or occupy the path before NetFS mounts it.
+  # network-shares.nix deliberately defers mounting during install-only setup;
+  # creating a local mountpoint here would either fail as the user or occupy the
+  # path before NetFS mounts it.
   checkDownloadsDirectory = ''
     downloadsDirectory=${lib.escapeShellArg local.downloadsDirectory}
     downloadsVolume=${lib.escapeShellArg volumeRoot}

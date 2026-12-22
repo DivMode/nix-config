@@ -277,7 +277,13 @@
       mkDarwin =
         host: settings:
         let
-          local = identity.check host settings;
+          # The travel Mac leaves the network its file server is on, and Chrome's
+          # DownloadDirectory has no fallback, so its downloads stay on its own disk.
+          local =
+            identity.check host settings
+            // nixpkgs.lib.optionalAttrs (host == "travel-mac") {
+              downloadsDirectory = "${settings.homeDirectory}/Downloads";
+            };
         in
         builtins.seq local (
           nix-darwin.lib.darwinSystem {

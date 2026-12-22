@@ -333,4 +333,4 @@ Activation writes the signed launcher's requirement into
 `/private/var/lib/nix-agent/signing/privacy.mobileconfig`. Review the
 [clients and permissions](../operations/mdm.md) before enrolling. They
 include **Full Disk Access** and **Accessibility** for the launcher and
-nine other clients.
+the apps this repository installs.

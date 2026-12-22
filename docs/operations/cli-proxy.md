@@ -74,9 +74,6 @@ discovery/plugins/profiling, bounded CPA file logging, and usage collection.
 Activation reasserts those fields while preserving provider configurations and
 application history. Activation removes local server/client access keys from
 the gateway configuration. Repeating activation does not rewrite unchanged configuration or restart unchanged launch agents.
-A scoped activation check compares launchd’s loaded command with each declared
-command, correcting stale registrations on macOS versions that reject Home
-Manager’s `bootout --wait` command.
 Missing configuration on an initialized deployment fails closed. Restore
 the missing state rather than deleting the marker.
 An existing unmanaged deployment or symlink collision is rejected.

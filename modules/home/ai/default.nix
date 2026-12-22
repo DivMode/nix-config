@@ -573,22 +573,36 @@ in
     programs.claude-code = {
       enable = true;
 
-      # The module owns the package because `plugins` works by wrapping it with
-      # `--plugin-dir`. development.nix therefore does NOT install claude-code;
-      # only one of them may, or they collide on bin/claude. The package is a
-      # launcher for Anthropic's self-updating native install, not the binary,
-      # so the wrapping survives every update the client gives itself.
-      package = config.nixConfig.claudeCode.package;
-
-      # Loaded straight from the Nix store. `claude plugins install` would
-      # write mutable state under ~/.claude that this repository could not
-      # restore, which is the whole thing this configuration exists to avoid.
-      plugins = [
-        mattPocockSkills
-        gcxClaudePlugin
-        codexOrchestratorPlugin
-        agyClaudePlugin
-      ];
+      # The launcher from development.nix, given the plugins with
+      # `--plugin-dir`. development.nix therefore does NOT install it; only one
+      # of them may, or they collide on bin/claude. It starts Anthropic's
+      # self-updating native install, so the wrapping survives every update the
+      # client gives itself.
+      #
+      # The plugins load straight from the Nix store. `claude plugins install`
+      # would write mutable state under ~/.claude that this repository could
+      # not restore, which is the whole thing this configuration exists to
+      # avoid. The module's own `plugins` option is not used: since Home
+      # Manager 26.11 it wraps only a package older than 2.1.157 or without a
+      # version, like this launcher, and warns about it. For any other it links
+      # the plugins into ~/.claude/skills instead.
+      package = shell.writeShellScriptBin "claude" ''
+        exec ${lib.getExe config.nixConfig.claudeCode.package} ${
+          lib.escapeShellArgs (
+            lib.concatMap
+              (plugin: [
+                "--plugin-dir"
+                "${plugin}"
+              ])
+              [
+                mattPocockSkills
+                gcxClaudePlugin
+                codexOrchestratorPlugin
+                agyClaudePlugin
+              ]
+          )
+        } "$@"
+      '';
 
       context = instructions;
       agents = mapAttrs claudeAgentText ai.agents;
@@ -786,9 +800,7 @@ in
         ".codex/AGENTS.md".text = instructions;
 
         # opus-delegate's and neon-delegate's copies of the shared worker
-        # brief, linked beside each skill's own files. Not a combined derivation handed to
-        # `programs.claude-code.skills`: that option tests its value with
-        # `lib.pathIsDirectory`, which would build a derivation during evaluation.
+        # brief, linked beside each skill's own files.
         "${config.programs.claude-code.configDir}/skills/opus-delegate/assignment.md".source =
           ai.delegationAssignment;
         "${config.programs.claude-code.configDir}/skills/neon-delegate/assignment.md".source =

@@ -69,9 +69,9 @@ let
 
   # One function per project: change directory, then start Claude Code there.
   #
-  # `claude` is called by NAME, deliberately, not by store path. The Home
-  # Manager claude-code module wraps the package with `--plugin-dir` to install
-  # plugins; a hard-coded store path would silently bypass that wrapping.
+  # `claude` is called by NAME, deliberately, not by store path: on PATH
+  # it is the launcher that ./ai wraps with `--plugin-dir` to load plugins, and a
+  # hard-coded launcher path would silently bypass that wrapping.
   #
   # `"$@"` forwards arguments, so `<name> -c` continues that project's last
   # conversation and `<name> -p "..."` runs one non-interactively.

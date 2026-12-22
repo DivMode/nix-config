@@ -90,18 +90,17 @@ in
     };
   };
 
-  # nix-darwin's Homebrew activation invokes sudo without -n and only
-  # warns when brew is absent. Keep nix-homebrew's prefix setup and the
-  # generated bundle command, with a non-interactive, fatal first install.
+  # nix-darwin's Homebrew activation only warns when brew is absent. Keep
+  # nix-homebrew's prefix setup and the generated bundle command, with a
+  # non-interactive (extraEnv below), fatal first install. The command's sudo
+  # drops from root to the user, which never asks for a password.
   system.activationScripts.homebrew.text = lib.mkIf unattended (
     lib.mkForce ''
       echo >&2 "@setup apps"
       ${config.system.activationScripts.setup-homebrew.text}
       echo >&2 "Homebrew bundle (unattended)..."
       unset SUDO_ASKPASS
-      PATH="${config.homebrew.prefix}/bin:$PATH" \
-        /usr/bin/sudo -n --preserve-env=PATH --user=${lib.escapeShellArg config.homebrew.user} --set-home \
-        env NONINTERACTIVE=1 ${config.homebrew.onActivation.brewBundleCmd} || exit 1
+      ${config.homebrew.onActivation.brewBundleCmd { onlyCheck = false; }} || exit 1
       echo >&2 "@setup xcode"
     ''
   );
@@ -389,6 +388,7 @@ in
       # ./sudo.nix; SETENV matters because the same sudo_prefix always passes
       # -E, which sudoers refuses on an entry without that tag.
       extraEnv.SUDO_ASKPASS = lib.mkIf (!unattended) "${sudoAskpass}";
+      extraEnv.NONINTERACTIVE = lib.mkIf unattended "1";
 
       # Give activation's brew the same user configuration directory as the
       # owner's shells. bin/brew picks HOMEBREW_USER_CONFIG_HOME from

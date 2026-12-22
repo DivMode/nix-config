@@ -52,11 +52,11 @@ acceptance criteria in every remote brief, including reviews. A link alone is in
    resend a task because a soft wait expired or a prompt-stalled signal appeared: it duplicates work in flight.
 
 5. **Interrupting the coordinator does not stop the workers.** A new user message interrupts your conversation,
-   not a worker mid-turn. After any interruption, redirection or context loss,
+   not a worker mid-turn. After any interruption, redirection or context loss, the first move is to
    **re-list the sessions and resume following the same named worker** from where it was. Stop or replace a
-   worker only when the user asks for that or has changed the task it owns. If it is unclear whether in-flight
-   work is still wanted, decide from the task's durable records (issue, PR, journal), act, and say what you
-   chose. Never silently abandon it or start a second one.
+   worker only when the user explicitly asks for that or has changed the task it owns. If it is unclear whether
+   in-flight work is still wanted, decide from the task's durable records (issue, PR, journal), act, and say
+   what you chose. Never silently abandon it or start a second one.
 
 6. **Reconcile before you open.** At the start of substantial work and after an interruption, inspect the
    client's worker status and any pending results. Events are history; current worker status is the authority.

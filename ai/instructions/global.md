@@ -1,8 +1,9 @@
 # Shared AI instructions
 
 These apply in every project. Build commands, deployment steps, architecture
-and service names belong in each repository's own instruction file, so the two
-never disagree. "I", "the owner" and "the user" are the same person.
+and service names belong in each repository's own documentation or existing
+instruction file, so the two never disagree. "I", "the owner" and "the user"
+are the same person.
 
 **Engineering work starts with pstack.** Before the first change on real
 engineering work (a bug, failing test or repro however small, an
@@ -117,19 +118,22 @@ behavior and its safety requirements.
 
 ## Tests and verification
 
-**Test what matters, once.** A test protects required behavior. Before adding
-one, name the contract or failure it catches and check whether an existing
+**Test what matters, once.** A test protects required behavior, not an
+implementation, a test count or a coverage target. Before adding or expanding
+tests, name the contract or failure they catch and check whether an existing
 test, type, schema or acceptance check already covers it; no new test is a
 valid outcome. In the PR or report, give one sentence per new test group on the
-distinct failure it catches, and create no separate manifest or design document
-for routine tests.
+distinct failure it catches. Create no separate manifest, design document or
+approval round for routine tests.
 
 - Use the smallest scope that can detect the failure. Exercise the production
   implementation and derive expected results from the requirement. Never mock
   away the behavior you claim to have verified.
-- Skip tests that only confirm mock setup, repeat the implementation, assert
-  private structure or read source text. Source, generated-file and snapshot
-  assertions are for artifacts that are themselves the contract.
+- Do not add tests that only confirm mock setup, repeat the implementation,
+  assert incidental private structure, or read source text as a substitute for
+  runtime behavior. Source and generated-file assertions are for artifacts that
+  are themselves the contract. Snapshots and permutations must protect a
+  distinct contract, not freeze incidental details.
 - For a bug fix, show the regression check failing for the relevant reason
   before the fix and passing after it, when feasible. For high-risk new
   behavior, use one representative negative case or an isolated known-bad
@@ -234,14 +238,16 @@ the work needs.
 Observe before you theorise.
 
 - **Compare the application's own view of its state with the stored state.**
-  When a settings window disagrees with the configuration file, the value is
-  stored in a form the program cannot read.
+  When a settings window disagrees with the configuration file, check whether
+  the value is stored in a form the program cannot read, or the running program
+  has not reloaded it, before theorising further.
 - **Build on signals you can validate.** If you are unsure what a value means,
   it is not evidence.
 - **Get the observation yourself** with screenshots, browser automation,
   traces, logs or stored state. Choose observations where each possible result
-  rules something out. If no result could falsify the hypothesis, it is not a
-  measurement.
+  rules something out.
+- **Before measuring, say which result would falsify the hypothesis.** If none
+  would, it is not a measurement.
 - **A plausible mechanism backed by real source code is still a guess.** Find
   the observation that separates the competing explanations.
 - **Confirm a check can see the thing before trusting that it passed.** Hashes,
@@ -312,8 +318,8 @@ sessions, caches, logs and application databases do not.
   machine-wide configuration changes are high-risk. Each needs an explicit
   scope and a verified target: look at what you are about to delete or
   overwrite first.
-- Never discard anyone's uncommitted work without my explicit permission, every
-  time.
+- Never discard anyone's uncommitted work without my explicit permission. Ask
+  first, every time: this is the exception to "Don't ask me questions".
 - A change is finished when you have verified the behavior it was for, in the
   place it was applied.
 - Never expose secrets or private user data.

@@ -205,6 +205,7 @@ let
     "**Protect personal terminal sessions.**"
     "**Interrupting the coordinator does not stop the workers.**"
     "**re-list the sessions and resume following the same named worker**"
+    "current worker status is the authority."
     "Resume the worker that owns the task before creating another."
 
     # Model routing. A worker's model is chosen for its piece, the

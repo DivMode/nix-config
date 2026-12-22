@@ -78,9 +78,10 @@ configuration; applications own mutable history, auth, caches and sessions.
 - Activation runs on every rebuild, so an entry that restarts an application
   must first check that its input changed, with `cmp -s` against the desired
   file. `install` copies unconditionally and bumps mtime, and `launchctl
-  kickstart -k` kills and restarts. The exception is state written through
-  cfprefsd, whose flush is asynchronous and cannot be compared on disk: restart
-  unconditionally there and say why.
+  kickstart -k` kills and restarts. State written through cfprefsd is flushed
+  asynchronously and cannot be compared on disk: compare it through `defaults
+  export` before the values are written, with `modules/home/defaults-changed.py`
+  as `modules/home/mouse.nix` does.
 - Do not install Nix or Homebrew, or alter this machine outside this repository.
   Activating a change you were asked to make is expected: it is how the change
   gets verified, so do not wait to be told.
@@ -88,15 +89,18 @@ configuration; applications own mutable history, auth, caches and sessions.
 ## Making a change
 
 1. Work on a branch; do not push directly to `main`.
-2. Format with `nix fmt`. Evaluate with `nix flake check` and
-   `nix eval .#darwinConfigurations.example-mac.system`.
+2. Format with `nix fmt`. With `NIX_CONFIG_LOCAL` set, evaluate with
+   `nix flake check --impure` and
+   `nix eval --impure .#darwinConfigurations.example-mac.system`.
 3. Commit, and push with `git push -u origin <branch>`. If activation writes
    outside this Mac, such as deleting or registering something through a
    provider's API, get independent review **before activation**: an unreviewed
    branch once deleted GitHub runner registrations this way.
 4. Inspect the activation diff, then run `./scripts/rebuild.sh` yourself from a
-   clean checkout. It collects the password in a native dialog, so it needs no
-   terminal. Never assemble a `darwin-rebuild switch` command by hand.
+   clean checkout. It needs no terminal: it relies on the passwordless sudo that
+   `modules/darwin/sudo.nix` declares, and stops when that is not in effect.
+   Report that error; do not run sudo another way. Never assemble a
+   `darwin-rebuild switch` command by hand.
 5. Verify the observable behavior the change was for. Prefer the application's
    own source or stored state over what a setting's name suggests.
 6. Open the PR, and merge after review and checks.
@@ -109,7 +113,9 @@ configuration; applications own mutable history, auth, caches and sessions.
   declare exactly those bytes. Applications using the `Defaults` library store
   enums as JSON, so the correct value contains literal double quotes (see
   `modules/home/mouse.nix`). When an application's settings window disagrees
-  with its plist, the value is stored in a form it cannot decode.
+  with its plist, the value may be stored in a form it cannot decode, or the
+  running application may have read the domain before activation wrote it. Check
+  which.
 - A comment that names a root cause carries the evidence that proves it: the
   source file, the log line, the stored bytes. Write anything unproven as a
   hypothesis; a confident wrong comment misdirects whoever debugs next.

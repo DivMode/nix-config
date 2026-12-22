@@ -19,6 +19,10 @@ let
     lib.filter (app: app != null) (lib.attrValues apps.casks)
     ++ lib.attrValues (removeAttrs apps.others [ "warp" ]);
   installed = shared ++ [ apps.others.warp ];
+  # A grant checks who signed an app's main program, not the files beside it, so
+  # Acrobat gets one only on the travel Mac, where setup installs it fresh from
+  # the cask.
+  granted = if travel then installed else lib.remove apps.casks.adobe-acrobat-pro installed;
 
   t3 =
     client "path" "${local.homeDirectory}/.t3/runtime/launcher/t3"
@@ -37,7 +41,7 @@ let
     launcherClient
     t3
   ]
-  ++ lib.concatMap (app: app.clients) installed;
+  ++ lib.concatMap (app: app.clients) granted;
   # First setup runs the Nix installer and the first activation before the
   # launcher above exists. macOS holds the program launchd starts responsible
   # for them. On 2026-12-22 UTC that was /bin/bash, with no grant: tccd

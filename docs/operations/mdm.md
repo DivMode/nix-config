@@ -9,8 +9,10 @@ Both profiles give every app this repository installs the same 19 services,
 including Full Disk Access, Accessibility and access to personal data. Those
 are all the services Apple lets a profile allow without naming a second app.
 The signed launch agent parent and the T3 launcher get them too, and on the
-travel Mac so does the setup package's own copy of the launch agent parent. Actual use of these permissions
-by each application is unconfirmed.
+travel Mac so does the setup package's own copy of the launch agent parent.
+Acrobat gets them only on the travel Mac, where setup installs it fresh from
+the cask: a grant checks who signed an app's main program, not the files
+beside it. Actual use of these permissions by each application is unconfirmed.
 
 [apps.nix](../../modules/darwin/mdm/apps.nix) lists the apps and the signed
 identities behind them. The same list enables each app's notifications and

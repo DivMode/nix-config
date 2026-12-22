@@ -180,6 +180,13 @@ to check the two current packages. Reuse matching entries. Register only
 missing versions from this table and select **Save**. Never recreate an
 older installer.
 
+For every package update, keep the current registration until Apple shows
+the replacement on the intended list. Verify the new entry and a clean
+plan, then check every list for the old package. Once it has no assignments,
+delete the old registration in **Devices → macOS Packages** and verify it
+is gone. Keep the stored installers for recovery. Never remove a device
+or change its management service as part of a package update.
+
 | Name | URL | SHA-256 | Bundle ID |
 | --- | --- | --- | --- |
 | `nix-config bootstrap 1.1.1` | `appleBusiness.bootstrapUrl` | `appleBusiness.bootstrapSha256` | `org.nix-config.bootstrap` |
@@ -504,10 +511,11 @@ After applying, read back the full profile privately. Verify the launcher
 requirement and login, permissions, notifications, background services,
 setup and WARP preferences. Check the list, if present, for that single
 setting, the two current packages, Xcode and unchanged recipients.
-Confirm a clean plan. Retirement is a separate, one-time operation.
+Confirm a clean plan. Follow the [package update procedure](#signing-and-portal-registration)
+on each release. Retirement of the original separate settings is a one-time operation.
 Only after verifying ownership, recoverability and zero assignments across
 all lists may an authorized operator retire the obsolete bootstrap, WARP,
-services and notifications settings and the bootstrap 1.0.0 registration.
+services and notifications settings.
 Leave any shared or uncertain record alone.
 
 ### Failed state write

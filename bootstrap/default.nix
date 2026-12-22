@@ -7,7 +7,7 @@ let
     directory
     launcher
     ;
-  interval = 120;
+  interval = 30;
   agentLauncher = pkgs.callPackage ../modules/darwin/agent-launcher/package.nix { };
   progress = pkgs.rustPlatform.buildRustPackage {
     pname = "bootstrap-progress";

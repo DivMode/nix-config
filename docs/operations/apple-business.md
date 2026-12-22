@@ -158,7 +158,7 @@ disables timestamping and checks for the expected untrusted signer.
 ```sh
 membrake exec --label "nix-config: unsigned package" -- nix build --no-link --print-out-paths .#travel-bootstrap
 membrake exec --label "nix-config: signature test" -- nix run .#sign-travel-bootstrap -- --self-test
-membrake exec --label "nix-config: sign package" -- nix run --impure .#sign-travel-bootstrap -- nix-config-bootstrap-1.1.2.pkg
+membrake exec --label "nix-config: sign package" -- nix run --impure .#sign-travel-bootstrap -- nix-config-bootstrap-1.1.4.pkg
 ```
 
 The builder wraps the scripts in a product archive. In the first macOS 15
@@ -195,10 +195,10 @@ or change its management service as part of a package update.
 
 | Name | URL | SHA-256 | Bundle ID |
 | --- | --- | --- | --- |
-| `nix-config bootstrap 1.1.2` | `appleBusiness.bootstrapUrl` | `appleBusiness.bootstrapSha256` | `org.nix-config.bootstrap` |
+| `nix-config bootstrap 1.1.4` | `appleBusiness.bootstrapUrl` | `appleBusiness.bootstrapSha256` | `org.nix-config.bootstrap` |
 
 This package carries its own setup window. swiftDialog, which drew it up to
-1.1.2, is no longer on the list.
+1.1.3, is no longer on the list.
 
 Use the package **receipt identifier** `org.nix-config.bootstrap` for the
 bootstrap bundle ID. Apple does not track the window's app. Set the signed
@@ -394,10 +394,10 @@ After a minute the window suggests checking list membership. The local
 administrator and window use the same console session. Personal iCloud is
 optional. If the account name differs from `ExpectedLogin`, a local alert
 shows the correction and the private `wrong-login` marker stops retries
-before disk changes or network access. If the session is unavailable,
+before disk changes. If the session is unavailable,
 only the message is retried for the original login. It stays until
 acknowledged. That clears the names from the marker and leaves setup
-stopped. The two-minute retry schedule handles other failures. The setup
+stopped. Other failures are retried every 30 seconds. The setup
 job unloads after success.
 A retry
 can resume an activated system only when the installed generation carries
@@ -405,9 +405,17 @@ the unattended marker and the private setup state matches. A manual switch
 omits that marker and stops retries. The installer waits for an
 administrator at the console, checks network access, prepares the travel
 volume and clones this repository. From there it runs the clone's
-`scripts/bootstrap.sh --install-nix` and `scripts/setup-mac.sh`, so a merged
-fix to either reaches the Mac on its next attempt. Only a change to the
-installer itself needs a new package. The
+`scripts/bootstrap.sh --install-nix` and `scripts/setup-mac.sh`.
+
+Each attempt starts in the installed `bootstrap.sh`, which downloads `main`'s
+as `bootstrap-main.sh` and restarts in it, so a merged fix to it or to
+`setup-mac.sh` reaches the Mac on its next attempt (GitHub caches the file for
+five minutes). Offline, the installed copy continues. Only the installer's own
+files need a new package: the `postinstall` script, the launcher, the window
+program, the two `launchd` jobs and what `bootstrap.sh` does before that
+download. A run in progress keeps the commit it started with when `main` moves.
+
+The
 [multi-user Nix installer](https://nix.dev/manual/nix/2.19/installation/installing-binary)
 runs as that account, and again after an attempt that ended before it finished. A validated temporary sudoers rule for that UID expires
 after four hours even if a power failure prevents cleanup. The daemon

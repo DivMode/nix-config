@@ -446,6 +446,10 @@ stage "Apply the final configuration" 3
 export PATH="/etc/profiles/per-user/$MAC_USER/bin:/run/current-system/sw/bin:$PATH"
 if $unattended; then /usr/bin/sudo -n /bin/bash /Library/Management/nix-config/bootstrap.sh --check; fi
 "$REPO_ROOT/scripts/rebuild.sh" "$host"
+# The login apps' agent ran before the apps were installed. Run it again now, so
+# that each one is open by the time setup ends (modules/home/login-apps.nix).
+/bin/launchctl kickstart -k "gui/$(id -u)/org.nix-community.home.start-login-apps" ||
+  warn "The apps that open at login could not be opened; they will at the next login."
 if $unattended && [[ ! -x /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild ]]; then
   warn "Apple Business has not delivered Xcode yet; this Mac sets it up by itself once it arrives."
 fi

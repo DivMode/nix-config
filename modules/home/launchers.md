@@ -12,9 +12,18 @@ Otherwise set **Raycast Hotkey** to Command–Space in Raycast Settings → Gene
 
 Everything else, such as command hotkeys, aliases and clipboard history
 settings, lives in Raycast's encrypted database. Raycast offers no way to
-declare it, and Nix must not edit that database. To copy it to a new Mac, run
-**Export Settings & Data** in Raycast on the old one and **Import Settings &
-Data** on the new one. The file holds private data and never belongs here.
+declare it, and Nix must not edit that database. `new-mac.nix` copies it with
+Raycast's own weekly backup instead:
+
+- On the Studio, `share-with-new-macs` saves the newest backup and its key in
+  1Password, at login and whenever Raycast writes one.
+- On a new Mac, setup puts both where Raycast looks for them, before its first
+  start. Raycast then opens its restore page once the setup window is closed.
+  One press of **Import** finishes it, without a password.
+
+If the page closed first, run Raycast's **Restore Automatic Backup** command. A
+Mac that already has backups of its own is left alone. The backup holds private
+data and never belongs here.
 
 Skydive, which the ChatGPT desktop app starts, offers to borrow the Spotlight
 or Raycast hotkey and holds it from a background login item. `skydive.nix`

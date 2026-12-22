@@ -1,4 +1,5 @@
 {
+  config,
   isStudio,
   lib,
   local,
@@ -7,6 +8,14 @@
 }:
 let
   shell = import ../../lib/shell.nix { inherit pkgs; };
+  newMac = import ./new-mac.nix {
+    inherit
+      config
+      lib
+      local
+      pkgs
+      ;
+  };
   startT3Code = (local.t3Code or { }).startAtLogin or false;
   travelSettings = builtins.toJSON { localEnvironmentEnabled = false; };
   # Applications that must be running after every login, by bundle id and
@@ -19,7 +28,6 @@ let
   apps = {
     "com.lujjjh.LinearMouse" = "/Applications/LinearMouse.app";
     "com.FluidApp.app" = "/Applications/FluidVoice.app";
-    "com.raycast.macos" = "/Applications/Raycast.app";
     "cc.ffitch.shottr" = "/Applications/Shottr.app";
   }
   # Both hosts can open the desktop at login. Only the Studio serves ~/.t3,
@@ -36,19 +44,33 @@ let
   # the previous agent on 2026-08-13, which ran the binary directly. The
   # `lsappinfo` check skips apps that are already up, so a running app is not
   # even sent a reopen event that could bring its window forward.
+  open = id: path: ''
+    if [ -z "$(/usr/bin/lsappinfo find bundleid=${id})" ] && [ -d ${lib.escapeShellArg path} ]; then
+      /usr/bin/open -gj ${lib.escapeShellArg path}
+    fi
+  '';
   startApps = shell.writeShellScript "start-login-apps" (
-    lib.concatStrings (
-      lib.mapAttrsToList (id: path: ''
-        if [ -z "$(/usr/bin/lsappinfo find bundleid=${id})" ] && [ -d ${lib.escapeShellArg path} ]; then
-          /usr/bin/open -gj ${lib.escapeShellArg path}
-        fi
-      '') apps
-    )
-    # Finish an Xcode setup that a restart cut off (../darwin/xcode.nix). It needs
-    # this login's session. For a finished Xcode it does nothing.
-    + lib.optionalString (!isStudio) ''
+    lib.optionalString (!isStudio) ''
+      # Finish an Xcode setup that a restart cut off (../darwin/xcode.nix). It needs
+      # this login's session. For a finished Xcode it does nothing.
       /usr/bin/sudo -n /bin/launchctl kickstart system/org.nixos.xcode-setup
+      # For a new Mac (./new-mac.nix). T3 comes up with its question here, so that
+      # nothing takes the keyboard from Raycast below.
+      ${lib.optionalString startT3Code "${newMac.linkT3}/bin/link-t3"}
+      ${newMac.restoreRaycast}/bin/restore-raycast
     ''
+    + lib.concatStrings (lib.mapAttrsToList open apps)
+    + lib.optionalString (!isStudio) ''
+      # Raycast shows its restore page once, at its first start, and closes it when
+      # another window is used. So wait until the setup window is closed.
+      while window=$(/usr/bin/pgrep -x setup-window); do
+        /usr/bin/caffeinate -w "$window"
+      done
+      if [ -e "$HOME/${newMac.backups}/pending-restore" ] && [ -d /Applications/Raycast.app ]; then
+        /usr/bin/open /Applications/Raycast.app
+      fi
+    ''
+    + open "com.raycast.macos" "/Applications/Raycast.app"
   );
 in
 {
@@ -105,6 +127,18 @@ in
       ProgramArguments = [ "${startApps}" ];
       RunAtLoad = true;
       ProcessType = "Interactive";
+    };
+  };
+
+  # Runs at login, and each time Raycast saves its weekly backup there.
+  launchd.agents.share-with-new-macs = lib.mkIf isStudio {
+    enable = true;
+    config = {
+      ProgramArguments = [ "${newMac.share}/bin/share-with-new-macs" ];
+      RunAtLoad = true;
+      WatchPaths = [ "${local.homeDirectory}/${newMac.backups}" ];
+      ProcessType = "Background";
+      StandardErrorPath = "${local.homeDirectory}/Library/Logs/share-with-new-macs.log";
     };
   };
 }

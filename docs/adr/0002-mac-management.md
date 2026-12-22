@@ -27,7 +27,7 @@
 | Puts a Mac under management on its first setup and makes that hard to remove | Installs and configures everything else: tools, apps, shell, settings, background jobs |
 | Remotely locks or erases a lost Mac | Keeps all of it in Git, reviewed, identical on every Mac |
 | Grants privacy permissions (only Apple's management can) | Writes the Blueprints' contents to Apple Business |
-| Installs our installer, Cloudflare One, swiftDialog and Xcode on a new Mac | Is what our installer installs and runs |
+| Installs our installer and Xcode on a new Mac | Is what our installer installs and runs, Cloudflare One included |
 
 ## The owner's requirements
 
@@ -50,8 +50,9 @@ These are decisions. Do not reopen them.
    The business login is never used on a Mac's first setup screens.
 7. **Any Apple silicon Mac works**, any model, new or used. Intel Macs are not
    supported.
-8. **Setup shows real progress**: a swiftDialog window naming every step and
-   what is downloading, building or installing.
+8. **Setup shows real progress**: a window naming every step and what is
+   downloading, building or installing. Since 1.1.4 it is our own, inside the
+   installer; swiftDialog is gone.
 9. **The installer's download address stays private.** It lives only in
    Connect, the ignored `local.nix` and Apple Business, never in this public
    repository, a commit, a PR, an issue or chat.
@@ -61,6 +62,12 @@ These are decisions. Do not reopen them.
     says so (2026-12-21). No agent unenrolls, unassigns or releases a Mac.
 12. **Updating an installer includes removing the old one** from Apple
     Business, once Apple shows no Mac uses it (2026-12-21).
+13. **No permission or password boxes.** Every app gets every permission Apple
+    lets management grant, and an administrator is not asked for a password
+    (2026-12-22). [mdm.md](../operations/mdm.md#administrator-password-boxes)
+    lists what still asks. The cost: anyone at an unlocked screen can change
+    protected settings, possibly including removing management.
+14. **Changes are tested on the mini**, not on a virtual Mac on the Studio.
 
 ## How a Mac gets set up
 
@@ -81,8 +88,8 @@ record does not repeat them; it gives the decisions those steps rest on.
   Blueprint.
 - **The very first Mac.** Apple refuses to save a Blueprint with no Macs in
   it. In the one Apple Business visit, an agent prepares everything except
-  devices: the API key permission, the new installer, swiftDialog, Xcode
-  automatic install and the Blueprint's contents. If Apple won't save the
+  devices: the API key permission, the new installer, Xcode automatic
+  install and the Blueprint's contents. If Apple won't save the
   Blueprint without a Mac, the agent stops at the device picker without
   saving, and the owner picks the mini and saves.
 - **Configurator's "Shut Down" button is Apple's design.** Every Configurator
@@ -98,6 +105,9 @@ record does not repeat them; it gives the decisions those steps rest on.
   place only the system can read.
 - Installs Nix, downloads this repository and runs the normal setup, showing
   each step in the progress window.
+- Runs `main`'s copy of the setup script on every attempt, so a fix to that
+  script needs no new installer. It finishes on the commit it started with, and
+  a failed attempt starts again after 30 seconds.
 - Every Mac without its own configuration gets the travel Mac
   configuration. A Mac Studio is meant to default to the headless-server
   configuration; that needs the per-model list in #510.
@@ -131,6 +141,20 @@ pages, the management settings and all 20 kinds of Mac settings in Apple
 Business: it shows the status and has no switch. So protection starts when
 the owner reports the theft and the Mac is next online. Before that, a thief
 could erase the Mac, set it up again and receive the setup keys.
+
+## What has been proven on a real Mac
+
+The first mini finished setup on 2026-12-22 with installer 1.1.4, read on the
+mini itself:
+
+- Apple delivered the installer. It ran once, in two minutes, without an error.
+  Earlier versions had already installed most of the system, so this was not a
+  setup from an empty Mac.
+- The Mac is enrolled and its settings are installed. It runs the travel
+  configuration built from `main`, and Cloudflare One reaches Connect at home.
+
+Not proven yet: an erase and rejoin, 1.1.4 on an empty Mac, and recovery after a
+restart or power cut.
 
 ## Facts from Apple behind these decisions
 

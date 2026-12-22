@@ -210,9 +210,9 @@ in
       # opened before a rebuild and a garbage collection does not name a
       # deleted binary.
       #
-      # A build starts kache's daemon when none is running, and it detaches,
-      # so no launchd agent runs it. Per kache's configuration docs the
-      # daemon also, by default: sweeps the store to its budget (5% of the
+      # The store and the scheduler are set in kache's own file, below, with
+      # the launchd agent that runs its daemon. Per kache's configuration docs
+      # the daemon also, by default: sweeps the store to its budget (5% of the
       # volume, at most 100 GiB); copies dependency units from another
       # checkout into a new target directory, but not into one of cargoConfig's,
       # whose `{workspace-path-hash}` it does not expand, so there each unit
@@ -226,18 +226,6 @@ in
       # it then, the next build restores it from kache's store, or compiles
       # whatever the store has evicted.
       RUSTC_WRAPPER = "${config.home.profileDirectory}/bin/kache";
-      KACHE_CACHE_DIR = cacheDir "kache";
-      # kache's scheduler makes compiles from every build sharing this store
-      # queue for one memory-weighted pool of CPU-count slots, and lowers a
-      # ceiling on it under memory pressure: halving at macOS's warning level
-      # down to a quarter of the pool, one slot at critical
-      # (docs/how-it-works/limits.mdx). Here membrake alone guards memory and
-      # agent builds run side by side, so it is off; cache hits never waited
-      # on it anyway. kache starts each real rustc in a process group of its
-      # own (seen 2026-12-08 under `membrake exec`: every rustc led its own
-      # group, its parent the wrapper in cargo's group); membrake measures
-      # and freezes groups that descend from a job, so they stay guarded.
-      KACHE_SCHEDULER = "0";
       # Gradle's wrapper distributions and dependency cache (~/.gradle by
       # default), which the Android build in android.nix fills by gigabytes.
       GRADLE_USER_HOME = cacheDir "gradle";
@@ -261,6 +249,53 @@ in
 
     # `kache stats`, `kache explain` and `kache gc` for inspecting the cache.
     home.packages = [ kache ];
+
+    xdg.configFile."kache/config.toml".source = (pkgs.formats.toml { }).generate "kache-config.toml" {
+      cache = {
+        local_store = cacheDir "kache";
+        # kache's scheduler makes compiles from every build sharing this store
+        # queue for one memory-weighted pool of CPU-count slots, and lowers a
+        # ceiling on it under memory pressure: halving at macOS's warning level
+        # down to a quarter of the pool, one slot at critical
+        # (docs/how-it-works/limits.mdx). Here membrake alone guards memory and
+        # agent builds run side by side, so it is off; cache hits never waited
+        # on it anyway. kache starts each real rustc in a process group of its
+        # own (seen 2026-12-08 under `membrake exec`: every rustc led its own
+        # group, its parent the wrapper in cargo's group); membrake measures
+        # and freezes groups that descend from a job, so they stay guarded.
+        scheduler = false;
+      };
+    };
+
+    # kache's daemon, as its own `kache daemon install` would set it up. Without
+    # it, a build that finds no daemon starts one that keeps that build's
+    # environment for good. On 2026-12-22 the running one came from a
+    # `nix develop` shell whose TMPDIR was gone, and most restores failed and
+    # compiled again.
+    #
+    # The label is kache's: a build asks launchd for this job, instead of
+    # starting a daemon itself, when `ninja.kunobi.kache.plist` exists and the
+    # file above names the store the build uses (manages_instance_until in
+    # src/service.rs, 2.5.1). The daemon exits once idle after that file
+    # changes, and the next build starts it again.
+    launchd.agents.kache = {
+      enable = true;
+      config = {
+        Label = "ninja.kunobi.kache";
+        ProgramArguments = [
+          (lib.getExe kache)
+          "daemon"
+          "run"
+        ];
+        EnvironmentVariables = {
+          inherit (config.home.sessionVariables) CARGO_HOME RUSTUP_HOME TMPDIR;
+        };
+        RunAtLoad = true;
+        KeepAlive.SuccessfulExit = false;
+        # Where `kache daemon status` looks for a failed start.
+        StandardErrorPath = "${local.homeDirectory}/Library/Logs/kache/err.log";
+      };
+    };
 
     launchd.agents.prune-caches = {
       enable = true;
@@ -317,6 +352,7 @@ in
           (cacheDir "cargo")
           (cacheDir "rustup")
           (cacheDir "kache")
+          "${local.homeDirectory}/Library/Logs/kache"
         ]
       }
       run mkdir -p -m 700 ${lib.escapeShellArg (cacheDir "tmp")}

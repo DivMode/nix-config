@@ -71,7 +71,7 @@ let
       # Is this server on the network the Mac is attached to RIGHT NOW?
       #
       # Asked before anything touches NetFS, so that a pass away from home costs
-      # one short probe and never waits for NetFS to give up.
+      # only a few short probes and never waits for NetFS to give up.
       #
       # Being off the home network is a NORMAL state for this Mac, not a
       # fault. So the answer here decides between doing nothing quietly and

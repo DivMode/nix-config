@@ -10,7 +10,10 @@ use std::process::{Command, ExitCode, Stdio};
 use std::thread;
 
 const APPLE_RIGHTS: &str = "/System/Library/Security/authorization.plist";
+/// authd's own copy, with the rights that apps added. Only root can read it.
+const DATABASE: &str = "/var/db/auth.db";
 const SECURITY: &str = "/usr/bin/security";
+const SQLITE: &str = "/usr/bin/sqlite3";
 const PLUTIL: &str = "/usr/bin/plutil";
 
 /// Groups every administrator belongs to: `dscl . -read /Groups/<group>
@@ -61,8 +64,8 @@ enum Outcome {
     AsksOther,
 }
 
-/// The rights Apple defines, and every definition they reach in the live
-/// database: shared rules, and rights that other programs added.
+/// Every right, Apple's and those apps added, and every definition they reach
+/// in the live database.
 struct Database {
     rights: Vec<String>,
     definitions: BTreeMap<String, Value>,
@@ -72,13 +75,14 @@ impl Database {
     fn load() -> Result<Self, String> {
         let apple = fs::read(APPLE_RIGHTS).map_err(|error| format!("{APPLE_RIGHTS}: {error}"))?;
         let apple = to_json(&apple)?;
-        let rights: Vec<String> = apple["rights"]
+        let mut seen: BTreeSet<String> = apple["rights"]
             .as_object()
             .ok_or("Apple's list of rights has no rights in it")?
             .keys()
             .cloned()
             .collect();
-        let mut seen: BTreeSet<String> = rights.iter().cloned().collect();
+        seen.extend(added_rights());
+        let rights: Vec<String> = seen.iter().cloned().collect();
         let mut definitions = BTreeMap::new();
         let mut unread = rights.clone();
         while !unread.is_empty() {
@@ -159,10 +163,11 @@ impl Database {
         }
     }
 
-    /// A locked right that reaches one this program may change, if any. An app
-    /// can rewrite a login right: ChatGPT puts a right of its own in front of
-    /// the screen unlock. If one ever names an opened right, whoever stands at
-    /// the locked screen could pass without a password.
+    /// A locked right that reaches one this program would open or has opened, if
+    /// any. An app can rewrite a login right: ChatGPT puts a right of its own,
+    /// which asks its plug-in, in front of the screen unlock. If one ever names
+    /// an opened right, whoever stands at the locked screen could pass without a
+    /// password.
     fn exposed(&self) -> Option<(&str, &str)> {
         self.rights
             .iter()
@@ -174,12 +179,19 @@ impl Database {
                     if !seen.insert(name) {
                         continue;
                     }
-                    if changeable(name) && self.rights.iter().any(|right| right == name) {
+                    let Some(definition) = self.definitions.get(name) else {
+                        continue;
+                    };
+                    if changeable(name)
+                        && self.rights.iter().any(|right| right == name)
+                        && matches!(
+                            self.outcome(definition),
+                            Outcome::AsksAdministrator | Outcome::Passes
+                        )
+                    {
                         return Some((right.as_str(), name));
                     }
-                    if let Some(definition) = self.definitions.get(name) {
-                        unvisited.extend(delegates(definition));
-                    }
+                    unvisited.extend(delegates(definition));
                 }
                 None
             })
@@ -188,8 +200,9 @@ impl Database {
     fn plan(&self) -> Result<BTreeMap<&str, Value>, String> {
         if let Some((locked, open)) = self.exposed() {
             return Err(format!(
-                "{locked} depends on {open}, so changing that could let someone in without a \
-                 password; no right was changed"
+                "{locked} depends on {open}, which an administrator passes without a password, now \
+                 or after this change; no right was changed, and docs/operations/mdm.md says how \
+                 to go back to Apple's"
             ));
         }
         Ok(self
@@ -202,6 +215,22 @@ impl Database {
                     .then(|| (right.as_str(), opened(definition)))
             })
             .collect())
+    }
+}
+
+/// Without these, the rights in Apple's list still open.
+fn added_rights() -> Vec<String> {
+    // 1 is authd's RT_RIGHT (rule.h). Shared rules cannot change.
+    let query = "SELECT name FROM rules WHERE type = 1";
+    match run(SQLITE, &["-readonly", DATABASE, query], b"") {
+        Ok(names) => String::from_utf8_lossy(&names)
+            .lines()
+            .map(str::to_owned)
+            .collect(),
+        Err(error) => {
+            eprintln!("warning: boxes that apps added stay, because {DATABASE} cannot be read: {error}");
+            Vec::new()
+        }
     }
 }
 
@@ -393,15 +422,14 @@ mod tests {
             ("com.apple.DiskManagement.reserveKEK", json!({"class": "user", "group": "admin", "authenticate-user": true})),
             ("system.", json!({"class": "rule", "rule": ["authenticate-admin"]})),
             ("system.login.screensaver", unlock),
-            ("com.example.unlock", json!({"class": "rule", "k-of-n": 1, "rule": ["system.privilege.admin"]})),
+            ("com.example.helper", json!({"class": "rule", "k-of-n": 1, "rule": ["system.privilege.admin"]})),
+            ("com.example.plug-in", json!({"class": "evaluate-mechanisms", "mechanisms": ["Example:allow"]})),
         ]
         .map(|(name, definition)| (name.to_owned(), definition));
-        let added_by_an_app = "com.example.unlock";
         Database {
             rights: definitions[5..]
                 .iter()
                 .map(|(name, _)| name.clone())
-                .filter(|name| name != added_by_an_app)
                 .collect(),
             definitions: definitions.into(),
         }
@@ -412,18 +440,22 @@ mod tests {
     #[test]
     fn nothing_changes_when_the_screen_unlock_reaches_an_opened_right() {
         let through_an_app = database(
-            json!({"class": "rule", "k-of-n": 1, "rule": ["com.example.unlock", "use-login-window-ui"]}),
+            json!({"class": "rule", "k-of-n": 1, "rule": ["com.example.helper", "use-login-window-ui"]}),
         );
         let error = through_an_app.plan().unwrap_err();
-        assert!(error.contains("system.login.screensaver depends on system.privilege.admin"));
+        assert!(error.contains("system.login.screensaver depends on com.example.helper"));
     }
 
-    // Catches a box opened that asks for more than an administrator's word.
+    // Catches a box opened that asks for more than an administrator's word, and
+    // every box staying because an app's plug-in may unlock the screen, as
+    // ChatGPT's does on a real Mac.
     #[test]
     fn only_plain_administrator_boxes_open() {
-        let apple = database(json!({"class": "rule", "rule": ["use-login-window-ui"]}));
+        let mac = database(
+            json!({"class": "rule", "k-of-n": 1, "rule": ["com.example.plug-in", "use-login-window-ui"]}),
+        );
         assert_eq!(
-            apple.plan().unwrap(),
+            mac.plan().unwrap(),
             BTreeMap::from([
                 (
                     "com.apple.trust",
@@ -432,6 +464,10 @@ mod tests {
                 (
                     "system.privilege.admin",
                     json!({"class": "rule", "k-of-n": 1, "version": 3, "rule": ["is-admin", "is-root", "app-specific-admin"]}),
+                ),
+                (
+                    "com.example.helper",
+                    json!({"class": "rule", "k-of-n": 1, "rule": ["is-admin", "system.privilege.admin"]}),
                 ),
             ])
         );

@@ -64,9 +64,10 @@ still gets the box.
 | Changing VPN, network or content filter settings | Anything that needs the real password or the account's owner, such as Touch ID settings and Safari's saved passwords |
 | Opening an app Gatekeeper blocked | Restarting while someone else is logged in |
 
-Two kinds of administrator box also stay. macOS refuses changes to its catch-all
-rules, which cover any request that no named rule matches. Rules an app adds
-itself are not in Apple's list, so activation does not see them.
+Rules that apps add themselves, as Xcode's Instruments does, are covered once
+they exist: a new one asks until the next rebuild. One kind of administrator box
+also stays. macOS refuses changes to its catch-all rules, which cover any request
+that no named rule matches.
 
 The table follows Apple's rules and prompt texts. Which boxes really stop is
 unconfirmed until someone tries them on each Mac.
@@ -74,8 +75,9 @@ unconfirmed until someone tries them on each Mac.
 **The trade-off.** Any program running in an administrator's login session can
 now change system settings, install software and get root without asking.
 [sudo.nix](../../modules/darwin/sudo.nix) already gives the owner's account root
-without a password, so this mostly removes a question, not a barrier. Two boxes
-need a closer look:
+without a password, so this mostly removes a question, not a barrier. The
+exception is a sandboxed app, which can ask for these rules but should not be
+able to use `sudo`. Two boxes need a closer look:
 
 - **Privacy & Security switches.** No command grants those permissions, even
   for root. With this change, whoever can click on the screen can turn them on,
@@ -91,10 +93,12 @@ Activation reads the rules from the Mac itself and changes nothing if the
 login, screen lock, FileVault, keychain or device management rules depend on
 one it would change. Apps can edit those rules: ChatGPT's computer use adds
 itself to the screen unlock. A macOS update can bring a box back until the
-next rebuild. To list the decision for every rule without changing any:
+next rebuild. To list the decision for every rule without changing any (without
+`sudo`, only for the rules in Apple's list):
 
 ```sh
-cargo run --manifest-path modules/darwin/authorization-rights/Cargo.toml -- --dry-run
+CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER=sudo cargo run \
+  --manifest-path modules/darwin/authorization-rights/Cargo.toml -- --dry-run
 ```
 
 **Going back.** Removing the module does not restore Apple's rules. Remove its

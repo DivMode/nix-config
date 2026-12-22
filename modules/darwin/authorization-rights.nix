@@ -8,10 +8,10 @@ let
   # little that is new: ./sudo.nix already lets them become root without a
   # password. docs/operations/mdm.md lists the exceptions.
   #
-  # The program reads the rights from this Mac's own copy of Apple's list, so
-  # new and missing ones need no change here. It puts `is-admin`, Apple's rule
-  # for "an administrator is logged in", in front of each right that would
-  # only ask for an administrator's password.
+  # The program reads the rights from this Mac, both Apple's list and those apps
+  # added to authd's database, so new and missing ones need no change here. It
+  # puts `is-admin`, Apple's rule for "an administrator is logged in", in front
+  # of each right that would only ask for an administrator's password.
   #
   # It relies on this in Apple's authd, tag Security-61901.120.67
   # (https://github.com/apple-oss-distributions/Security/tree/Security-61901.120.67/OSX/authd).

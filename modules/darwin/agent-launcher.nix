@@ -10,7 +10,7 @@
 let
   shell = import ../../lib/shell.nix { inherit pkgs; };
   package = pkgs.callPackage ./agent-launcher/package.nix { };
-  identifier = "org.nix-config.agent-launcher";
+  inherit (package) identifier;
   directory = "/private/var/lib/nix-agent";
   launcher = "${directory}/nix-agent-launcher";
   reference = local.onePassword.travelLauncherReference or null;

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Scripts-only package. Do not stage a daemon or state on an unrelated
+# The package installs no file itself. Do not stage a daemon or state on an unrelated
 # Mac, a configured host, an offline target or an Intel Mac.
 set -euo pipefail
 [[ $3 == / ]] || exit 0
@@ -14,7 +14,7 @@ skip_setup() {
   local uid message="Setup Your Mac: $1"
   printf '%s\n' "$message" >&2
   umask 077
-  if [[ ! -L $log && ( ! -e $log || ( -f $log && $(stat -f '%u:%Lp' "$log") == 0:600 ) ) ]]; then
+  if [[ ! -L $log && ( ! -e $log || ( -f $log && $(stat -f '%u:%Lp' "$log") =~ ^0:6[04]0$ ) ) ]]; then
     printf '%s\n' "$message" >>"$log" || true
   fi
   uid=$(/usr/bin/stat -f %u /dev/console) || exit 0
@@ -32,9 +32,19 @@ for dir in /Library/Management "$package" "$package/ui" /Library/LaunchDaemons; 
   secure_directory "$dir"
 done
 install -m 0644 -o root -g wheel "$scripts/bootstrap.sh" "$package/"
-install -m 0755 -o root -g wheel "$scripts/bootstrap-progress" "$package/"
-for label in org.nix-config.bootstrap.progress org.nix-config.bootstrap; do
+# launchd keeps the definition it loaded, and a running job its old program.
+# Reload a job only when this version changes either, so that a second delivery
+# of the same version never interrupts a setup.
+# The launcher has the permanent one's owner and mode (install-agent.rs).
+while read -r label program group mode; do
   plist=/Library/LaunchDaemons/$label.plist
+  if ! cmp -s "$scripts/$label.plist" "$plist" || ! cmp -s "$scripts/$program" "$package/$program"; then
+    stop_setup_job "$label"
+  fi
+  install -m "$mode" -o root -g "$group" "$scripts/$program" "$package/"
   install -m 0644 -o root -g wheel "$scripts/$label.plist" "$plist"
   ensure_setup_job "$label" || [[ $label == org.nix-config.bootstrap.progress ]]
-done
+done <<'JOBS'
+org.nix-config.bootstrap.progress bootstrap-progress wheel 0755
+org.nix-config.bootstrap nix-agent-launcher staff 0750
+JOBS

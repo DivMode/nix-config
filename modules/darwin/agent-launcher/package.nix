@@ -16,5 +16,7 @@ rustPlatform.buildRustPackage {
   # (nm -um). Hardened runtime rejects that store dylib at load time with
   # "mapping process and mapped file (non-platform) have different Team IDs".
   env.RUSTFLAGS = "-C link-arg=-Wl,-dead_strip_dylibs";
+  # The signing identifier the privacy profile names.
+  passthru.identifier = "org.nix-config.agent-launcher";
   meta.mainProgram = "nix-agent-launcher";
 }

@@ -1,9 +1,15 @@
 { pkgs, local }:
 let
   inherit (pkgs) lib;
-  inherit (import ./metadata.nix) identifier version dialog;
-  directory = "/Library/Management/nix-config";
+  inherit (import ./metadata.nix)
+    identifier
+    version
+    dialog
+    directory
+    launcher
+    ;
   interval = 120;
+  agentLauncher = pkgs.callPackage ../modules/darwin/agent-launcher/package.nix { };
   progress = pkgs.rustPlatform.buildRustPackage {
     pname = "bootstrap-progress";
     version = "0.1.0";
@@ -30,18 +36,66 @@ let
   plist = pkgs.writeText "bootstrap.plist" (
     lib.generators.toPlist { escape = true; } {
       Label = identifier;
+      # macOS holds this program responsible for everything setup runs, and the
+      # travel profile grants it file access (../modules/darwin/mdm/privacy.nix).
       ProgramArguments = [
+        launcher
         "/bin/bash"
         "${directory}/bootstrap.sh"
         "--unattended"
       ];
       RunAtLoad = true;
       StartInterval = interval;
-      ProcessType = "Background";
+      # Someone is waiting for this. Every child of a Background job runs at
+      # priority 4 on the efficiency cores, and at 31 here (ps -o pri).
+      ProcessType = "Interactive";
     }
   );
   shell = import ../lib/shell.nix { inherit pkgs; };
-  item = local.onePassword.installerSigningReference or null;
+  signingReference =
+    name:
+    let
+      item = local.onePassword.${name} or null;
+    in
+    if item == null then
+      ""
+    else if builtins.match "op://[^/]+/[^/]+" item != null then
+      item
+    else
+      throw "${name} must be a Connect item reference";
+  # assemble SCRIPTS OUTPUT, in an empty directory. The release signs the
+  # launcher first, so the same steps build the checked and the signed package.
+  assemble = shell.writeShellScript "assemble-travel-bootstrap" ''
+    set -euo pipefail
+    export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+    # An empty root installs no file but leaves a receipt. With --nopayload the
+    # finished 1.1.1 install left none (pkgutil --pkg-info, 2026-12-22 UTC).
+    # The receipt records this directory as /, and the signer's umask is 077.
+    mkdir -m 0755 root
+    pkgbuild --root root --scripts "$1" \
+      --identifier ${identifier} --version ${version} --install-location / component.pkg
+    # InstallEnterpriseApplication needs the product archive's Distribution.
+    productbuild --package component.pkg \
+      --identifier ${identifier} --version ${version} bootstrap.pkg
+    pkgutil --expand-full bootstrap.pkg expanded
+    xmllint --xpath \
+      '/installer-gui-script/product[@id="${identifier}" and @version="${version}"]' expanded/Distribution
+    xmllint --xpath \
+      '/installer-gui-script/pkg-ref[@id="${identifier}" and @version="${version}" and .="#component.pkg"]' expanded/Distribution
+    for file in "$1"/*; do
+      cmp "$file" "expanded/component.pkg/Scripts/$(basename "$file")"
+    done
+    xmllint --xpath \
+      '/pkg-info[@identifier="${identifier}" and @version="${version}"]' expanded/component.pkg/PackageInfo
+    [[ -d expanded/component.pkg/Payload && -z $(ls -A expanded/component.pkg/Payload) ]]
+    [[ $(lsbom expanded/component.pkg/Bom) == $'.\t40755\t0/0' ]]
+    # The travel Mac reads the repository from its device preferences.
+    if grep -r -I -i -E 'githubusercontent|github(\.com)?[:/][A-Za-z0-9_.-]+/' expanded; then
+      echo "The package names a repository" >&2
+      exit 1
+    fi
+    mv bootstrap.pkg "$2"
+  '';
 in
 rec {
   travel-warp =
@@ -67,7 +121,9 @@ rec {
         install -m 0644 ${plist} scripts/${identifier}.plist
         install -m 0644 ${progressPlist} scripts/${identifier}.progress.plist
         install -m 0755 ${progress}/bin/bootstrap-progress scripts/bootstrap-progress
-        ${pkgs.llvmPackages.llvm}/bin/llvm-otool -L scripts/bootstrap-progress > linked
+        install -m 0755 ${lib.getExe agentLauncher} scripts/${baseNameOf launcher}
+        ${pkgs.llvmPackages.llvm}/bin/llvm-otool -L scripts/bootstrap-progress scripts/${baseNameOf launcher} |
+          grep -v ':$' > linked
         cat linked
         if grep -F '/nix/store/' linked; then exit 1; fi
         install -m 0644 ${../scripts/bootstrap.sh} scripts/bootstrap.sh
@@ -104,6 +160,13 @@ rec {
           echo example-mac > system/etc/nix-config/host
           if can_bootstrap system installed claim; then exit 1; fi
           echo "PASS: skip existing and legacy hosts, resume only the claimed first switch"
+          # What the refused first install left on the travel Mac, 2026-12-22 UTC.
+          mkdir -p mini/etc mini/nix mini/Library/LaunchDaemons
+          echo nix > mini/etc/synthetic.conf
+          nix_unfinished mini
+          ln -s /nix/unmounted mini/Library/LaunchDaemons/org.nixos.nix-daemon.plist
+          if nix_unfinished mini; then exit 1; fi
+          echo "PASS: rerun the Nix installer after an interrupted install, never over a finished one"
           echo '{"Containers":[{"Volumes":[{"Name":"Data","Roles":["Data"]}]}]}' > volumes
           allow_new_data volumes
           plutil -insert Containers.0.Volumes.1 -json '{"Name":"Data","Roles":[]}' volumes
@@ -208,30 +271,8 @@ rec {
         allowSubstitutes = false;
       }
       ''
-        export PATH=/usr/bin:/bin:/usr/sbin:/sbin:$PATH
         export HOME="$TMPDIR"
-        /usr/bin/pkgbuild --nopayload --scripts ${bootstrap-preflight} \
-          --identifier ${identifier} --version ${version} --install-location / component.pkg
-        # InstallEnterpriseApplication needs the product archive's Distribution.
-        /usr/bin/productbuild --package component.pkg \
-          --identifier ${identifier} --version ${version} bootstrap.pkg
-        /usr/sbin/pkgutil --expand-full bootstrap.pkg expanded
-        /usr/bin/xmllint --xpath \
-          '/installer-gui-script/product[@id="${identifier}" and @version="${version}"]' expanded/Distribution
-        /usr/bin/xmllint --xpath \
-          '/installer-gui-script/pkg-ref[@id="${identifier}" and @version="${version}" and .="#component.pkg"]' expanded/Distribution
-        for file in ${bootstrap-preflight}/*; do
-          cmp "$file" "expanded/component.pkg/Scripts/$(basename "$file")"
-        done
-        /usr/bin/xmllint --xpath \
-          '/pkg-info[@identifier="${identifier}" and @version="${version}"]' expanded/component.pkg/PackageInfo
-        [[ ! -e expanded/component.pkg/Payload ]]
-        # The travel Mac reads the repository from its device preferences.
-        if grep -r -I -i -E 'githubusercontent|github(\.com)?[:/][A-Za-z0-9_.-]+/' expanded; then
-          echo "The package names a repository" >&2
-          exit 1
-        fi
-        mv bootstrap.pkg "$out"
+        ${assemble} ${bootstrap-preflight} "$out"
       '';
 
   sign-travel-bootstrap = shell.writeShellApplication {
@@ -249,28 +290,11 @@ rec {
       }
       tmp=$(mktemp -d)
       trap 'rm -rf -- "$tmp"' EXIT
-      pem="$tmp/identity.pem"
-      timestamp=()
-      if [[ $1 == --self-test ]]; then
-        openssl req -new -x509 -newkey rsa:2048 -noenc -quiet -days 1 \
-          -subj '/CN=Disposable installer test' -keyout "$pem" -out "$pem"
-        timestamp=(--timestamp-url none)
-        output="$tmp/signed.pkg"
-      else
-        output=$1
-        [[ ! -e $output && ! -L $output ]] || { echo "Output exists" >&2; exit 1; }
-        reference=${
-          lib.escapeShellArg (
-            if item == null then
-              ""
-            else if builtins.match "op://[^/]+/[^/]+" item != null then
-              item
-            else
-              throw "installerSigningReference must be a Connect item reference"
-          )
-        }
-        [[ $reference == op://*/* ]] || {
-          echo "Set onePassword.installerSigningReference and run with NIX_CONFIG_LOCAL and --impure" >&2
+      # read_identity REFERENCE OUTPUT
+      read_identity() {
+        local field
+        [[ $1 == op://*/* ]] || {
+          echo "Set onePassword.installerSigningReference and travelLauncherReference, and run with NIX_CONFIG_LOCAL and --impure" >&2
           exit 1
         }
         # The key was generated and stored first; the public certificate is
@@ -278,7 +302,7 @@ rec {
         # temporary directory, removed on exit.
         for field in certificate private_key; do
           ${pkgs.python3}/bin/python3 -I ${../scripts}/onepassword-connect-read.py \
-            "$HOME/.config/op/connect.env" "$reference/$field" > "$tmp/$field.pem"
+            "$HOME/.config/op/connect.env" "$1/$field" > "$tmp/$field.pem"
         done
         # Separate commands, so errexit stops on a field that does not parse;
         # process substitution would hide that failure and compare nothing.
@@ -288,11 +312,39 @@ rec {
           echo "The stored certificate does not match the stored private key" >&2
           exit 1
         fi
-        cat "$tmp/certificate.pem" "$tmp/private_key.pem" > "$pem"
+        { cat "$tmp/certificate.pem"; echo; cat "$tmp/private_key.pem"; } > "$2"
+      }
+      pem="$tmp/identity.pem"
+      timestamp=()
+      mkdir "$tmp/launcher" "$tmp/package"
+      if [[ $1 == --self-test ]]; then
+        openssl req -new -x509 -newkey rsa:2048 -noenc -quiet -days 1 \
+          -subj '/CN=Disposable installer test' -keyout "$pem" -out "$pem"
+        # install-agent generates a disposable launcher identity here.
+        timestamp=(--timestamp-url none)
+        output="$tmp/signed.pkg"
+      else
+        output=$1
+        [[ ! -e $output && ! -L $output ]] || { echo "Output exists" >&2; exit 1; }
+        read_identity ${lib.escapeShellArg (signingReference "installerSigningReference")} "$pem"
+        # The certificate the travel profile's file access names.
+        read_identity ${lib.escapeShellArg (signingReference "travelLauncherReference")} "$tmp/launcher/identity.pem"
       fi
+      cp -R --preserve=mode ${bootstrap-preflight} "$tmp/scripts"
+      chmod -R u+w "$tmp/scripts"
+      (
+        cd "$tmp/launcher"
+        ${agentLauncher}/bin/install-agent sign ${lib.getExe agentLauncher} ${agentLauncher.identifier} signed
+        install -m 0755 signed "$tmp/scripts/${baseNameOf launcher}"
+      )
+      (
+        cd "$tmp/package"
+        ${assemble} "$tmp/scripts" "$tmp/unsigned.pkg"
+      )
       rcodesign sign -C /dev/null "''${timestamp[@]}" --pem-file "$pem" \
-        ${travel-bootstrap} "$output"
+        "$tmp/unsigned.pkg" "$output"
       /usr/bin/shasum -a 256 "$output"
+      /usr/bin/codesign -d -r- "$tmp/scripts/${baseNameOf launcher}"
       if [[ $1 == --self-test ]]; then
         /usr/sbin/pkgutil --check-signature "$output" > "$tmp/status" || [[ $? == 1 ]]
         cat "$tmp/status"

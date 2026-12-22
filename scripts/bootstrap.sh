@@ -361,6 +361,31 @@ ensure_setup_job() {
     launchctl bootstrap system "/Library/LaunchDaemons/$1.plist"
 }
 
+# launchctl returns while the job's running attempt is still exiting, and
+# launchd refuses the same label until it has. It kills the attempt after
+# 5 seconds (launchctl print, exit timeout).
+stop_setup_job() {
+  local i
+  for ((i=0; i<30; i++)); do
+    launchctl print "system/$1" >/dev/null 2>&1 || return 0
+    launchctl bootout "system/$1" 2>/dev/null || true
+    sleep 1
+  done
+  fail "$1 did not stop."
+}
+
+# The official installer writes the daemon's plist last, after the profile.
+# With neither, no install has finished here. Running it again repairs what an
+# interrupted one left: it rewrites /etc/synthetic.conf and reuses its own
+# unencrypted volume (cure_artifacts and create-darwin-volume.sh, Nix 2.36.1).
+# With either, an unmounted store can hide the rest. Leave that for repair.
+nix_unfinished() {
+  local root=$1 plist
+  plist=$root/Library/LaunchDaemons/org.nixos.nix-daemon.plist
+  [[ ! -e $plist && ! -L $plist &&
+     ! -e $root/nix/var/nix/profiles/default && ! -L $root/nix/var/nix/profiles/default ]]
+}
+
 # The reader can follow the existing private log, but the outcome comes
 # only from root. Never pipe setup through the UI or wait for dismissal.
 progress_state() {
@@ -387,7 +412,10 @@ unattended() {
   if [[ ! -f $state/done ]]; then
     started=$(date +%s)
     exec </dev/null >>"$log" 2>&1
-    chmod 0600 "$log"
+    # The administrator reads it to diagnose a failed attempt, like
+    # /var/log/system.log. Setup writes no credential to it.
+    chown root:admin "$log"
+    chmod 0640 "$log"
     trap cleanup EXIT
     trap 'exit 1' INT TERM HUP
     step "First setup $(date)"
@@ -502,94 +530,124 @@ valid_repository "$REPO_URL" \
 
 # Your Mac password, once: kept valid while this runs, so later steps
 # (Command Line Tools, Nix, the first switch) do not stop to ask again.
-if [[ ${1:-} != --prepare ]]; then
+if [[ ${1:-} != --prepare && ${1:-} != --install-nix ]]; then
   echo "Your Mac password is needed once, to install system software."
   sudo -v </dev/tty
   ( while true; do sudo -n true; sleep 50; kill -0 "$$" 2>/dev/null || exit; done ) 2>/dev/null &
 fi
 
-if [[ ${1:-} == --prepare ]]; then echo '@setup tools'; fi
-step "Apple Command Line Tools"
-if xcode-select -p >/dev/null 2>&1; then
-  echo "already installed"
-else
-  # The same unattended path Homebrew's installer uses: this marker makes
-  # softwareupdate list the Command Line Tools package.
-  marker=/tmp/.com.apple.dt.CommandLineTools.installondemand.in-progress
-  touch "$marker"
-  label=$(softwareupdate -l \
-    | sed -n 's/^[* ]*Label: \(Command Line Tools for Xcode.*\)$/\1/p' | sort -V | tail -n 1)
-  [[ -n "$label" ]] || { rm -f "$marker"; fail "softwareupdate offers no Command Line Tools; run 'xcode-select --install' and rerun."; }
-  sudo -n softwareupdate -i "$label" --verbose
-  rm -f "$marker"
-  xcode-select -p >/dev/null 2>&1 || fail "Command Line Tools did not install."
-fi
+install_tools() {
+  step "Apple Command Line Tools"
+  if xcode-select -p >/dev/null 2>&1; then
+    echo "already installed"
+  else
+    # The same unattended path Homebrew's installer uses: this marker makes
+    # softwareupdate list the Command Line Tools package.
+    marker=/tmp/.com.apple.dt.CommandLineTools.installondemand.in-progress
+    touch "$marker"
+    label=$(softwareupdate -l \
+      | sed -n 's/^[* ]*Label: \(Command Line Tools for Xcode.*\)$/\1/p' | sort -V | tail -n 1)
+    [[ -n "$label" ]] || { rm -f "$marker"; fail "softwareupdate offers no Command Line Tools; run 'xcode-select --install' and rerun."; }
+    sudo -n softwareupdate -i "$label" --verbose
+    rm -f "$marker"
+    xcode-select -p >/dev/null 2>&1 || fail "Command Line Tools did not install."
+  fi
+}
+
 # Apps and Books can deliver Xcode before this package. If it is already
 # the active toolchain, Git needs the same license step as xcode.nix now.
-if [[ ${1:-} == --prepare && $(xcode-select -p) == /Applications/Xcode.app/Contents/Developer ]] \
-  && ! /usr/bin/xcodebuild -license check >/dev/null 2>&1; then
-  sudo -n /usr/bin/xcodebuild -license accept
-fi
+accept_xcode() {
+  if [[ $(xcode-select -p) == /Applications/Xcode.app/Contents/Developer ]] \
+    && ! /usr/bin/xcodebuild -license check >/dev/null 2>&1; then
+    sudo -n /usr/bin/xcodebuild -license accept
+  fi
+}
 
-if [[ ${1:-} == --prepare ]]; then echo '@setup nix'; fi
-step "Nix (official multi-user installer)"
-daemon_plist=/Library/LaunchDaemons/org.nixos.nix-daemon.plist
-# An unmounted store hides the binary and can leave a dangling plist link.
-# Only a fresh machine should enter the installer.
-if [[ ! -e /nix && ! -L /nix && ! -e $daemon_plist && ! -L $daemon_plist ]]; then
-  installer=$(mktemp)
-  curl --proto '=https' --tlsv1.2 -fsSL https://nixos.org/nix/install -o "$installer"
-  sh "$installer" --daemon --yes --no-channel-add
-  rm -f "$installer"
-fi
-[[ $(/bin/df -P /nix | awk 'NR == 2 {print $NF}') == /nix ]] \
-  || fail "Partial Nix install: the store volume is not mounted at /nix."
-[[ -x /nix/var/nix/profiles/default/bin/nix ]] \
-  || fail "Partial Nix install: /nix/var/nix/profiles/default/bin/nix is missing or not executable."
-export PATH="/nix/var/nix/profiles/default/bin:$PATH"
+update_clone() {
+  step "nix-config on the Data drive"
+  if [[ -d "$TARGET/.git" ]]; then
+    # Resume from main or an already-merged fix branch; never discard local work.
+    [[ -z "$(git -C "$TARGET" status --porcelain --untracked-files=no)" ]] \
+      || fail "$TARGET has uncommitted changes. Commit or stash them, then rerun."
+    # Over HTTPS: the Connect-backed SSH transport is not configured yet.
+    git -C "$TARGET" fetch "$REPO_URL" main
+    remote_main=$(git -C "$TARGET" rev-parse FETCH_HEAD)
+    git -C "$TARGET" merge-base --is-ancestor HEAD "$remote_main" \
+      || fail "$TARGET has local commits not on GitHub's main. Push or move them to a branch, then rerun."
+    branch=$(git -C "$TARGET" rev-parse --abbrev-ref HEAD)
+    if [[ "$branch" != main ]]; then
+      if git -C "$TARGET" show-ref --verify --quiet refs/heads/main; then
+        git -C "$TARGET" merge-base --is-ancestor main "$remote_main" \
+          || fail "$TARGET has unmerged commits on its local main; leaving them untouched."
+        git -C "$TARGET" checkout main
+      else
+        git -C "$TARGET" checkout -b main "$remote_main"
+      fi
+    fi
+    git -C "$TARGET" merge --ff-only "$remote_main"
+    [[ "$(git -C "$TARGET" rev-parse HEAD)" == "$remote_main" ]] \
+      || fail "$TARGET is not at GitHub's main after updating."
+  else
+    [[ ! -e "$TARGET" && ! -L "$TARGET" ]] || fail "$TARGET exists but is not a checkout."
+    mkdir -p "$(dirname "$TARGET")"
+    # A clone cut off by a power loss must not become the checkout.
+    partial=$TARGET.partial
+    rm -rf "$partial"
+    git clone "$REPO_URL" "$partial"
+    mv "$partial" "$TARGET"
+  fi
+}
 
 daemon_answers() { nix --extra-experimental-features nix-command store info --store daemon; }
-if ! daemon_answers; then
-  [[ -f $daemon_plist ]] || fail "Partial Nix install: missing $daemon_plist."
-  if /bin/launchctl print system/org.nixos.nix-daemon >/dev/null 2>&1; then
-    fail "Partial Nix install: org.nixos.nix-daemon is loaded but did not answer."
-  fi
-  step "Loading the installed Nix daemon"
-  sudo -n /bin/launchctl bootstrap system "$daemon_plist" \
-    || fail "Partial Nix install: could not load $daemon_plist."
-  daemon_answers || fail "Partial Nix install: org.nixos.nix-daemon did not answer after loading."
-fi
 
-if [[ ${1:-} == --prepare ]]; then echo '@setup clone'; fi
-step "nix-config on the Data drive"
-if [[ -d "$TARGET/.git" ]]; then
-  # Resume from main or an already-merged fix branch; never discard local work.
-  [[ -z "$(git -C "$TARGET" status --porcelain --untracked-files=no)" ]] \
-    || fail "$TARGET has uncommitted changes. Commit or stash them, then rerun."
-  # Over HTTPS: the Connect-backed SSH transport is not configured yet.
-  git -C "$TARGET" fetch "$REPO_URL" main
-  remote_main=$(git -C "$TARGET" rev-parse FETCH_HEAD)
-  git -C "$TARGET" merge-base --is-ancestor HEAD "$remote_main" \
-    || fail "$TARGET has local commits not on GitHub's main. Push or move them to a branch, then rerun."
-  branch=$(git -C "$TARGET" rev-parse --abbrev-ref HEAD)
-  if [[ "$branch" != main ]]; then
-    if git -C "$TARGET" show-ref --verify --quiet refs/heads/main; then
-      git -C "$TARGET" merge-base --is-ancestor main "$remote_main" \
-        || fail "$TARGET has unmerged commits on its local main; leaving them untouched."
-      git -C "$TARGET" checkout main
-    else
-      git -C "$TARGET" checkout -b main "$remote_main"
+install_nix() {
+  step "Nix (official multi-user installer)"
+  daemon_plist=/Library/LaunchDaemons/org.nixos.nix-daemon.plist
+  if nix_unfinished ""; then
+    installer=$(mktemp)
+    curl --proto '=https' --tlsv1.2 -fsSL https://nixos.org/nix/install -o "$installer"
+    sh "$installer" --daemon --yes --no-channel-add
+    rm -f "$installer"
+  fi
+  [[ $(/bin/df -P /nix | awk 'NR == 2 {print $NF}') == /nix ]] \
+    || fail "Partial Nix install: the store volume is not mounted at /nix."
+  [[ -x /nix/var/nix/profiles/default/bin/nix ]] \
+    || fail "Partial Nix install: /nix/var/nix/profiles/default/bin/nix is missing or not executable."
+  export PATH="/nix/var/nix/profiles/default/bin:$PATH"
+
+  if ! daemon_answers; then
+    [[ -f $daemon_plist ]] || fail "Partial Nix install: missing $daemon_plist."
+    if /bin/launchctl print system/org.nixos.nix-daemon >/dev/null 2>&1; then
+      fail "Partial Nix install: org.nixos.nix-daemon is loaded but did not answer."
     fi
+    step "Loading the installed Nix daemon"
+    sudo -n /bin/launchctl bootstrap system "$daemon_plist" \
+      || fail "Partial Nix install: could not load $daemon_plist."
+    daemon_answers || fail "Partial Nix install: org.nixos.nix-daemon did not answer after loading."
   fi
-  git -C "$TARGET" merge --ff-only "$remote_main"
-  [[ "$(git -C "$TARGET" rev-parse HEAD)" == "$remote_main" ]] \
-    || fail "$TARGET is not at GitHub's main after updating."
-else
-  mkdir -p "$(dirname "$TARGET")"
-  git clone "$REPO_URL" "$TARGET"
-fi
+}
 
-[[ ${1:-} != --prepare ]] || exit 0
+case "${1:-}" in
+  --prepare)
+    echo '@setup tools'
+    install_tools
+    accept_xcode
+    echo '@setup clone'
+    update_clone
+    # Everything from here on runs from the checkout, so a fix to it reaches
+    # the Mac with the next attempt instead of needing a new signed package.
+    # Released packages pass these arguments: keep them working on main.
+    exec /bin/bash "$TARGET/scripts/bootstrap.sh" --repository "$REPO_URL" --install-nix
+    ;;
+  --install-nix)
+    echo '@setup nix'
+    install_nix
+    exit 0
+    ;;
+esac
+install_tools
+update_clone
+install_nix
 step "Setup wizard"
 # stdin is this piped script; the wizard needs the terminal for its prompts.
 exec "$TARGET/scripts/setup-mac.sh" "$@" </dev/tty

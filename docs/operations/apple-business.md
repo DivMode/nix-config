@@ -148,6 +148,9 @@ default for new Macs.
 ### Signing and portal registration
 
 Build from the public checkout on macOS with Apple's Command Line Tools.
+Merge the release before publishing it: the package runs `main`'s
+`scripts/bootstrap.sh`, which must already accept what the package passes.
+
 Set `NIX_CONFIG_LOCAL` to the absolute path of the Studio's ignored file
 for the real signature. The self-test uses a temporary disposable key,
 disables timestamping and checks for the expected untrusted signer.
@@ -155,7 +158,7 @@ disables timestamping and checks for the expected untrusted signer.
 ```sh
 membrake exec --label "nix-config: unsigned package" -- nix build --no-link --print-out-paths .#travel-bootstrap
 membrake exec --label "nix-config: signature test" -- nix run .#sign-travel-bootstrap -- --self-test
-membrake exec --label "nix-config: sign package" -- nix run --impure .#sign-travel-bootstrap -- nix-config-bootstrap-1.1.1.pkg
+membrake exec --label "nix-config: sign package" -- nix run --impure .#sign-travel-bootstrap -- nix-config-bootstrap-1.1.2.pkg
 ```
 
 The builder wraps the scripts in a product archive. In the first macOS 15
@@ -166,8 +169,11 @@ and verifies its scripts. Verify delivery from the Mac's installer log
 and the setup job after publishing. A download alone does not run setup.
 
 The signer uses nixpkgs `rcodesign`, Connect and a private temporary
-directory. It prints the signed package's SHA-256 and checks the signature
-with `pkgutil`. It has no upload step. Verify Developer ID Installer trust
+directory. It first signs the setup launcher with the travel identity in
+`onePassword.travelLauncherReference`, which the travel profile names, then
+the package with `onePassword.installerSigningReference`. It prints the
+signed package's SHA-256 and checks the signature with `pkgutil`. It has no
+upload step. Verify Developer ID Installer trust
 before publishing. Attach **only the signed package** to a versioned public
 release outside this repository: the signature names the signing
 organization, which this public repository must not. Keep each URL immutable
@@ -189,7 +195,7 @@ or change its management service as part of a package update.
 
 | Name | URL | SHA-256 | Bundle ID |
 | --- | --- | --- | --- |
-| `nix-config bootstrap 1.1.1` | `appleBusiness.bootstrapUrl` | `appleBusiness.bootstrapSha256` | `org.nix-config.bootstrap` |
+| `nix-config bootstrap 1.1.2` | `appleBusiness.bootstrapUrl` | `appleBusiness.bootstrapSha256` | `org.nix-config.bootstrap` |
 | `swiftDialog 3.1.1` | `https://github.com/swiftDialog/swiftDialog/releases/download/v3.1.1/dialog-3.1.1-5000.pkg` | `58a77a5e963099c04e545c27f5b3abd8c2dbfdb6394101f31477a78242726c93` | `au.csiro.dialog` |
 
 Use the package **receipt identifier** `org.nix-config.bootstrap` for the
@@ -345,7 +351,8 @@ the setup package had no status row.
   **Managed Apps**. [Apple queues packages](https://support.apple.com/guide/business/axmeeed343b0/web)
   independently and gives no delivery deadline.
 - [Apple tracks application bundle IDs](https://support.apple.com/guide/business/axmeeed343b0/web).
-  The scripts-only installer has a receipt identifier and no app bundle.
+  The installer leaves a receipt (`pkgutil --pkg-info org.nix-config.bootstrap`)
+  and no app bundle.
   An empty report cannot establish whether it ran. Check the registered
   downloads, hashes and signatures without exposing the URLs. Never
   broaden the recipients or remove the configuration to retry delivery.
@@ -372,9 +379,10 @@ the setup package had no status row.
 
 The travel profile keeps the Mac awake from enrollment. The
 [power settings](../../modules/darwin/power.nix) apply only after the first
-activation, and macOS sleeps after one minute by default. The profile also
-gives the setup job's launcher the file access that writing `/etc/fstab`
-needs. macOS checks the program `launchd` starts, not the installer it runs.
+activation, and macOS sleeps after one minute by default. macOS refuses the
+Nix installer's edit of `/etc/fstab` unless the program `launchd` started has
+file access. The setup job therefore starts through a signed launcher, and the
+profile gives it the [same 19 permissions](mdm.md) as the resident one.
 
 Apple Business (the MDM) sends the installer, window app and settings
 independently. The installer starts on delivery, even after login. At the first active
@@ -395,8 +403,12 @@ can resume an activated system only when the installed generation carries
 the unattended marker and the private setup state matches. A manual switch
 omits that marker and stops retries. The installer waits for an
 administrator at the console, checks network access, prepares the travel
-volume and runs the [multi-user Nix installer](https://nix.dev/manual/nix/2.19/installation/installing-binary)
-as that account. A validated temporary sudoers rule for that UID expires
+volume and clones this repository. From there it runs the clone's
+`scripts/bootstrap.sh --install-nix` and `scripts/setup-mac.sh`, so a merged
+fix to either reaches the Mac on its next attempt. Only a change to the
+installer itself needs a new package. The
+[multi-user Nix installer](https://nix.dev/manual/nix/2.19/installation/installing-binary)
+runs as that account, and again after an attempt that ended before it finished. A validated temporary sudoers rule for that UID expires
 after four hours even if a power failure prevents cleanup. The daemon
 removes it on exit. Each attempt checks the APFS container, mount point
 and volume UUID, then checks that the Nix daemon answers as the user.
@@ -425,7 +437,7 @@ primary there too. The work monorepo's SST provider reads `OP_CONNECT_HOST`
 directly and is outside this repository.
 **Run deploys from the travel Mac only while WARP is connected.**
 
-Check `/var/log/nix-config-bootstrap.log` (root, 0600) and
+Check `/var/log/nix-config-bootstrap.log` (readable by administrators) and
 `/private/var/db/nix-config-bootstrap/done`. Verify the activated host is
 `travel-mac`, the travel profile is present, the network client is
 connected and the privacy settings match the travel Mac’s launcher certificate. The marker

@@ -7,8 +7,8 @@ enum Step {
     #[default]
     Preparing,
     Tools,
-    Nix,
     Clone,
+    Nix,
     Enrollment,
     Warp,
     Secrets,
@@ -20,8 +20,8 @@ enum Step {
 
 const STEPS: [(Step, &str); 10] = [
     (Step::Tools, "Command Line Tools"),
-    (Step::Nix, "Nix install"),
     (Step::Clone, "Repository clone"),
+    (Step::Nix, "Nix install"),
     (Step::Enrollment, "Connect enrollment"),
     (Step::Warp, "Cloudflare WARP"),
     (Step::Secrets, "Secrets"),

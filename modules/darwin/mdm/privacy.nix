@@ -51,7 +51,7 @@ let
   ];
   # First setup runs the Nix installer and the first activation before the
   # launcher above exists. macOS holds the program launchd starts responsible
-  # for them. On 2026-12-22 that was /bin/bash, with no grant: tccd
+  # for them. On 2026-12-22 UTC that was /bin/bash, with no grant: tccd
   # "Handling access request to kTCCServiceSystemPolicyAllFiles, from
   # Sub:{/bin/bash} ... Denied", then "System Policy: vifs deny(1)
   # file-write-create /private/etc/fstab". The setup package starts its job
@@ -250,7 +250,7 @@ pkgs.writeText "agent-privacy.plist" (
     ++ lib.optional travel {
       # ../power.nix applies only after the first activation. Until then the
       # Mac kept the default one-minute sleep timer and dropped off the network
-      # throughout setup (pmset -g custom and -g log, 2026-12-22).
+      # throughout setup (pmset -g custom and -g log, 2026-12-22 UTC).
       # https://github.com/apple/device-management/blob/release/mdm/profiles/com.apple.MCX(EnergySaver).yaml
       PayloadType = "com.apple.MCX";
       PayloadVersion = 1;

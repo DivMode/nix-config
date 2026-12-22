@@ -454,9 +454,10 @@ connected and the privacy settings match the travel Mac’s launcher certificate
 prevents a second bootstrap. Connect enrollment uses the HTTPS fallback. The
 window's Cloudflare row reports only that the app was installed. Verify the
 tunnel separately. If Xcode is waiting for
-Apple, the remaining setup can finish. An optional simulator or Metal
-download can also finish on a later rebuild. Rebuild after delivery to
-complete the license and component checks.
+Apple, the remaining setup can finish. A job in
+[`xcode.nix`](../../modules/darwin/xcode.nix) completes the license, the
+simulator and the Metal Toolchain when Xcode arrives, and after each Xcode
+update. Its log is `/var/log/nix-config-xcode.log`.
 
 ### The setup window
 

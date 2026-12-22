@@ -447,7 +447,7 @@ export PATH="/etc/profiles/per-user/$MAC_USER/bin:/run/current-system/sw/bin:$PA
 if $unattended; then /usr/bin/sudo -n /bin/bash /Library/Management/nix-config/bootstrap.sh --check; fi
 "$REPO_ROOT/scripts/rebuild.sh" "$host"
 if $unattended && [[ ! -x /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild ]]; then
-  warn "Apple Business has not delivered Xcode yet; the next rebuild after delivery sets it up."
+  warn "Apple Business has not delivered Xcode yet; this Mac sets it up by itself once it arrives."
 fi
 # GitHub pushes go through the declared Connect-backed SSH transport.
 git -C "$REPO_ROOT" remote set-url origin git@github.com:DivMode/nix-config.git

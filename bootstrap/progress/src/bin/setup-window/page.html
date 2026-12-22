@@ -252,8 +252,8 @@ function now(row, view) {
     case "working": return plain(row.now);
     case "failed": return reason(view);
     case "skipped": return "Skipped";
-    case "later": return view.xcode ? "Xcode is installed. A later update finishes its downloads and setup."
-      : "Apple has not sent Xcode yet. Once it arrives, a later update sets it up.";
+    case "later": return view.xcode ? "Xcode is installed. This Mac finishes its downloads and setup by itself."
+      : "Apple has not sent Xcode yet. Once it arrives, this Mac sets it up by itself.";
   }
   return "";
 }

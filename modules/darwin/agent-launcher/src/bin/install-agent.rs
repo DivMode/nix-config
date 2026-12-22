@@ -1,4 +1,5 @@
-//! Install from the root-only signing directory, or issue a separate travel identity.
+//! Install from the root-only signing directory, issue a separate travel
+//! identity, or sign the setup package's copy with it.
 use std::env;
 use std::fs::{self, Permissions};
 use std::io;
@@ -51,7 +52,7 @@ fn generate(key: &str, certificate: &str) -> io::Result<()> {
 
 fn issue(vault: &str, title: &str) -> io::Result<()> {
     // put is an upsert. Refuse even an ambiguous title before generating
-    // anything: reissuing would invalidate the mini's existing PPPC grants.
+    // anything: reissuing would invalidate existing travel privacy grants.
     if !run("nix-config-connect-item", &["find", title])?
         .trim()
         .is_empty()
@@ -114,6 +115,10 @@ fn requirement(identifier: &str) -> io::Result<String> {
         fs::rename("identity.new", "identity.pem")?;
     }
     fs::set_permissions("identity.pem", Permissions::from_mode(0o600))?;
+    certificate_requirement(identifier, "identity.pem")
+}
+
+fn certificate_requirement(identifier: &str, certificate: &str) -> io::Result<String> {
     // Apple's certificate leaf syntax takes the SHA-1 fingerprint of the
     // certificate. rcodesign signs the code itself with SHA-256.
     let output = run(
@@ -121,7 +126,7 @@ fn requirement(identifier: &str) -> io::Result<String> {
         &[
             "x509",
             "-in",
-            "identity.pem",
+            certificate,
             "-noout",
             "-fingerprint",
             "-sha1",
@@ -135,6 +140,40 @@ fn requirement(identifier: &str) -> io::Result<String> {
     Ok(format!(
         "identifier \"{identifier}\" and certificate leaf = H\"{hash}\""
     ))
+}
+
+fn compile_requirement(expected: &str) -> io::Result<()> {
+    run(
+        "csreq",
+        &["-r", &format!("={expected}"), "-b", "requirement"],
+    )?;
+    Ok(())
+}
+
+/// Sign `source` with identity.pem as `output` and verify the result.
+fn sign(source: &str, identifier: &str, output: &str, expected: &str) -> io::Result<()> {
+    run(
+        "rcodesign",
+        &[
+            "sign",
+            "-C",
+            "/dev/null",
+            "--timestamp-url",
+            "none",
+            "--pem-file",
+            "identity.pem",
+            "--binary-identifier",
+            identifier,
+            "--code-requirements-file",
+            "requirement",
+            "--code-signature-flags",
+            "runtime",
+            source,
+            output,
+        ],
+    )?;
+    verify(output, expected)?;
+    Ok(())
 }
 
 fn verify(path: &str, expected: &str) -> io::Result<String> {
@@ -159,6 +198,33 @@ fn main() -> io::Result<()> {
         [_, action, certificate] if action == "check-certificate" => {
             return check_certificate(certificate)
         }
+        [_, action, certificate, identifier, settings] if action == "check-delivery" => {
+            let expected = certificate_requirement(identifier, certificate)?;
+            let installed = run(
+                "/usr/bin/plutil",
+                &[
+                    "-extract",
+                    "LauncherRequirement",
+                    "raw",
+                    "-expect",
+                    "string",
+                    "-o",
+                    "-",
+                    settings,
+                ],
+            )?;
+            if installed.trim_end() != expected {
+                return Err(io::Error::other(
+                    "travel privacy profile does not match the launcher certificate",
+                ));
+            }
+            return Ok(());
+        }
+        [_, action, source, identifier, output] if action == "sign" => {
+            let expected = requirement(identifier)?;
+            compile_requirement(&expected)?;
+            return sign(source, identifier, output, &expected);
+        }
         _ => {}
     }
     let [_, source, launcher, identifier, template] = args.as_slice() else {
@@ -167,10 +233,7 @@ fn main() -> io::Result<()> {
         ));
     };
     let expected = requirement(identifier)?;
-    run(
-        "csreq",
-        &["-r", &format!("={expected}"), "-b", "requirement"],
-    )?;
+    compile_requirement(&expected)?;
     // Compare the unsigned input bytes. Signing changes the Mach-O itself,
     // including the signing time, even if the input is identical.
     let input = fs::read(source)?;
@@ -178,27 +241,7 @@ fn main() -> io::Result<()> {
         || !Path::new(launcher).try_exists()?
         || verify(launcher, &expected).is_err()
     {
-        run(
-            "rcodesign",
-            &[
-                "sign",
-                "-C",
-                "/dev/null",
-                "--timestamp-url",
-                "none",
-                "--pem-file",
-                "identity.pem",
-                "--binary-identifier",
-                identifier,
-                "--code-requirements-file",
-                "requirement",
-                "--code-signature-flags",
-                "runtime",
-                source,
-                "launcher.new",
-            ],
-        )?;
-        verify("launcher.new", &expected)?;
+        sign(source, identifier, "launcher.new", &expected)?;
         // All local staff accounts can run jobs with the launcher's grants,
         // while the separate CI runner cannot execute it and only root can replace it.
         run("/usr/sbin/chown", &["root:staff", "launcher.new"])?;

@@ -1,11 +1,57 @@
 #!/bin/bash
-# A package can arrive after login. Load immediately on a live target and
-# leave offline installations to launchd at the next system boot.
+# The package installs no file itself. Do not stage a daemon or state on an unrelated
+# Mac, a configured host, an offline target or an Intel Mac.
 set -euo pipefail
 [[ $3 == / ]] || exit 0
-umask 077
-exec >>/var/log/nix-config-bootstrap.log 2>&1
-chmod 600 /var/log/nix-config-bootstrap.log
-if ! launchctl print system/org.nix-config.bootstrap >/dev/null 2>&1; then
-  launchctl bootstrap system /Library/LaunchDaemons/org.nix-config.bootstrap.plist
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+scripts=$(dirname "$0")
+# shellcheck source=scripts/bootstrap.sh
+source "$scripts/bootstrap.sh"
+# Apple delivers profiles independently. Make a skipped installation visible
+# without installing services or reading preferences. Installer captures
+# stderr even before a console session exists.
+skip_setup() {
+  local uid message="Setup Your Mac: $1"
+  printf '%s\n' "$message" >&2
+  umask 077
+  if [[ ! -L $log && ( ! -e $log || ( -f $log && $(stat -f '%u:%Lp' "$log") =~ ^0:6[04]0$ ) ) ]]; then
+    printf '%s\n' "$message" >>"$log" || true
+  fi
+  uid=$(/usr/bin/stat -f %u /dev/console) || exit 0
+  if [[ $uid -ge 501 ]]; then
+    show_setup_message "$uid" "$1" skip || true
+  fi
+  exit 0
+}
+
+eligible || skip_setup "$skip_reason"
+
+umask 022
+for dir in /Library/Management "$package" /Library/LaunchDaemons; do
+  if [[ ! -e $dir && ! -L $dir ]]; then install -d -m 0755 -o root -g wheel "$dir"; fi
+  secure_directory "$dir"
+done
+install -m 0644 -o root -g wheel "$scripts/bootstrap.sh" "$package/"
+# A new window needs its reader stopped, which would open the old one again.
+window="Setup Your Mac.app"
+if ! diff -r "$scripts/$window" "$package/$window" >/dev/null 2>&1; then
+  stop_setup_job org.nix-config.bootstrap.progress
+  rm -rf "${package:?}/$window"
+  cp -R "$scripts/$window" "$package/"
 fi
+# launchd keeps the definition it loaded, and a running job its old program.
+# Reload a job only when this version changes either, so that a second delivery
+# of the same version never interrupts a setup.
+# The launcher has the permanent one's owner and mode (install-agent.rs).
+while read -r label program group mode; do
+  plist=/Library/LaunchDaemons/$label.plist
+  if ! cmp -s "$scripts/$label.plist" "$plist" || ! cmp -s "$scripts/$program" "$package/$program"; then
+    stop_setup_job "$label"
+  fi
+  install -m "$mode" -o root -g "$group" "$scripts/$program" "$package/"
+  install -m 0644 -o root -g wheel "$scripts/$label.plist" "$plist"
+  ensure_setup_job "$label" || [[ $label == org.nix-config.bootstrap.progress ]]
+done <<'JOBS'
+org.nix-config.bootstrap.progress bootstrap-progress wheel 0755
+org.nix-config.bootstrap nix-agent-launcher staff 0750
+JOBS

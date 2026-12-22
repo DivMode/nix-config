@@ -4,8 +4,7 @@
 # reachable only through links from four other files, and it links back out to
 # two. None of that is exercised by anything: a rename, a move, or a tidied
 # heading breaks a link in a PUBLIC repository and nothing says so until a
-# reader hits a 404. Prose drifts silently; that is the whole reason the
-# instruction document next door is checked rather than trusted.
+# reader hits a 404.
 #
 # It is deliberately narrow. It does not lint every Markdown file in the tree,
 # because a general link checker is a different tool with a different failure
@@ -50,7 +49,7 @@ let
   # cannot assert anything about a remote host, and a check that needs the
   # network is a check that fails for the wrong reason.
   outbound = {
-    "../ai/instructions/orchestration.md" = ../ai/instructions/orchestration.md;
+    "../ai/global-AGENTS.md" = ../ai/global-AGENTS.md;
     "state-boundary.md" = ./state-boundary.md;
   };
 

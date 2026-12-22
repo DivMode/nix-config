@@ -34,3 +34,10 @@ printf ' autorestart 0\n' >"$work_dir/current"
 grep -q 'pmset -g cap has no autorestartatconnect.*restart after power failure is on' "$work_dir/message"
 [[ "$(<"$work_dir/writes")" == "-c autorestart 1" ]]
 echo "PASS: unsupported Mac enables only restart after failure and explains why"
+
+printf 'Capabilities for AC Power:\n displaysleep\n sleep\n' >"$work_dir/cap"
+: >"$work_dir/current"
+: >"$work_dir/writes"
+/bin/bash "$script" 1 "$work_dir/pmset"
+[[ ! -s "$work_dir/writes" ]]
+echo "PASS: neither restart capability means no power setting write"

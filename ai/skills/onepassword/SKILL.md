@@ -6,8 +6,12 @@ description: Store, update, read, delete or organise 1Password credentials on th
 # 1Password through Connect
 
 Everything goes through the self-hosted Connect server. Never run `op` for
-item data, never use the desktop app or a signed-in session, and never read the
+item data, never use 1Password's desktop app or signed-in session, and never read the
 Connect environment file yourself: the commands below read it.
+
+Start with the consuming repository's own loader and its docs. Never ask the
+owner for a credential, and never fall back to an interactive login. When Connect
+fails, stop and report the exact error with secrets and private data removed.
 
 ## Store or update a credential
 
@@ -92,7 +96,17 @@ prompt. These steps need the owner's Touch ID, so run them only when the work
 needs them and tell the owner a prompt is pending:
 `nix-config-connect-rotate` (Connect access to a vault; `--dry-run` never
 prompts), `nix-config-op-owner vault user grant --vault V --user U` (a vault
-the service account did not create),
+the service account did not create), `nix-config-op-owner connect token create
+NAME --server S --vault V[,r|w] [--vault ...] [--expires-in D]` (prints the
+token: keep it out of logs),
 `nix-config-op-owner connect token delete TOKEN --server S` and the one-time
 `nix-config-op-admin setup`.
 Deleting vaults is the owner's call: ask first.
+
+## What else runs on Connect
+
+The Git commit signer and GitHub transport, the AWS `credential_process` and
+`nix-config-connect-note` (the `local.nix` backup) read their keys from Connect
+too. None of them falls back to the desktop app, its SSH agent or `op`. When
+one fails, report the Connect error; never disable signing or reconfigure
+around it.

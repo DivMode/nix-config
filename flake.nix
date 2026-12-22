@@ -351,7 +351,6 @@
                   ${./modules/darwin/default.nix}
                 touch "$out"
               '';
-            agent-instructions = (import ./ai/instructions { pkgs = nixpkgs.legacyPackages.${system}; }).tests;
             pstack-contract =
               (import ai.pstack {
                 inherit inputs;

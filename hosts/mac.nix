@@ -6,10 +6,11 @@
   localConfigured,
   ai,
   pkgs,
+  unattended,
   ...
 }:
 let
-  # Only the Studio owns the shared GitHub runner names and release sockets.
+  # Only the Studio hosts CI, release sockets and remote desktop access.
   isStudio = host == "example-mac";
 in
 {
@@ -28,10 +29,18 @@ in
   ++ lib.optionals isStudio [
     ../modules/darwin/github-runners.nix
     ../modules/darwin/release-socket.nix
+    ../modules/darwin/screen-sharing.nix
   ];
+
+  homebrew.casks = lib.optional isStudio "unifi-identity-endpoint";
 
   # The flake output name is independent of the computer name managed by macOS.
   environment.etc."nix-config/host".text = "${host}\n";
+  # A manual recovery of the same host must invalidate a failed first
+  # attempt. Only generations switched by unattended setup carry this.
+  environment.etc."nix-config/unattended" = lib.mkIf (!isStudio && unattended) {
+    text = "${host}\n";
+  };
 
   # Remote Login is only for FileVault unlock over SSH after a power cut.
   # The home network repo limits access to its WARP route and firewall rule
@@ -47,11 +56,17 @@ in
     '';
   };
 
-  # The Studio owns both blueprints. Only the travel sync needs a signed package.
-  appleBusiness = (local.appleBusiness or { }) // {
-    enable = isStudio;
-    manageOrganizationDefaults = isStudio;
-  };
+  # Older backups may still contain the former selection and retirement inputs.
+  appleBusiness =
+    builtins.removeAttrs (local.appleBusiness or { }) [
+      "studioSerial"
+      "travelSerial"
+      "dropBootstrap"
+    ]
+    // {
+      enable = isStudio;
+      manageOrganizationDefaults = isStudio;
+    };
   nixpkgs.hostPlatform = local.system;
   system.primaryUser = local.user;
 

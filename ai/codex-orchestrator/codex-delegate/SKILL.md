@@ -1,16 +1,19 @@
 ---
 name: codex-delegate
-description: Delegate to Codex through T3 Code or the guarded CLI. Follow global role defaults and explicit choices. Fast requires an explicit request.
+description: Delegate to Codex through T3 Code or the guarded CLI, and by default for delegated work and independent reviews outside T3 Code. Fast requires an explicit request.
 ---
 
 # Delegate work to Codex
 
-Use Codex for delegated implementation, including generic requests for "sub-agents".
+Outside T3 Code, use Codex for delegated implementation, including generic requests for
+"sub-agents". In T3 Code the default worker is Claude Opus 5.6: use Codex there only when the
+owner names it or the provider before it is out of usage.
 Follow the user's latest choice for the work they name. For Claude workers use `opus-delegate`,
 for Gemini 4 Neon use `neon-delegate`. A named implementation worker does not select the reviewer.
 Use the active client's own tools. If the selected provider is out of usage, or it, its effort or its tier is
-unavailable, send the same brief at once to the next one in global rule 1's order; never stop
-the piece for it.
+unavailable, send the same brief at once to the next one and never stop the piece for it. Work in
+T3: Opus, Astra `xhigh`, Neon; outside T3: Astra, Opus, Neon. Reviews: Neon, Astra `high`, Opus,
+starting from Astra outside T3.
 Start at standard speed. Only an explicit Fast request enables Fast for the rest of this
 session until the user turns it off. Apply the current choice to every launch, resume and review.
 Leave interactive preferences alone.
@@ -18,13 +21,14 @@ Leave interactive preferences alone.
 ## In T3 Code
 
 Call `orchestrator_capabilities` before the first `delegate_task` in the thread. Confirm the
-provider, model and selected options. Use global rule 1's worker target (GPT-6.3 Astra
-`xhigh`, standard speed) unless the owner overrides it. A usage limit or an unavailable option moves the
+provider, model and selected options. Unless the owner overrides it, the Codex worker target is
+`target: { providerInstanceId: "codex", model: "gpt-6.3-astra", options: { reasoningEffort: "xhigh", serviceTier: "default" } }`.
+A usage limit or an unavailable option moves the
 brief on as above. Report a guard denial or a model mismatch and stop that piece; never bypass a guard.
 Use [assignment.md](assignment.md) for the brief, including the repository rules,
 scope, checks, the pushed branch it must leave, and the prohibition on pull requests, merges or deploys.
 T3 creates a writing child's worktree with `isolation: "worktree"` from the parent commit.
-Uncommitted edits stay out. Use the Gemini 4 Neon review target in global rule 1 unless
+Uncommitted edits stay out. Review with Gemini 4 Neon `high` unless
 the owner names another reviewer. For each independent review start a new `delegate_task` with
 `role: "review"`, a read-only brief and the original requirement and actual final diff, including
 untracked files. Use shared isolation to inspect the original working tree when needed.
@@ -81,7 +85,7 @@ widens product scope, introduces architecture, or decides unrelated improvements
   many as there are genuinely independent pieces. See "Running several jobs at once" below.
 - No `planning` or `planning_review` agents.
 - After acceptance, independently review the final diff before integrating it, as in Accept.
-  Use a fresh Codex reviewer by default (global rule 9), moving on as above when it is out of usage.
+  Use a fresh Codex reviewer by default, moving on as above when it is out of usage.
 - For each piece: one implementation execution, then Claude's verification. At most one targeted correction, by
   resuming the same session. If it still fails, stop and bring the unresolved issue back for a fresh
   decision. Never loop.
@@ -267,7 +271,7 @@ Use parallel workers only when a large job splits into independent pieces.
      --criterion "<criterion>" --method command --check "<exact command>" \
      --result passed --observation "<what you observed>"
    ```
-5. Follow global rule 9. Give the fresh reviewer the original requirement, worktree's absolute
+5. Get a fresh independent review. Give the reviewer the original requirement, worktree's absolute
    path and actual final diff, including new untracked files. Omit the implementation handoff and
    your conclusions. For the default Codex review, use the dispatch above in the reviewed worktree
    with a new `codex-review-NN` agent and session, `--role review` in the journal and runner,

@@ -361,9 +361,14 @@ lib.mkIf (cfg != null) {
   # and all 356 agent processes at priority 20 under load 70-80 on 30 cores,
   # and PR gates timed out in their database job while ten sessions
   # type-checked. Three settings held them there, measured separately:
-  # - taskpolicy -c utility (utility QoS): replaced by taskpolicy -d utility,
-  #   which lowers only their disk I/O (setiopolicy_np, inherited by every
-  #   child; a child of it read priority 31).
+  # - taskpolicy -c utility (utility QoS): removed. Its replacement, -d
+  #   utility, lowered only their disk I/O, until 2026-12-21. macOS holds
+  #   utility I/O back while normal-priority I/O is active, and agent work
+  #   runs at normal priority. Under ten agent sessions, archiving about 7,600
+  #   small files from Data took 5.6 s at normal priority and had not
+  #   finished after 4 min 23 s at utility. A gate bundle that takes about 7 s
+  #   hit its 5 minute limit. Leave runners at the default disk priority,
+  #   like agent work.
   # - Nice = 10: removed. Runners then read nice 0 but still priority 20.
   # - ProcessType = Standard: launchctl print showed spawn type daemon (3)
   #   at priority 20 and membrake's Interactive daemon as spawn type
@@ -394,7 +399,7 @@ lib.mkIf (cfg != null) {
           ProgramArguments = [
             "/bin/sh"
             "-c"
-            ''/bin/wait4path /nix/var/nix && exec /usr/sbin/taskpolicy -d utility ${slotLauncherPath} "$0"''
+            ''/bin/wait4path /nix/var/nix && exec ${slotLauncherPath} "$0"''
             slot.dir
           ];
           UserName = user;

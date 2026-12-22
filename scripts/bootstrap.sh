@@ -4,14 +4,15 @@
 # --repository <HTTPS clone URL> and --host <name>.
 #
 # Installs Apple's Command Line Tools and Nix without prompts, clones or
-# updates the repository on Data, then runs setup. The signed package
-# installs this same script for launchd with --unattended. It reads the
-# repository, the host and the Data volume rule from the Mac's managed
-# enrollment settings, so one package serves every Mac and names none.
+# updates the repository on Data, then runs setup. The signed installer
+# also uses this script for the travel Mac's first unattended activation.
 set -euo pipefail
 
 REPO_URL=""
 TARGET="/Volumes/Data/Developer/nix-config"
+package=/Library/Management/nix-config
+state=/private/var/db/nix-config-bootstrap
+log=/var/log/nix-config-bootstrap.log
 
 fail() { printf '\nERROR: %s\n' "$1" >&2; exit 1; }
 step() { printf '\n==> %s\n' "$1"; }
@@ -106,14 +107,14 @@ valid_repository() {
 managed_host() {
   local host
   host=$(managed Host "$1")
-  [[ $host =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || fail "Invalid managed Host setting."
+  [[ $host == travel-mac ]] || fail "Expected the travel Mac's device settings."
   printf '%s' "$host"
 }
 
 managed_data_volume() {
   local volume
   volume=$(managed DataVolume "$1")
-  [[ $volume == internal || $volume == external ]] || fail "Invalid managed DataVolume setting."
+  [[ $volume == internal ]] || fail "Expected an internal Data volume."
   printf '%s' "$volume"
 }
 
@@ -163,37 +164,90 @@ access_token() {
 }
 
 prepare_enrollment() {
-  local settings=$1 bootstrap
+  local settings=$1
   endpoint=$(managed ConnectHost "$settings")
   fallback=$(managed ConnectFallbackHost "$settings")
   validate_endpoints "$endpoint" "$fallback"
   vault=$(managed VaultID "$settings")
   item=$(managed ItemID "$settings")
-  bootstrap=$(managed BootstrapToken "$settings")
+  travel_token=$(managed TravelToken "$settings")
   client_id=$(managed ConnectFallbackClientId "$settings")
   client_secret=$(managed ConnectFallbackClientSecret "$settings")
-  [[ $vault =~ ^[a-z0-9]{26}$ && $item =~ ^[a-z0-9]{26}$ && $bootstrap =~ ^[a-zA-Z0-9._-]+$ \
+  [[ $vault =~ ^[a-z0-9]{26}$ && $item =~ ^[a-z0-9]{26}$ && $travel_token =~ ^[a-zA-Z0-9._-]+$ \
     && $client_id =~ ^[a-zA-Z0-9._-]+$ && $client_secret =~ ^[a-zA-Z0-9._-]+$ ]] \
     || fail "Invalid managed enrollment settings."
   printf 'Authorization: Bearer %s\nCF-Access-Client-Id: %s\nCF-Access-Client-Secret: %s\n' \
-    "$bootstrap" "$client_id" "$client_secret" > "$work/header"
+    "$travel_token" "$client_id" "$client_secret" > "$work/header"
 }
 
 finish_enrollment() {
   local token
   token=$(access_token "$work/item" "$vault" "$item") || fail "Cannot read the managed Connect item."
+  # Prove the staged credential still matches. Never adopt a replacement
+  # that has not passed the Studio's checks and arrived through Apple.
+  [[ $token == "$travel_token" ]] || fail "The travel credential changed after setup settings were issued."
   connect_reference="op://$vault/$item/access-token"
   {
-    printf 'OP_CONNECT_HOST=%s\nOP_CONNECT_TOKEN=%s\nOP_CONNECT_PRIMARY_TUNNEL_ONLY=1\n' "$endpoint" "$token"
+    printf 'OP_CONNECT_HOST=%s\nOP_CONNECT_TOKEN=%s\nOP_CONNECT_PRIMARY_TUNNEL_ONLY=1\n' "$endpoint" "$travel_token"
     printf 'OP_CONNECT_FALLBACK_HOST=%s\n' "$fallback"
     printf 'OP_CONNECT_FALLBACK_CF_ACCESS_CLIENT_ID=%s\n' "$client_id"
     printf 'OP_CONNECT_FALLBACK_CF_ACCESS_CLIENT_SECRET=%s\n' "$client_secret"
   } > "$work/connect"
 }
 
-enroll() {
-  local endpoint fallback vault item client_id client_secret status
+managed_file() {
+  [[ -f $1 && ! -L $1 && $(stat -f %u "$1") == "$EUID" &&
+     $(stat -f %Lp "$1") =~ ^[46][04][04]$ ]]
+}
+
+# Package, setup preferences and privacy settings can arrive in any order.
+settings_ready() {
+  local source=$1 privacy=$2
+  if [[ -e $source || -L $source ]]; then
+    managed_file "$source" || fail "Unsafe managed setup settings."
+    /usr/bin/plutil -extract TravelToken raw -expect string -o - "$source" >/dev/null 2>&1 || return 1
+  else
+    [[ -f $state/settings ]] || return 1
+  fi
+  [[ -e $privacy || -L $privacy ]] || return 1
+  managed_file "$privacy" || fail "Unsafe managed privacy settings."
+  /usr/bin/plutil -extract LauncherRequirement raw -expect string -o - "$privacy" >/dev/null 2>&1 &&
+    /usr/bin/plutil -extract ExpectedLogin raw -expect string -o - "$privacy" >/dev/null 2>&1
+}
+
+wait_for_settings() {
+  local source=$1 privacy=$2 root=$3
+  if ! settings_ready "$source" "$privacy"; then
+    echo '@setup waiting'
+    while true; do
+      sleep 1
+      # Manual recovery can finish even if Apple never sends the settings.
+      setup_owned "$root" || return 1
+      [[ $(stat -f %u "$root/dev/console") == "$uid" ]] || fail "Console user changed."
+      if settings_ready "$source" "$privacy"; then break; fi
+    done
+  fi
+  echo '@setup preparing'
+}
+
+# Prefer corrections from Apple on each attempt. Only fall back to the
+# private, validated copy while the preference file is absent.
+read_settings() {
+  local source=$1 settings=$state/settings
+  if [[ -e $source || -L $source || ! -f $settings ]]; then
+    managed_file "$source" || fail "Waiting for device settings."
+    install -m 0600 "$source" "$work/settings"
+    settings=$work/settings
+  fi
+  host=$(managed_host "$settings") || return 1
+  data_volume=$(managed_data_volume "$settings") || return 1
+  repository=$(managed_repository "$settings") || return 1
   prepare_enrollment "$settings"
+  if [[ $settings == "$work/settings" ]]; then mv "$settings" "$state/settings"; fi
+}
+
+enroll() {
+  local status
   # The primary may route locally even with WARP active. Enroll exclusively
   # through Access over verified TLS. The enclosing umask makes both files 0600.
   status=$(/usr/bin/curl -q --proto '=https' --tlsv1.2 --silent --show-error --globoff --noproxy '*' --max-redirs 0 \
@@ -202,37 +256,217 @@ enroll() {
     || fail "Connect request failed."
   [[ $status == 200 ]] || fail "Connect returned HTTP $status."
   finish_enrollment
+  rm -f "$work/header" "$work/item"
 }
 
 cleanup() {
   local status=$?
+  if (( status != 0 )); then
+    # For the setup window, when what failed printed no reason itself. The
+    # text is this script's source, never a value.
+    echo "@setup failed ${1%%$'\n'*}"
+    if [[ -n ${offset:-} ]]; then progress_state failed || true; fi
+    echo "Bootstrap failed (exit $status). launchd will retry." >&2
+  fi
   if [[ -n ${rule:-} ]]; then rm -f "$rule"; fi
   if [[ -n ${work:-} ]]; then rm -rf "$work"; fi
-  if (( status != 0 )); then echo "Bootstrap failed (exit $status). launchd will retry." >&2; fi
 }
 
 require_console_account() {
   case "$1" in root|_mbsetupuser|loginwindow|'') fail "Waiting for first login." ;; esac
 }
 
+check_login() {
+  local actual=$1 expected
+  expected=$(managed ExpectedLogin "$2") || return 1
+  [[ -n $expected ]] || fail "Missing configured login."
+  if [[ $actual != "$expected" ]]; then
+    printf "This Mac's login is named \"%s\", but the setup expects \"%s\". Erase the Mac and create the login with the expected name." \
+      "$actual" "$expected" > "$state/wrong-login.new"
+    mv "$state/wrong-login.new" "$state/wrong-login"
+  fi
+}
+
+# Deliver private text as one argument in the console session, outside
+# sudo's recorded command, the bootstrap log and the setup window.
+show_setup_message() {
+  local timeout=
+  if [[ ${3:-} == skip ]]; then timeout=' giving up after 60'; fi
+  printf '%s\0' "$2" | /bin/launchctl asuser "$1" /usr/bin/sudo -n -H -u "#$1" -- \
+    /usr/bin/xargs -0 /usr/bin/osascript -e 'on run argv' \
+      -e 'display dialog (item 1 of argv) with title "Setup Your Mac" buttons {"OK"} default button "OK"'"$timeout" \
+      -e 'end run' >/dev/null 2>&1
+}
+
+# A full marker means the original administrator has not yet acknowledged
+# the message. An empty marker still stops setup, including after a reboot.
+show_login_correction() {
+  local console
+  console=$(stat -f '%u:%Su' /dev/console) || return 0
+  [[ $console == "$(<"$state/account")" ]] || return 0
+  if show_setup_message "${console%%:*}" "$(<"$state/wrong-login")"; then
+    : > "$state/wrong-login"
+  fi
+}
+
+# A first switch can succeed before the rest of setup fails. The private
+# claim alone cannot distinguish a later manual install of the same host.
+# Require the unattended generation marker on disk and in any live system.
+can_bootstrap() {
+  local system=$1 installed=$2 claim=$3 requested=travel-mac live marker
+  if [[ -e $claim || -L $claim ]]; then
+    [[ -f $claim && ! -L $claim && $(<"$claim") == "$requested" ]] || return 1
+  fi
+  if [[ -e $system || -L $system || -e $installed || -L $installed ]]; then
+    [[ -f $claim && -f $installed && $(<"$installed") == "$requested" ]] || return 1
+    marker=$(dirname "$installed")/unattended
+    [[ -f $marker && $(<"$marker") == "$requested" ]] || return 1
+    if [[ -e $system || -L $system ]]; then
+      live=$system/etc/nix-config/host
+      [[ -f $live && $(<"$live") == "$requested" ]] || return 1
+      marker=$system/etc/nix-config/unattended
+      [[ -f $marker && $(<"$marker") == "$requested" ]] || return 1
+    fi
+  fi
+  return 0
+}
+
+setup_owned() {
+  [[ ! -e $state/done && ! -L $state/done && ! -e $state/wrong-login ]] &&
+    can_bootstrap "$1/run/current-system" "$1/etc/nix-config/host" "$state/host"
+}
+
+trusted_state() {
+  [[ $EUID == 0 && ! -L $state ]] || return 1
+  if [[ -e $state && ( ! -d $state || $(stat -f '%u:%Lp' "$state") != 0:700 ) ]]; then return 1; fi
+}
+
+eligible() {
+  skip_reason="Setup was skipped because the installation state is unavailable."
+  trusted_state || return 1
+  skip_reason="This Mac is already configured. Setup was skipped."
+  setup_owned "" || return 1
+  skip_reason="This Mac uses an Intel processor. The setup supports Apple silicon Macs only."
+  apple_silicon "$(/usr/sbin/sysctl -in hw.optional.arm64)" || return 1
+  skip_reason=""
+}
+
+apple_silicon() {
+  [[ $1 == 1 ]]
+}
+
+secure_directory() {
+  [[ -d $1 && ! -L $1 && $(stat -f '%u:%Lp' "$1") =~ ^0:7[05][05]$ ]] || fail "Unsafe setup directory."
+}
+
+ensure_setup_job() {
+  launchctl print "system/$1" >/dev/null 2>&1 ||
+    launchctl bootstrap system "/Library/LaunchDaemons/$1.plist"
+}
+
+# launchctl returns while the job's running attempt is still exiting, and
+# launchd refuses the same label until it has. It kills the attempt after
+# 5 seconds (launchctl print, exit timeout).
+stop_setup_job() {
+  local i
+  for ((i=0; i<30; i++)); do
+    launchctl print "system/$1" >/dev/null 2>&1 || return 0
+    launchctl bootout "system/$1" 2>/dev/null || true
+    sleep 1
+  done
+  fail "$1 did not stop."
+}
+
+# The official installer writes the daemon's plist last, after the profile.
+# With neither, no install has finished here. Running it again repairs what an
+# interrupted one left: it rewrites /etc/synthetic.conf and reuses its own
+# unencrypted volume (cure_artifacts and create-darwin-volume.sh, Nix 2.36.1).
+# With either, an unmounted store can hide the rest. Leave that for repair.
+nix_unfinished() {
+  local root=$1 plist
+  plist=$root/Library/LaunchDaemons/org.nixos.nix-daemon.plist
+  [[ ! -e $plist && ! -L $plist &&
+     ! -e $root/nix/var/nix/profiles/default && ! -L $root/nix/var/nix/profiles/default ]]
+}
+
+# The reader can follow the existing private log, but the outcome comes
+# only from root. Never pipe setup through the UI or wait for dismissal.
+# Released readers need these five fields: keep them on main.
+progress_state() {
+  printf '%s %s %s %s %s\n' "$uid" "$offset" "$started" "$1" "$$" > "$state/progress.new" &&
+    mv -f "$state/progress.new" "$state/progress"
+}
+
+# get_main REPOSITORY FILE OUTPUT
+get_main() {
+  curl -q --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --max-time 15 \
+    -o "$3" "${1%.git}/raw/main/$2" && [[ -s $3 ]]
+}
+
+# Start over in main's copy of this script, so that a fix reaches a Mac without
+# a new signed package. On 2026-12-22 UTC the travel Mac's retries all stopped
+# at a check in the installed copy. Setup already runs main's code as root.
+# Without the settings, GitHub or a script that parses, this copy continues.
+# The installed copy is never replaced: each attempt starts in it and fetches
+# again, so a bad main heals with its next merge.
+# The setup window's page comes along. The window checks it and has its own, so
+# setup goes on without it. An unchanged page keeps its file, because the
+# reader opens a new window for a new one.
+run_main_copy() {
+  local settings=$1 current=$package/bootstrap-main.sh repository
+  [[ -z ${SETUP_STARTED:-} ]] || return 0
+  [[ -e $settings ]] || settings=$state/settings
+  managed_file "$settings" || return 0
+  repository=$(managed_repository "$settings") || return 0
+  if ! get_main "$repository" scripts/bootstrap.sh "$work/bootstrap.sh" ||
+    ! bash -n "$work/bootstrap.sh"; then
+    echo "Cannot get main's setup script. Continuing with the installed one." >&2
+    return 0
+  fi
+  if ! get_main "$repository" bootstrap/progress/src/bin/setup-window/page.html "$work/window.html" ||
+    ! install -C -m 0644 -o root -g wheel "$work/window.html" "$package/setup-window.html"; then
+    echo "Cannot get main's setup window. Continuing with the one here." >&2
+  fi
+  # The user runs it too, with --prepare, and cannot read $work.
+  install -m 0644 -o root -g wheel "$work/bootstrap.sh" "$current"
+  exec /usr/bin/env SETUP_STARTED="$started" /bin/bash "$current" --unattended
+}
+
 unattended() {
+  local endpoint fallback vault item travel_token client_id client_secret
   [[ $EUID == 0 && $# == 0 ]] || fail "Expected root and no arguments."
   export PATH=/usr/bin:/bin:/usr/sbin:/sbin
   umask 077
-  exec </dev/null >>/var/log/nix-config-bootstrap.log 2>&1
-  chmod 0600 /var/log/nix-config-bootstrap.log
-  package=/Library/Management/nix-config
-  settings="/Library/Managed Preferences/org.nix-config.bootstrap.plist"
-  state=/private/var/db/nix-config-bootstrap
-  trap cleanup EXIT
-  trap 'exit 1' INT TERM HUP
+  # If the login session was unavailable, retry only the local message.
+  if trusted_state && [[ -s $state/wrong-login && ! -e $state/done ]] &&
+    can_bootstrap /run/current-system /etc/nix-config/host "$state/host"; then
+    show_login_correction
+    return 0
+  fi
+  # Unload only this job, including on later boots with a completion
+  # marker. The separate progress job stays alive for the Done button.
+  if ! eligible; then
+    exec /bin/launchctl bootout system/org.nix-config.bootstrap
+  fi
   if [[ ! -f $state/done ]]; then
-    step "Managed setup $(date)"
-    # The log is the only output; every other write waits for valid settings.
-    host=$(managed_host "$settings")
-    data_volume=$(managed_data_volume "$settings")
-    repository=$(managed_repository "$settings")
+    started=${SETUP_STARTED:-$(date +%s)}
+    exec </dev/null >>"$log" 2>&1
+    # The administrator reads it to diagnose a failed attempt, like
+    # /var/log/system.log. Setup writes no credential to it.
+    chown root:admin "$log"
+    chmod 0640 "$log"
+    trap 'cleanup "$BASH_COMMAND"' EXIT
+    trap 'exit 1' INT TERM HUP
+    step "First setup $(date)"
     install -d -m 0700 "$state"
+    # launchd runs one attempt at a time. Reuse this private directory after
+    # a power loss so successful cleanup also removes interrupted writes.
+    work=$state/run
+    install -d -m 0700 "$work"
+    local preferences="/Library/Managed Preferences/org.nix-config.bootstrap.plist"
+    local privacy="/Library/Managed Preferences/org.nix-config.agent-launcher.privacy.plist"
+    # Before anything that can fail for a reason main could fix.
+    run_main_copy "$preferences"
     account=$(stat -f %Su /dev/console)
     require_console_account "$account"
     uid=$(id -u "$account")
@@ -242,8 +476,29 @@ unattended() {
     else
       echo "$uid:$account" > "$state/account"
     fi
+    if offset=$(stat -f %z "$log") && progress_state running; then
+      # Registration can fail during installation before the first login.
+      if ! ensure_setup_job org.nix-config.bootstrap.progress ||
+        ! launchctl kickstart system/org.nix-config.bootstrap.progress; then
+        echo "Setup window unavailable. Continuing setup." >&2
+      fi
+    fi
+    if ! wait_for_settings "$preferences" "$privacy" "" ||
+      ! eligible; then
+      if [[ -n ${offset:-} ]]; then progress_state stopped; fi
+      return 0
+    fi
+    # The first attempt can start before Apple delivers the settings.
+    run_main_copy "$preferences"
+    check_login "$account" "$privacy"
+    if [[ -s $state/wrong-login ]]; then
+      if [[ -n ${offset:-} ]]; then progress_state stopped; fi
+      echo "Login mismatch. Automatic setup stopped."
+      show_login_correction
+      return 0
+    fi
+    read_settings "$preferences"
     curl -fsS --max-time 20 -o /dev/null https://github.com/ || fail "Waiting for network."
-    work=$(mktemp -d "$state/run.XXXXXXXX")
     prepare_data "$data_volume"
 
     # The official multi-user installer runs as the user and invokes sudo
@@ -255,6 +510,8 @@ unattended() {
     expires=$(date -u -v+4H +%Y%m%d%H%M%SZ)
     printf '#%s ALL=(root) NOTAFTER=%s NOPASSWD:SETENV: ALL\n' "$uid" "$expires" > "$candidate"
     chmod 0440 "$candidate"
+    # Check this rule only. visudo -c also demands mode 0440 of every other
+    # rule, and nix-darwin's is a link to a 0444 store file, which sudo accepts.
     visudo -cf "$candidate"
     destination=/private/etc/sudoers.d/nix-config-bootstrap
     if [[ -e $destination || -L $destination ]]; then
@@ -266,29 +523,42 @@ unattended() {
     cp "$candidate" "$state/sudoers"
     mv -f "$candidate" "$destination"
     rule=$destination
-    visudo -c
     as_user sudo -n -k /usr/bin/true
-    as_user /bin/bash "$package/bootstrap.sh" --repository "$repository" --prepare
+    as_user /bin/bash "$0" --repository "$repository" --prepare
     # The flake decides which hosts exist; a Host it lacks never switches.
     present=$(as_user nix --extra-experimental-features 'nix-command flakes' eval --raw \
       "git+file://$TARGET#darwinConfigurations" --apply "c: if c ? \"$host\" then \"yes\" else \"no\"") \
       || fail "Cannot evaluate the repository's hosts yet."
     [[ $present == yes ]] || fail "The repository has no darwinConfigurations.$host."
+    echo '@setup enrollment'
     step "Managed enrollment settings"
     enroll
     [[ $(stat -f %Su /dev/console) == "$account" ]] || fail "Console user changed."
+    eligible || fail "Configured host changed."
+    echo "$host" > "$work/host"
+    mv "$work/host" "$state/host"
     as_user /usr/bin/env SETUP_CONNECT_REFERENCE="$connect_reference" /bin/bash "$TARGET/scripts/setup-mac.sh" --unattended --host "$host" < "$work/connect"
     cleanup
-    trap - EXIT
+    rm -f "$state/settings"
     touch "$state/done"
+    trap - EXIT
     echo "Managed setup of $host complete."
   fi
-  launchctl bootout system/org.nix-config.bootstrap
+  exec /bin/launchctl bootout system/org.nix-config.bootstrap
 }
 
 # Sourcing exposes the read-only preflight checks to the package build.
 if [[ -n ${BASH_SOURCE[0]:-} && ${BASH_SOURCE[0]:-} != "$0" ]]; then return 0; fi
 [[ "$(uname -s)" == Darwin ]] || fail "This bootstrap is for macOS."
+if [[ ${1:-} == --check ]]; then
+  eligible
+  exit 0
+fi
+if [[ ${1:-} == --progress ]]; then
+  eligible || exit 0
+  exec "$package/bootstrap-progress" "$state" "$log" \
+    "$package/Setup Your Mac.app/Contents/MacOS/setup-window" "$package/setup-window.html" "$2"
+fi
 if [[ ${1:-} == --unattended ]]; then
   shift
   unattended "$@"
@@ -305,91 +575,126 @@ valid_repository "$REPO_URL" \
 
 # Your Mac password, once: kept valid while this runs, so later steps
 # (Command Line Tools, Nix, the first switch) do not stop to ask again.
-if [[ ${1:-} != --prepare ]]; then
+if [[ ${1:-} != --prepare && ${1:-} != --install-nix ]]; then
   echo "Your Mac password is needed once, to install system software."
   sudo -v </dev/tty
   ( while true; do sudo -n true; sleep 50; kill -0 "$$" 2>/dev/null || exit; done ) 2>/dev/null &
 fi
 
-step "Apple Command Line Tools"
-if xcode-select -p >/dev/null 2>&1; then
-  echo "already installed"
-else
-  # The same unattended path Homebrew's installer uses: this marker makes
-  # softwareupdate list the Command Line Tools package.
-  marker=/tmp/.com.apple.dt.CommandLineTools.installondemand.in-progress
-  touch "$marker"
-  label=$(softwareupdate -l \
-    | sed -n 's/^[* ]*Label: \(Command Line Tools for Xcode.*\)$/\1/p' | sort -V | tail -n 1)
-  [[ -n "$label" ]] || { rm -f "$marker"; fail "softwareupdate offers no Command Line Tools; run 'xcode-select --install' and rerun."; }
-  sudo -n softwareupdate -i "$label" --verbose
-  rm -f "$marker"
-  xcode-select -p >/dev/null 2>&1 || fail "Command Line Tools did not install."
-fi
+install_tools() {
+  step "Apple Command Line Tools"
+  if xcode-select -p >/dev/null 2>&1; then
+    echo "already installed"
+  else
+    # The same unattended path Homebrew's installer uses: this marker makes
+    # softwareupdate list the Command Line Tools package.
+    marker=/tmp/.com.apple.dt.CommandLineTools.installondemand.in-progress
+    touch "$marker"
+    label=$(softwareupdate -l \
+      | sed -n 's/^[* ]*Label: \(Command Line Tools for Xcode.*\)$/\1/p' | sort -V | tail -n 1)
+    [[ -n "$label" ]] || { rm -f "$marker"; fail "softwareupdate offers no Command Line Tools; run 'xcode-select --install' and rerun."; }
+    sudo -n softwareupdate -i "$label" --verbose
+    rm -f "$marker"
+    xcode-select -p >/dev/null 2>&1 || fail "Command Line Tools did not install."
+  fi
+}
+
 # Apps and Books can deliver Xcode before this package. If it is already
 # the active toolchain, Git needs the same license step as xcode.nix now.
-if [[ ${1:-} == --prepare && $(xcode-select -p) == /Applications/Xcode.app/Contents/Developer ]] \
-  && ! /usr/bin/xcodebuild -license check >/dev/null 2>&1; then
-  sudo -n /usr/bin/xcodebuild -license accept
-fi
+accept_xcode() {
+  if [[ $(xcode-select -p) == /Applications/Xcode.app/Contents/Developer ]] \
+    && ! /usr/bin/xcodebuild -license check >/dev/null 2>&1; then
+    sudo -n /usr/bin/xcodebuild -license accept
+  fi
+}
 
-step "Nix (official multi-user installer)"
-daemon_plist=/Library/LaunchDaemons/org.nixos.nix-daemon.plist
-# An unmounted store hides the binary and can leave a dangling plist link.
-# Only a fresh machine should enter the installer.
-if [[ ! -e /nix && ! -L /nix && ! -e $daemon_plist && ! -L $daemon_plist ]]; then
-  installer=$(mktemp)
-  curl --proto '=https' --tlsv1.2 -fsSL https://nixos.org/nix/install -o "$installer"
-  sh "$installer" --daemon --yes --no-channel-add
-  rm -f "$installer"
-fi
-[[ $(/bin/df -P /nix | awk 'NR == 2 {print $NF}') == /nix ]] \
-  || fail "Partial Nix install: the store volume is not mounted at /nix."
-[[ -x /nix/var/nix/profiles/default/bin/nix ]] \
-  || fail "Partial Nix install: /nix/var/nix/profiles/default/bin/nix is missing or not executable."
-export PATH="/nix/var/nix/profiles/default/bin:$PATH"
+update_clone() {
+  step "nix-config on the Data drive"
+  if [[ -d "$TARGET/.git" ]]; then
+    # Resume from main or an already-merged fix branch; never discard local work.
+    [[ -z "$(git -C "$TARGET" status --porcelain --untracked-files=no)" ]] \
+      || fail "$TARGET has uncommitted changes. Commit or stash them, then rerun."
+    # Over HTTPS: the Connect-backed SSH transport is not configured yet.
+    git -C "$TARGET" fetch "$REPO_URL" main
+    remote_main=$(git -C "$TARGET" rev-parse FETCH_HEAD)
+    git -C "$TARGET" merge-base --is-ancestor HEAD "$remote_main" \
+      || fail "$TARGET has local commits not on GitHub's main. Push or move them to a branch, then rerun."
+    branch=$(git -C "$TARGET" rev-parse --abbrev-ref HEAD)
+    if [[ "$branch" != main ]]; then
+      if git -C "$TARGET" show-ref --verify --quiet refs/heads/main; then
+        git -C "$TARGET" merge-base --is-ancestor main "$remote_main" \
+          || fail "$TARGET has unmerged commits on its local main; leaving them untouched."
+        git -C "$TARGET" checkout main
+      else
+        git -C "$TARGET" checkout -b main "$remote_main"
+      fi
+    fi
+    git -C "$TARGET" merge --ff-only "$remote_main"
+    [[ "$(git -C "$TARGET" rev-parse HEAD)" == "$remote_main" ]] \
+      || fail "$TARGET is not at GitHub's main after updating."
+  else
+    [[ ! -e "$TARGET" && ! -L "$TARGET" ]] || fail "$TARGET exists but is not a checkout."
+    mkdir -p "$(dirname "$TARGET")"
+    # A clone cut off by a power loss must not become the checkout.
+    partial=$TARGET.partial
+    rm -rf "$partial"
+    git clone "$REPO_URL" "$partial"
+    mv "$partial" "$TARGET"
+  fi
+}
 
 daemon_answers() { nix --extra-experimental-features nix-command store info --store daemon; }
-if ! daemon_answers; then
-  [[ -f $daemon_plist ]] || fail "Partial Nix install: missing $daemon_plist."
-  if /bin/launchctl print system/org.nixos.nix-daemon >/dev/null 2>&1; then
-    fail "Partial Nix install: org.nixos.nix-daemon is loaded but did not answer."
-  fi
-  step "Loading the installed Nix daemon"
-  sudo -n /bin/launchctl bootstrap system "$daemon_plist" \
-    || fail "Partial Nix install: could not load $daemon_plist."
-  daemon_answers || fail "Partial Nix install: org.nixos.nix-daemon did not answer after loading."
-fi
 
-step "nix-config on the Data drive"
-if [[ -d "$TARGET/.git" ]]; then
-  # Resume from main or an already-merged fix branch; never discard local work.
-  [[ -z "$(git -C "$TARGET" status --porcelain --untracked-files=no)" ]] \
-    || fail "$TARGET has uncommitted changes. Commit or stash them, then rerun."
-  # Over HTTPS: the Connect-backed SSH transport is not configured yet.
-  git -C "$TARGET" fetch "$REPO_URL" main
-  remote_main=$(git -C "$TARGET" rev-parse FETCH_HEAD)
-  git -C "$TARGET" merge-base --is-ancestor HEAD "$remote_main" \
-    || fail "$TARGET has local commits not on GitHub's main. Push or move them to a branch, then rerun."
-  branch=$(git -C "$TARGET" rev-parse --abbrev-ref HEAD)
-  if [[ "$branch" != main ]]; then
-    if git -C "$TARGET" show-ref --verify --quiet refs/heads/main; then
-      git -C "$TARGET" merge-base --is-ancestor main "$remote_main" \
-        || fail "$TARGET has unmerged commits on its local main; leaving them untouched."
-      git -C "$TARGET" checkout main
-    else
-      git -C "$TARGET" checkout -b main "$remote_main"
+install_nix() {
+  step "Nix (official multi-user installer)"
+  daemon_plist=/Library/LaunchDaemons/org.nixos.nix-daemon.plist
+  if nix_unfinished ""; then
+    installer=$(mktemp)
+    curl --proto '=https' --tlsv1.2 -fsSL https://nixos.org/nix/install -o "$installer"
+    sh "$installer" --daemon --yes --no-channel-add
+    rm -f "$installer"
+  fi
+  [[ $(/bin/df -P /nix | awk 'NR == 2 {print $NF}') == /nix ]] \
+    || fail "Partial Nix install: the store volume is not mounted at /nix."
+  [[ -x /nix/var/nix/profiles/default/bin/nix ]] \
+    || fail "Partial Nix install: /nix/var/nix/profiles/default/bin/nix is missing or not executable."
+  export PATH="/nix/var/nix/profiles/default/bin:$PATH"
+
+  if ! daemon_answers; then
+    [[ -f $daemon_plist ]] || fail "Partial Nix install: missing $daemon_plist."
+    if /bin/launchctl print system/org.nixos.nix-daemon >/dev/null 2>&1; then
+      fail "Partial Nix install: org.nixos.nix-daemon is loaded but did not answer."
     fi
+    step "Loading the installed Nix daemon"
+    sudo -n /bin/launchctl bootstrap system "$daemon_plist" \
+      || fail "Partial Nix install: could not load $daemon_plist."
+    daemon_answers || fail "Partial Nix install: org.nixos.nix-daemon did not answer after loading."
   fi
-  git -C "$TARGET" merge --ff-only "$remote_main"
-  [[ "$(git -C "$TARGET" rev-parse HEAD)" == "$remote_main" ]] \
-    || fail "$TARGET is not at GitHub's main after updating."
-else
-  mkdir -p "$(dirname "$TARGET")"
-  git clone "$REPO_URL" "$TARGET"
-fi
+}
 
-[[ ${1:-} != --prepare ]] || exit 0
+case "${1:-}" in
+  --prepare)
+    echo '@setup tools'
+    install_tools
+    accept_xcode
+    echo '@setup clone'
+    update_clone
+    # Everything from here on runs from the checkout, so a fix to it reaches
+    # the Mac with the next attempt instead of needing a new signed package.
+    # Released packages pass these arguments, and start main's copy with
+    # --unattended and SETUP_STARTED: keep all of them working on main. Without
+    # that variable run_main_copy would restart forever.
+    exec /bin/bash "$TARGET/scripts/bootstrap.sh" --repository "$REPO_URL" --install-nix
+    ;;
+  --install-nix)
+    echo '@setup nix'
+    install_nix
+    exit 0
+    ;;
+esac
+install_tools
+update_clone
+install_nix
 step "Setup wizard"
 # stdin is this piped script; the wizard needs the terminal for its prompts.
 exec "$TARGET/scripts/setup-mac.sh" "$@" </dev/tty

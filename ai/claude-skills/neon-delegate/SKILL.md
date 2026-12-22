@@ -1,6 +1,6 @@
 ---
 name: neon-delegate
-description: Use Gemini 4 Neon for independent T3 reviews by default and for explicitly named work. Follow global role overrides.
+description: Use Gemini 4 Neon for independent T3 reviews by default and for explicitly named work.
 ---
 
 # Delegate work to Gemini 4 Neon
@@ -14,15 +14,14 @@ on their own ground. For a named Neon review use T3's review role or `agy:neon` 
 
 Observed on 2026-12-07 through both T3 Code's Antigravity threads and the CLI:
 
-- **The machine policy.** nix-config writes the same document as `~/.claude/CLAUDE.md` into
-  `~/.gemini/AGENTS.md` and `~/.gemini/GEMINI.md`, split in two to fit agy's 24 KB per-file limit.
-  agy loads both as global rules, in full, and T3 copies those two files into the private agy home
-  it gives each thread.
+- **The global instructions.** nix-config writes the same text as `~/.claude/CLAUDE.md` to
+  `~/.gemini/AGENTS.md`. agy loads it as global rules, and T3 copies it into the private agy home it
+  gives each thread.
 - **Repository rules.** agy loads every `AGENTS.md` and `GEMINI.md` from the working directory up to
   the repository root. It does not load `CLAUDE.md`, so a repository whose rules live only there
   needs them copied into the brief. agy inlines rules up to about 20,000 tokens and turns the rest
-  into file pointers; the global policy takes about 11,000, so a large repository `AGENTS.md` can
-  push a half to a pointer. For such a repository, copy the rules the piece depends on into the brief.
+  into file pointers; for a repository with an `AGENTS.md` that large, copy the rules the piece
+  depends on into the brief.
 - **The signal guard and no Touch ID.** nix-config's `agy` launcher sets the guard environment
   Claude Code and Codex get, and `OP_BIOMETRIC_UNLOCK_ENABLED=false`. In a T3 Neon shell `kill`,
   `pkill` and `killall` are the guard's functions under zsh, bash and `sh`.
@@ -53,8 +52,8 @@ line which way each piece went and why.
 
 When T3 Code's orchestrator tools are in the session, this is the mechanism. Call
 `orchestrator_capabilities` once per thread first and confirm the `antigravity` provider lists
-`gemini-4-neon`; if it does not, say so and send the brief to the next provider as global rule 1
-says (a review goes to Astra `high`).
+`gemini-4-neon`; if it does not, say so and send the brief to the next provider (a review goes to
+Astra `high`, then Opus).
 
 1. **For implementation**, `isolation: "worktree"` makes the child's checkout from this thread's
    own commit (observed: a child started at the coordinator checkout's HEAD, not at `main`);
@@ -104,8 +103,8 @@ A correction resumes the same conversation with `--conversation <conversation_id
 ## When Neon cannot run
 
 Surface the provider's error verbatim with its kind and never retry Neon blindly. Out of usage, or with
-Neon, its effort or tier unavailable, send the same brief at once to the next provider in global rule 1's order (a review
-goes to Astra `high`); never stop the piece waiting for Neon. Seen so far:
+Neon, its effort or tier unavailable, send the same brief at once to the next provider (a review
+goes to Astra `high`, then Opus); never stop the piece waiting for Neon. Seen so far:
 
 - **Account eligibility** (2026-12-07): every call, through T3 and the CLI, failed with "Your
   current account is not eligible for Antigravity. Verify your account to continue", plus a Google
@@ -129,10 +128,11 @@ As in `opus-delegate`, the child's report is claims, not evidence.
    before going further.
 3. Read the actual diff, new untracked files included, against every acceptance criterion, and run
    the verification commands yourself.
-4. Global rules 1 and 9 select the fresh reviewer. Give it the final diff including
-   untracked files, original requirement and worktree's absolute path after the last edit.
-5. Integrate only within the authorized scope. Follow repository signing and PR rules.
-   Follow global Roles for merging. Cleanup requires separate authority.
+4. Get a fresh independent review after the last edit, from a new Neon thread in T3 or
+   `codex-delegate` elsewhere. Give it the final diff including untracked files, the original
+   requirement and the worktree's absolute path.
+5. Integrate only within the authorized scope, following the repository's signing and PR rules, and
+   merge the reviewed head once its checks pass. Cleanup requires separate authority.
 
 After a cancel or a failure, keep the worktree exactly as it is: run the scope and history checks,
 report what exists, and decide afresh.

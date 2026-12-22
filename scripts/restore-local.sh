@@ -44,7 +44,7 @@ restore_local() (
   # Only a successful, empty lookup can trigger first-time derivation.
   if [[ -z "$notes" && "$host" == travel-mac ]]; then
     if [[ -z ${SETUP_CONNECT_REFERENCE:-} ]]; then
-      echo "error: creating a travel note requires SETUP_CONNECT_REFERENCE for the mini's own Connect token item." >&2
+      echo "error: creating a travel note requires SETUP_CONNECT_REFERENCE for the travel Mac's own Connect token item." >&2
       exit 1
     fi
     source_title=$(nix_config_note_title example-mac)

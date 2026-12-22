@@ -16,7 +16,7 @@ the recipe only if their own instructions carry it; nothing in this
 repository can make them, and they cannot call `t3-ensure-project`: the
 connector's tool catalog is T3's code, and MCP servers configured for T3's
 agents are not exposed through it. Local agents get the rule from
-`ai/instructions/global.md`.
+`ai/global-AGENTS.md`.
 
 ## The MCP recipe
 

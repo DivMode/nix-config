@@ -28,12 +28,6 @@ let
     sed -n '/^fail() {/p; /^validate_endpoints() {/,/^}/p' ${../../../scripts/bootstrap.sh} > $out
     ${lib.getExe shell.bash} -c 'source "$1"; declare -F fail validate_endpoints >/dev/null' _ $out
   '';
-  targets = {
-    serial = toString (if studio then cfg.studioSerial else cfg.travelSerial);
-    peer_serial = toString (if studio then cfg.travelSerial else cfg.studioSerial);
-  };
-  targetFile = pkgs.writeText "targets.auto.tfvars.json" (builtins.toJSON targets);
-  targetSetting = if studio then "studioSerial" else "travelSerial";
   main = import ./configuration.nix {
     inherit
       lib
@@ -41,9 +35,7 @@ let
       provider
       scope
       studio
-      profiles
       ;
-    assigned = targets.serial != "";
     inherit (cfg) manageOrganizationDefaults bootstrapUrl bootstrapSha256;
   };
   runner = pkgs.rustPlatform.buildRustPackage {
@@ -63,7 +55,16 @@ let
   fieldReader =
     reference: fields:
     shell.writeShellScript "apple-business-field" ''
+      ${lib.optionalString (fields != { }) ''
+        # Only the Connect loader sees the Studio credential. Use the identity
+        # it verified in the same invocation, without another item lookup.
+        if [[ $1 == StudioTokenIds ]]; then
+          exec ${pkgs.python3}/bin/python3 -I ${../../../scripts}/connect-store-token.py \
+            ${lib.escapeShellArg connectEnv} ${lib.escapeShellArg enrollment.studioTokenReference} ids
+        fi
+      ''}
       case "$1" in
+        ${lib.optionalString (fields != { }) "op://*/*/access-token) field=$1 ;;"}
         ${lib.concatStringsSep "\n" (
           lib.mapAttrsToList (key: ref: ''
             ${key}) field=${lib.escapeShellArg (toString ref)} ;;
@@ -79,17 +80,11 @@ let
     ConnectFallbackClientId = enrollment.connectFallbackClientIdReference;
     ConnectFallbackClientSecret = enrollment.connectFallbackClientSecretReference;
   };
-  profiles = import ./profiles.nix {
-    inherit lib pkgs;
-  };
   # Keep OpenTofu's init metadata private and ephemeral. If an interrupted
   # run or a failed move leaves unsaved state here, preserve it and stop.
   run = ''
-    if [[ -n "$AB_UNASSIGNED" ]]; then
-      echo "WARNING: appleBusiness.$AB_UNASSIGNED is unset. Apple Business needs a member to create the $AB_BLUEPRINT blueprint, so none exists yet." >&2
-    fi
     if [[ -n "$AB_MISSING" ]]; then
-      echo "Apple Business cannot sync. Missing host settings: $AB_MISSING" >&2
+      echo "Apple Business cannot run. Missing host settings: $AB_MISSING" >&2
       exit 1
     fi
     # Match the private state directory's ownership and repair permissions
@@ -107,21 +102,17 @@ let
     export TMPDIR
     trap '[[ -e "$TMPDIR/errored.tfstate" ]] || rm -rf -- "$TMPDIR"' EXIT
     ${lib.optionalString (!studio) ''
-      if [[ -n "$AB_BOOTSTRAP_READER" ]]; then
-        (
-          source ${endpoints}
-          validate_endpoints "$AB_CONNECT_HOST" "$AB_FALLBACK_HOST"
-        )
-      fi
+      (
+        source ${endpoints}
+        validate_endpoints "$AB_CONNECT_HOST" "$AB_FALLBACK_HOST"
+      )
       # install-agent.rs pins a leaf fingerprint generated separately on each
-      # machine. Render the mini's requirement from its public certificate.
+      # machine. Render the travel Mac's requirement from its public certificate.
       fingerprint=$("$AB_LAUNCHER_READER" certificate | ${pkgs.openssl}/bin/openssl x509 -noout -sha1 -fingerprint)
       fingerprint=''${fingerprint#*=}
       fingerprint=''${fingerprint//:/}
       [[ $fingerprint =~ ^[0-9A-Fa-f]{40}$ ]] || { echo "Invalid launcher fingerprint" >&2; exit 1; }
-      export AB_PROFILE="$TMPDIR/privacy.mobileconfig"
-      ${pkgs.gnused}/bin/sed "s/@REQUIREMENT@/identifier \"${agentPrivacy.identifier}\" and certificate leaf = H\"''${fingerprint,,}\"/g" \
-        "$AB_PRIVACY_TEMPLATE" > "$AB_PROFILE"
+      export AB_REQUIREMENT="identifier \"${agentPrivacy.identifier}\" and certificate leaf = H\"''${fingerprint,,}\""
     ''}
     if ! ${lib.getExe runner} "$@" 2>>"$AB_LOG"; then
       echo "Apple Business command failed, see $AB_LOG" >&2
@@ -136,13 +127,10 @@ shell.writeShellApplication {
   runtimeInputs = [ pkgs.coreutils ];
   runtimeEnv = {
     AB_TOFU = lib.getExe tofu;
-    AB_PROVIDER = toString provider;
     AB_LOG = log;
     AB_MISSING = if studio then "" else lib.concatStringsSep ", " missing;
     AB_READER = toString (reader item);
     AB_BLUEPRINT = if studio then "Studio" else "travel";
-    AB_TARGETS = toString targetFile;
-    AB_UNASSIGNED = if targets.serial == "" then targetSetting else "";
     AB_SCOPE = scope;
     AB_MAIN = toString main;
   }
@@ -153,14 +141,13 @@ shell.writeShellApplication {
       }
     else
       {
-        AB_BOOTSTRAP_READER = if cfg.dropBootstrap then "" else toString bootstrapReader;
+        AB_BOOTSTRAP_READER = toString bootstrapReader;
+        AB_STUDIO_TOKEN_ITEM = enrollment.studioTokenItem;
         AB_CONNECT_HOST = toString (enrollment.connectHost or null);
         AB_FALLBACK_HOST = toString (enrollment.connectFallbackHost or null);
         AB_REPOSITORY = toString cfg.bootstrapRepository;
         AB_WARP_READER = toString (reader warpItem);
         AB_LAUNCHER_READER = toString (reader launcherItem);
-        AB_BOOTSTRAP_TEMPLATE = toString profiles.bootstrap;
-        AB_WARP_TEMPLATE = toString profiles.warp;
         AB_PRIVACY_TEMPLATE = toString agentPrivacy.profile;
       }
   );
@@ -169,9 +156,7 @@ shell.writeShellApplication {
       main
       tofu
       run
-      profiles
       agentPrivacy
-      targetFile
       ;
   };
   text = ''

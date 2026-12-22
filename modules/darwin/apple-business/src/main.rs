@@ -1,4 +1,4 @@
-use sha2::{Digest, Sha256};
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use std::env::{args, var};
 use std::error::Error;
 use std::fs::{self, File};
@@ -15,56 +15,121 @@ fn field(reader: &str, label: &str) -> Result<String> {
         .stderr(Stdio::inherit())
         .output()?;
     if !output.status.success() || output.stdout.is_empty() {
-        return Err(format!("Connect could not supply the Apple Business {label}").into());
+        let field = if label.starts_with("op://") {
+            "travel token"
+        } else {
+            label
+        };
+        return Err(format!("Connect could not supply the Apple Business {field}").into());
     }
     Ok(String::from_utf8(output.stdout)
         .map_err(|_| "invalid Apple Business credential encoding")?)
 }
 
-fn render(kind: &str, keys: &[&str], secrets: &mut Vec<String>) -> Result<String> {
-    let reader = var(format!("AB_{kind}_READER"))?;
-    if reader.is_empty() && kind == "BOOTSTRAP" {
-        return Ok(String::new());
+// Compare only the JWT ID of the exact credential about to be delivered.
+// This excludes a copy of the Studio token. Connect authenticates the
+// travel credential when the Mac fetches its own item during setup.
+fn check_travel_token(token: &str, report: &str) -> Result<()> {
+    let valid_id = |id: &&str| {
+        !id.is_empty()
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
+    };
+    let mut active = report.lines().filter_map(|l| l.strip_prefix("in use:"));
+    let studio = active
+        .next()
+        .and_then(|l| l.split_whitespace().next())
+        .and_then(|f| f.strip_prefix("jti="))
+        .filter(valid_id)
+        .filter(|_| active.next().is_none())
+        .ok_or("cannot establish the Studio token identity")?;
+    let payload = token
+        .split('.')
+        .nth(1)
+        .and_then(|part| URL_SAFE_NO_PAD.decode(part).ok())
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .ok_or("invalid travel token payload")?;
+    let travel = payload["jti"]
+        .as_str()
+        .filter(valid_id)
+        .ok_or("invalid travel token identity")?;
+    if travel == studio {
+        return Err("Refusing to use the Studio token identity for travel enrollment".into());
     }
-    let mut profile = fs::read_to_string(var(format!("AB_{kind}_TEMPLATE"))?)?;
-    if kind == "BOOTSTRAP" {
-        // The wrapper validates both declared origins with the mini's validator.
-        // The Access destination comes only from that declaration, never an item.
-        profile = profile.replace("@ConnectFallbackHost@", &var("AB_FALLBACK_HOST")?);
-        // The signed package names no repository; the mini clones the one
-        // declared here. Only a plain HTTPS URL can reach the XML.
-        let repository = var("AB_REPOSITORY")?;
-        // https://<host>/<path>, matching the mini's valid_repository.
-        let valid = repository
-            .strip_prefix("https://")
-            .and_then(|rest| rest.split_once('/'))
-            .is_some_and(|(host, path)| {
-                !host.is_empty()
-                    && host
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b".-".contains(&b))
-                    && !path.is_empty()
-                    && path
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b"./_-".contains(&b))
-            });
-        if !valid {
-            return Err("invalid appleBusiness.bootstrapRepository".into());
+    Ok(())
+}
+
+fn render_travel(secrets: &mut Vec<String>) -> Result<String> {
+    let reader = var("AB_BOOTSTRAP_READER")?;
+    let warp = var("AB_WARP_READER")?;
+    let mut profile = fs::read_to_string(var("AB_PRIVACY_TEMPLATE")?)?
+        .replace("@REQUIREMENT@", &var("AB_REQUIREMENT")?);
+    // The wrapper validates both declared origins with the travel Mac's validator.
+    // The Access destination comes only from that declaration, never an item.
+    profile = profile.replace("@ConnectFallbackHost@", &var("AB_FALLBACK_HOST")?);
+    // The signed package names no repository; the travel Mac clones the one
+    // declared here. Only a plain HTTPS URL can reach the XML.
+    let repository = var("AB_REPOSITORY")?;
+    // https://<host>/<path>, matching the travel Mac's valid_repository.
+    let valid = repository
+        .strip_prefix("https://")
+        .and_then(|rest| rest.split_once('/'))
+        .is_some_and(|(host, path)| {
+            !host.is_empty()
+                && host
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b".-".contains(&b))
+                && !path.is_empty()
+                && path
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"./_-".contains(&b))
+        });
+    if !valid {
+        return Err("invalid appleBusiness.bootstrapRepository".into());
+    }
+    profile = profile.replace("@Repository@", &repository);
+    // The enrollment item supplies the two IDs, never the credential itself.
+    let vault = field(&reader, "VaultID")?;
+    let item = field(&reader, "ItemID")?;
+    for id in [&vault, &item] {
+        if id.len() != 26
+            || !id
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+        {
+            return Err("invalid travel token reference".into());
         }
-        profile = profile.replace("@Repository@", &repository);
     }
-    for &key in keys {
-        let value = field(&reader, key)?;
+    if item == var("AB_STUDIO_TOKEN_ITEM")? {
+        return Err("Refusing to use the Studio token item for travel enrollment".into());
+    }
+    let token = field(&reader, &format!("op://{vault}/{item}/access-token"))?;
+    if !token
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+    {
+        return Err("invalid travel token format".into());
+    }
+    check_travel_token(&token, &field(&reader, "StudioTokenIds")?)?;
+    profile = profile
+        .replace("@VaultID@", &vault)
+        .replace("@ItemID@", &item)
+        .replace("@TravelToken@", &token);
+    secrets.push(token);
+    for (source, key) in [
+        (&reader, "ConnectHost"),
+        (&reader, "ConnectFallbackClientId"),
+        (&reader, "ConnectFallbackClientSecret"),
+        (&warp, "organization"),
+        (&warp, "auth_client_id"),
+        (&warp, "auth_client_secret"),
+    ] {
+        let value = field(source, key)?;
         // Accept only the expected wire formats. In particular no XML,
         // placeholders or environment-file newlines can come from an item.
         let valid = match key {
             "ConnectHost" => value == var("AB_CONNECT_HOST")?,
-            "VaultID" | "ItemID" => {
-                value.len() == 26
-                    && value
-                        .bytes()
-                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
-            }
             _ => value
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)),
@@ -75,8 +140,7 @@ fn render(kind: &str, keys: &[&str], secrets: &mut Vec<String>) -> Result<String
         profile = profile.replace(&format!("@{key}@"), &value);
         if matches!(
             key,
-            "BootstrapToken"
-                | "ConnectFallbackClientId"
+            "ConnectFallbackClientId"
                 | "ConnectFallbackClientSecret"
                 | "auth_client_secret"
                 | "auth_client_id"
@@ -122,24 +186,9 @@ fn preserve_state(stderr: &mut Vec<u8>, destination: &Path) -> Result<()> {
 fn main() -> Result<()> {
     let args: Vec<_> = args().skip(1).collect();
     let args: Vec<_> = args.iter().map(String::as_str).collect();
-    let action = match args.as_slice() {
-        ["sync" | "apply"] => "apply",
-        ["plan"] => "plan",
-        ["destroy"] => "destroy",
-        ["import", "axm_configuration.privacy"
-        | "axm_configuration.travel[\"bootstrap\"]"
-        | "axm_configuration.travel[\"warp\"]"
-        | "axm_configuration.travel[\"services\"]"
-        | "axm_configuration.travel[\"notifications\"]"
-        | "axm_blueprint.mac[0]", _] => "import",
-        _ => {
-            return Err(
-                "usage: nix-config-apple-business plan|apply|destroy | import ADDRESS ID".into(),
-            )
-        }
+    let [action @ ("plan" | "apply")] = args.as_slice() else {
+        return Err("expected plan or apply".into());
     };
-
-    // Serialize the hash check and update too, beyond OpenTofu's state lock.
     let directory = std::env::current_dir()?;
     let lock = File::create("sync.lock")?;
     lock.try_lock()
@@ -147,7 +196,6 @@ fn main() -> Result<()> {
     let tmp = var("TMPDIR")?;
     let tofu = var("AB_TOFU")?;
     let config = var("AB_MAIN")?;
-    let profile = var("AB_PROFILE")?;
     let state = directory.join("terraform.tfstate");
     let recovery = directory.join("errored.tfstate");
     let emergency = directory.join("emergency.tfstate");
@@ -161,11 +209,6 @@ fn main() -> Result<()> {
     if emergency.try_exists()? || recovery.try_exists()? {
         return Err(recovery_error().into());
     }
-    let pending = Path::new("apply.pending");
-    let was_pending = pending.try_exists()?;
-    if was_pending && args[0] == "sync" {
-        return Err("Unfinished apply. Check the log for unsaved state and review a manual plan before applying.".into());
-    }
     // No inherited CLI arguments, debug logs, workspaces or provider settings.
     let command = || {
         let mut cmd = Command::new(&tofu);
@@ -178,7 +221,6 @@ fn main() -> Result<()> {
         cmd
     };
     let mut run = command();
-    let targets = fs::read(var("AB_TARGETS")?)?;
     let blueprint = var("AB_BLUEPRINT")?;
     let travel = match blueprint.as_str() {
         "travel" => true,
@@ -186,76 +228,14 @@ fn main() -> Result<()> {
         _ => return Err("unknown Apple Business blueprint".into()),
     };
     let mut secrets = Vec::new();
-    run.env("TF_VAR_profile", &profile);
-    let (bootstrap, warp) = if travel {
-        let bootstrap = render(
-            "BOOTSTRAP",
-            &[
-                "ConnectHost",
-                "VaultID",
-                "ItemID",
-                "BootstrapToken",
-                "ConnectFallbackClientId",
-                "ConnectFallbackClientSecret",
-            ],
-            &mut secrets,
-        )?;
-        let warp = render(
-            "WARP",
-            &["organization", "auth_client_id", "auth_client_secret"],
-            &mut secrets,
-        )?;
-        run.env(
-            "TF_VAR_bootstrap",
-            if bootstrap.is_empty() {
-                ""
-            } else {
-                "bootstrap.mobileconfig"
-            },
-        )
-        .env("TF_VAR_warp", "warp.mobileconfig");
-        (bootstrap, warp)
+    let profile = if travel {
+        let path = Path::new(&tmp).join("travel.mobileconfig");
+        fs::write(&path, render_travel(&mut secrets)?)?;
+        path
     } else {
-        (String::new(), String::new())
+        var("AB_PROFILE")?.into()
     };
-
-    let receipt = Path::new("applied.sha256");
-    let mut digest = None;
-    if action == "apply" {
-        let mut hash = Sha256::new();
-        hash.update(fs::read(&config)?);
-        hash.update(fs::read(&profile).map_err(|error| {
-            format!("cannot read the generated privacy profile at {profile}: {error}")
-        })?);
-        hash.update(&targets);
-        hash.update(&bootstrap);
-        hash.update(&warp);
-        hash.update(&tofu);
-        hash.update(var("AB_PROVIDER")?);
-        let wanted = format!("{:x}\n", hash.finalize());
-        // Lost state needs a new plan so the exact-name imports run.
-        if args[0] == "sync"
-            && state.try_exists()?
-            && receipt.try_exists()?
-            && fs::read_to_string(receipt)? == wanted
-        {
-            return Ok(());
-        }
-        digest = Some(wanted);
-    }
-    // A partial apply or a manual destroy/import invalidates the old
-    // result even when the next generation rolls back to its inputs.
-    if action != "plan" && receipt.try_exists()? {
-        fs::remove_file(receipt)?;
-    }
-
-    fs::write(Path::new(&tmp).join("targets.auto.tfvars.json"), targets)?;
-    if !bootstrap.is_empty() {
-        fs::write(Path::new(&tmp).join("bootstrap.mobileconfig"), bootstrap)?;
-    }
-    if travel {
-        fs::write(Path::new(&tmp).join("warp.mobileconfig"), warp)?;
-    }
+    run.env("TF_VAR_profile", profile);
     fs::copy(config, Path::new(&tmp).join("main.tf.json"))?;
     let backend = format!("-backend-config=path={}", state.display());
     let init = command()
@@ -276,15 +256,9 @@ fn main() -> Result<()> {
     ];
     run.envs(fields.iter().map(|(key, value)| (key, value)))
         .env("AXM_SCOPE", var("AB_SCOPE")?)
-        .args([action, "-input=false", "-no-color"]);
-    let applying = matches!(action, "apply" | "destroy");
-    if applying {
+        .args([*action, "-input=false", "-no-color"]);
+    if *action == "apply" {
         run.arg("-auto-approve");
-        // Reserve this before making changes. A full disk may prevent
-        // OpenTofu from creating even its emergency state file.
-        File::create(pending)?;
-    } else if action == "import" {
-        run.args(&args[1..]);
     }
     let mut result = run.output()?;
     let redact = |bytes: &[u8]| {
@@ -314,37 +288,12 @@ fn main() -> Result<()> {
     }
     saved?;
     if recovery.try_exists()? || emergency.try_exists()? {
-        if applying {
-            fs::remove_file(pending)?;
-        }
         return Err(recovery_error().into());
     }
     logged?;
-    if args[0] != "sync" {
-        print!("{}", redact(&result.stdout));
-    }
-    if applying {
-        // internal/command/views/hook_ui.go emits Creating... before the
-        // POST. A failed read afterwards may leave no resource ID in state.
-        let started_create = String::from_utf8_lossy(&result.stdout)
-            .lines()
-            .any(|line| line.starts_with("axm_") && line.contains(": Creating..."));
-        if result.status.success()
-            || !(was_pending || started_create || errors.contains("Failed to save state"))
-        {
-            fs::remove_file(pending)?;
-        }
-    }
+    print!("{}", redact(&result.stdout));
     if !result.status.success() {
-        if errors.contains("Unable to Read Organization Device") {
-            eprintln!(
-                "Verify the Mac targeted by the {blueprint} blueprint has been added to Apple Business and is visible to the API key."
-            );
-        }
         return Err(format!("tofu {action} failed ({})", result.status).into());
-    }
-    if let Some(hash) = digest {
-        fs::write(receipt, hash)?;
     }
     Ok(())
 }

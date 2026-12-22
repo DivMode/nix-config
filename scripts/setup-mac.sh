@@ -198,16 +198,22 @@ unattended=false
 sudo_mode=-A
 if [[ ${1:-} == --unattended ]]; then
   shift
-  [[ $EUID != 0 && $# == 2 && $1 == --host && -n $2 && ! -t 0 \
+  [[ $EUID != 0 && $# == 2 && $1 == --host && $2 == travel-mac && ! -t 0 \
     && $(stat -f %u /dev/console) == "$EUID" && $(stat -f '%u:%Lp') == 0:600 ]] \
     || { warn "Unattended setup needs the console user, --host and a root-owned mode 0600 input."; exit 1; }
+  /usr/bin/sudo -n /bin/bash /Library/Management/nix-config/bootstrap.sh --check
   unattended=true
   sudo_mode=-n
   unset SUDO_ASKPASS
   export NIX_CONFIG_UNATTENDED=1
   exec 3<&0 </dev/null
+  # For the setup window, when what failed printed no reason itself. The text is
+  # this script's source, never a value. A failure inside $() can be harmless.
+  report_failure() { (( BASH_SUBSHELL )) || echo "@setup failed ${1%%$'\n'*}" >&2; }
+  set -E
+  trap 'report_failure "$BASH_COMMAND"' ERR
 else
-  # Manual recovery can supply the mini's item reference for a missing note.
+  # Manual recovery can supply the travel Mac's item reference for a missing note.
   unset NIX_CONFIG_UNATTENDED
 fi
 if [[ $# -ne 0 && ( $# -ne 2 || "$1" != --host || -z "$2" ) ]]; then
@@ -231,9 +237,11 @@ NIX_CONFIG="extra-experimental-features = nix-command flakes" "$REPO_ROOT/script
 
 run_switch() {
   local flake="path:$1#$host"
+  shift
+  if $unattended; then set -- --log-format internal-json; fi
   export NIX_CONFIG_LOCAL="$LOCAL_FILE"
   if [[ -x /run/current-system/sw/bin/darwin-rebuild ]]; then
-    local -a switch_args=(switch --impure --flake "$flake")
+    local -a switch_args=(switch --impure --flake "$flake" "$@")
     if [[ -e /run/current-system/etc/nix-config/activation-guard ]]; then
       switch_args=(--expect-live "$(readlink /run/current-system)" "${switch_args[@]}")
     fi
@@ -247,14 +255,64 @@ run_switch() {
       NIX_CONFIG_UNATTENDED="${NIX_CONFIG_UNATTENDED:-}" \
       NIX_CONFIG="extra-experimental-features = nix-command flakes" \
       /nix/var/nix/profiles/default/bin/nix \
-      run nix-darwin/nix-darwin-26.05#darwin-rebuild -- \
-      switch --impure --flake "$flake"
+      "$@" run nix-darwin/nix-darwin-26.05#darwin-rebuild -- \
+      switch --impure --flake "$flake" "$@"
   fi
 }
 
 run_nix() {
+  if $unattended; then set -- --log-format internal-json "$@"; fi
   NIX_CONFIG="extra-experimental-features = nix-command flakes" \
     NIX_CONFIG_LOCAL="$LOCAL_FILE" "$NIX_BIN" "$@"
+}
+
+warp_settings_ready() {
+  local prefs="/Library/Managed Preferences/com.cloudflare.warp.plist" key
+  [[ -f $prefs && ! -L $prefs && $(/usr/bin/stat -f '%u:%Lp' "$prefs") =~ ^0:[46][04][04]$ ]] || return 1
+  # Keep enrollment values out of shell variables, arguments and logs.
+  for key in organization auth_client_id auth_client_secret; do
+    /usr/bin/sudo -n /usr/bin/plutil -extract "$key" raw -expect string -o - "$prefs" 2>/dev/null |
+      /usr/bin/grep '[^[:space:]]' >/dev/null || return 1
+  done
+  /usr/bin/sudo -n /usr/bin/plutil -extract onboarding raw -expect bool -o - "$prefs" 2>/dev/null |
+    /usr/bin/grep -Fx false >/dev/null
+}
+
+ensure_travel_warp() {
+  local app="/Applications/Cloudflare WARP.app" legacy="/Applications/Cloudflare 1.1.1.1.app"
+  local metadata="$REPO_ROOT/bootstrap/metadata.nix" id team version pkg="" installed receipt
+  id=$(run_nix eval --raw --file "$metadata" warp.identifier)
+  team=$(run_nix eval --raw --file "$metadata" warp.teamIdentifier)
+  version=$(run_nix eval --raw --file "$metadata" warp.version)
+  if [[ ! -e $app && ! -L $app ]]; then
+    pkg=$(run_nix build --no-link --print-out-paths "git+file://$REPO_ROOT#travel-warp")
+    LC_ALL=C /usr/sbin/pkgutil --check-signature "$pkg" |
+      /usr/bin/grep -E "^[[:space:]]*1[.] Developer ID Installer: .+ [(]${team}[)]$" >/dev/null \
+      || { warn "Cannot verify the Cloudflare installer."; exit 1; }
+    /usr/bin/sudo -n /bin/bash /Library/Management/nix-config/bootstrap.sh --check
+    # Never repair a partial install or let the vendor's preinstall remove a legacy app.
+    /usr/sbin/pkgutil --pkgs | /usr/bin/awk -v id="$id" '$0 == id { found=1 } END { exit (!NR || found) }' \
+      || { warn "Cannot confirm that the Cloudflare receipt is absent."; exit 1; }
+    [[ ! -e $app && ! -L $app && ! -e $legacy && ! -L $legacy ]] \
+      || { warn "Conflicting Cloudflare installation. Refusing to overwrite it."; exit 1; }
+  fi
+  warp_settings_ready || { warn "Waiting for managed Cloudflare enrollment settings."; exit 1; }
+  if [[ -n $pkg ]]; then
+    /usr/bin/sudo -n /usr/sbin/installer -pkg "$pkg" -target /
+  fi
+
+  # The vendor's PackageInfo omits the final .0 of CFBundleShortVersionString.
+  # Verify a fresh install and retries alike. Never downgrade an updated client.
+  [[ -d $app && ! -L $app && $(/usr/bin/stat -f %u "$app") == 0 && -x $app/Contents/Resources/CloudflareWARP ]] \
+    || { warn "Invalid Cloudflare installation."; exit 1; }
+  /usr/bin/codesign --verify --strict --deep \
+    -R="anchor apple generic and identifier \"$id\" and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = \"$team\"" "$app"
+  installed=$(/usr/bin/plutil -extract CFBundleShortVersionString raw -expect string -o - "$app/Contents/Info.plist")
+  receipt=$(/usr/sbin/pkgutil --pkg-info-plist "$id" | /usr/bin/plutil -extract pkg-version raw -expect string -o - -)
+  [[ $installed =~ ^[0-9]+([.][0-9]+){3}$ && $receipt == "${installed%.0}" ]] \
+    || { warn "Unexpected Cloudflare version or receipt."; exit 1; }
+  printf '%s\n' "$version" "$installed" | /usr/bin/sort -VC \
+    || { warn "Refusing to replace an older Cloudflare installation."; exit 1; }
 }
 
 read_local_attr() {
@@ -308,6 +366,8 @@ if $unattended; then
   cat <&3 > "$connect_tmp"
   exec 3<&-
   chmod 0600 "$connect_tmp"
+  echo '@setup network'
+  ensure_travel_warp
   connect_accepts "$connect_tmp"
   mv "$connect_tmp" "$CONNECT_ENV"
   trap - EXIT
@@ -340,6 +400,7 @@ else
   say "Connect accepted the token; wrote $CONNECT_ENV (mode 600)."
 fi
 
+if $unattended; then echo '@setup secrets'; fi
 stage "Restore local.nix from 1Password" 1
 # shellcheck source=scripts/restore-local.sh
 . "$REPO_ROOT/scripts/restore-local.sh"
@@ -359,6 +420,7 @@ else
   say "Restored local.nix from 1Password."
 fi
 
+if $unattended; then echo '@setup build'; fi
 stage "Install the declared system" 8
 # Install-only first generation: applications and tools, credential checks deferred.
 cd "$REPO_ROOT"
@@ -372,9 +434,13 @@ run_nix flake check --impure "path:$source_path"
 run_nix build --no-link --impure "path:$source_path#darwinConfigurations.${host}.system"
 checked_revision=$("$source_path/scripts/require-pushed.sh" "$REPO_ROOT")
 [[ "$checked_revision" == "$NIX_CONFIG_REVISION" ]] || { warn "Checkout changed during build. Rerun setup."; exit 1; }
+if $unattended; then /usr/bin/sudo -n /bin/bash /Library/Management/nix-config/bootstrap.sh --check; fi
 run_switch "$source_path"
+# rebuild.sh records the revision itself and refuses any other commit.
+export NIX_CONFIG_EXPECTED_REVISION="$NIX_CONFIG_REVISION"
 unset NIX_CONFIG_SETUP_BOOTSTRAP NIX_CONFIG_REVISION
 
+if $unattended; then echo '@setup final'; fi
 stage "Bootstrap runtime credentials" 1
 PROFILE_BIN="/etc/profiles/per-user/$MAC_USER/bin"
 # A daemon inherits no login shell. The first generation just installed
@@ -395,6 +461,7 @@ else
 fi
 
 stage "Apply the final configuration" 3
+if $unattended; then /usr/bin/sudo -n /bin/bash /Library/Management/nix-config/bootstrap.sh --check; fi
 "$REPO_ROOT/scripts/rebuild.sh" "$host"
 if $unattended && [[ ! -x /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild ]]; then
   warn "Apple Business has not delivered Xcode yet; the next rebuild after delivery sets it up."

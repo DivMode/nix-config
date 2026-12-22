@@ -1,6 +1,6 @@
 ---
 name: conduct
-description: Lead a task from a T3 Code Claude thread. Follow global T3 role defaults, verify the results and obtain a fresh independent review.
+description: Lead a task from a T3 Code Claude thread, verify the results and obtain a fresh independent review.
 argument-hint: "<the task or backlog to lead>"
 disable-model-invocation: true
 ---
@@ -12,8 +12,8 @@ The task: `$ARGUMENTS`
 You lead this task in T3 Code. Plan, split, delegate and verify. Keep informational
 questions read-only. Write code yourself only when a piece is too small to hand off.
 
-Workers, effort, Fast and reviewers follow global Roles and binding rules;
-invoking this skill selects nothing different. Route each piece through the
+Workers and reviewers are the ones the global instructions name; invoking this
+skill selects nothing different. Route each piece through the
 `pstack` skill first: it names the playbook, and its Precedence section says
 which playbook steps never apply here.
 
@@ -28,13 +28,14 @@ which playbook steps never apply here.
   Waiting section covers launched threads' best-effort `notifyOnCompletion`
   and the one bounded fallback an armed goal needs.
 - Call `orchestrator_capabilities` before the first dispatch in the thread.
-  Set the role explicitly and use the targets in global rule 1. A usage limit,
-  quota or unavailable provider, effort or tier moves the same brief at once to the next one in
-  global rule 1's order; never stop the piece for it. Report a guard denial or
-  model mismatch and stop that piece; never bypass the guard or lower the effort.
+  Set the role explicitly and use the global instructions' targets. A usage limit,
+  quota or unavailable provider, effort or tier moves the same brief at once to
+  the next one they list; never stop the piece for it. Check `executedModel`.
+  Report a guard denial or model mismatch and stop that piece; never bypass the
+  guard or lower the effort.
 - Include the extra safeguards from `neon-delegate` in every Neon brief, including
   reviews. Neon lacks the push, heavy-command and `op` hooks. Follow
-  `opus-delegate` for named Claude work. Global T3 rules govern both skills.
+  `opus-delegate` for Claude work.
 - `schedule_task` for recurring work, only when the owner asks for it.
 - Send messages only to children this thread started. Never `t3_thread_send`,
   interrupt or steer any other thread: the owner forbids anything that nudges
@@ -54,14 +55,14 @@ the route. Serialize work on the same file.
 - Before merging or reporting completion, independently review the final diff.
   Start a fresh `delegate_task` with `role: "review"` and the read-only
   template at `~/.config/nix-config/ai/t3-references/review.md`.
-  Use the global Gemini 4 Neon review target unless the owner overrides that role.
+  Use the Gemini 4 Neon review target unless the owner overrides that role.
   Give it the final diff including untracked files, the original requirement
   and the worktree's absolute path. A new worktree omits uncommitted edits.
   Repeat the review after a correction, a fix after review, or a combination
   of pieces.
 - For authorized changes, commit through the repository's signed path, push,
-  open the PR and watch its checks until green. Follow global Roles for merging.
-  Nothing reaches `main` without a PR.
+  open the PR, watch its checks until green and merge the reviewed head, unless
+  the owner asked for a hold or only a PR. Nothing reaches `main` without a PR.
 - Give the same implementation worker at most one targeted correction.
   Report an unresolved failure. Never relaunch a task because it is slow.
 

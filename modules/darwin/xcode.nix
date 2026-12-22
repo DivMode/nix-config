@@ -3,6 +3,7 @@
   lib,
   local,
   pkgs,
+  unattended,
   ...
 }:
 let
@@ -12,6 +13,10 @@ let
   travel = host == "travel-mac";
   xcode = "/Applications/Xcode.app";
   developer = "${xcode}/Contents/Developer";
+  # Only the two optional components can wait for the next rebuild.
+  deferDownload = lib.optionalString (
+    travel && unattended
+  ) " || echo >&2 'warning: optional Xcode component pending, retry on the next rebuild'";
 
   # mas must run inside the signed-in user's GUI session: the App Store
   # download daemons answer that session, not root's (mas-cli/mas#1221, where
@@ -99,13 +104,64 @@ in
         echo >&2 "running Xcode first-launch tasks..."
         /usr/bin/xcodebuild -runFirstLaunch
       fi
-      # Xcode ships the iOS SDK but not the iOS Simulator runtime: after the
-      # 27.1 install on 2026-10-17, `xcodebuild -showsdks` listed
-      # iphonesimulator27.1 while `simctl list runtimes` was empty. Without it
-      # nothing runs in the simulator. The runtime is about 8 GB, once.
-      if ! ${asUser} /usr/bin/xcrun simctl list runtimes iOS 2>/dev/null | grep -q '^iOS '; then
-        echo >&2 "downloading the iOS Simulator runtime (about 8 GB)..."
-        /usr/bin/xcodebuild -downloadPlatform iOS
+      # App Store updates can leave only older runtimes installed. Match the
+      # Simulator SDK and check availability in the user's CoreSimulator session.
+      ios_runtime_available() {
+        ${asUser} /usr/bin/xcrun simctl list runtimes -j | \
+          ${lib.getExe pkgs.jq} -r --arg sdk "$ios_sdk" '
+            any(.runtimes[]; .platform == "iOS" and .version == $sdk and .isAvailable == true)
+          '
+      }
+      ensure_ios_runtime() {
+        ios_sdk=$(${asUser} /usr/bin/xcrun --sdk iphonesimulator --show-sdk-version) || return 1
+        [ -n "$ios_sdk" ] || { echo >&2 "missing iOS Simulator SDK version"; return 1; }
+        ios_available=$(ios_runtime_available) || return 1
+        if [ "$ios_available" = false ]; then
+          echo >&2 "downloading the iOS $ios_sdk Simulator runtime..."
+          ${asUser} /usr/bin/xcodebuild -downloadPlatform iOS -buildVersion "$ios_sdk" || return 1
+          ios_available=$(ios_runtime_available) || return 1
+        fi
+        if [ "$ios_available" != true ]; then
+          echo >&2 "iOS $ios_sdk Simulator runtime is unavailable"
+          return 1
+        fi
+      }
+      # Older runtimes stay installed after an Xcode update, and test runs keep
+      # picking them. On iOS 27.0 the home screen aborts seconds after a cold
+      # boot (-[RBSAssertion dealloc] in its wallpaper snapshot), and macOS
+      # shows each abort as "SpringBoard quit unexpectedly". Only the runtime is
+      # removed, never a device or its data, and
+      # `xcodebuild -downloadPlatform iOS -buildVersion <version>` restores it.
+      # simctl shuts down booted devices before it deletes their runtime, so a
+      # runtime in use waits for the next rebuild.
+      remove_old_ios_runtimes() {
+        ios_devices=$(${asUser} /usr/bin/xcrun simctl list devices booted -j) || return 1
+        ios_runtimes=$(${asUser} /usr/bin/xcrun simctl runtime list -j) || return 1
+        old_runtimes=$(printf '%s' "$ios_runtimes" | \
+          ${lib.getExe pkgs.jq} -r --arg sdk "$ios_sdk" --argjson devices "$ios_devices" '
+            def parts: split(".") | map(tonumber);
+            .[]
+            | select(.platformIdentifier == "com.apple.platform.iphonesimulator" and .deletable)
+            | select((.version | parts) < ($sdk | parts))
+            | [ .identifier, .version,
+                (if ($devices.devices[.runtimeIdentifier] // []) == [] then "unused" else "booted" end) ]
+            | @tsv
+          ') || return 1
+        [ -n "$old_runtimes" ] || return 0
+        printf '%s\n' "$old_runtimes" | while IFS="$(printf '\t')" read -r id version use; do
+          if [ "$use" = booted ]; then
+            echo >&2 "keeping the iOS $version Simulator runtime: a simulator is running on it"
+          else
+            echo >&2 "removing the outdated iOS $version Simulator runtime..."
+            ${asUser} /usr/bin/xcrun simctl runtime delete "$id" </dev/null || return 1
+          fi
+        done
+      }
+      ios_available=false
+      ensure_ios_runtime${deferDownload}
+      if [ "$ios_available" = true ]; then
+        remove_old_ios_runtimes \
+          || echo >&2 "warning: outdated iOS Simulator runtimes were not removed, retry on the next rebuild"
       fi
 
       # Xcode 27 ships without the Metal shader compiler, so any project with a
@@ -113,8 +169,16 @@ in
       # Metal Toolchain" until this component is downloaded.
       if ! /usr/bin/xcodebuild -showComponent metalToolchain 2>/dev/null | grep -q 'Status: installed'; then
         echo >&2 "downloading the Metal Toolchain..."
-        /usr/bin/xcodebuild -downloadComponent MetalToolchain
+        /usr/bin/xcodebuild -downloadComponent MetalToolchain${deferDownload}
       fi
+      ${lib.optionalString (travel && unattended) ''
+        if [ "$ios_available" = true ] &&
+          /usr/bin/xcodebuild -license check >/dev/null 2>&1 &&
+          /usr/bin/xcodebuild -checkFirstLaunchStatus >/dev/null 2>&1 &&
+          /usr/bin/xcodebuild -showComponent metalToolchain 2>/dev/null | grep -q 'Status: installed'; then
+          echo >&2 '@setup xcode-ready'
+        fi
+      ''}
     fi
   '';
 }

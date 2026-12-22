@@ -1,9 +1,8 @@
 {
-  # The global instruction document, as a directory to be imported with `pkgs`.
-  # It composes the three tracked sources under it — owner prose, the agent
-  # orchestration policy and the pstack playbook rules — into the ONE document
-  # every client is given, and carries the checks that keep them in step. See ./instructions/default.nix.
-  instructions = ./instructions;
+  # The owner's global instructions: one short file, given unchanged to Claude
+  # Code, Codex and agy. Named so no client loads it as this directory's own
+  # AGENTS.md.
+  instructions = ./global-AGENTS.md;
 
   agents = {
     implementation = {
@@ -42,14 +41,18 @@
     # write command, the 0600 file convention, and which commands may touch
     # 1Password at all.
     onepassword = ./skills/onepassword;
+    # What a test is for, and which framework features to use instead of
+    # mocks and custom harnesses.
+    testing = ./skills/testing;
   };
 
   # This repository's own skills for Claude Code only, because they drive a
   # tool Codex does not have. Linked under ~/.claude/skills beside the shared
   # ones above.
   claudeSkills = {
-    # Explicit Claude worker requests. codexOrchestrator.delegateSkill is
-    # the default for delegation and independent reviews.
+    # Claude workers: the default for implementation in T3 Code, and explicit
+    # requests elsewhere, where codexOrchestrator.delegateSkill is the default
+    # for delegation and independent reviews.
     opus-delegate = ./claude-skills/opus-delegate;
     # Delegation to Gemini 4 Neon, when the owner names Neon: T3 Code's
     # delegate_task on the Antigravity provider, or the agy CLI elsewhere.

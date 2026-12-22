@@ -1,0 +1,340 @@
+//! Follows the setup log and the private setup state as root, and feeds the
+//! setup window (src/bin/setup-window) through a pipe. Setup never waits for
+//! either program.
+
+mod nix;
+mod progress;
+#[cfg(test)]
+mod tests;
+mod text;
+
+use nix::Running;
+use progress::{Outcome, Progress};
+use std::fs::{self, File};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::thread::sleep;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+const XCODE: &str = "/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild";
+/// Look at the processes only once the log has been silent this long.
+const SILENT: u64 = 10;
+const PROBE: Duration = Duration::from_secs(10);
+/// A window that dies comes back this soon.
+const REOPEN: Duration = Duration::from_secs(3);
+
+struct Attempt {
+    uid: u32,
+    offset: u64,
+    started: u64,
+    outcome: Outcome,
+    setup: u32,
+}
+
+impl Attempt {
+    fn parse(state: &str, changed: u64, now: u64, interval: u64) -> Option<Self> {
+        let mut fields = state.split_whitespace();
+        let uid = fields.next()?.parse().ok()?;
+        let offset = fields.next()?.parse().ok()?;
+        let started: u64 = fields.next()?.parse().ok()?;
+        let outcome = match fields.next()? {
+            "running" => Outcome::Running,
+            "failed" => {
+                // StartInterval skips ticks during a long run. Count down to
+                // the next tick, without sleeping in the bootstrap job.
+                let remaining = interval - changed.saturating_sub(started) % interval;
+                let elapsed = now.saturating_sub(changed);
+                if elapsed > remaining + interval {
+                    return None;
+                }
+                Outcome::Failed(remaining.saturating_sub(elapsed))
+            }
+            _ => return None,
+        };
+        Some(Self {
+            uid,
+            offset,
+            started,
+            outcome,
+            setup: fields.next()?.parse().ok()?,
+        })
+    }
+
+    fn read(state: &Path, interval: u64) -> io::Result<Option<Self>> {
+        let mut file = File::open(state.join("progress"))?;
+        let changed = file.metadata()?.mtime();
+        let mut fields = String::new();
+        file.read_to_string(&mut fields)?;
+        let Some(mut attempt) = Self::parse(&fields, changed.max(0) as u64, clock(), interval)
+        else {
+            return Ok(None);
+        };
+        if attempt.uid < 501 || fs::metadata("/dev/console")?.uid() != attempt.uid {
+            return Ok(None);
+        }
+        if state.join("done").exists() {
+            attempt.outcome = Outcome::Done;
+        }
+        Ok(Some(attempt))
+    }
+}
+
+fn clock() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+/// The log from the attempt's first byte, or all of it when it was emptied since.
+fn open_log(path: &Path, offset: u64) -> io::Result<BufReader<File>> {
+    let mut file = File::open(path)?;
+    if file.metadata()?.len() >= offset {
+        file.seek(SeekFrom::Start(offset))?;
+    }
+    Ok(BufReader::with_capacity(256 * 1024, file))
+}
+
+#[derive(Default)]
+struct Reader {
+    progress: Progress,
+    /// When the attempt started, and its log. An attempt that starts over in
+    /// main's script saves a new offset, but it is still the same attempt.
+    log: Option<(u64, BufReader<File>)>,
+    partial: Vec<u8>,
+}
+
+impl Reader {
+    fn follow(&mut self, path: &Path, attempt: &Attempt, now: u64) -> io::Result<()> {
+        let mut log = match self.log.take() {
+            Some((started, log)) if started == attempt.started => log,
+            _ => {
+                self.partial.clear();
+                self.progress.begin(attempt.started);
+                open_log(path, attempt.offset)?
+            }
+        };
+        // Emptied in place: go on from its new start, and keep the steps so far.
+        if log.get_ref().metadata()?.len() < log.stream_position()? {
+            self.partial.clear();
+            log.rewind()?;
+        }
+        self.drain(&mut log, now)?;
+        self.log = Some((attempt.started, log));
+        self.progress.settle(attempt.outcome, now);
+        Ok(())
+    }
+
+    fn drain(&mut self, input: &mut impl BufRead, now: u64) -> io::Result<()> {
+        loop {
+            let bytes = input.fill_buf()?;
+            if bytes.is_empty() {
+                return Ok(());
+            }
+            for part in bytes.split_inclusive(|&b| b == b'\n') {
+                // Bound memory even for an unterminated line of build output.
+                const LIMIT: usize = 64 * 1024;
+                if self.partial.len() <= LIMIT {
+                    self.partial.extend_from_slice(part);
+                }
+                if part.ends_with(b"\n") {
+                    if self.partial.len() <= LIMIT {
+                        let line = String::from_utf8_lossy(&self.partial);
+                        self.progress.observe(line.trim_end(), now);
+                    }
+                    self.partial.clear();
+                } else if !self.partial.starts_with(b"@") {
+                    // softwareupdate and curl redraw how far they are with
+                    // "\r" and end the line only when they have finished.
+                    // Markers and Nix's events mean nothing until complete.
+                    let text = self.partial.trim_ascii_end().len();
+                    if let Some(at) = self.partial[..text].iter().rposition(|&b| b == b'\r') {
+                        self.partial.drain(..at);
+                    }
+                    let line = String::from_utf8_lossy(&self.partial);
+                    self.progress.redraw(&line, now);
+                }
+            }
+            let len = bytes.len();
+            input.consume(len);
+        }
+    }
+}
+
+/// The programs doing setup's work: its descendants that started nothing
+/// themselves, from `ps -axo pid=,ppid=,etime=,comm=`. Names only, because
+/// arguments can be private. Empty when setup itself is gone.
+fn working(ps: &str, setup: u32) -> Vec<Running> {
+    let processes: Vec<(u32, u32, u64, &str)> = ps
+        .lines()
+        .filter_map(|line| {
+            let (pid, rest) = line.trim_start().split_once(char::is_whitespace)?;
+            let (parent, rest) = rest.trim_start().split_once(char::is_whitespace)?;
+            let (elapsed, command) = rest.trim_start().split_once(char::is_whitespace)?;
+            // [[days-]hours:]minutes:seconds
+            let (days, time) = elapsed.split_once('-').unwrap_or(("0", elapsed));
+            let seconds = time.split(':').try_fold(0, |sum: u64, part| {
+                Some(sum * 60 + part.parse::<u64>().ok()?)
+            })?;
+            Some((
+                pid.parse().ok()?,
+                parent.parse().ok()?,
+                days.parse::<u64>().ok()? * 86400 + seconds,
+                command.trim().rsplit('/').next()?,
+            ))
+        })
+        .collect();
+    let mut family: Vec<_> = processes.iter().filter(|p| p.0 == setup).collect();
+    let mut leaves = Vec::new();
+    while let Some(&(pid, _, seconds, name)) = family.pop() {
+        let before = family.len();
+        family.extend(processes.iter().filter(|p| p.1 == pid && p.0 != pid));
+        if family.len() == before {
+            leaves.push(Running {
+                label: format!("Running {name}"),
+                seconds,
+                output: String::new(),
+            });
+        }
+    }
+    // The longest-running one first: that is what setup waits for.
+    leaves.sort_by(|a, b| {
+        b.seconds
+            .cmp(&a.seconds)
+            .then_with(|| a.label.cmp(&b.label))
+    });
+    leaves
+}
+
+/// One downloaded version of a file: a new one is a new inode.
+type Version = (u64, i64, i64);
+
+fn version(path: &Path) -> Option<Version> {
+    let file = fs::metadata(path).ok()?;
+    Some((file.ino(), file.mtime(), file.mtime_nsec()))
+}
+
+struct Window {
+    child: Child,
+    pipe: ChildStdin,
+    sent: [u64; Progress::NOTHING_SENT.len()],
+    page: Option<Version>,
+}
+
+impl Window {
+    /// `background` brings back only the Dock icon, after the person quit.
+    /// Without a page the app shows its own.
+    fn launch(
+        uid: u32,
+        app: &Path,
+        background: bool,
+        page: Option<(&Path, Version)>,
+    ) -> io::Result<Option<Self>> {
+        let executable =
+            fs::metadata(app).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
+        if uid < 501 || fs::metadata("/dev/console")?.uid() != uid || !executable {
+            return Ok(None);
+        }
+        // asuser supplies the GUI namespace. Drop root before executing the app.
+        // The pipe is private to the two programs, so no file holds the text.
+        let mut child = Command::new("/bin/launchctl")
+            .args(["asuser", &uid.to_string()])
+            .args(["/usr/bin/sudo", "-n", "-H", "-u", &format!("#{uid}"), "--"])
+            .arg(app)
+            .args(background.then_some("--background"))
+            .args(page.map(|(path, _)| path))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let pipe = child.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?;
+        Ok(Some(Self {
+            child,
+            pipe,
+            sent: Progress::NOTHING_SENT,
+            page: page.map(|(_, version)| version),
+        }))
+    }
+}
+
+fn main() -> io::Result<()> {
+    let args: Vec<_> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    let [state, log, app, page, interval] = args.as_slice() else {
+        return Err(io::ErrorKind::InvalidInput.into());
+    };
+    let interval = interval
+        .to_str()
+        .and_then(|arg| arg.parse::<u64>().ok())
+        .filter(|&n| n > 0)
+        .ok_or(io::ErrorKind::InvalidInput)?;
+    let mut reader = Reader::default();
+    let mut window: Option<Window> = None;
+    let mut next_launch = Instant::now();
+    let mut background = false;
+    // Main's page (run_main_copy in ../../../scripts/bootstrap.sh), unless a
+    // window that showed it ended by itself.
+    let mut refused = None;
+    let mut processes = None;
+    let mut next_probe = Instant::now();
+    while let Some(attempt) = Attempt::read(state, interval)? {
+        let now = clock();
+        reader.follow(log, &attempt, now)?;
+        let latest = version(page);
+        if let Some(ui) = &mut window {
+            if let Some(status) = ui.child.try_wait()? {
+                // Only the Close button's successful exit acknowledges setup.
+                // A failed GUI launch can race the end of installation.
+                if status.success() && attempt.outcome == Outcome::Done {
+                    break;
+                }
+                background = status.success();
+                if !background {
+                    refused = ui.page.or(refused);
+                }
+                window = None;
+            } else if latest.is_some() && latest != ui.page && latest != refused {
+                // An attempt brought a new page. The old window ends once it
+                // no longer hears from here and sees the new one.
+                window = None;
+                next_launch = Instant::now();
+            }
+        }
+        if window.is_none() && Instant::now() >= next_launch {
+            let shown = latest
+                .filter(|_| latest != refused)
+                .map(|version| (page.as_path(), version));
+            match Window::launch(attempt.uid, app, background, shown) {
+                Ok(opened) => window = opened,
+                Err(err) => eprintln!("Setup window unavailable ({})", err.kind()),
+            }
+            next_launch = Instant::now() + REOPEN;
+        }
+        if attempt.outcome != Outcome::Running || reader.progress.idle(now) < SILENT {
+            processes = None;
+        } else if processes.is_none() || Instant::now() >= next_probe {
+            next_probe = Instant::now() + PROBE;
+            processes = Command::new("/bin/ps")
+                .args(["-axo", "pid=,ppid=,etime=,comm="])
+                .output()
+                .ok()
+                .filter(|ps| ps.status.success())
+                .map(|ps| working(&String::from_utf8_lossy(&ps.stdout), attempt.setup));
+        }
+        if let Some(ui) = &mut window {
+            let xcode = fs::metadata(XCODE).is_ok_and(|m| m.is_file() && m.mode() & 0o111 != 0);
+            let view = reader.progress.view(
+                now,
+                attempt.outcome,
+                xcode,
+                processes.as_deref(),
+                &mut ui.sent,
+            );
+            // A window that just went away is noticed above, on the next turn.
+            let _ = writeln!(ui.pipe, "{view}");
+        }
+        sleep(Duration::from_secs(1));
+    }
+    Ok(())
+}

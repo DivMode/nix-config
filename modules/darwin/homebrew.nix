@@ -3,11 +3,65 @@
   inputs,
   lib,
   local,
+  pkgs,
   sudoAskpass,
   unattended,
   ...
 }:
+let
+  shell = import ../../lib/shell.nix { inherit pkgs; };
+  apps = import ./mdm/apps.nix { inherit lib; };
+  declared = map (cask: cask.name) config.homebrew.casks;
+  installed = lib.filter (app: app != null) (map (name: apps.casks.${name} or null) declared);
+
+  # Homebrew marks every app it installs as downloaded, and macOS asks before
+  # the first open of a marked app. During the travel Mac's setup that stopped
+  # LinearMouse (syspolicyd: type=QuarantineFirstOpen). Homebrew 7.0.15 has no
+  # opt-out (Library/Homebrew/cask/quarantine.rb; 5.0.0 deprecated
+  # --no-quarantine) and no profile key covers it, so remove the mark here, only
+  # from an app whose whole bundle still verifies against ./mdm/apps.nix.
+  #
+  # Not plain --strict: that also refuses Finder marks, which are not part of
+  # the signed code and which Chrome's files can carry ("Disallowed xattr
+  # com.apple.FinderInfo", travel Mac, 2026-12-22).
+  openWithoutWarning = shell.writeShellApplication {
+    name = "open-apps-without-warning";
+    text = ''
+      while [ $# -gt 0 ]; do
+        app=$1 requirement=$2
+        shift 2
+        /usr/bin/xattr -p com.apple.quarantine "$app" >/dev/null 2>&1 || continue
+        if /usr/bin/codesign --verify --deep --strict=symlinks --test-requirement="=$requirement" "$app"; then
+          echo >&2 "removing the download warning from $app..."
+          /usr/bin/find "$app" ! -type l -xattrname com.apple.quarantine \
+            -exec /usr/bin/xattr -d com.apple.quarantine {} + \
+            || echo >&2 "warning: $app may still ask before it first opens"
+        else
+          echo >&2 "warning: $app does not match its entry in mdm/apps.nix, so macOS will ask before it first opens"
+        fi
+      done
+    '';
+  };
+in
 {
+  # A new cask without its identities would ask the owner for every permission.
+  assertions = map (name: {
+    assertion = apps.casks ? ${name};
+    message = "The cask \"${name}\" has no entry in modules/darwin/mdm/apps.nix. Add its app's signed identities there, or null if it installs no app.";
+  }) declared;
+
+  # Before Home Manager's fragment, which opens some of these apps.
+  system.activationScripts.postActivation.text = lib.mkBefore ''
+    ${lib.getExe openWithoutWarning} ${
+      lib.escapeShellArgs (
+        lib.concatMap (app: [
+          app.path
+          (lib.head app.clients).CodeRequirement
+        ]) installed
+      )
+    }
+  '';
+
   # Vendor CLIs must also be visible to noninteractive deploy shells. The
   # default brew shellenv integration runs only from /etc/zshrc; the installed
   # CLI was absent from an editor-launched login shell's PATH on 2026-09-20.
@@ -41,12 +95,14 @@
   # generated bundle command, with a non-interactive, fatal first install.
   system.activationScripts.homebrew.text = lib.mkIf unattended (
     lib.mkForce ''
+      echo >&2 "@setup apps"
       ${config.system.activationScripts.setup-homebrew.text}
       echo >&2 "Homebrew bundle (unattended)..."
       unset SUDO_ASKPASS
       PATH="${config.homebrew.prefix}/bin:$PATH" \
         /usr/bin/sudo -n --preserve-env=PATH --user=${lib.escapeShellArg config.homebrew.user} --set-home \
         env NONINTERACTIVE=1 ${config.homebrew.onActivation.brewBundleCmd} || exit 1
+      echo >&2 "@setup xcode"
     ''
   );
 
@@ -118,9 +174,8 @@
       # DivMode tap's cask: BareDeck.app in /Applications, where Finder,
       # Spotlight and Raycast list it, and the app's own first start, token and
       # login item. A cask upgrade quits the running BareDeck and opens the new
-      # one. The cask is quarantined like any download, so the first launch
-      # after it is first installed needs "Open Anyway" once; upgrades keep
-      # that approval because every release is signed by the same identity.
+      # one. It is not notarized, but activation removes the download mark that
+      # would make macOS ask for "Open Anyway" (openWithoutWarning above).
       "divmode/tap/baredeck"
 
       # Elgato's Stream Deck app is deliberately NOT declared. BareDeck
@@ -296,6 +351,7 @@
     masApps = { };
 
     onActivation = {
+      extraFlags = lib.optionals unattended [ "--verbose" ];
       # Never contact Homebrew's remotes during activation. The taps are pinned
       # flake inputs and `mutableTaps` is false, so there is nothing to fetch;
       # this only suppresses an implicit `brew update`.

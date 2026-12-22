@@ -13,12 +13,12 @@ previous machine's assistant configuration; everything here is restored by
 
 | Source | Rendered to |
 | --- | --- |
-| `instructions/` | `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.gemini/{AGENTS,GEMINI}.md` (split) |
+| `global-AGENTS.md` | `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.gemini/AGENTS.md`, unchanged |
 | `pstack/` + flake input `pstack-src` | `~/.config/nix-config/ai/pstack/`, upstream pstack's Claude Code tree, read-only, after the contract check |
 | `pstack/` + flake input `t3-pstack-src` | `~/.config/nix-config/ai/t3-pstack/`, pmwoz's T3 Code port (`plugins/pstack` without hooks or plugin manifests), read-only, after the contract check |
 | `pstack/` + `tstack-src` and T3 0.1.16 | `~/.config/nix-config/ai/t3-references/`, selected text only; its tstack modes are also linked as commands (`tstackCommands` in `modules/home/ai/default.nix`). |
 | `agents/*/prompt.md` | `~/.claude/agents/<name>.md`, `~/.codex/skills/<name>/SKILL.md` |
-| `skills/` | `~/.claude/skills/<name>/`, `~/.codex/skills/<name>/` (pstack: one directory link, `~/.codex/skills/pstack-route`, which Codex lists; it leaves out a symlinked `SKILL.md`) |
+| `skills/` | `~/.claude/skills/<name>/`, and one directory link each in `~/.codex/skills/` (`<name>-skill`, or `pstack-route`), because Codex leaves a symlinked `SKILL.md` out of its list |
 | `claude-skills/` | `~/.claude/skills/<name>/` (Claude Code only) |
 | `hooks/goal.nix` | `claude-goal` on PATH, the session goal's command line (`/pursue`) |
 | `delegation/assignment.md` | `assignment.md` beside each delegation skill |
@@ -32,84 +32,24 @@ Instructions here are global, so they apply to every project. Repository facts
 belong in that repository's own instructions file; duplicating them here makes
 the two disagree.
 
-## The global instruction document
+## The global instructions
 
-`instructions/` holds three tracked sources and composes them, in order, into the
-one document every client is given:
+`global-AGENTS.md` is one file under 100 lines, given unchanged to all three
+clients. It loads into every session of every project, so a line stays only when
+an agent would go wrong without it and could not find it by looking. On
+2026-12-21 it replaced 650 lines that had grown one rule at a time. Put
+procedures in a skill, hard limits in a hook, and project facts in that
+project's own `AGENTS.md`. An assertion in `modules/home/ai` fails the build
+over 100 lines.
 
-- `global.md` — how the owner works, and what "done" means. Owner-edited prose.
-- `orchestration.md` — how agents on this machine coordinate with each other:
-  who coordinates and merges, where durable state lives, how native workers are listed,
-  reused, and polled, what an interruption does and does not cancel, which
-  model a worker may pick, and that user environment changes belong in this
-  repository rather than in a shell. General by design; it names no project. It
-  carries a line budget, because it is loaded into every session of every
-  project.
-- `playbooks.md` — when agents use the pinned pstack playbooks, that every
-  other rule outranks them, and the limits on children and goals. Thirty
-  lines at most; the route itself is the `pstack` skill, read on demand. See
-  [pstack playbooks](#pstack-playbooks).
+Claude Code documents only `~/.claude/CLAUDE.md` at the user level, so there the
+file keeps that name. Codex and agy read `AGENTS.md`. In a repository, write
+`AGENTS.md` and a `CLAUDE.md` holding the single line `@AGENTS.md`: no symlinks,
+no `GEMINI.md`.
 
-`instructions/default.nix` builds that document and `flake.nix` exposes its
-checks as `checks.<system>.agent-instructions`. Reword a rule freely; deleting
-one, moving it out of its section, or handing a client anything other than the
-canonical text fails `nix flake check`. Five things are asserted, and each
-closes a way this rots silently:
-
-- **The rendered document is exactly `global.md`, `orchestration.md` and
-  `playbooks.md`, in that order.**
-  Without this, "one canonical source" is a convention rather than a fact, and
-  anything could be appended downstream of the sources.
-- **`orchestration.md` and `playbooks.md` are within their line budgets.** They
-  are loaded into every session of every project, so their size is a
-  per-prompt tax on everything.
-- **Every binding rule's text is still present** in the rendered document,
-  matched as a fixed string. These were asked for explicitly and must not be
-  lost to a tidy-up.
-- **Rules that are binding because of where they sit are still there.** A rule
-  moved out of the numbered list into the surrounding commentary keeps every
-  word and loses its force, and the whole-document check cannot see that. The
-  coordinator's merge responsibility, worker choice, Astra effort rules and
-  session Fast opt-in are pinned to `## Roles`. The T3 and CLI settings,
-  reconciliation, implementation/review split, no self-approval, mandatory
-  fresh review and ban on monitor-only sessions are pinned to `## Binding rules`.
-- **Both consumers equal the canonical text — not merely each other.** Added
-  after PR #26. Mutual equality is satisfied by an *identical wrong edit to
-  both*: give each of them `"preamble" + text` and the two files still match,
-  the rendered document is still exactly its three sources, and every earlier
-  check passes while both clients are handed a policy that is not canonical.
-  The predicate is defined once and shared by the regression test here and the
-  assertion in `modules/home/ai`, so the two cannot restate it differently.
-
-Both halves of the reviewer and monitor rules from PR #27, and of the
-reconciliation rule for existing workers, are pinned
-separately — either half alone survives an edit that inverts the rule.
-
-All destinations are loaded automatically and machine-wide: Claude Code reads
-`~/.claude/CLAUDE.md` as user memory for every project, and Codex reads
-`$CODEX_HOME/AGENTS.md` — `~/.codex/AGENTS.md` unless the environment overrides
-`CODEX_HOME`, which nothing here does — as global user instructions, and agy
-reads `~/.gemini/AGENTS.md` and `~/.gemini/GEMINI.md`, the document split in
-two, as its global rules.
-
-**Those three clients are the whole audience of these files.** This is policy
-for LOCAL workers. Remote workers read none — they are files on this
-Mac and a browser session cannot see them.
-
-Coordination uses the active client's native tools. This repository does not
-install a remote agent-control service. Give remote participants the relevant
-instructions with their task; local files do not reach them automatically.
-The ownership boundaries are recorded in
+Remote workers and browser sessions read none of these files, so put what they
+need in the task. Who coordinates and who owns what is in
 [`../docs/orchestration-architecture.md`](../docs/orchestration-architecture.md).
-
-The document is composed as a STRING at evaluation time rather than built as a
-derivation and passed to both consumers. `programs.claude-code.context` is typed
-`either lines path` and branches on `lib.isPath`, which is false for a
-derivation, so passing one takes the `.text` branch and is rejected there by
-`home.file.<name>.text`'s own `nullOr lines` type — a hard evaluation error,
-measured against the pinned home-manager rather than assumed.
-`~/.config/nix-config/ai/agent-instructions.md` links the same document for
-review.
 
 ## pstack playbooks
 
@@ -131,23 +71,18 @@ linked at `~/.config/nix-config/ai/t3-pstack/` without `hooks/`,
 team-kit `deslop`, `control-ui` and `control-cli`) and the adapter
 `skills/poteto-mode/references/t3-adapter.md`, which maps every Cursor
 construct the skills name to T3 Code. This repository keeps no copy of those
-mappings. The route reads the adapter once per context before the first
-edit, ranked below the owner's security and privacy rules, the owner's role,
-model and delegation choices, and the route's goal, cancel and proof rules,
-and above the playbooks. The route lists the adapter steps that never apply
+mappings. An agent reads the adapter's section for a construct when a step
+names one it cannot map from T3 Code's own tools. It ranks below the owner's
+security and privacy rules, the owner's role, model and delegation choices, and
+the route's goal, cancel and proof rules, and above the playbooks. The route
+lists the adapter steps that never apply
 here. Why: [pstack under T3 Code](../docs/pstack-under-t3.md).
 
 Discovery has three layers, each loaded only when needed:
 
-1. `instructions/playbooks.md`, always loaded in Claude Code, Codex and agy,
-   with a short trigger near the top of `global.md` so it is read first.
-   In order: a delegated child uses its brief's playbook and never routes
-   again; the owner's "stop" or "cancel" ends the work, never as a handoff;
-   casual, status and read-only turns get no playbook; everything else that is
-   real engineering work routes without being asked. Every playbook ranks
-   below the owner's rules, the caller's brief and the repository's process,
-   and goals arm only on an explicit durable request.
-2. The `pstack` skill (`skills/pstack/SKILL.md`, both clients; Codex finds it at
+1. The `pstack` skill's description, which every session lists. It names the
+   work that routes and that casual, status and read-only turns do not.
+2. The skill itself (`skills/pstack/SKILL.md`, both clients; Codex finds it at
    `~/.codex/skills/pstack-route/`): the route
    table from a kind of task to one playbook, the list of upstream steps that
    never apply here unless already authorized (external posts, transcripts,
@@ -387,8 +322,8 @@ full path, `builtin kill`, `command kill`, a process whose environment was
 cleared, or an `sh` below Codex's `/bin/zsh` with no bash in between; the
 hooks catch the shell spellings of those and other languages' group signals
 when they are typed or written. For a program that builds its signal at run
-time, the written rule in `instructions/global.md` ("Stopping processes") and
-review are all there is. These layers stop a mistake at the moment it is made; they are
+time, the written rule in `delegation/assignment.md` and `global-AGENTS.md`, and
+review, are all there is. These layers stop a mistake at the moment it is made; they are
 not a boundary against intent.
 
 `checks.<system>.agent-kill-guard` (macOS) runs `kill-guard-test.sh` in Nix's
@@ -427,16 +362,18 @@ Deleting that directory cannot disarm the rule.
 ### Codex delegation (codex-orchestrator)
 
 An explicit worker choice applies only to the role named. In T3 the default
-lead and implementation model is GPT-6.3 Astra at `xhigh`. A fresh Gemini 4
+lead and implementation model is Claude Opus 5.6 at `xhigh`. A fresh Gemini 4
 Neon reviewer runs at `high`. Guard denials and model mismatches stop that
 piece; a usage limit or an unavailable provider, effort or tier moves the same
-brief to the next provider (global rule 1), in T3 and elsewhere. Outside T3, Codex defaults to `high` with `medium` available
-for simple low-risk work, fresh Codex reviews at `high`, moving on per
-global rule 1 on Codex exhaustion.
+brief to the next provider: in T3 in the order `global-AGENTS.md` gives,
+elsewhere in the order `codex-delegate` gives. Outside T3, Codex defaults to
+`high` with `medium` available for simple low-risk work, and fresh Codex reviews
+run at `high`.
 
-T3 Code uses `delegate_task` with provider `codex`, the selected `reasoningEffort`
-and `serviceTier: "default"`. An explicit Fast request selects `"priority"`
-until turned off or the session ends, including resumes and reviews.
+When Codex is named or reached by fallback, T3 Code uses `delegate_task` with
+provider `codex`, the selected `reasoningEffort` and `serviceTier: "default"`.
+An explicit Fast request selects `"priority"` until turned off or the session
+ends, including resumes and reviews.
 Delegation leaves the interactive model and effort unchanged.
 
 Outside T3, Claude Code uses the pinned `codex-orchestrator` plugin and the
@@ -454,6 +391,7 @@ in their brief and the coordinator checks their work directly.
 worktree, single-correction, and acceptance discipline, with the Agent tool as
 the mechanism instead of a runner, journal, and guard hook. Claude picks the
 model, effort, and agent type per piece when the owner names Claude or Opus.
+In T3 Code it is the default worker, at the target in `global-AGENTS.md`.
 All three delegation skills write their briefs
 from `delegation/assignment.md`, copied beside each `SKILL.md`, so they cannot
 drift.
@@ -464,20 +402,19 @@ drift.
 (on trial from 2026-12-07). In T3 Code it starts each worker with `delegate_task`
 on the Antigravity provider (`gemini-4-neon`, a `thought_level` Claude picks per
 piece) in its own worktree; elsewhere it runs the agy CLI as the `agy:neon` skill
-describes. Neon gets the same policy as the other clients: the canonical
-document, split in two to fit agy's 24 KB rule-file limit, as
-`~/.gemini/AGENTS.md` and `~/.gemini/GEMINI.md`, the two global rule files T3
-Code copies into its Antigravity threads' private agy home. The `agy` launcher
+describes. Neon gets the same global instructions as the other clients, as
+`~/.gemini/AGENTS.md`, which T3 Code copies into its Antigravity threads'
+private agy home. The `agy` launcher
 sets the signal guard environment and `OP_BIOMETRIC_UNLOCK_ENABLED=false`. No
 hook stops a Neon job pushing the default branch or rewriting history, so the
-coordinator's scope, push and reflog checks are that enforcement. The independent review follows global rule 9.
+coordinator's scope, push and reflog checks are that enforcement.
 The brief is the same `delegation/assignment.md`, linked beside its `SKILL.md`.
 
 ### Leading a team from T3 Code (conduct)
 
 `claude-skills/conduct` is for a Claude thread inside T3 Code
 (`modules/darwin/t3code.nix`). `/conduct <task>` makes that thread the lead.
-It uses the same Codex defaults and named overrides as global Roles. Children
+It uses the T3 workers and reviewer `global-AGENTS.md` names. Children
 commit and push their work to a named branch, without a pull request. The lead
 verifies it, dispatches a fresh review with access to the actual diff, and
 opens and merges the pull request.
@@ -511,10 +448,12 @@ Codex's application state in place.
 ### `~/.codex/config.toml` has a narrowly managed preference layer
 
 The [official Codex configuration reference](https://developers.openai.com/codex/config-reference/)
-defines the approval, sandbox, and app-default keys this machine needs to keep
-across every project:
+defines the model, approval, sandbox, and app-default keys this machine keeps
+across every project. An excerpt:
 
 ```toml
+model = "gpt-6.3-astra"
+model_reasoning_effort = "medium"
 approval_policy = "never"
 approvals_reviewer = "auto_review"
 sandbox_mode = "danger-full-access"
@@ -527,7 +466,8 @@ enabled = true
 open_world_enabled = true
 ```
 
-`codex/default.nix` generates exactly that document and packages
+`codex/default.nix` generates the full document (the excerpt above plus the
+managed shell environment, `shell_environment_policy.set`) and packages
 `merge-config.py` with nixpkgs' pinned Python and TomlKit. On activation the
 merger parses the existing file, updates only those leaves, and round-trips all
 unknown keys, tables, comments, plugin and marketplace entries, project trust
@@ -541,8 +481,9 @@ renamed over the live path. Identical bytes are not rewritten; an otherwise
 current file with broader permissions is tightened to `0600` without changing
 its contents or modification time.
 
-Everything outside the document above remains application-owned mutable state:
-model and desktop choices, update timestamps, plugins and marketplaces, project
+The document includes the default model and reasoning effort, so a rebuild
+returns Codex to the declared default. Everything outside the document remains
+application-owned mutable state: desktop choices, update timestamps, plugins and marketplaces, project
 trust, generated MCP launch paths, and client-specific metadata. The public
 repository never imports or commits the live file, because it can contain
 private checkout paths and application-generated values.

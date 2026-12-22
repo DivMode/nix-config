@@ -78,6 +78,7 @@ in
     ./python.nix
     ./screensaver.nix
     ./secrets.nix
+    ./skydive.nix
     ./shottr.nix
     ./sparkle.nix
     ./t3-ensure-project.nix

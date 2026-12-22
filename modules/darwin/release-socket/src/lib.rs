@@ -431,6 +431,11 @@ fn prepare(config: &ServeConfig, sha: &str) -> Result<(), String> {
     if head != sha {
         return Err(format!("{} is at {head}, not {sha}", worktree.display()));
     }
+    // The status above was empty, so a file untracked now is one an earlier
+    // release generated under an ignore rule this commit dropped. Left there,
+    // it would fail the next release. The second --force covers the clones a
+    // package manager keeps in such a directory.
+    git(worktree, &["clean", "--quiet", "-d", "--force", "--force"])?;
     Ok(())
 }
 

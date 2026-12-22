@@ -41,15 +41,16 @@ the Nix modules themselves.
 
 ## Quick start
 
-The repeatable setup wizard handles the two-pass bootstrap:
-
-On the Mac mini, use `--host travel-mac`.
+For automatic setup, follow [Set up a Mac](docs/setup/abm.md#set-up-a-mac).
+The manual setup wizard below is for the Studio.
 
 ```sh
 ./scripts/setup-mac.sh --host example-mac
 ```
 
 ### New Mac
+
+For the travel Mac, follow [Set up a Mac](docs/setup/abm.md#set-up-a-mac).
 
 1. In Setup Assistant, create the account with the same short name as the old
    Mac (the computer name can be anything; the configuration never uses it).
@@ -169,7 +170,8 @@ Keychain contents, caches, or mutable terminal sessions. See
 
 ## Documentation
 
-- [New Mac setup](docs/setup/new-mac.md)
+- [Set up a Mac](docs/setup/abm.md#set-up-a-mac)
+- [Manual setup and recovery](docs/setup/new-mac.md)
 - [Rebuild and activation](docs/operations/rebuild.md)
 - [Application privacy permissions](docs/operations/mdm.md)
 - [Local CLIProxyAPI and CPA Manager Plus](docs/operations/cli-proxy.md)

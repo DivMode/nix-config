@@ -72,12 +72,15 @@ checkout_id="$(git rev-parse --show-toplevel)#$(stat -f %i "$(git rev-parse --ab
 
 # --replace-live relaxes only the live ancestry check.
 revision=$("$repository/scripts/require-pushed.sh" "$repository")
-"$repository/scripts/require-current-main.sh" "$repository"
+# Unattended setup finishes on the commit its own first switch made live, so it
+# undoes nothing when main moves during a run. The travel Mac's first run
+# stopped here for that reason (2026-12-22 UTC).
+if [[ ${NIX_CONFIG_UNATTENDED:-} != 1 || -z ${NIX_CONFIG_EXPECTED_REVISION:-} ]]; then
+  "$repository/scripts/require-current-main.sh" "$repository"
+fi
 live_system="$(readlink /run/current-system)"
 NIX_CONFIG_CHECKOUT_ID="$checkout_id" "$repository/scripts/require-live-ancestor.sh" "$repository" ${replace_live:+"$replace_live"}
 "$repository/scripts/require-passwordless-sudo.sh"
-# Profile sync checks accept only a success recorded during this rebuild.
-rebuild_started=$(date +%s)
 
 if [[ "$(git rev-parse HEAD)" != "$revision" || "${NIX_CONFIG_EXPECTED_REVISION:-$revision}" != "$revision" ]]; then
   echo "Checkout changed before build. Rerun ./scripts/rebuild.sh from the pushed commit." >&2
@@ -178,12 +181,3 @@ if ! "/etc/profiles/per-user/$(id -un)/bin/nix-config-connect-store-token" ids >
   fi
   echo "warning: the stored Connect token copy is not the token in use; run: nix-config-connect-store-token store" >&2
 fi
-
-# Report every failed profile sync, after the steps above have run.
-status=0
-for check in /run/current-system/sw/bin/nix-config-{apple-business-studio,apple-business}-sync-check; do
-  if [[ -x "$check" ]]; then
-    "$check" "$rebuild_started" || status=1
-  fi
-done
-exit "$status"

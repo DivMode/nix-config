@@ -1,6 +1,6 @@
 ---
 name: neon
-description: Use the local agy CLI outside T3 Code when the user names Gemini 4 Neon for review or a second opinion. In T3 Code or for Neon implementation, use neon-delegate. Delegation and independent reviews default to codex-delegate.
+description: Use the local agy CLI outside T3 Code when the user names Gemini 4 Neon for review or a second opinion. In T3 Code or for Neon implementation, use neon-delegate. Outside T3 Code, delegation and independent reviews default to codex-delegate.
 ---
 
 # Gemini 4 Neon through agy
@@ -19,7 +19,8 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/agy-run.sh" ask --model <model-id> "<prompt>
   `gemini-4-neon-medium` for quick questions. Never omit `--model`: agy would fall back to
   whatever its TUI last selected. An unlisted id fails with exit 1 and a model list rather than
   substituting another model; report that and never silently pick another agy model. Moving the
-  brief to another provider when Neon is out of usage follows global rule 1.
+  brief to another provider when Neon is out of usage is right: a review goes to Astra `high`,
+  then Opus.
 - Sign-in is the owner's Google account (keychain), not an API key. Never set `GEMINI_API_KEY`,
   `AGY_ADC_AUTH` or Cloud credentials for these calls; that would move usage onto metered billing.
 - Always add `--output-format json --print-timeout <limit>`. The result is one JSON object:
@@ -75,5 +76,5 @@ For a bounded implementation or investigation Neon should carry out itself:
    ```
 
 4. Verify the work yourself: read the real diff in the worktree, run the checks, compare against
-   the acceptance criteria. Before integrating, apply global rule 9 to the final diff. Use a
-   fresh Codex reviewer unless the user names another reviewer (out of usage: global rule 1's order).
+   the acceptance criteria. Before integrating, have a fresh Codex reviewer read the final diff
+   unless the user names another reviewer (Codex out of usage: Opus).

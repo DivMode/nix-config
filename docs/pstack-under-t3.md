@@ -33,10 +33,13 @@ subagents).
    T3 Code, the route keeps upstream's tree at `~/.config/nix-config/ai/pstack/`
    unchanged.
 2. **Use pmwoz's mappings as written.** This repository keeps no copy of the
-   T3 mappings. The `pstack` route skill tells the lead to read the adapter
-   once per context, when it routes and before the first edit, even for a
-   small task. Codex reads it in `sed -n` windows of at most 60 lines, because
-   one read of the 54.6 KB file is truncated in Codex.
+   T3 mappings. An agent reads the adapter's section for a Cursor construct when
+   a step names one it cannot map from T3 Code's own tools. Codex reads it in
+   `sed -n` windows of at most 60 lines, because one read of the 54.6 KB file is
+   truncated in Codex. Until 2026-12-21 the lead read the whole adapter before
+   every engineering task, however small. That spent about 14,000 tokens on
+   mappings most tasks never use, and T3 Code injects its own orchestration
+   instructions, which the adapter itself ranks first.
 3. **A short bridge sets precedence.** In order: managed security and
    privacy; local role, model and delegation choices; the route's goal,
    cancel and proof rules; the adapter; the playbooks. The bridge also names
@@ -44,7 +47,7 @@ subagents).
    - the adapter's "A broken mapping" pull request upstream: a wrong or
      missing mapping is reported in the reply instead;
    - the `~/.agents/pstack-models.md` model file and `setup-pstack`: the
-     owner's Roles choose models and workers;
+     owner's global instructions choose models and workers;
    - logs under `~/.pstack/store`, unless the task asks for them;
    - running `scripts/watch-pr` or `worktree-audit.sh`;
    - writing user skills to `~/.claude` or `~/.agents`, which Nix declares;

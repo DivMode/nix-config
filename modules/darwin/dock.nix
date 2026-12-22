@@ -31,10 +31,10 @@ let
       # takes this same path.
       "${local.homeDirectory}/Applications/Chrome Apps.localized/Gmail.app"
       "/Applications/Google Chrome.app"
-      # Home Manager owns Ghostty (modules/home/terminal.nix) and, from
-      # stateVersion 25.11 onward, copies rather than symlinks bundles into
-      # this directory so Spotlight and LaunchServices resolve them.
-      "${local.homeDirectory}/Applications/Home Manager Apps/Ghostty.app"
+      # T3 Code, from the `t3-code` cask in ./homebrew.nix, which names its
+      # bundle "T3 Code (Beta).app". Pinned right before ChatGPT.app (Codex)
+      # and in place of Ghostty, by the owner's decision on 2026-12-21.
+      "/Applications/T3 Code (Beta).app"
       "/Applications/ChatGPT.app"
     ];
 

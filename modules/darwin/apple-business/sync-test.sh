@@ -1,111 +1,64 @@
 #!/usr/bin/env bash
 set -euo pipefail
-gate=$1 sync=$2
-since=$(date +%s)
-record() {
-  bash "$gate" record stamp log "$sync" sync
-  [[ -z $(find . -maxdepth 1 -name 'run.*') ]]
+command=$1
+apply() {
+  "$command" apply
 }
-check() {
-  bash "$gate" check stamp log "$since"
-}
-
-echo fixture-bootstrap > token
+for name in travel studio; do
+  jq -nr --arg name "$name" '"fixture." + ({jti:$name} | tojson | @base64 | rtrimstr("==") | rtrimstr("=")) + ".fixture-test"' > "$name.jwt"
+done
+cp travel.jwt token
 echo fixture-network > warp-token
-AB_MISSING=onePassword.travelWarpReference AB_UNASSIGNED=travelSerial record 2>incomplete
-grep -Fq "travelSerial is unset" incomplete
+if AB_STUDIO_TOKEN_ITEM=00000000000000000000000001 apply 2>error; then
+  echo 'Accepted the Studio token item for travel delivery' >&2
+  exit 1
+fi
+grep -Fq 'Studio token item' log
+# A separate field read could have returned an older credential with
+# a similar label. Only the identity in use can identify the active copy.
+cp studio.jwt token
+if apply 2>error; then
+  echo 'Accepted a copy of the Studio token in a different item' >&2
+  exit 1
+fi
+grep -Fq 'Studio token identity' log
+echo fixture-malformed > token
+if apply 2>error; then exit 1; fi
+grep -Fq 'invalid travel token' log
+cp travel.jwt token
+if AB_MISSING=onePassword.travelWarpReference apply 2>incomplete; then exit 1; fi
 grep -Fq "onePassword.travelWarpReference" incomplete
-[[ ! -e calls ]]
-echo 'PASS: incomplete settings warn about the missing serial and stop before OpenTofu'
-AB_CONNECT_HOST=https://other.example.invalid record 2>error
+if AB_CONNECT_HOST=https://other.example.invalid apply 2>error; then exit 1; fi
 grep -Fq 'invalid travel configuration field ConnectHost' log
-AB_FALLBACK_HOST=http://access.example.invalid record 2>error
+if AB_FALLBACK_HOST=http://access.example.invalid apply 2>error; then exit 1; fi
 grep -Fq 'ConnectFallbackHost must be an HTTPS origin' error
-AB_FALLBACK_HOST=https://access.example.invalid/path record 2>error
+if AB_FALLBACK_HOST=https://access.example.invalid/path apply 2>error; then exit 1; fi
 grep -Fq 'Invalid Connect origin' error
 [[ ! -e calls ]]
-record
-check
-echo 'PASS: reject invalid origins and verify private Access headers and the first Connect cache on the mini'
-[[ -s applied.sha256 ]]
-# Force fresh evidence of success even on a skip.
-: > stamp
-record
-check
+apply
+[[ -z $(find . -maxdepth 1 -name 'run.*') ]]
 [[ $(<calls) == $'init\napply' ]]
-
-echo >> profile
+echo 'PASS: private Access headers and first Connect cache, no temporary credentials left'
+if "$command" sync 2>error || "$command" destroy 2>error; then exit 1; fi
 touch fail
-record 2>error
-[[ ! -e applied.sha256 ]]
-if check 2>refusal; then
-  echo "rebuild accepted a failed Apple Business apply" >&2
-  exit 1
-fi
-grep -q 'nix-apple-business' refusal
+if apply 2>error; then exit 1; fi
 grep -q 'apply refused' log
-if grep -q 'fixture-' log error; then
-  echo "credential escaped to the log" >&2
-  exit 1
-fi
-
+if grep -q 'fixture-' log error; then exit 1; fi
 mv fail recovered
-record
-check
-[[ -s applied.sha256 && $(grep -c '^apply$' calls) == 3 ]]
-echo 'PASS: unchanged sync skips init, failed apply is retried and fails the rebuild check'
-
-mv terraform.tfstate lost.tfstate
-record
-check
-[[ -s terraform.tfstate && $(tail -1 calls) == apply ]]
-echo 'PASS: lost state triggers reconciliation despite a matching hash'
-
-echo fixture-rotated > token
-before=$(grep -c '^apply$' calls)
-record
-check
-[[ $(grep -c '^apply$' calls) == $((before+1)) ]]
-export AB_BOOTSTRAP_READER=
-record
-check
-[[ $(grep -c '^apply$' calls) == $((before+2)) ]]
-echo 'PASS: rotating or dropping enrollment changes the digest and re-applies'
-echo fixture-network-rotated > warp-token
-record
-check
-[[ $(grep -c '^apply$' calls) == $((before+3)) ]]
-echo 'PASS: WARP rotation re-applies even after dropping the bootstrap profile'
-
-# A read may fail after the API already accepted the create.
-echo >> profile
-touch create-error
-record 2>error
-before=$(<calls)
-mv create-error read-fixed
-record 2>error
-if check 2>refusal || [[ $(<calls) != "$before" ]]; then
-  echo "sync retried an ambiguous create" >&2
-  exit 1
-fi
-"$sync" apply
-record
-check
-echo 'PASS: a failed create blocks automatic retries until manual reconciliation'
+echo 'PASS: manual only, private diagnostics, standing travel access'
 
 # A failed backup can leave an incomplete file and the only complete
 # recovery copy on stderr. Keep it intact for recovery, outside the log.
-echo >> profile
 touch write-error
 chmod 0644 log
-record 2>error
+if apply 2>error; then exit 1; fi
 grep -qx 'partial' errored.tfstate
-[[ $(stat -c %a errored.tfstate) == 600 && ! -e applied.sha256 ]]
+[[ $(stat -c %a errored.tfstate) == 600 ]]
 [[ $(stat -c %a log) == 600 ]]
 [[ $(stat -c %a emergency.tfstate) == 600 ]]
 jq -e --arg expected "$(<warp-token)" '.serial == 7 and .resources[0].profile == $expected' emergency.tfstate
 if grep -Eq 'fixture-|"resources"' log || grep -q '"resources"' error; then
-  echo 'recovery disclosed credentials or printed state during activation' >&2
+  echo 'recovery disclosed credentials or printed state during the command' >&2
   exit 1
 fi
 grep -Fq "$PWD/emergency.tfstate" log
@@ -113,9 +66,8 @@ grep -Fq 'tofu state push' log
 before=$(<calls)
 mv errored.tfstate partial-backup
 mv write-error backend-fixed
-record 2>error
-if check 2>refusal || [[ $(<calls) != "$before" ]]; then
-  echo 'sync proceeded with unresolved state' >&2
+if apply 2>refusal || [[ $(<calls) != "$before" ]]; then
+  echo 'apply proceeded with unresolved state' >&2
   exit 1
 fi
-echo 'PASS: the emergency dump survives outside the log and unsaved state blocks syncs'
+echo 'PASS: the emergency dump survives outside the log and unsaved state blocks apply'

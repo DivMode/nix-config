@@ -19,7 +19,25 @@ The reopened app attached through T3 Connect. Within one second of each other,
 the app wrote its connection catalog, the server approved a "T3 Code Desktop"
 Connect device, and a "T3 Connect" desktop session connected.
 
+## Studio remote desktop
+
+After FileVault unlock, open Screen Sharing on another Mac on the same
+network. Connect to the Studio's address as its primary local user and
+confirm you can see and control the desktop. Repeat after a restart.
+
+The Studio also installs UniFi Endpoint. [UniFi Remote Desktop](https://community.ui.com/releases/Site-Manager-5-13-1/73b10cd2-65df-41a9-9982-d32e4d3d76ca)
+requires separate pairing with a code from **Site Manager → Clients**.
+Open **Remote Desktops** there to connect. The client key pairs the Mac.
+An invitation for One-Click WiFi or VPN is separate. WiFi is for joining a
+nearby network and VPN provides a route back to the home network while away.
+In macOS privacy settings, **Screen & System Audio Recording** lets UniFi
+Remote Desktop show the screen and **Device Control and Data Access** lets
+it control the mouse and keyboard. Verify both from another device before
+disconnecting the display.
+
 ## Travel Mac mini
+
+Start with [Set up a Mac](../setup/abm.md#set-up-a-mac).
 
 The mini (`travel-mac`) uses the Studio's server through T3 Connect. Before
 the login agent can open T3 Code, Home Manager sets `localEnvironmentEnabled`

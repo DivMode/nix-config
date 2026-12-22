@@ -7,10 +7,10 @@ Tunnel were retired at the owner's request on 2026-09-06 UTC.
 
 ## Instructions and authority
 
-[`ai/instructions/orchestration.md`](../ai/instructions/orchestration.md) is the
-policy for coordination. It is composed with the shared working instructions
-and delivered identically to Claude Code and Codex by Home Manager. Checks
-verify both the composition and the bytes supplied to each client.
+[`ai/global-AGENTS.md`](../ai/global-AGENTS.md) holds the owner's global
+instructions, including who works, who reviews and who merges. Home Manager
+gives the same file to Claude Code, Codex and agy. The procedures behind it are
+the delegation skills, read when used.
 
 The user sets intent. The active coordinator sequences work and reviews the
 evidence. Significant implementation and independent review remain separate

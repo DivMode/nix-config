@@ -31,8 +31,10 @@ accounts out of that group.
 Both profiles bypass the screen capture alert. The single **nix-config
 travel-mac** setting also enables Cloudflare One alerts and background
 services. Its managed preferences carry the launcher's signing requirement,
-expected login, setup keys and WARP settings. Keep profile output private. The
-Studio profile contains none of these travel preferences.
+expected login, setup keys, WARP settings and
+[Chrome's policy](../../modules/darwin/chrome-policy.nix), which installs and
+turns on the declared extensions. Keep profile output private. The Studio
+profile contains none of these travel preferences.
 
 Apple Business accepts a profile of
 [less than 1 MB](https://support.apple.com/guide/business/custom-configuration-axmcf4de99c4/web).

@@ -152,12 +152,17 @@ path. `dock.py` treats a bookmark that no longer resolves to its own path as
 stale and drops it, both on activation and, via `dock.py --refresh-stale`, on
 every `mount-network-shares` pass.
 
-`chrome.nix` is the single Chrome policy file. It declares Google's real Gmail
-PWA through Chrome's supported `WebAppInstallForceList` platform policy. The
-Loom and 1Password extensions are not in that policy: they are Chrome
-external-extension files in
-`/Library/Application Support/Google/Chrome/External Extensions`, which survive
-boot.
+`chrome-policy.nix` is the single Chrome policy. It declares Google's real Gmail
+PWA through Chrome's supported `WebAppInstallForceList` platform policy, and the
+Loom and 1Password extensions.
+
+On the travel Mac the Apple Business profile delivers all of it
+(`mdm/privacy.nix`). The extensions are force-installed there, so nobody has to
+turn them on, and macOS restores the profile's settings at every boot. The rest
+of this section is about the Studio, which no MDM manages. There `chrome.nix`
+writes the policy as a file, and the extensions are Chrome external-extension
+files in `/Library/Application Support/Google/Chrome/External Extensions`, which
+survive boot.
 Chrome—not Nix—creates the native `~/Applications/Chrome Apps.localized/Gmail.app`
 shim after each profile first processes the policy, and the Dock pins it right
 after Chrome. The policy's `custom_icon` gives the shim the Gmail icon even
@@ -202,10 +207,10 @@ display **Managed by your organization**. Nix owns only the public install URL
 and window behavior. Chrome still owns profile selection, sign-in, cookies,
 history, Gmail sessions, and the derived app shim. On a new Mac, open or restart
 Chrome after the first switch, verify `WebAppInstallForceList` in
-`chrome://policy`, enable Loom and 1Password when Chrome offers them, and reload the Dock after
-Gmail.app appears. Activation
-refuses to overwrite a Chrome policy file it did not create or that changed
-outside nix-config.
+`chrome://policy`, on the Studio enable Loom and 1Password when Chrome offers
+them, and reload the Dock after Gmail.app appears. Activation there refuses to
+overwrite a Chrome policy file it did not create or that changed outside
+nix-config.
 
 `macos-defaults.nix` owns a deliberately small Finder, keyboard-repeat,
 save-panel, screenshot, widget, login-window, and scrolling baseline. Finder's

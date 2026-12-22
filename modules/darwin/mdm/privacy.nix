@@ -216,6 +216,13 @@ pkgs.writeText "agent-privacy.plist" (
           ];
         }
     )
+    # macOS restores a profile's settings at every boot, unlike the file
+    # ../chrome.nix writes on the Studio, so this one may force-install.
+    ++ lib.optional travel (
+      preferences "5F3C6C0E-8E0B-4B0C-9C57-2D7F6B1E4A93" "chrome" "Google Chrome" "com.google.Chrome" {
+        Forced = [ { mcx_preference_settings = (import ../chrome-policy.nix).managed; } ];
+      }
+    )
     ++ lib.optionals (travel && enrollment != { }) [
       (preferences "D96781EC-0930-4AAC-B3BC-6380545AC9BA" "bootstrap" "Setup settings" metadata.identifier
         enrollment.${metadata.identifier}

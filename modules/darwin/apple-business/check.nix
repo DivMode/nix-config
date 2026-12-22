@@ -165,9 +165,9 @@ let
     /usr/bin/plutil -convert json -o ../travel.json "$TF_VAR_profile"
     ${lib.getExe pkgs.jq} -e '
       [.PayloadContent[] | select(.PayloadType == "com.apple.ManagedClient.preferences")] |
-      select(length == 3 and all(.[]; (.PayloadContent | length) == 1)
-        and (map(.PayloadIdentifier) | unique | length) == 3
-        and (map(.PayloadUUID) | unique | length) == 3) |
+      select(length == 4 and all(.[]; (.PayloadContent | length) == 1)
+        and (map(.PayloadIdentifier) | unique | length) == 4
+        and (map(.PayloadUUID) | unique | length) == 4) |
       map(.PayloadContent) | add | map_values(.Forced[0].mcx_preference_settings)' ../travel.json > domains
     ${lib.getExe pkgs.jq} -e --rawfile secret ../warp-token '
       .["com.cloudflare.warp"] == {
@@ -175,6 +175,10 @@ let
         auth_client_secret: ($secret | rtrimstr("\n")), service_mode: "warp",
         auto_connect: 0, switch_locked: true, onboarding: false
       }' domains >/dev/null
+    # Chrome asks before it turns on an extension that is not force-installed.
+    ${lib.getExe pkgs.jq} -e '.["com.google.Chrome"].ExtensionSettings | length > 0 and
+      all(.[]; .installation_mode == "force_installed" and (.update_url | startswith("https://")))' \
+      domains >/dev/null
     echo "diagnostic $(<../warp-token)" >&2
     # Feed the actual rendered preferences to the packaged Mac's preflight.
     # No network, launchd or system preference writes.
@@ -344,7 +348,7 @@ pkgs.runCommand "apple-business-check"
       } as $travelOnly |
       $studio == ["com.apple.TCC.configuration-profile-policy", "com.apple.applicationaccess",
         "com.apple.notificationsettings", "com.apple.servicemanagement", "com.apple.system-extension-policy"] and
-      $travel == ($studio + [range(3) | "com.apple.ManagedClient.preferences"] + ["com.apple.MCX", $setup] | sort) and
+      $travel == ($studio + [range(4) | "com.apple.ManagedClient.preferences"] + ["com.apple.MCX", $setup] | sort) and
       (.[1].PayloadContent[] | select(.PayloadType == "com.apple.MCX")
         | ."com.apple.EnergySaver.desktop.ACPower"."System Sleep Timer") == 0 and
       (.[1].PayloadContent[] | select(.PayloadType == $setup) | .SkipSetupItems | sort) == [

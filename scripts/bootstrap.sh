@@ -362,7 +362,8 @@ ensure_setup_job() {
 }
 
 # launchctl returns while the job's running attempt is still exiting, and
-# launchd refuses the same label until it has. ExitTimeOut is 20 seconds.
+# launchd refuses the same label until it has. It kills the attempt after
+# 5 seconds (launchctl print, exit timeout).
 stop_setup_job() {
   local i
   for ((i=0; i<30; i++)); do
@@ -587,8 +588,13 @@ update_clone() {
     [[ "$(git -C "$TARGET" rev-parse HEAD)" == "$remote_main" ]] \
       || fail "$TARGET is not at GitHub's main after updating."
   else
+    [[ ! -e "$TARGET" && ! -L "$TARGET" ]] || fail "$TARGET exists but is not a checkout."
     mkdir -p "$(dirname "$TARGET")"
-    git clone "$REPO_URL" "$TARGET"
+    # A clone cut off by a power loss must not become the checkout.
+    partial=$TARGET.partial
+    rm -rf "$partial"
+    git clone "$REPO_URL" "$partial"
+    mv "$partial" "$TARGET"
   fi
 }
 

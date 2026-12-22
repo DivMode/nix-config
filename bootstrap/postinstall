@@ -35,15 +35,16 @@ install -m 0644 -o root -g wheel "$scripts/bootstrap.sh" "$package/"
 # launchd keeps the definition it loaded, and a running job its old program.
 # Reload a job only when this version changes either, so that a second delivery
 # of the same version never interrupts a setup.
-while read -r label program mode; do
+# The launcher has the permanent one's owner and mode (install-agent.rs).
+while read -r label program group mode; do
   plist=/Library/LaunchDaemons/$label.plist
   if ! cmp -s "$scripts/$label.plist" "$plist" || ! cmp -s "$scripts/$program" "$package/$program"; then
     stop_setup_job "$label"
   fi
-  install -m "$mode" -o root -g wheel "$scripts/$program" "$package/"
+  install -m "$mode" -o root -g "$group" "$scripts/$program" "$package/"
   install -m 0644 -o root -g wheel "$scripts/$label.plist" "$plist"
   ensure_setup_job "$label" || [[ $label == org.nix-config.bootstrap.progress ]]
 done <<'JOBS'
-org.nix-config.bootstrap.progress bootstrap-progress 0755
-org.nix-config.bootstrap nix-agent-launcher 0700
+org.nix-config.bootstrap.progress bootstrap-progress wheel 0755
+org.nix-config.bootstrap nix-agent-launcher staff 0750
 JOBS

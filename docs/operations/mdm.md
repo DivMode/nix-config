@@ -10,7 +10,7 @@ and access to personal data, for the signed launch agent parent, the T3
 launcher, T3 Code, Ghostty, Raycast, ChatGPT, its computer-use service,
 Fluid, BareDeck and Chrome. The travel profile intentionally requests all
 19 services for Karabiner's core service, LinearMouse and Shottr too, and for
-the setup package's own copy of the launch agent parent, which only root can run.
+the setup package's own copy of the launch agent parent.
 On the Studio those three helpers get only Accessibility. Actual use of
 these permissions by each application is unconfirmed.
 

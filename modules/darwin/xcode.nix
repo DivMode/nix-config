@@ -13,9 +13,8 @@ let
   travel = host == "travel-mac";
   xcode = "/Applications/Xcode.app";
   developer = "${xcode}/Contents/Developer";
-  # Only the two optional components can wait for the next rebuild. Apple can
-  # stop offering the runtime for an Xcode it has not updated yet: "iOS 26.2 is
-  # not available for download" (Xcode 26.3, 2026-12-22).
+  # Only the two optional components can wait for the next rebuild: a failed
+  # download must not stop the rest of the setup.
   deferDownload = lib.optionalString travel " || echo >&2 'warning: optional Xcode component pending, retry on the next rebuild'";
 
   # mas must run inside the signed-in user's GUI session: the App Store
@@ -119,7 +118,11 @@ in
         ios_available=$(ios_runtime_available) || return 1
         if [ "$ios_available" = false ]; then
           echo >&2 "downloading the iOS $ios_sdk Simulator runtime..."
-          ${asUser} /usr/bin/xcodebuild -downloadPlatform iOS -buildVersion "$ios_sdk" || return 1
+          # Without the variant, Xcode 26.3 answered "iOS 26.2 is not available
+          # for download"; with it, the same download worked (travel Mac,
+          # 2026-12-22). Every Mac here is Apple silicon.
+          ${asUser} /usr/bin/xcodebuild -downloadPlatform iOS -buildVersion "$ios_sdk" \
+            -architectureVariant arm64 || return 1
           ios_available=$(ios_runtime_available) || return 1
         fi
         if [ "$ios_available" != true ]; then
@@ -132,7 +135,8 @@ in
       # boot (-[RBSAssertion dealloc] in its wallpaper snapshot), and macOS
       # shows each abort as "SpringBoard quit unexpectedly". Only the runtime is
       # removed, never a device or its data, and
-      # `xcodebuild -downloadPlatform iOS -buildVersion <version>` restores it.
+      # `xcodebuild -downloadPlatform iOS -buildVersion <version>
+      # -architectureVariant arm64` restores it.
       # simctl shuts down booted devices before it deletes their runtime, so a
       # runtime in use waits for the next rebuild.
       remove_old_ios_runtimes() {

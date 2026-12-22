@@ -44,6 +44,11 @@ let
         fi
       '') apps
     )
+    # Finish an Xcode setup that a restart cut off (../darwin/xcode.nix). It needs
+    # this login's session. For a finished Xcode it does nothing.
+    + lib.optionalString (!isStudio) ''
+      /usr/bin/sudo -n /bin/launchctl kickstart system/org.nixos.xcode-setup
+    ''
   );
 in
 {

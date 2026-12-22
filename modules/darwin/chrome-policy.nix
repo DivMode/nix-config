@@ -76,11 +76,16 @@ rec {
     ExtensionSettings.aeblfdkhhhdcdjpifhhbdiojplfjncoa.toolbar_pin = "force_pinned";
   };
 
-  # Only for a policy that is present whenever Chrome runs, because Chrome
-  # uninstalls a force-installed extension that leaves the list (see
-  # ./chrome.nix). `force_installed`: "Automatically install the extension
-  # without user interaction" (support.google.com/chrome/a/answer/9867568), so
-  # nobody has to approve it in Chrome's menu.
+  # Only for delivery by MDM. `force_installed`: "Automatically install the
+  # extension without user interaction" (support.google.com/chrome/a/answer/
+  # 9867568), so nobody has to approve it in Chrome's menu.
+  #
+  # Chrome uninstalls a force-installed extension that leaves the list (see
+  # ./chrome.nix). macOS is expected to put a profile's settings back before
+  # Chrome starts after a boot, which nobody has measured here. If Chrome ever
+  # starts first, it removes the extensions with their local data and installs
+  # them again, still without a click, once the policy is back. That would show
+  # as Loom or 1Password asking for a new sign-in after a restart.
   managed = policy // {
     ExtensionSettings = builtins.mapAttrs (
       id: update_url:

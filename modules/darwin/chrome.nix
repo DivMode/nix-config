@@ -7,8 +7,9 @@
 }:
 let
   # The travel Mac's Apple Business profile delivers the policy and force-installs
-  # the extensions, from enrollment on and through every boot, so nothing below
-  # writes a file there. The rest is for the Studio, which no MDM manages.
+  # the extensions, so the policy file, its daemon and the extension files below
+  # are only for the Studio, which no MDM manages. The download settings apply to
+  # both Macs.
   travel = host == "travel-mac";
   chrome = import ./chrome-policy.nix;
   shell = import ../../lib/shell.nix { inherit pkgs; };

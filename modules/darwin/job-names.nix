@@ -113,7 +113,12 @@ let
         done
         install -d -o root -g wheel -m 0755 "$directory"
         for launcher in ${wanted}/*; do
-          install -C -o root -g wheel -m 0555 "$launcher" "$directory/''${launcher##*/}"
+          target=$directory/''${launcher##*/}
+          if /usr/bin/cmp -s "$launcher" "$target"; then continue; fi
+          # Renamed into place: a file cut short by a power loss would have no
+          # marker, and every later activation would refuse to replace it.
+          install -o root -g wheel -m 0555 "$launcher" "$directory/.new"
+          mv -f "$directory/.new" "$target"
         done
         ;;
       clean)

@@ -134,9 +134,10 @@ lib.mkIf (services != { }) {
             SockPathMode = 438;
           };
           inetdCompatibility.Wait = false;
-          # Without this, launchd runs the release as spawn type daemon (3),
-          # below every agent session and runner job (./github-runners.nix
-          # measured priority 20 for it).
+          # A release waits behind nobody's agents. Without this, launchd ran it
+          # as spawn type daemon (3): on 2026-12-22, 754 of 797 process samples
+          # of one release read priority 20 (ps -o pri), while agent work and
+          # runner jobs ran at 31 (./github-runners.nix).
           ProcessType = "Interactive";
           # The service writes its own log; this catches a shell that fails
           # before the service starts.

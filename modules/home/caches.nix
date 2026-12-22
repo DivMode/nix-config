@@ -63,12 +63,13 @@ let
       # stopped every run from 2026-10-30 on with exit 1, nothing was pruned
       # for four weeks, and on 2026-11-25 the volume was full (4.9 GB free)
       # and a CI VM's disk went read-only. So: restore the owner's access
-      # inside the entry first (chmod -R does not follow symlinks), and count
-      # what still fails instead of stopping. The write bit alone is not enough:
-      # a test's mode 0200 directory failed every run through 2026-12-21,
-      # because rm has to read a directory to empty it.
+      # inside the entry first (-P, because plain chmod -R follows an entry that
+      # is itself a symlink, and sessions leave links into worktrees here), and
+      # count what still fails instead of stopping. The write bit alone is not
+      # enough: rm has to read a directory to empty it, so a test's mode 0200
+      # directory failed every run from 2026-12-10 to 2026-12-21.
       remove() {
-        chmod -R u+rwX -- "$1" 2>/dev/null || true
+        chmod -RP u+rwX -- "$1" 2>/dev/null || true
         if rm -rf -- "$1"; then
           deleted=$((deleted + 1))
         else
@@ -90,7 +91,8 @@ let
       done
       prune "$root/tmp/$agents"/*/*
       for marker in "$root"/rust/*/.gate-worktree; do
-        worktree=$(head -n 1 "$marker")
+        # Repositories' own cleanup and kache's may delete one meanwhile.
+        worktree=$(head -n 1 "$marker" 2>/dev/null) || continue
         [ -z "$worktree" ] || [ -e "$worktree" ] || remove "$(dirname "$marker")"
       done
       prune "$root"/rust/*/*

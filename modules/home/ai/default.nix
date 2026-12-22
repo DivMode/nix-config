@@ -396,31 +396,18 @@ let
   # the same directories through `programs.claude-code.skills` below, which
   # takes a directory path and links the whole tree.
   #
-  # `recursive` matters: without it Home Manager symlinks the directory itself,
-  # and a client that resolves a skill's supporting files relative to a real
-  # directory sees a store path instead. Linking the entries individually keeps
-  # the tree shaped the way each client expects.
-  #
-  # pstack is the exception: one directory link at `pstack-route`. Codex
-  # 0.177.1 leaves out of its skill list any skill whose SKILL.md is a
-  # symlink, but lists a symlinked skill directory under its frontmatter name
-  # (offline `codex debug prompt-input` probe, 2026-12-12). The new path keeps
-  # Home Manager from meeting the old real `pstack` directory: it retires that
-  # generation's SKILL.md link and its emptied directory on its own, and a
-  # rollback reverses both without a collision. The route needs no supporting
-  # files beside it; it names the pinned tree by absolute path.
+  # Each skill is one directory link. Codex 0.179 leaves out of its skill list
+  # any skill whose SKILL.md is a symlink, but lists a symlinked directory under
+  # its frontmatter name (offline `codex debug prompt-input`, 2026-12-21: of
+  # these skills only pstack was listed while the others were linked file by
+  # file). The link is not at the skill's own name because Home Manager refuses
+  # to replace the real directory an earlier generation left there; under a new
+  # name it retires that directory on its own, and a rollback does not collide.
   sharedCodexSkills = mapAttrs' (
     name: path:
-    if name == "pstack" then
-      nameValuePair ".codex/skills/pstack-route" {
-        source = path;
-        recursive = false;
-      }
-    else
-      nameValuePair ".codex/skills/${name}" {
-        source = path;
-        recursive = true;
-      }
+    nameValuePair ".codex/skills/${if name == "pstack" then "pstack-route" else "${name}-skill"}" {
+      source = path;
+    }
   ) ai.skills;
 
   # Claude Code's user-scoped settings. This is desired configuration, so it is

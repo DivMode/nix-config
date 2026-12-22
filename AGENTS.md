@@ -55,8 +55,8 @@ Two traps:
   once in the app, read it back with `plutil -p`, and declare those exact bytes.
   If an app's window disagrees with its plist, the stored form is one it cannot
   read.
-- **Activation runs on every rebuild.** An entry that restarts an app must first
-  check that its input changed, with `cmp -s`. Values written through `cfprefsd`
-  cannot be compared that way: restart, and say why in a comment.
+- **Activation runs on every rebuild.** Restart an app only when its settings
+  changed. Compare files with `cmp -s`, and preferences with
+  `modules/home/defaults-changed.py`, as `modules/home/mouse.nix` does.
 
 A comment that names a cause carries its evidence, or says it is a guess.

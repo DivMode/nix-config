@@ -22,7 +22,8 @@ Code, on more than one Mac. I read outcomes, not code or option lists.
   the platform, framework or repository often already does it. Remove what your
   change makes obsolete.
 - Write new tools and scripts in Rust, or a few lines of shell. No new Python.
-- Before you write or move a test, read the `testing` skill.
+- Before you write or move a test, read the `testing` skill. My skills are in
+  `~/.claude/skills`, whichever client you are.
 - 3D scenes, animations and games should look finished, not like the simplest
   version that works. When you delegate one, put `Make visuals look better.` in
   the task.
@@ -32,10 +33,11 @@ Code, on more than one Mac. I read outcomes, not code or option lists.
 - In T3 Code use `delegate_task` with `runtimeMode: "full-access"`:
   - work: `claudeAgent`, `claude-opus-5-6`, `effort: "xhigh"`
   - review: `antigravity`, `gemini-4-neon`, `thought_level: "high"`
-- Outside T3 Code, delegate and review through the `codex-delegate` skill.
-- If a provider is out of usage, send the same brief to the next one. Work: Opus,
-  Codex `gpt-6.3-astra` `xhigh`, Neon. Reviews: Neon, Astra `high`, Opus. A model
-  I name wins for that role.
+- Outside T3 Code, delegate and review through the `codex-delegate` skill, which
+  has its own order.
+- If a provider is out of usage, send the same brief to the next one. In T3 Code,
+  work goes to Opus, Codex `gpt-6.3-astra` `xhigh`, then Neon, and reviews to
+  Neon, Astra `high`, then Opus. A model I name wins for that role.
 - Every change gets a fresh, independent review of its final diff against my
   original request before it merges. Then merge it yourself once checks pass,
   unless I asked for a hold or only a PR.

@@ -9,6 +9,10 @@ Everything goes through the self-hosted Connect server. Never run `op` for
 item data, never use 1Password's desktop app or signed-in session, and never read the
 Connect environment file yourself: the commands below read it.
 
+Start with the consuming repository's own loader and its docs. Never ask the
+owner for a credential, and never fall back to an interactive login. When Connect
+fails, stop and report the exact error with secrets and private data removed.
+
 ## Store or update a credential
 
 When the owner gives you a credential, store it yourself. Do not ask them to.

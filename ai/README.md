@@ -18,7 +18,7 @@ previous machine's assistant configuration; everything here is restored by
 | `pstack/` + flake input `t3-pstack-src` | `~/.config/nix-config/ai/t3-pstack/`, pmwoz's T3 Code port (`plugins/pstack` without hooks or plugin manifests), read-only, after the contract check |
 | `pstack/` + `tstack-src` and T3 0.1.16 | `~/.config/nix-config/ai/t3-references/`, selected text only; its tstack modes are also linked as commands (`tstackCommands` in `modules/home/ai/default.nix`). |
 | `agents/*/prompt.md` | `~/.claude/agents/<name>.md`, `~/.codex/skills/<name>/SKILL.md` |
-| `skills/` | `~/.claude/skills/<name>/`, `~/.codex/skills/<name>/` (pstack: one directory link, `~/.codex/skills/pstack-route`, which Codex lists; it leaves out a symlinked `SKILL.md`) |
+| `skills/` | `~/.claude/skills/<name>/`, and one directory link each in `~/.codex/skills/` (`<name>-skill`, or `pstack-route`), because Codex leaves a symlinked `SKILL.md` out of its list |
 | `claude-skills/` | `~/.claude/skills/<name>/` (Claude Code only) |
 | `hooks/goal.nix` | `claude-goal` on PATH, the session goal's command line (`/pursue`) |
 | `delegation/assignment.md` | `assignment.md` beside each delegation skill |
@@ -365,9 +365,10 @@ An explicit worker choice applies only to the role named. In T3 the default
 lead and implementation model is Claude Opus 5.6 at `xhigh`. A fresh Gemini 4
 Neon reviewer runs at `high`. Guard denials and model mismatches stop that
 piece; a usage limit or an unavailable provider, effort or tier moves the same
-brief to the next provider in the order `global-AGENTS.md` gives, in T3 and
-elsewhere. Outside T3, Codex defaults to `high` with `medium` available for
-simple low-risk work, and fresh Codex reviews run at `high`.
+brief to the next provider: in T3 in the order `global-AGENTS.md` gives,
+elsewhere in the order `codex-delegate` gives. Outside T3, Codex defaults to
+`high` with `medium` available for simple low-risk work, and fresh Codex reviews
+run at `high`.
 
 When Codex is named or reached by fallback, T3 Code uses `delegate_task` with
 provider `codex`, the selected `reasoningEffort` and `serviceTier: "default"`.

@@ -393,27 +393,27 @@ progress_state() {
     mv -f "$state/progress.new" "$state/progress"
 }
 
-# Replace the installed script with main's, then start over in it, so that a
-# fix reaches a Mac without a new signed package. On 2026-12-22 UTC the travel
-# Mac's retries all stopped at a check in the installed copy. Setup already
-# runs main's code as root. Without the settings, GitHub or a script that
-# parses, the installed copy continues.
+# Start over in main's copy of this script, so that a fix reaches a Mac without
+# a new signed package. On 2026-12-22 UTC the travel Mac's retries all stopped
+# at a check in the installed copy. Setup already runs main's code as root.
+# Without the settings, GitHub or a script that parses, this copy continues.
+# The installed copy is never replaced: each attempt starts in it and fetches
+# again, so a bad main heals with its next merge.
 run_main_copy() {
-  local settings=$1 repository
+  local settings=$1 current=$package/bootstrap-main.sh repository
   [[ -z ${SETUP_STARTED:-} ]] || return 0
   [[ -e $settings ]] || settings=$state/settings
   managed_file "$settings" || return 0
   repository=$(managed_repository "$settings") || return 0
-  if ! curl -q --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --max-time 30 \
+  if ! curl -q --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --max-time 15 \
     -o "$work/bootstrap.sh" "${repository%.git}/raw/main/scripts/bootstrap.sh" ||
     [[ ! -s $work/bootstrap.sh ]] || ! bash -n "$work/bootstrap.sh"; then
     echo "Cannot get main's setup script. Continuing with the installed one." >&2
     return 0
   fi
-  install -m 0644 -o root -g wheel "$work/bootstrap.sh" "$package/bootstrap.sh.new"
-  # A rename keeps the text this shell is still reading.
-  mv -f "$package/bootstrap.sh.new" "$package/bootstrap.sh"
-  exec /usr/bin/env SETUP_STARTED="$started" /bin/bash "$package/bootstrap.sh" --unattended
+  # The user runs it too, with --prepare, and cannot read $work.
+  install -m 0644 -o root -g wheel "$work/bootstrap.sh" "$current"
+  exec /usr/bin/env SETUP_STARTED="$started" /bin/bash "$current" --unattended
 }
 
 unattended() {
@@ -508,7 +508,7 @@ unattended() {
     mv -f "$candidate" "$destination"
     rule=$destination
     as_user sudo -n -k /usr/bin/true
-    as_user /bin/bash "$package/bootstrap.sh" --repository "$repository" --prepare
+    as_user /bin/bash "$0" --repository "$repository" --prepare
     # The flake decides which hosts exist; a Host it lacks never switches.
     present=$(as_user nix --extra-experimental-features 'nix-command flakes' eval --raw \
       "git+file://$TARGET#darwinConfigurations" --apply "c: if c ? \"$host\" then \"yes\" else \"no\"") \

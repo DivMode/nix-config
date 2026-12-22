@@ -406,12 +406,13 @@ administrator at the console, checks network access, prepares the travel
 volume and clones this repository. From there it runs the clone's
 `scripts/bootstrap.sh --install-nix` and `scripts/setup-mac.sh`.
 
-Each attempt first replaces the installed `bootstrap.sh` with `main`'s and
-runs that, so a merged fix to it or to `setup-mac.sh` reaches the Mac on its
-next attempt (GitHub caches the file for five minutes). Offline, the installed
-copy continues. Only the installer's own files need a new package: the
-`postinstall` script, the launcher, the window program and the two `launchd`
-jobs. A run in progress keeps the commit it started with when `main` moves.
+Each attempt starts in the installed `bootstrap.sh`, which downloads `main`'s
+as `bootstrap-main.sh` and restarts in it, so a merged fix to it or to
+`setup-mac.sh` reaches the Mac on its next attempt (GitHub caches the file for
+five minutes). Offline, the installed copy continues. Only the installer's own
+files need a new package: the `postinstall` script, the launcher, the window
+program, the two `launchd` jobs and what `bootstrap.sh` does before that
+download. A run in progress keeps the commit it started with when `main` moves.
 
 The
 [multi-user Nix installer](https://nix.dev/manual/nix/2.19/installation/installing-binary)

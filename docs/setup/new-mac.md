@@ -290,9 +290,12 @@ temporary key file afterward. Verification uses OpenSSH without credentials.
   `Karabiner-Elements.app` — see the linked section for why that distinction
   matters.
 - Complete the [LinearMouse first run](../../modules/home/mouse.md).
-- Check that Command-Space opens Raycast. Without Apple Business, finish its
-  welcome screens and record that hotkey first. Then import the other Mac's
-  hotkeys and settings ([how, and why Nix can't](../../modules/home/launchers.md)).
+- Press **Import** on Raycast's restore page, which opens once the setup window
+  is closed. It brings the Studio's hotkeys, settings and extensions
+  ([how](../../modules/home/launchers.md)). Without Apple Business, finish
+  Raycast's welcome screens and record Command-Space first.
+- Say yes when T3 Code asks to add the Studio
+  ([how](../operations/t3-host.md#travel-mac-mini)).
 - Allow Shottr to record the screen when it asks, at its first start or first
   capture. No profile can approve that. Without Apple Business, also turn on
   copying after a capture and turn off telemetry in Shottr's settings.

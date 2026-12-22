@@ -39,18 +39,21 @@ disconnecting the display.
 
 Start with [Set up a Mac](../setup/abm.md#set-up-a-mac).
 
-The mini (`travel-mac`) uses the Studio's server through T3 Connect. Before
-the login agent can open T3 Code, Home Manager sets `localEnvironmentEnabled`
-to the JSON boolean `false` in `~/.t3/userdata/desktop-settings.json`.
-T3 Code 0.1.16 and 0.1.17 skip the local server for that value. The file stays
+The mini (`travel-mac`) uses the Studio's server, at the public address that
+T3 Connect gives it. Before the login agent can open T3 Code, Home Manager sets
+`localEnvironmentEnabled` to the JSON boolean `false` in
+`~/.t3/userdata/desktop-settings.json`. T3 Code 0.1.16 and 0.1.17 skip the local server for that value. The file stays
 writable by the app. Rebuilds preserve other preferences, leave sign-in and
 session data alone, and never restart T3 Code. An inherited
 `t3Code.serviceHandoff` has no effect on the mini.
 
-1. On first launch, sign in to T3 Connect with the same account as the
-   Studio. In **Settings → Environments**, check that the Studio is connected
-   and **Local environment** is off. If T3 Code was already running during
-   setup, quit and reopen it to read the new setting.
+1. Setup opens T3 Code with a link to the Studio (`modules/home/new-mac.nix`).
+   Say yes when it asks to add that backend. No account is needed. The Studio
+   keeps three such links in 1Password. Each adds one Mac, and they expire after
+   30 days, so the Studio renews them at login and with every weekly Raycast
+   backup. If none is left, sign in to T3 Connect with the Studio's account.
+   In **Settings → Environments**, check that the Studio is connected and
+   **Local environment** is off.
 2. Leave the Studio logged in. Move the mini off the home LAN, for example
    to a phone hotspot. Reopen T3 Code and verify that the Studio reconnects.
    Open an existing Studio project and run `cat /etc/nix-config/host` in

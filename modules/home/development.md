@@ -18,7 +18,7 @@ to. It runs the native install, and on a machine that has none it first
 installs Anthropic's latest using a hash-pinned seed binary
 (`claude-code-bootstrap.json`) — the same `claude install` step Anthropic's
 install script performs, without piping an unpinned script into a shell. The
-seed's version is irrelevant and nothing refreshes it. `programs.claude-code`
+seed's version is irrelevant and nothing refreshes it. `modules/home/ai`
 wraps the launcher with `--plugin-dir`, so plugins still come from the store;
 `~/.local/bin` stays off PATH so nothing reaches the binary around that
 wrapping.
@@ -31,8 +31,8 @@ cannot update itself, so that package also had to disable Claude Code's
 updater and its "update available" notice.
 
 Exactly one thing provides `bin/claude`: this launcher, wrapped by
-`programs.claude-code` with the plugin directories. `nixConfig.claudeCode.package`
-is the single source that module reads.
+`modules/home/ai` with the plugin directories and installed by
+`programs.claude-code`. `nixConfig.claudeCode.package` is the single source of it.
 
 Runtime ownership is deliberately single-purpose:
 

@@ -255,7 +255,7 @@ run_switch() {
       NIX_CONFIG_UNATTENDED="${NIX_CONFIG_UNATTENDED:-}" \
       NIX_CONFIG="extra-experimental-features = nix-command flakes" \
       /nix/var/nix/profiles/default/bin/nix \
-      "$@" run nix-darwin/nix-darwin-26.05#darwin-rebuild -- \
+      "$@" run nix-darwin/nix-darwin-26.11#darwin-rebuild -- \
       switch --impure --flake "$flake" "$@"
   fi
 }
@@ -339,7 +339,6 @@ MAC_USER=$(id -un)
 MAC_HOME="$HOME"
 case "$(uname -m)" in
   arm64) MAC_SYSTEM="aarch64-darwin" ;;
-  x86_64) MAC_SYSTEM="x86_64-darwin" ;;
   *) warn "Unsupported Mac architecture: $(uname -m)"; exit 1 ;;
 esac
 say "Detected $MAC_USER ($MAC_SYSTEM)."

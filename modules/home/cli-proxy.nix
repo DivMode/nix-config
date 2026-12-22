@@ -161,48 +161,6 @@ in
         ''
           run ${python}/bin/python3 ${./cli-proxy-state.py} ${lib.escapeShellArg state} ${desired}
         '';
-    # A failed bootout can leave the previous command loaded after the plist
-    # changes. Compare launchd with Home Manager's actual shell command,
-    # including wait4path and the signed parent. Leave live connections alone.
-    home.activation.cliProxyRunning = lib.hm.dag.entryAfter [ "setupLaunchAgents" ] (
-      lib.concatMapStringsSep "\n"
-        (
-          name:
-          let
-            label = config.launchd.agents.${name}.config.Label;
-          in
-          ''
-            cliProxyTarget="gui/$UID/${label}"
-            cliProxyCommand=$(/usr/bin/plutil -extract ProgramArguments.2 raw "$newGenPath/LaunchAgents/${label}.plist")
-            if ! /bin/launchctl print "$cliProxyTarget" 2>/dev/null | \
-                ${pkgs.gnugrep}/bin/grep -F -- "$cliProxyCommand" >/dev/null; then
-              if /bin/launchctl print "$cliProxyTarget" >/dev/null 2>&1; then
-                run /bin/launchctl bootout "$cliProxyTarget"
-                if [[ ! -v DRY_RUN ]]; then
-                  # bootout returns before launchd finishes removing the job.
-                  # The first activation's bootstrap preceded removal by 17 ms.
-                  for cliProxyAttempt in {1..100}; do
-                    if ! /bin/launchctl print "$cliProxyTarget" >/dev/null 2>&1; then
-                      break
-                    fi
-                    /bin/sleep 0.1
-                  done
-                  if /bin/launchctl print "$cliProxyTarget" >/dev/null 2>&1; then
-                    printf '%s\n' "Timed out stopping $cliProxyTarget" >&2
-                    exit 1
-                  fi
-                fi
-              fi
-              run /bin/launchctl bootstrap "gui/$UID" \
-                ${lib.escapeShellArg "${config.home.homeDirectory}/Library/LaunchAgents/${label}.plist"}
-            fi
-          ''
-        )
-        [
-          "cli-proxy-api"
-          "cpa-manager-plus"
-        ]
-    );
     launchd.agents = {
       cli-proxy-api = agent gatewayStart "gateway";
       cpa-manager-plus = agent managerStart "manager";

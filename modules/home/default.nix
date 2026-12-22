@@ -197,7 +197,18 @@ in
       ignoreSpace = true;
       share = true;
     };
+    # See .zprofile below. The file returns at once when it was already read.
+    envExtra = lib.mkBefore ''
+      . "${config.home.sessionVariablesPackage}/etc/profile.d/hm-session-vars.sh"
+    '';
   };
+
+  # OrbStack owns .zprofile: its first launch writes its PATH line there, as it
+  # did on the Mac Studio on 2026-11-27. Home Manager 26.11 wants the file too,
+  # for the session variables of login shells (home-manager 04ec113f8), and
+  # activation rightly refuses to replace a file it does not manage. So every
+  # shell reads those variables from .zshenv, as it did before.
+  home.file.".config/zsh/.zprofile".enable = false;
 
   programs.fzf = {
     enable = true;

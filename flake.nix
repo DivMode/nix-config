@@ -434,6 +434,20 @@
                   ++ builtins.attrNames config.home-manager.users.${local.user}.launchd.agents;
                 studioJob = name: builtins.match "(github-runner|ci-runner|release-socket)-.*" name != null;
                 host = config.environment.etc."nix-config/host".text;
+                # Every plist nix-darwin installs, including one declared as a file.
+                # modules/darwin/job-names.nix makes the build fail for a Home
+                # Manager agent it can't name.
+                named =
+                  file: nixpkgs.lib.hasInfix "<string>${(import ./lib/launchd.nix).launchers}/" (toString file.text);
+                unnamed = map (file: file.target) (
+                  builtins.filter (file: file.enable && !(named file)) (
+                    nixpkgs.lib.concatMap builtins.attrValues [
+                      config.environment.launchDaemons
+                      config.environment.launchAgents
+                      config.environment.userLaunchAgents
+                    ]
+                  )
+                );
               in
               if builtins.any studioJob jobs then
                 throw "travel-mac must not run the Studio's CI or release jobs"
@@ -443,6 +457,8 @@
                 throw "travel-mac must not enable Remote Login"
               else if host != "travel-mac\n" then
                 throw "travel-mac must select itself on the next rebuild"
+              else if unnamed != [ ] then
+                throw "macOS would list these travel-mac jobs under their program's name, such as sh: ${toString unnamed}"
               else
                 nixpkgs.legacyPackages.${system}.writeText "travel-mac" host;
             ${if nixpkgs.lib.hasSuffix "-darwin" system then "apple-business" else null} =

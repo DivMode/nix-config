@@ -460,10 +460,5 @@ if ! "$REPO_ROOT/scripts/kubeconfigs.sh" --restore; then
   if $unattended; then exit 1; fi
 fi
 
-# The login apps' agent ran before the apps were installed. Run it again now, so
-# that each one is open by the time setup ends (modules/home/login-apps.nix).
-/bin/launchctl kickstart -k "gui/$(id -u)/org.nix-community.home.start-login-apps" ||
-  warn "The apps that open at login could not be opened; they will at the next login."
-
 finish
 note "Nothing on this Mac uses the 1Password app or CLI; Git, AWS and the network share read through Connect."

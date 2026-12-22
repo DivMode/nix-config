@@ -69,7 +69,9 @@ Two kinds of administrator box also stay. macOS refuses changes to its catch-all
 rules, which cover any request that no named rule matches. Rules that an app
 adds itself are left alone, because the app puts its own rule back. Those are
 the boxes for profiling or stopping a process in Instruments, for updating the
-developer disk images Xcode shares, and for UniFi Endpoint's remote desktop.
+developer disk images Xcode shares, for UniFi Endpoint's remote desktop and its
+certificate in the system keychain, and for overriding Apple's parental
+controls.
 
 The table follows Apple's rules and prompt texts. Which boxes really stop is
 unconfirmed until someone tries them on each Mac.

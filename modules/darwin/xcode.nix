@@ -52,7 +52,8 @@ in
   # mas installs as root: since Apple's CVE-2025-43411 fix it hands the
   # package to /usr/sbin/installer, re-executing itself through
   # `sudo MAS_NO_AUTO_INDEX=1 mas ...`
-  # (Sources/mas/Utilities/Processes/Sudo.swift at v7.0.0). The NOPASSWD:SETENV entry in sudo.nix lets that run unattended.
+  # (Sources/mas/Utilities/Processes/Sudo.swift at v7.0.0). The
+  # NOPASSWD:SETENV entry in sudo.nix lets that run unattended.
   environment.systemPackages = lib.optional (!travel) pkgs.mas;
 
   # The asc CLI (./homebrew.nix) sends command telemetry by default and, once a

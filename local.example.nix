@@ -127,7 +127,8 @@
   # A path under /Volumes requires its actual volume to be mounted. Activation
   # leaves unavailable volumes untouched and continues setup; it does not
   # create a local substitute, change permissions, or mount a share itself.
-  # SMB mounting belongs to network-shares.nix, after Keychain setup.
+  # SMB mounting belongs to network-shares.nix. The travel Mac ignores this and
+  # uses ~/Downloads (flake.nix).
   downloadsDirectory = "/Volumes/ExampleDisk/Downloads";
 
   # Where package and tool caches go (Bun, NuGet, Playwright, Puppeteer, uv,
@@ -214,16 +215,15 @@
   # SMB shares mounted at login by modules/home/network-shares.nix. Leave
   # `mounts` empty to disable the module entirely.
   #
-  # The PASSWORD IS NOT HERE and must never be. It lives in the login Keychain.
-  # This file names only the server and the account — the two halves of the
-  # Keychain lookup key.
+  # The PASSWORD IS NOT HERE and must never be. This file names only the
+  # server, the account and where the password is stored.
   networkShares = {
     server = "fileserver.example.invalid";
     account = "replace-me";
     mounts = [ ];
-    # Optional op:// reference used ONLY to seed the login Keychain on a machine
-    # that has no entry yet. A reference, never a password: any literal value in
-    # a Nix option is copied into the world-readable store.
+    # op:// reference, read through Connect for each mount. A reference, never a
+    # password: any literal value in a Nix option is copied into the
+    # world-readable store. Null uses the password saved in the login Keychain.
     passwordReference = null;
   };
 }

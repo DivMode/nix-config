@@ -1,5 +1,7 @@
 { pkgs, ... }:
 let
+  shell = import ../../lib/shell.nix { inherit pkgs; };
+
   # A JDK and Android SDK so a project's Gradle build (Kotlin compile, unit
   # tests) runs on this Mac instead of only in CI. The versions follow the
   # Android project this was added for, not a general preference: its Gradle
@@ -40,7 +42,7 @@ let
   # it without a prompt; macOS's own Screen Sharing cannot. The package's command
   # hands the app to `open` and returns at once, which would let that script close
   # its tunnel under the window. This one runs until the window closes.
-  vncviewer = pkgs.writeShellScriptBin "vncviewer" ''
+  vncviewer = shell.writeShellScriptBin "vncviewer" ''
     exec ${pkgs.tigervnc}/Applications/TigerVNC.app/Contents/MacOS/vncviewer "$@"
   '';
 in

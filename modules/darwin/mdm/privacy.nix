@@ -312,7 +312,7 @@ pkgs.writeText "agent-privacy.plist" (
         "AppleID"
         "iCloudStorage"
         "EnableLockdownMode"
-        "FileVault" # Apple's own configuration turns it on: ../apple-business/configuration.nix.
+        "FileVault" # Apple's own configuration should turn it on: ../apple-business/configuration.nix.
         "Biometric"
         "Privacy"
         "Diagnostics"

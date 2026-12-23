@@ -40,8 +40,8 @@ profile contains none of these travel preferences.
 
 Apple Business accepts a profile of
 [less than 1 MB](https://support.apple.com/guide/business/custom-configuration-axmcf4de99c4/web).
-The travel profile is about 0.55 MB and the Studio's 0.52 MB. Each identity
-adds about 10 KB.
+The travel profile is about 0.61 MB and the Studio's 0.57 MB. Each identity
+adds about 11 KB.
 
 ## Prompts a profile cannot answer
 

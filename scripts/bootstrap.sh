@@ -546,8 +546,9 @@ unattended() {
     trap 'exit 1' INT TERM HUP
     # Nobody touches the Mac meanwhile. The profile keeps it awake, but turns its
     # screen off after half an hour (../modules/darwin/mdm/privacy.nix), and that
-    # looks like a Mac that stopped.
-    caffeinate -d -w $$ &
+    # looks like a Mac that stopped. In ( ), because the window lists what setup
+    # itself started, and this is no work.
+    (caffeinate -d -w $$ &)
     offset=$(stat -f %z "$log")
     if [[ -z ${SETUP_STARTED:-} ]]; then echo "@setup try $started"; fi
     step "First setup $(date)"

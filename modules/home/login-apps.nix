@@ -66,6 +66,11 @@ let
       while window=$(/usr/bin/pgrep -x setup-window); do
         new=1
         /usr/bin/caffeinate -w "$window"
+        # During setup a window that broke opens again within a few seconds.
+        if /bin/launchctl print system/org.nix-config.bootstrap 2>/dev/null |
+          /usr/bin/grep -q 'state = running'; then
+          sleep 5
+        fi
       done
       if [ -n "$new" ]; then ${newMac.askPermissions}/bin/ask-permissions; fi
       # Raycast shows its restore page once, at its first start, and closes it when

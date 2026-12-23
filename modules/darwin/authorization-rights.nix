@@ -43,7 +43,8 @@ let
   };
 in
 {
-  # Before Home Manager's fragment, whose OrbStack step makes the request.
+  # Before Home Manager's fragment, whose steps can make such a request, as
+  # OrbStack's did.
   # The program prints its own warning. A box that comes back must not stop a
   # setup.
   system.activationScripts.postActivation.text = lib.mkBefore ''

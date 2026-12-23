@@ -1,7 +1,8 @@
 # What a new Mac takes over from the Studio, so that its owner sets nothing up
 # again: Raycast's settings, and a link to the Studio's T3 server that needs no
 # account. The Studio keeps both ready in 1Password, and the new Mac fetches them
-# through Connect. ./login-apps.nix runs these scripts.
+# through Connect. And it opens the two places where only a person can allow
+# something. ./login-apps.nix runs these scripts.
 {
   config,
   lib,
@@ -119,6 +120,48 @@ in
       { sed 1d "$work/t3"; echo "Used up."; } > "$work/rest"
       note save "$vault" "${t3Note}" "$work/rest" > /dev/null || true
       /usr/bin/open -a "$app" "$link"
+    '';
+  };
+
+  # On a new Mac, once the setup window is closed: open what its owner has to
+  # allow. No profile can allow either (../../docs/operations/mdm.md). Tried on a
+  # test Mac with macOS 27.3.1, Shottr 1.10.0 and FluidVoice 1.6.15, 2026-12-23.
+  askPermissions = shell.writeShellApplication {
+    name = "ask-permissions";
+    runtimeInputs = [ pkgs.coreutils ];
+    text = ''
+      # Screen recording for Shottr, in System Settings. Shottr is on that page
+      # only after it has asked, which it does when it starts.
+      if [[ -d /Applications/Shottr.app ]]; then
+        /usr/bin/open -gj /Applications/Shottr.app
+        for _ in {1..20}; do
+          sleep 1
+          # macOS's box, whose only use is a button to the same page.
+          if ! /usr/bin/pkill -x universalAccessAuthWarn; then continue; fi
+          # While Shottr runs, macOS wants to quit and reopen it after the switch.
+          /usr/bin/pkill -x Shottr || true
+          /usr/bin/open 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'
+          sleep 5
+          # System Settings ends when its window is closed.
+          while settings=$(/usr/bin/pgrep -x 'System Settings'); do
+            /usr/bin/caffeinate -w "$settings"
+          done
+          break
+        done
+      fi
+
+      # The microphone for FluidVoice. It is on no page before FluidVoice has asked,
+      # and only the button beside Microphone in its window makes it ask. Its page of
+      # news would cover that button. ReleaseHighlightsPolicy.swift has this key.
+      app=/Applications/FluidVoice.app
+      if [[ -d $app ]]; then
+        about() { /usr/bin/plutil -extract "$1" raw -o - "$app/Contents/Info.plist"; }
+        # The inner quotes keep defaults from reading ( ) as a list.
+        /usr/bin/defaults write com.FluidApp.app FluidVoiceSeenReleaseHighlightVersions \
+          -array "\"$(about CFBundleShortVersionString) ($(about CFBundleVersion))\""
+        /usr/bin/open -g "$app"
+        sleep 3
+      fi
     '';
   };
 }

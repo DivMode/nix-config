@@ -32,7 +32,8 @@ screen. Some choices still require the person at the Mac. See the
    handle this in the signed-in browser. No serial number or Studio sync
    is needed from you.
 4. Restart as prompted. If offered **Shut Down**, turn it back on afterward.
-   Stay online and continue through **Remote Management**. After enrollment,
+   Stay online and click **Enroll** on the **Remote Management** screen. Until
+   that click Apple's website shows nothing new for the Mac. After it,
    Apple should show **Managed**. **Unassigned** in the **User** column is
    fine for this setup.
 
@@ -47,7 +48,8 @@ if the screens appear.
 | Transfer data | Set up as new, without transferring data |
 | Accessibility and appearance | Skip accessibility and use Dark. Command-F5 toggles VoiceOver if it keeps speaking |
 | Mac login | Create the first administrator with the same short account name as on the Studio |
-| Location and time zone | Turn on Location Services and pick the nearest city. If the screens are skipped, setup turns on both |
+| Age range | Adult. Apple has no way to skip this screen |
+| Time zone | Click **Continue** and change nothing, even if the city is wrong. Setup turns on Location Services and the automatic time zone. Apple has [no way to skip this screen](../operations/mdm.md#travel-setup-choices) |
 | Apple Account | Skip it here. For tracking, sign in after setup in **System Settings** and check **Find My Mac** under iCloud |
 | Analytics, Siri and Apple Intelligence | Leave sharing off and skip Siri and Apple Intelligence |
 | Screen Time | Choose **Set Up Later**. It is not needed |
@@ -98,13 +100,19 @@ Apple's command can remove macOS as well. When in doubt, erase it on the Mac and
 choose **Set up as new**.
 
 Verify that Apple still shows the same Mac in built-in management and on
-the travel list. If both are present, skip pairing and continue through
-setup. Verify **Managed** and installation again after login.
+the travel list. If both are present, skip pairing. Then, as on 2026-12-23:
 
-Once the Mac is past **Remote Management**, open **Devices → Inventory** in
+1. Connect Ethernet, and choose the language and country.
+2. Click **Enroll** on the **Remote Management** screen. Every erased or new Mac
+   asks for this click, and Apple's website changes only after it.
+3. Create the login, choose **Adult**, and click **Continue** on the time zone
+   screen.
+4. The desktop appears, and **Setup Your Mac** opens by itself.
+
+That reset needed no click on Apple's website, the one before it did. If no
+window has opened two minutes after the desktop, open **Devices → Inventory** in
 Apple Business on another device and select the Mac. If it shows **Pending
-Approval**, check the details and click **Approve**. [Nothing arrives before
-that](../operations/apple-business.md#check-delivery-after-login).
+Approval**, click **Approve**. [Nothing arrives before that](../operations/apple-business.md#check-delivery-after-login).
 
 Before testing another reset, verify a way to see and control the Mac
 before it joins Wi-Fi. A linked desktop app disappears with the installed

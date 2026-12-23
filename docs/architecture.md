@@ -45,7 +45,8 @@ reusable user choices belong in `profiles/`. Future NixOS servers should add
   terminal workspace manager that runs inside it; it is not a separate terminal
   application. Ghostty owns mutable window and UI state.
 - **IINA** is the media player and **Calibre** manages the e-book library. Both
-  are Homebrew casks, like every other native GUI application here.
+  are Homebrew casks, like every other native GUI application here. Calibre,
+  Blender, OrbStack, oMLX and DeepSeek Harness are on the Studio only.
 - **Keka** is the extractor for every archive format macOS cannot open natively,
   and for most of the ones it can. Installing it does not make it the default:
   LaunchServices keeps whatever handler was already bound, so

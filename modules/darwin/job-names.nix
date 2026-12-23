@@ -36,7 +36,6 @@ let
     fseventsd-guard-evidence = "File events memory reports";
     kache = "Kache build cache";
     nix-gc = "Nix garbage collection";
-    omlx-settings = "oMLX settings";
   };
   nameOf = job: names.${job} or (lib.toSentenceCase (lib.replaceStrings [ "-" ] [ " " ] job));
 

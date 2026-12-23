@@ -50,8 +50,20 @@ let
   # file-write-create /private/etc/fstab". The setup package starts its job
   # through its own copy of the launcher instead.
   setup = client "path" metadata.launcher launcherClient.CodeRequirement;
+  everyApp = clients ++ lib.optional travel setup;
+  # Only a person can turn these two on. Without this, the switch in System
+  # Settings also asks for the password, of an administrator too, and
+  # ../authorization-rights.nix does not help: the box wants
+  # com.apple.DiskManagement.reserveKEK as well, which that leaves alone (a test
+  # Mac, 2026-12-23). With this it asks nobody: in macOS 27.0.1 its program
+  # (SecurityPrivacyExtension) goes to performWithAuthentication only for an app
+  # without it. Not yet seen on an enrolled Mac.
+  switches = [
+    "ScreenCapture"
+    "ListenEvent"
+  ];
+  switchable = map (app: app // { Authorization = "AllowStandardUserToSetSystemService"; }) everyApp;
   # Camera and Microphone are deny-only.
-  # ScreenCapture and ListenEvent allow denial or standard-user approval only.
   # apple/device-management release 27.3, mdm/profiles/com.apple.TCC.configuration-profile-policy.yaml
   # marks only Accessibility, BluetoothAlways, Camera, Microphone and
   # SpeechRecognition deprecated in macOS 27. AppleEvents and SystemPolicyAllFiles remain.
@@ -144,22 +156,25 @@ pkgs.writeText "agent-privacy.plist" (
         PayloadUUID = "E1A81DF5-88D4-4532-B3F7-105699A970B4";
         PayloadIdentifier = "${identifier}.privacy.files";
         PayloadDisplayName = displayName;
-        Services = lib.genAttrs services (_: clients ++ lib.optional travel setup) // {
-          # tccd TCCAccessRequestIndirect, 2026-12-20 00:50:58 HST: the T3
-          # launcher was denied Apple Events to SkyComputerUseService.
-          # https://developer.apple.com/documentation/devicemanagement/privacypreferencespolicycontrol/services-data.dictionary
-          # https://developer.apple.com/documentation/devicemanagement/privacypreferencespolicycontrol/services-data.dictionary/identity
-          AppleEvents = [
-            (
-              t3
-              // {
-                AEReceiverIdentifier = computerUse.Identifier;
-                AEReceiverIdentifierType = computerUse.IdentifierType;
-                AEReceiverCodeRequirement = computerUse.CodeRequirement;
-              }
-            )
-          ];
-        };
+        Services =
+          lib.genAttrs services (_: everyApp)
+          // lib.genAttrs switches (_: switchable)
+          // {
+            # tccd TCCAccessRequestIndirect, 2026-12-20 00:50:58 HST: the T3
+            # launcher was denied Apple Events to SkyComputerUseService.
+            # https://developer.apple.com/documentation/devicemanagement/privacypreferencespolicycontrol/services-data.dictionary
+            # https://developer.apple.com/documentation/devicemanagement/privacypreferencespolicycontrol/services-data.dictionary/identity
+            AppleEvents = [
+              (
+                t3
+                // {
+                  AEReceiverIdentifier = computerUse.Identifier;
+                  AEReceiverIdentifierType = computerUse.IdentifierType;
+                  AEReceiverCodeRequirement = computerUse.CodeRequirement;
+                }
+              )
+            ];
+          };
       }
       (
         {
@@ -319,7 +334,7 @@ pkgs.writeText "agent-privacy.plist" (
         "iCloudDiagnostics"
         "Intelligence"
         "Siri"
-        "Location" # ../location.nix turns Location Services on.
+        "Location" # Brings up the time zone screen instead: ../location.nix.
         "TOS"
         "SoftwareUpdate" # ../macos-defaults.nix turns automatic updates on.
         "AppStore"

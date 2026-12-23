@@ -12,7 +12,9 @@ The signed launch agent parent and the T3 launcher get them too, and on the
 travel Mac so does the setup package's own copy of the launch agent parent.
 Acrobat gets them only on the travel Mac, where setup installs it fresh from
 the cask: a grant checks who signed an app's main program, not the files
-beside it. Actual use of these permissions by each application is unconfirmed.
+beside it. Screen recording and input monitoring stay off until a person turns
+them on for an app, but the profile lets them do it without a password. Actual
+use of these permissions by each application is unconfirmed.
 
 [apps.nix](../../modules/darwin/mdm/apps.nix) lists the apps and the signed
 identities behind them. The same list enables each app's notifications and
@@ -38,8 +40,8 @@ profile contains none of these travel preferences.
 
 Apple Business accepts a profile of
 [less than 1 MB](https://support.apple.com/guide/business/custom-configuration-axmcf4de99c4/web).
-The travel profile is about 0.55 MB and the Studio's 0.52 MB. Each identity
-adds about 10 KB.
+The travel profile is about 0.61 MB and the Studio's 0.57 MB. Each identity
+adds about 11 KB.
 
 ## Prompts a profile cannot answer
 
@@ -71,8 +73,9 @@ still gets the box.
 | --- | --- |
 | Installing software, helper tools and system extensions | Login window, screen lock, fast user switching |
 | An app that wants to run something as administrator | FileVault and encrypted disks |
-| Locked parts of System Settings, such as Users & Groups, Network, Sharing and Privacy & Security | Keychains, including the system keychain |
+| Locked parts of System Settings, such as Users & Groups, Network and Sharing | Keychains, including the system keychain |
 | Moving or deleting protected files in Finder | Trusting a certificate |
+| Screen recording and input monitoring for a declared app, on an enrolled Mac (the profile does that) | Other switches in Privacy & Security: they also want the right to a FileVault key (a test Mac, 2026-12-23) |
 | Quitting another account's process, or attaching a debugger | Device management's own enroll and unenroll requests, but see "Removing a profile" below |
 | Changing VPN, network or content filter settings | Anything that needs the real password or the account's owner, such as Touch ID settings and Safari's saved passwords |
 | Opening an app Gatekeeper blocked | Restarting while someone else is logged in |
@@ -94,9 +97,9 @@ now change system settings, install software and get root without asking.
 without a password, so this mostly removes a question, not a barrier. Two boxes
 need a closer look:
 
-- **Privacy & Security switches.** No command grants those permissions, even
-  for root. With this change, whoever can click on the screen can turn them on,
-  and that includes an agent that controls the screen.
+- **Screen recording and input monitoring.** No command grants these, even for
+  root. With the profile, whoever can click on the screen can turn them on for a
+  declared app, and that includes an agent that controls the screen.
 - **Removing a profile.** System Settings asks for this under the same name
   (`system.privilege.admin`) as every app that wants to run something as
   administrator, so that box goes too, possibly also for the profile that keeps
@@ -148,8 +151,14 @@ does not support macOS. Keep the working installation until independent
 access after a reset has been verified.
 
 The Location Services, terms, update and Screen Time screens are skipped.
-[Activation](../../modules/darwin/location.nix) turns on Location Services and
-the automatic time zone, so Location Services is off until setup gets that far.
+Skipping the first one brings up Apple's time zone screen, which has [no
+key](https://github.com/apple/device-management/blob/release/other/skipkeys.yaml)
+to skip it. macOS 27.3.1 switches Location Services and the automatic time zone
+off when it skips that screen, even if both were on before, and then asks for the
+time zone (its log on a test Mac, 2026-12-23). Showing the Location Services screen
+instead costs a click more, because its box is not ticked. So the time zone
+screen stays, with one click on **Continue**, and
+[activation](../../modules/darwin/location.nix) turns on both afterwards.
 Tracking also requires Find My Mac. Screen Time stays off: Apple documents no
 way to turn it on for somebody, and it is not needed. The FileVault screen is
 skipped too. Apple's
@@ -158,9 +167,10 @@ turn FileVault on. Apple does not say when, and macOS may ask at a later
 login or logout. Check `fdesetup status` after setup. FileVault covers macOS's own
 volumes only. The `Data` volume has no encryption of its own. Neither does the
 Nix volume: its installer encrypts it only when FileVault is already on, and
-setup runs before anybody can turn it on. Setup requests Dark appearance before
-there is an account. After login, the travel configuration
-requests Dark appearance again, US region, automatic downloads and installation
+setup runs before anybody can turn it on. Setup turns the
+screen dark while Apple's last screens are still up and again at the first
+login, because a written setting counts only from the login after it. The travel
+configuration requests US region, automatic downloads and installation
 of macOS updates, and automatic App Store updates. Only unattended setup
 seeds English and the U.S. keyboard. Verify dictation language and update
 status on the Mac. These local defaults cannot select earlier questions.
@@ -219,7 +229,7 @@ them once. The first four rows come from Apple's
 | Permission | What Apple allows |
 | --- | --- |
 | Camera, microphone | A profile can only deny them. |
-| Screen recording, input monitoring | A profile can deny them or let a standard user approve them. Bypassing the screen capture alert does not grant recording. |
+| Screen recording, input monitoring | A profile can deny them or let any user approve them without an administrator's password, which this one does. Bypassing the screen capture alert does not grant recording. |
 | Automation (Apple Events) | Each rule must name one sending and one receiving app. No rule covers every receiver. |
 | Location, Developer Tools | The payload has no key for them. |
 | Local network | [Apple's TN3179](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy) says device management cannot configure it. |

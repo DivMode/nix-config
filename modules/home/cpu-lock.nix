@@ -7,7 +7,7 @@ let
   shell = import ../../lib/shell.nix { inherit pkgs; };
   # The same store path modules/darwin/membrake.nix installs, so this alias
   # never resolves a different `membrake` from PATH.
-  membrake = inputs.membrake.packages.${pkgs.stdenv.hostPlatform.system}.default;
+  membrake = import ../../lib/membrake.nix { inherit inputs pkgs; };
 in
 {
   # `cpu-lock` is the command name the agent instructions and the managed

@@ -1,5 +1,6 @@
 {
   config,
+  host,
   inputs,
   lib,
   local,
@@ -99,8 +100,22 @@ in
       /bin/date >&2 '+@setup at %s%n@setup apps%nStarted at %H:%M:%S'
       ${config.system.activationScripts.setup-homebrew.text}
       echo >&2 "Homebrew bundle (unattended)..."
+      downloads=${lib.escapeShellArg "${local.homeDirectory}/Library/Caches/Homebrew/downloads"}
       unset SUDO_ASKPASS
+      # Homebrew shows how far a download is only in a terminal. On a slow
+      # connection the setup window stood still for minutes, so say it here.
+      (
+        said=
+        while sleep 5 && kill -0 $$; do
+          read -r size _ < <(/usr/bin/du -sm "$downloads") || continue
+          [[ $size == "$said" ]] || echo "Downloaded $size MB of apps so far"
+          said=$size
+        done
+      ) >&2 2>/dev/null &
+      reporter=$!
+      disown
       ${config.homebrew.onActivation.brewBundleCmd { onlyCheck = false; }} || exit 1
+      kill "$reporter"
       # The rest of the activation: ./xcode.nix has a job of its own.
       /bin/date >&2 '+@setup at %s%n@setup settings%nStarted at %H:%M:%S'
     ''
@@ -150,12 +165,6 @@ in
       "chatgpt"
 
       "raycast"
-
-      # OrbStack runs all Linux CI machines. It returns unused guest memory to
-      # macOS (docs.orbstack.dev/efficiency), unlike the Lima VZ runner measured
-      # in ../home/ci-runner-vm.nix. An auto_updates cask like chatgpt: the app
-      # updates itself, so no `greedy`.
-      "orbstack"
 
       # T3 Code, the agent control plane (./t3code.nix holds its machine
       # policy: telemetry off, providers pinned to this Mac's launchers). The
@@ -212,14 +221,6 @@ in
       # (or reboot: launch daemons load at startup, not at login).
       # See docs/research/2026-12-01-g502-lightspeed-receiver-empty-reports.md.
 
-      # DeepSeek Harness, the chat and agent app used with the local oMLX
-      # server (modules/home/omlx.nix). Like chatgpt: an auto_updates cask of
-      # DeepSeek's own zip, kept current by the app's electron-builder updater.
-      # oMLX's own `omlx launch dsh --model <id>` connects it: it writes the
-      # provider route into ~/.dsh/profiles/*/cordis.patch.yml and the key
-      # into the 0600 ~/.dsh/.credentials.yaml, both app-owned files.
-      "deepseek-harness"
-
       # Local, on-device voice input used on this Mac. Keeping it declared is
       # required because strict Homebrew reconciliation removes undeclared casks.
       "fluidvoice"
@@ -261,20 +262,8 @@ in
       # Mac and is approved by hand only without enrollment.
       "linearmouse"
 
-      # Media player and e-book library.
+      # Media player.
       "iina"
-      "calibre"
-
-      # Blender, for authoring game assets; `blender --background --python`
-      # runs asset generators with Blender's own embedded Python and glTF
-      # exporter. The cask installs the Blender Foundation's own arm64 dmg,
-      # sha256-pinned by the homebrew-cask lock, and its command_wrapper puts
-      # `blender` in Homebrew's bin. Not nixpkgs: its aarch64-darwin blender
-      # 5.1.1 is not in cache.nixos.org (checked 2026-12-13), so every
-      # activation after a nixpkgs bump would compile Blender from source.
-      # The cask has no `auto_updates`, so `upgrade` below moves it only with
-      # a reviewed homebrew-cask lock bump.
-      "blender"
 
       # Obsidian, for Markdown notes and Canvas boards (`.canvas` files are
       # open JSON Canvas). The cask installs Obsidian's own dmg from its
@@ -347,6 +336,37 @@ in
       # vendor bundle; installing it does not enable secret injection.
       "1password"
       "1password-cli"
+    ]
+    # Left off the travel Mac by its owner (2026-12-23): it has 16 GB of memory,
+    # and the work happens on the Studio.
+    ++ lib.optionals (host == "example-mac") [
+      # OrbStack runs all Linux CI machines. It returns unused guest memory to
+      # macOS (docs.orbstack.dev/efficiency), unlike the Lima VZ runner measured
+      # in ../home/ci-runner-vm.nix. An auto_updates cask like chatgpt: the app
+      # updates itself, so no `greedy`.
+      "orbstack"
+
+      # DeepSeek Harness, the chat and agent app used with the local oMLX
+      # server (modules/home/omlx.nix). Like chatgpt: an auto_updates cask of
+      # DeepSeek's own zip, kept current by the app's electron-builder updater.
+      # oMLX's own `omlx launch dsh --model <id>` connects it: it writes the
+      # provider route into ~/.dsh/profiles/*/cordis.patch.yml and the key
+      # into the 0600 ~/.dsh/.credentials.yaml, both app-owned files.
+      "deepseek-harness"
+
+      # E-book library.
+      "calibre"
+
+      # Blender, for authoring game assets; `blender --background --python`
+      # runs asset generators with Blender's own embedded Python and glTF
+      # exporter. The cask installs the Blender Foundation's own arm64 dmg,
+      # sha256-pinned by the homebrew-cask lock, and its command_wrapper puts
+      # `blender` in Homebrew's bin. Not nixpkgs: its aarch64-darwin blender
+      # 5.1.1 is not in cache.nixos.org (checked 2026-12-13), so every
+      # activation after a nixpkgs bump would compile Blender from source.
+      # The cask has no `auto_updates`, so `upgrade` below moves it only with
+      # a reviewed homebrew-cask lock bump.
+      "blender"
     ];
     masApps = { };
 

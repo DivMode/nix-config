@@ -150,7 +150,7 @@ in
     # hidden itself. Declaring only the first lets the second put the icon back.
     IntendedDockVisibility = false;
     ShowMainWindowAtLoginLaunch = false;
-    ThemePreference = "light";
+    ThemePreference = "dark";
     OverlayBottomOffset = 50.0;
   };
 
@@ -203,23 +203,23 @@ in
           # alternative is killing the dictation application on every unrelated
           # rebuild, mid-sentence. This is the `cmp -s` rule from AGENTS.md, with
           # the decoded JSON standing in for the file comparison.
-          if [ "$hotkeyChanged" -eq 1 ]; then
-            if /usr/bin/pgrep -x FluidVoice >/dev/null 2>&1; then
-              run /usr/bin/pkill -x FluidVoice || true
+          # One that is not running reads the shortcut at its next start, which
+          # login-apps.nix picks: a new Mac's setup must not open it early.
+          if [ "$hotkeyChanged" -eq 1 ] && /usr/bin/pgrep -x FluidVoice >/dev/null 2>&1; then
+            run /usr/bin/pkill -x FluidVoice || true
 
-              # WAIT for the process to actually go. Opening while LaunchServices
-              # is still tearing the old one down fails with -600, procNotFound,
-              # and the branch then falls through having killed the dictation
-              # application and started nothing. Measured on 2026-08-27: the very
-              # first activation of this entry printed
-              # "_LSOpenURLsWithCompletionHandler() failed with error -600" and
-              # left FluidVoice down.
-              waited=0
-              while /usr/bin/pgrep -x FluidVoice >/dev/null 2>&1 && [ "$waited" -lt 50 ]; do
-                /bin/sleep 0.1
-                waited=$((waited + 1))
-              done
-            fi
+            # WAIT for the process to actually go. Opening while LaunchServices
+            # is still tearing the old one down fails with -600, procNotFound,
+            # and the branch then falls through having killed the dictation
+            # application and started nothing. Measured on 2026-08-27: the very
+            # first activation of this entry printed
+            # "_LSOpenURLsWithCompletionHandler() failed with error -600" and
+            # left FluidVoice down.
+            waited=0
+            while /usr/bin/pgrep -x FluidVoice >/dev/null 2>&1 && [ "$waited" -lt 50 ]; do
+              /bin/sleep 0.1
+              waited=$((waited + 1))
+            done
 
             # Launched from the bundle rather than by exec'ing the executable, so
             # the process keeps one LaunchServices and TCC identity across a

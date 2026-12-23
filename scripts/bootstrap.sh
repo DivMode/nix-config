@@ -222,6 +222,21 @@ mark() {
   date "+@setup at %s%n@setup $1%nStarted at %H:%M:%S"
 }
 
+# Turn the screen dark now, for whoever has it. A written setting counts only from
+# the next login (../modules/darwin/macos-defaults.nix), and the travel Mac stayed
+# light through its setup on 2026-12-23. A new account starts with the look that
+# Apple's setup has, so this also runs before there is one. System Settings makes
+# the same call, SkyLight's, which needs no permission (macOS 27.3.1, a test Mac).
+go_dark() {
+  local id
+  id=$(stat -f %u /dev/console) || return 0
+  launchctl asuser "$id" sudo -n -H -u "#$id" /usr/bin/osascript -l JavaScript -e '
+    ObjC.import("AppKit")
+    ObjC.bindFunction("SLSSetAppearanceThemeLegacy", ["void", ["bool"]])
+    $.SLSSetAppearanceThemeLegacy(true)' >/dev/null \
+    || echo "This Mac turns dark at its next login." >&2
+}
+
 # Once somebody is at the desktop, remember who and open the setup window. Apple's
 # last screens already run as that person, and the window would cover them.
 see_login() {
@@ -239,6 +254,7 @@ see_login() {
     echo "$id:$name" > "$state/account"
   fi
   uid=$id account=$name
+  go_dark
   # Registration can fail during installation before the first login.
   if ! progress_state running || ! ensure_setup_job org.nix-config.bootstrap.progress ||
     ! launchctl kickstart system/org.nix-config.bootstrap.progress; then
@@ -481,14 +497,11 @@ prepare_mac() {
   if [[ -d $TARGET && ! -L $TARGET ]]; then chown -R root:wheel "$TARGET"; fi
   # Not in ( ), which bash does not name as the command that failed.
   umask 022
-  # The account in ../modules/darwin/macos-defaults.nix turns dark only at its
-  # next login. With this, one made from now on is dark from its first moment,
-  # and so are the rest of Apple's screens (a test Mac on macOS 27, 2026-12-23).
-  defaults write /Library/Preferences/.GlobalPreferences AppleInterfaceStyle Dark
   /bin/bash "$0" --repository "$repository" --prepare
   umask 077
   # The flake decides which hosts exist; a Host it lacks never switches.
-  present=$(nix --extra-experimental-features 'nix-command flakes' eval --raw \
+  # This also downloads most of Nix's catalog, so the window needs to hear of it.
+  present=$(nix --extra-experimental-features 'nix-command flakes' --log-format internal-json eval --raw \
     "git+file://$TARGET#darwinConfigurations" --apply "c: if c ? \"$host\" then \"yes\" else \"no\"") \
     || fail "Cannot evaluate the repository's hosts yet."
   [[ $present == yes ]] || fail "The repository has no darwinConfigurations.$host."
@@ -531,6 +544,11 @@ unattended() {
     chmod 0640 "$log"
     trap 'cleanup "$BASH_COMMAND"' EXIT
     trap 'exit 1' INT TERM HUP
+    # Nobody touches the Mac meanwhile. The profile keeps it awake, but turns its
+    # screen off after half an hour (../modules/darwin/mdm/privacy.nix), and that
+    # looks like a Mac that stopped. In ( ), because the window lists what setup
+    # itself started, and this is no work.
+    (caffeinate -d -w $$ &)
     offset=$(stat -f %z "$log")
     if [[ -z ${SETUP_STARTED:-} ]]; then echo "@setup try $started"; fi
     step "First setup $(date)"
@@ -543,6 +561,7 @@ unattended() {
     local privacy="/Library/Managed Preferences/org.nix-config.agent-launcher.privacy.plist"
     # Before anything that can fail for a reason main could fix.
     run_main_copy "$preferences"
+    go_dark
     see_login || true
     if ! wait_for_settings "$preferences" "$privacy" "" ||
       ! eligible; then
@@ -664,10 +683,36 @@ install_tools() {
     # softwareupdate list the Command Line Tools package.
     marker=/tmp/.com.apple.dt.CommandLineTools.installondemand.in-progress
     touch "$marker"
-    label=$(softwareupdate -l \
-      | sed -n 's/^[* ]*Label: \(Command Line Tools for Xcode.*\)$/\1/p' | sort -V | tail -n 1)
+    echo "Asking Apple for the newest version"
+    # A Mac that has just started can get an empty list. Seen on a test Mac on
+    # 2026-12-23, a minute after its start; 30 seconds later the list was full.
+    for try in {1..12}; do
+      label=$(softwareupdate -l \
+        | sed -n 's/^[* ]*Label: \(Command Line Tools for Xcode.*\)$/\1/p' | sort -V | tail -n 1)
+      [[ -z "$label" && $try -lt 12 ]] || break
+      echo "Apple's list is still empty. Asking again in 10 seconds"
+      sleep 10
+    done
     [[ -n "$label" ]] || { rm -f "$marker"; fail "softwareupdate offers no Command Line Tools; run 'xcode-select --install' and rerun."; }
+    # Apple's program is silent while it downloads and while it installs, minutes
+    # each, also with --verbose in a terminal (macOS 27.3.1, 2026-12-23). So say
+    # how much it has written.
+    places=(/Library/Updates /private/var/folders/zz /Library/Developer
+      /Library/Apple/System/Library/InstallerSandboxes)
+    written() { { du -skc "${places[@]}" 2>/dev/null || true; } | awk 'END { print int($1 / 1024) }'; }
+    before=$(written)
+    (
+      said=0
+      while sleep 5 && kill -0 $$ 2>/dev/null; do
+        size=$(($(written) - before))
+        [[ $size -le 0 || $size == "$said" ]] || echo "$size MB written so far"
+        said=$size
+      done
+    ) &
+    reporter=$!
+    disown
     sudo -n softwareupdate -i "$label" --verbose
+    kill "$reporter"
     rm -f "$marker"
     xcode-select -p >/dev/null 2>&1 || fail "Command Line Tools did not install."
   fi
@@ -696,7 +741,7 @@ update_clone() {
     [[ -z "$(git -C "$TARGET" status --porcelain --untracked-files=no)" ]] \
       || fail "$TARGET has uncommitted changes. Commit or stash them, then rerun."
     # Over HTTPS: the Connect-backed SSH transport is not configured yet.
-    git -C "$TARGET" fetch "$REPO_URL" main
+    git -C "$TARGET" fetch --progress "$REPO_URL" main
     remote_main=$(git -C "$TARGET" rev-parse FETCH_HEAD)
     git -C "$TARGET" merge-base --is-ancestor HEAD "$remote_main" \
       || fail "$TARGET has local commits not on GitHub's main. Push or move them to a branch, then rerun."
@@ -719,7 +764,7 @@ update_clone() {
     # A clone cut off by a power loss must not become the checkout.
     partial=$TARGET.partial
     rm -rf "$partial"
-    git clone "$REPO_URL" "$partial"
+    git clone --progress "$REPO_URL" "$partial"
     mv "$partial" "$TARGET"
   fi
 }

@@ -52,9 +52,6 @@ let
   startApps = shell.writeShellScript "start-login-apps" (
     lib.concatStrings (lib.mapAttrsToList open apps)
     + lib.optionalString (!isStudio) ''
-      # Finish an Xcode setup that a restart cut off (../darwin/xcode.nix). It needs
-      # this login's session. For a finished Xcode it does nothing.
-      /usr/bin/sudo -n /bin/launchctl kickstart system/org.nixos.xcode-setup
       # For a new Mac (./new-mac.nix). T3 asks its question before Raycast opens, so
       # that it does not take the keyboard from Raycast.
       ${lib.optionalString startT3Code "${newMac.linkT3}/bin/link-t3"}

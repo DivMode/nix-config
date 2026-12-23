@@ -3,7 +3,6 @@
   lib,
   local,
   pkgs,
-  unattended,
   ...
 }:
 let
@@ -15,9 +14,8 @@ let
   travel = host == "travel-mac";
   xcode = "/Applications/Xcode.app";
   developer = "${xcode}/Contents/Developer";
-  # Only the two optional components can wait: a failed download must not stop
-  # the rest of the setup, and the job below tries again.
-  deferDownload = lib.optionalString travel " || echo >&2 'warning: optional Xcode component pending, trying again at the next login or rebuild'";
+  # A failed download does not stop the other one, and the job below tries again.
+  deferDownload = lib.optionalString travel " || echo >&2 'warning: an Xcode component is still missing, trying again in a few minutes'";
 
   # mas must run inside the signed-in user's GUI session: the App Store
   # download daemons answer that session, not root's (mas-cli/mas#1221, where
@@ -28,18 +26,16 @@ let
   xcodeBuild = "/usr/bin/plutil -extract ProductBuildVersion raw ${xcode}/Contents/version.plist";
   # The last Xcode build this Mac finished setting up.
   finishedBuild = "/private/var/db/nix-config-xcode-build";
-  # A rebuild and the job below never set Xcode up at the same time.
-  locked = "/usr/bin/lockf -k /private/var/run/nix-config-xcode.lock";
 
   # Everything an installed Xcode still needs.
   setUpXcode = shell.writeShellScript "set-up-xcode" ''
     set -eo pipefail
     PATH=/usr/bin:/bin:/usr/sbin:/sbin
     xcode_build=$(${xcodeBuild})
-    if [ "$(/usr/bin/xcode-select --print-path 2>/dev/null)" != ${developer} ]; then
-      echo >&2 "selecting ${xcode}..."
-      /usr/bin/xcode-select --switch ${developer}
-    fi
+    # Prepare Xcode before every other program gets its tools from it, because
+    # git, clang and Homebrew stop while its license is not accepted. Until
+    # then this variable alone chooses Xcode, and only for this script.
+    export DEVELOPER_DIR=${developer}
     # Xcode refuses xcodebuild and the toolchain until its license is
     # accepted, and an App Store update can ask again.
     if ! /usr/bin/xcodebuild -license check >/dev/null 2>&1; then
@@ -51,6 +47,12 @@ let
     if ! /usr/bin/xcodebuild -checkFirstLaunchStatus >/dev/null 2>&1; then
       echo >&2 "running Xcode first-launch tasks..."
       /usr/bin/xcodebuild -runFirstLaunch
+    fi
+    # xcode-select prints the variable when it is set, not what is selected.
+    unset DEVELOPER_DIR
+    if [ "$(/usr/bin/xcode-select --print-path 2>/dev/null)" != ${developer} ]; then
+      echo >&2 "selecting ${xcode}..."
+      /usr/bin/xcode-select --switch ${developer}
     fi
     # App Store updates can leave only older runtimes installed. Match the
     # Simulator SDK and check availability in the user's CoreSimulator session.
@@ -158,18 +160,18 @@ let
         /usr/bin/xcodebuild -checkFirstLaunchStatus >/dev/null 2>&1 &&
         /usr/bin/xcodebuild -showComponent metalToolchain 2>/dev/null | grep -q 'Status: installed'; then
         printf '%s\n' "$xcode_build" > ${finishedBuild}
-        ${lib.optionalString unattended "echo >&2 '@setup xcode-ready'"}
       fi
     ''}
   '';
 
-  # First setup runs the same steps itself, where its window shows them.
-  setupState = "/private/var/db/nix-config-bootstrap";
   finishXcode = shell.writeShellScript "finish-xcode" ''
     set -eo pipefail
-    [ -e ${setupState}/done ] && [ -x ${developer}/usr/bin/xcodebuild ] || exit 0
-    [ "$(${xcodeBuild})" != "$(/bin/cat ${finishedBuild} 2>/dev/null)" ] || exit 0
-    exec ${locked} ${setUpXcode}
+    finished() { [ "$(${xcodeBuild})" = "$(/bin/cat ${finishedBuild} 2>/dev/null)" ]; }
+    [ -x ${developer}/usr/bin/xcodebuild ] || exit 0
+    if finished; then exit 0; fi
+    ${setUpXcode}
+    # Anything still missing is a failure, so that launchd starts this again.
+    finished
   '';
 in
 {
@@ -233,28 +235,30 @@ in
             ${asUser} ${lib.getExe pkgs.mas} install ${xcodeId} \
               || echo >&2 "warning: Xcode was not installed; sign in to the App Store and rebuild"
           fi
+          if [ -x ${developer}/usr/bin/xcodebuild ]; then
+            ${setUpXcode}
+          fi
         ''
     }
-
-    if [ -x ${developer}/usr/bin/xcodebuild ]; then
-      ${locked} ${setUpXcode}
-    fi
   '';
 
-  # Apple Business can deliver Xcode after setup has finished, and macOS updates
-  # it by itself. Either way the new Xcode needs its license, simulator and Metal
-  # Toolchain, without waiting for a rebuild. So this runs when an app is added
-  # to /Applications, replaced or removed there, and when setup finishes. Each
-  # login starts it too (../home/login-apps.nix), for a run that failed or that a
-  # restart cut off. For an Xcode that is already set up it only compares two
-  # version numbers.
+  # Apple decides when it sends Xcode: before, during or after setup. macOS also
+  # updates it by itself. Each time Xcode needs its license, simulator and Metal
+  # Toolchain, which are gigabytes more. Only this job gets them, so neither the
+  # first setup nor a rebuild waits. It runs when it is loaded, when the Mac
+  # starts, and when an app is added to /Applications, replaced or removed there.
+  # A run that leaves something missing fails, and launchd repeats it: before a
+  # login, for example, there is no session to get the simulator in. For an Xcode
+  # that is already set up it only compares two version numbers.
   launchd.daemons.xcode-setup = lib.mkIf travel {
     serviceConfig = {
       ProgramArguments = launchd.waitForStore [ "${finishXcode}" ];
+      RunAtLoad = true;
+      KeepAlive.SuccessfulExit = false;
+      ThrottleInterval = 300;
       WatchPaths = [
         "/Applications"
         "${xcode}/Contents/version.plist"
-        setupState
       ];
       StandardOutPath = "/var/log/nix-config-xcode.log";
       StandardErrorPath = "/var/log/nix-config-xcode.log";

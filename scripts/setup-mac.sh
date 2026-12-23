@@ -248,16 +248,31 @@ run_switch() {
     sudo "$sudo_mode" --preserve-env=NIX_CONFIG_LOCAL,NIX_CONFIG_REVISION,NIX_CONFIG_SETUP_BOOTSTRAP,NIX_CONFIG_UNATTENDED \
       /run/current-system/sw/bin/darwin-rebuild "${switch_args[@]}"
   else
-    sudo ${NIX_CONFIG_UNATTENDED:+-n} env \
-      NIX_CONFIG_LOCAL="$NIX_CONFIG_LOCAL" \
-      NIX_CONFIG_REVISION="$NIX_CONFIG_REVISION" \
-      NIX_CONFIG_SETUP_BOOTSTRAP=1 \
-      NIX_CONFIG_UNATTENDED="${NIX_CONFIG_UNATTENDED:-}" \
-      NIX_CONFIG="extra-experimental-features = nix-command flakes" \
-      /nix/var/nix/profiles/default/bin/nix \
-      "$@" run nix-darwin/nix-darwin-26.11#darwin-rebuild -- \
-      switch --impure --flake "$flake" "$@"
+    root_nix run "${flake%#*}#darwin-rebuild" -- switch --impure --flake "$flake" "$@"
   fi
+}
+
+# For the first build, before a switch has written nix.conf. The installer's file
+# sets only the build group, so Nix would run one build at a time and know only
+# the official cache (read from the 2.36.1 installer and Nix's defaults), and
+# would compile Herdr. Only root may choose another cache, so root builds. A
+# download that breaks off is then built here instead (fallback).
+root_nix() {
+  local metadata="$REPO_ROOT/bootstrap/metadata.nix" url key
+  url=$(run_nix eval --raw --file "$metadata" nixCache.url)
+  key=$(run_nix eval --raw --file "$metadata" nixCache.key)
+  if $unattended; then set -- --log-format internal-json "$@"; fi
+  sudo ${NIX_CONFIG_UNATTENDED:+-n} env \
+    NIX_CONFIG_LOCAL="$LOCAL_FILE" \
+    NIX_CONFIG_REVISION="$NIX_CONFIG_REVISION" \
+    NIX_CONFIG_SETUP_BOOTSTRAP=1 \
+    NIX_CONFIG_UNATTENDED="${NIX_CONFIG_UNATTENDED:-}" \
+    NIX_CONFIG="extra-experimental-features = nix-command flakes
+max-jobs = auto
+fallback = true
+extra-substituters = $url
+extra-trusted-public-keys = $key" \
+    "$NIX_BIN" "$@"
 }
 
 run_nix() {
@@ -453,8 +468,9 @@ export NIX_CONFIG_REVISION
 # macOS ships plutil. jq is installed by this first generation.
 source_path=$(run_nix flake prefetch --json "git+file://$REPO_ROOT?rev=$NIX_CONFIG_REVISION" |
   /usr/bin/plutil -extract storePath raw -o - -)
-run_nix flake check --impure "path:$source_path"
-run_nix build --no-link --impure "path:$source_path#darwinConfigurations.${host}.system"
+# No `nix flake check` first: main is checked before every merge, and here it
+# would also build the 65 packages that only the checks use.
+root_nix build --no-link --impure "path:$source_path#darwinConfigurations.${host}.system"
 checked_revision=$("$source_path/scripts/require-pushed.sh" "$REPO_ROOT")
 [[ "$checked_revision" == "$NIX_CONFIG_REVISION" ]] || { warn "Checkout changed during build. Rerun setup."; exit 1; }
 if $unattended; then /usr/bin/sudo -n /bin/bash /Library/Management/nix-config/bootstrap.sh --check; fi

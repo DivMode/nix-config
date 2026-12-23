@@ -8,17 +8,12 @@
 }:
 let
   shell = import ../../lib/shell.nix { inherit pkgs; };
-  # One more skip beside upstream's own Darwin skips (packaging/nix/package.nix).
-  # This test (src/compiler/cc/tests.rs) failed the 2.5.1 build here on
-  # 2026-12-08: its stand-in C compiler ran twice where the second probe
-  # should have come from the memo ("the second answer comes from the
-  # memo"). The cause was not found. It covers the C/C++ compiler probe,
-  # and nothing here enables C/C++ caching.
-  kache = inputs.kache.packages.${pkgs.stdenv.hostPlatform.system}.kache.overrideAttrs (old: {
-    checkFlags = old.checkFlags ++ [
-      "--skip=compiler::cc::tests::the_direct_capture_probe_rejects_a_driver_that_writes_no_object_and_remembers"
-    ];
-  });
+  # `kache` and the `kache-engine` it needs. Links, because a normal package
+  # build strips programs, which breaks their signatures.
+  kache = pkgs.runCommand "kache" { meta.mainProgram = "kache"; } ''
+    mkdir -p $out/bin
+    ln -s ${inputs.kache}/{kache,kache-engine} $out/bin/
+  '';
   # Where package and tool caches live, from the ignored local.nix (a path on an
   # external volume is machine-specific). Null leaves every cache at its default.
   cacheDirectory = local.cacheDirectory or null;

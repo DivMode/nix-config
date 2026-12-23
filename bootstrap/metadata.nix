@@ -16,4 +16,9 @@ rec {
     teamIdentifier = "68WVV388M8";
   };
   xcodeId = "497799835";
+  # numtide's binary cache (modules/darwin/nix.nix says what it is for).
+  nixCache = {
+    url = "https://cache.numtide.com";
+    key = "niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g=";
+  };
 }

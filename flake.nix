@@ -24,11 +24,15 @@
     # benefit — the package is a signed vendor binary plus a wrapper.
     llm-agents.url = "github:numtide/llm-agents.nix";
 
-    # kache, the Rust compiler cache (modules/home/caches.nix), from upstream's
-    # own flake on its `stable` branch. Its nixpkgs is not followed to ours:
-    # upstream builds it with the toolchain its rust-toolchain.toml pins
-    # through rust-overlay, against its own pins.
-    kache.url = "github:kunobi-ninja/kache/stable";
+    # kache, the Rust compiler cache (modules/home/caches.nix): upstream's own
+    # signed Mac download. Building it took a new Mac over 10 minutes and 406 of
+    # its 724 builds (travel Mac, 2026-12-22). On that day the public Nix cache
+    # had 2.5.0, without 2.5.1's fix for locking in a shared store.
+    # `./scripts/update.sh` moves the version.
+    kache = {
+      url = "https://github.com/kunobi-ninja/kache/releases/download/v2.5.1/kache-aarch64-apple-darwin.tar.gz";
+      flake = false;
+    };
 
     # Matt Pocock's engineering skills. Consumed as a pinned source tree rather
     # than installed with `claude plugins install`, which writes mutable state
@@ -317,10 +321,15 @@
         travel-mac = mkDarwin "travel-mac" (if localConfigured then local else identity.forTravel local);
       };
 
-      packages.aarch64-darwin = import ./bootstrap {
-        pkgs = nixpkgs.legacyPackages.aarch64-darwin;
-        inherit local;
-      };
+      packages.aarch64-darwin =
+        import ./bootstrap {
+          pkgs = nixpkgs.legacyPackages.aarch64-darwin;
+          inherit local;
+        }
+        // {
+          # For a new Mac's first switch (scripts/setup-mac.sh).
+          inherit (inputs.nix-darwin.packages.aarch64-darwin) darwin-rebuild;
+        };
 
       checks =
         nixpkgs.lib.genAttrs

@@ -36,10 +36,10 @@ let
     set -eo pipefail
     PATH=/usr/bin:/bin:/usr/sbin:/sbin
     xcode_build=$(${xcodeBuild})
-    if [ "$(/usr/bin/xcode-select --print-path 2>/dev/null)" != ${developer} ]; then
-      echo >&2 "selecting ${xcode}..."
-      /usr/bin/xcode-select --switch ${developer}
-    fi
+    # Prepare Xcode before every other program gets its tools from it, because
+    # git, clang and Homebrew stop while its license is not accepted. Until
+    # then this variable alone chooses Xcode, and only for this script.
+    export DEVELOPER_DIR=${developer}
     # Xcode refuses xcodebuild and the toolchain until its license is
     # accepted, and an App Store update can ask again.
     if ! /usr/bin/xcodebuild -license check >/dev/null 2>&1; then
@@ -51,6 +51,12 @@ let
     if ! /usr/bin/xcodebuild -checkFirstLaunchStatus >/dev/null 2>&1; then
       echo >&2 "running Xcode first-launch tasks..."
       /usr/bin/xcodebuild -runFirstLaunch
+    fi
+    # xcode-select prints the variable when it is set, not what is selected.
+    unset DEVELOPER_DIR
+    if [ "$(/usr/bin/xcode-select --print-path 2>/dev/null)" != ${developer} ]; then
+      echo >&2 "selecting ${xcode}..."
+      /usr/bin/xcode-select --switch ${developer}
     fi
     # App Store updates can leave only older runtimes installed. Match the
     # Simulator SDK and check availability in the user's CoreSimulator session.
@@ -158,16 +164,13 @@ let
         /usr/bin/xcodebuild -checkFirstLaunchStatus >/dev/null 2>&1 &&
         /usr/bin/xcodebuild -showComponent metalToolchain 2>/dev/null | grep -q 'Status: installed'; then
         printf '%s\n' "$xcode_build" > ${finishedBuild}
-        ${lib.optionalString unattended "echo >&2 '@setup xcode-ready'"}
       fi
     ''}
   '';
 
-  # First setup runs the same steps itself, where its window shows them.
-  setupState = "/private/var/db/nix-config-bootstrap";
   finishXcode = shell.writeShellScript "finish-xcode" ''
     set -eo pipefail
-    [ -e ${setupState}/done ] && [ -x ${developer}/usr/bin/xcodebuild ] || exit 0
+    [ -x ${developer}/usr/bin/xcodebuild ] || exit 0
     [ "$(${xcodeBuild})" != "$(/bin/cat ${finishedBuild} 2>/dev/null)" ] || exit 0
     exec ${locked} ${setUpXcode}
   '';
@@ -236,25 +239,29 @@ in
         ''
     }
 
-    if [ -x ${developer}/usr/bin/xcodebuild ]; then
-      ${locked} ${setUpXcode}
-    fi
+    ${lib.optionalString (!unattended) ''
+      if [ -x ${developer}/usr/bin/xcodebuild ]; then
+        ${locked} ${setUpXcode}
+      fi
+    ''}
   '';
 
-  # Apple Business can deliver Xcode after setup has finished, and macOS updates
-  # it by itself. Either way the new Xcode needs its license, simulator and Metal
-  # Toolchain, without waiting for a rebuild. So this runs when an app is added
-  # to /Applications, replaced or removed there, and when setup finishes. Each
-  # login starts it too (../home/login-apps.nix), for a run that failed or that a
-  # restart cut off. For an Xcode that is already set up it only compares two
-  # version numbers.
+  # Apple decides when it sends Xcode: before, during or after setup. macOS also
+  # updates it by itself. Each time Xcode needs its license, simulator and Metal
+  # Toolchain, which are gigabytes more. This job gets them on its own, so the
+  # first setup goes on beside it and never waits. It runs once the first switch
+  # loads it, when an app is added to /Applications, replaced or removed there,
+  # and when a try of the setup starts or ends. Each login starts it too
+  # (../home/login-apps.nix), for a run that failed or that a restart cut off.
+  # For an Xcode that is already set up it only compares two version numbers.
   launchd.daemons.xcode-setup = lib.mkIf travel {
     serviceConfig = {
       ProgramArguments = launchd.waitForStore [ "${finishXcode}" ];
+      RunAtLoad = true;
       WatchPaths = [
         "/Applications"
         "${xcode}/Contents/version.plist"
-        setupState
+        "/private/var/db/nix-config-bootstrap"
       ];
       StandardOutPath = "/var/log/nix-config-xcode.log";
       StandardErrorPath = "/var/log/nix-config-xcode.log";

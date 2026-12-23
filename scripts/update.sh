@@ -17,6 +17,7 @@
 #   nixup t3-pstack pstack   # move pmwoz's T3 port and pstack to the revision it pins
 #   nixup codex              # ChatGPT/Codex: the cask definition, plus where the app stands
 #   nixup gcx                # gcx: the release tag in flake.nix and the Go vendor hash
+#   nixup kache              # kache: the release its Mac download comes from
 #   nixup go                 # Go toolchain for source-built Go programs (go-pin.json)
 #   nixup cli-proxy          # upstream gateway and Manager Full source releases
 #   nixup herdr              # Herdr: the llm-agents input that packages it
@@ -32,7 +33,7 @@
 # One kind of thing is pinned outside the lock, and this script moves it too,
 # on a full run or by name: any input whose URL in flake.nix names a release
 # TAG, which `nix flake update` alone never moves — the tag is rewritten to the
-# latest GitHub release and the input re-locked (`gcx`, currently the only one).
+# latest GitHub release and the input re-locked (`gcx` and `kache`).
 # The Go toolchain those Go programs build with (modules/home/go.nix) is pinned
 # in go-pin.json and moves first, so a tag never outruns the Go it needs.
 # Gateway/dashboard source releases in cli-proxy-pin.json move on a full run
@@ -160,8 +161,9 @@ fi
 host=$(nix_config_host "${HOST:-}")
 
 # ── Tag-pinned inputs: found here, moved below ──────────────────────────────
-# An input whose flake.nix URL names a release tag (gcx-src) is not moved by
-# `nix flake update`: the lock can only re-resolve the tag it was given. Until
+# An input whose flake.nix URL names a release tag (gcx-src, or kache's
+# download) is not moved by `nix flake update`: the lock can only re-resolve
+# the tag it was given. Until
 # 2026-09-17 adoption was a hand edit of flake.nix and this section only
 # reported staleness — which in practice meant the pins sat behind while every
 # other input advanced (herdr v0.9.0 against v0.9.1, gcx v1.2.0 against
@@ -234,18 +236,20 @@ else
     | $nodes | to_entries[]
     # alchemy-src is excluded: its tag must equal the Alchemy release the
     # projects install (flake.nix), never the latest upstream release.
-    | select(.key != "root"
-             and .key != "alchemy-src"
-             and .value.original.type == "github"
-             and ((.value.original.ref // "") | test("^v?[0-9]")))
+    | select(.key != "root" and .key != "alchemy-src")
     | .key as $k
+    | (.value.original
+       | if .type == "github" then .
+         else (.url // "" | capture("^https://github\\.com/(?<owner>[^/]+)/(?<repo>[^/]+)/releases/download/(?<ref>[^/]+)/"))
+         end) as $pin
+    | select(($pin.ref // "") | test("^v?[0-9]"))
     | (if ($rootKeys | index($k)) then "direct" else
          ([$nodes | to_entries[]
            | select(.key != "root"
                     and ((.value.inputs // {}) | [to_entries[].value] | flatten | index($k)))
            | .key] | first // "unknown")
        end) as $via
-    | [$k, .value.original.owner, .value.original.repo, .value.original.ref, $via]
+    | [$k, $pin.owner, $pin.repo, $pin.ref, $via]
     | @tsv' flake.lock)
 fi
 
@@ -483,8 +487,9 @@ goVersion="$(jq -er '.version' "$goPin")"
 # ── Tag-pinned inputs: rewrite the tag, re-lock ─────────────────────────────
 # The URL in flake.nix is the single place a tag is written; versions derived
 # from it (gcx's, in modules/home/development.nix) are read back from the lock.
-# The sed is anchored on the exact `github:owner/repo/oldtag"` string found in
-# the lock, and verified to have changed the file, so a URL written any other
+# The sed is anchored on the exact `github:owner/repo/oldtag"` found in the
+# lock, or on `github.com/owner/repo/releases/download/oldtag/` for a file of a
+# release, and verified to have changed the file, so a URL written any other
 # way fails loudly instead of re-locking the old tag and calling it moved.
 # A release whose go.mod needs a newer Go than go-pin.json holds stays where
 # it is, said loudly, rather than failing the whole build: go.dev had no such
@@ -503,9 +508,11 @@ for move in "${tagMoves[@]}"; do
     heldLines+=("    ${name}: held at ${ref}; ${latest} needs go ${requiredGo}, newest buildable is ${goVersion}")
     continue
   fi
-  sed -i '' -e "s|github:${owner}/${repo}/${ref}\"|github:${owner}/${repo}/${latest}\"|" flake.nix
-  if ! grep -q "github:${owner}/${repo}/${latest}\"" flake.nix; then
-    echo "error: could not find 'github:${owner}/${repo}/${ref}' in flake.nix to move ${name} to ${latest}" >&2
+  download="github.com/${owner}/${repo}/releases/download"
+  sed -i '' -e "s|github:${owner}/${repo}/${ref}\"|github:${owner}/${repo}/${latest}\"|" \
+    -e "s|${download}/${ref}/|${download}/${latest}/|" flake.nix
+  if ! grep -q -e "github:${owner}/${repo}/${latest}\"" -e "${download}/${latest}/" flake.nix; then
+    echo "error: could not find ${owner}/${repo} ${ref} in flake.nix to move ${name} to ${latest}" >&2
     exit 1
   fi
   nix flake update "$name"

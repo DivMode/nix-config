@@ -97,40 +97,32 @@ let
 
   # The macOS 26/27 build; the release also carries a separate Sequoia DMG.
   # The hash equals the sha256 GitHub publishes for the asset.
-  seed = pkgs.stdenvNoCC.mkDerivation rec {
-    pname = "omlx-app-seed";
-    version = "0.7.2";
-    src = pkgs.fetchurl {
+  seed =
+    let
+      version = "0.7.2";
+    in
+    pkgs.fetchurl {
       url = "https://github.com/jundot/omlx/releases/download/v${version}/oMLX-${version}-macos26-27.dmg";
       hash = "sha256-DO3a96iQHUQLyIrLPgM7KUrU0bRbV9AvtzgzyDnScLk=";
     };
-    nativeBuildInputs = [ pkgs._7zz ];
-    # Unpacked at build time because mounting is not available: hdiutil
-    # refused to attach the image from an agent session ("attach failed -
-    # Permission denied", 2026-10-28, with and without the tool sandbox).
-    unpackPhase = "7zz x -snld $src";
-    installPhase = "mkdir -p $out && cp -R oMLX.app $out/";
-    # The bundle is signed, so no file in it may change. stdenv's
-    # updateAutotoolsGnuConfigScriptsPhase replaced two sealed files in the
-    # bundled Python (tvm_ffi/3rdparty/libbacktrace/config.guess and
-    # config.sub) with gnu-config's copies, and codesign reported both "file
-    # modified" (build log and verification, 2026-10-28).
-    dontUpdateAutotoolsGnuConfigScripts = true;
-    dontFixup = true;
-  };
 
+  # The DMG is unpacked where the app goes. Unpacking it into the store first
+  # wrote its 43,000 files (1.7 GB) three times on a new Mac. It is not mounted:
+  # hdiutil refused to attach it from an agent session ("attach failed -
+  # Permission denied", 2026-10-28, with and without the tool sandbox).
+  #
   # Nine shell-script launchers in the bundle (Contents/MacOS/omlx-cli among
   # them) carry their code signatures as com.apple.cs.* extended attributes.
-  # The store cannot hold xattrs, so 7zz writes each one as a sidecar file
-  # named `<file>:<attribute>`, and the unpacked bundle fails
-  # `codesign --verify --deep --strict` ("code object is not signed at all,
-  # In subcomponent: .../Contents/MacOS/omlx-cluster-python", 2026-10-28).
-  # This copies the bundle out of the store, turns every sidecar back into
-  # the attribute it was, and installs the app only if its signature then
-  # verifies, so a broken copy never lands at the real path.
+  # 7zz writes each one as a sidecar file named `<file>:<attribute>`, and the
+  # unpacked bundle fails `codesign --verify --deep --strict` ("code object is
+  # not signed at all, In subcomponent: .../Contents/MacOS/omlx-cluster-python",
+  # 2026-10-28). This turns every sidecar back into the attribute it was, and
+  # installs the app only if its signature then verifies, so a broken copy
+  # never lands at the real path.
   installApp = shell.writeShellApplication {
     name = "omlx-install-app";
     runtimeInputs = [
+      pkgs._7zz
       pkgs.coreutils
       pkgs.findutils
     ];
@@ -140,9 +132,8 @@ let
       mkdir -p "$(dirname "$app")"
       # Only ever this script's own unfinished copy from an earlier failure.
       rm -rf "$stage"
-      /usr/bin/ditto ${seed}/oMLX.app "$stage"
-      # Store copies are read-only, and the updater must be able to remove
-      # the bundle it swaps out.
+      7zz x -bso0 -bsp0 -snld -o"$stage" ${seed} oMLX.app
+      # The updater must be able to remove the bundle it swaps out.
       chmod -R u+w "$stage"
       find "$stage" -name '*:com.apple.cs.*' -print0 |
         while IFS= read -r -d "" sidecar; do
@@ -151,8 +142,9 @@ let
           /usr/bin/xattr -wx "$attribute" "$(od -An -v -tx1 "$sidecar" | tr -d ' \n')" "$target"
           rm "$sidecar"
         done
-      /usr/bin/codesign --verify --deep --strict "$stage"
-      mv "$stage" "$app"
+      /usr/bin/codesign --verify --deep --strict "$stage/oMLX.app"
+      mv "$stage/oMLX.app" "$app"
+      rmdir "$stage"
     '';
   };
 

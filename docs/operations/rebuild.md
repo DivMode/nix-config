@@ -181,7 +181,10 @@ ciRunnerVms = {
 Each entry defaults to `name = <instance name>`, `labels = [ "mac-vm" ]`, and
 `runners = 1`. The optional `cpus` and `memory` set per-machine limits. Specify
 at least 1 GiB of memory in whole `GiB` or `MiB`. Each omitted limit shares
-OrbStack's global capacity for that resource.
+OrbStack's global capacity for that resource. The optional `jobTmp = "8GiB"`
+gives each runner its own `/tmp` in memory with that size limit, empty at the
+start of every job. Without it, the machine's runners share one `/tmp`. Files in
+memory count towards `memory`.
 `runners` must be a positive integer. All expanded runner names must be
 distinct across entries. Instance names start with an alphanumeric character
 and contain only alphanumeric characters, dots, underscores or hyphens.
@@ -320,6 +323,7 @@ nixup                  # every input and every pin, then build and activate
 nixup codex            # ChatGPT/Codex: the cask definition, plus where the installed app stands
 nixup baredeck         # only the DivMode Homebrew tap
 nixup gcx              # gcx: the release tag in flake.nix and the Go vendor hash
+nixup kache            # kache: the release its Mac download comes from
 nixup cli-proxy        # CLIProxyAPI and CPA Manager Plus: source releases and dependency hashes
 nixup homebrew-cask    # any flake input, by its name in flake.nix
 nixup --dry-run        # move the versions and build, do not activate
@@ -327,7 +331,7 @@ nixup --dry-run        # move the versions and build, do not activate
 
 One kind of thing lives outside what `nix flake update` can move, and the
 script moves it on a full run or by name: any input pinned to a release tag in
-`flake.nix` — currently gcx — whose tag is rewritten to the latest GitHub
+`flake.nix` — currently gcx and kache — whose tag is rewritten to the latest GitHub
 release and re-locked, with the Go vendor hash in `modules/home/gcx-pin.json`
 refreshed when it changed (`nixup gcx`). A bare `nixup` therefore moves
 everything this repository pins; nothing waits for a hand edit.

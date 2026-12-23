@@ -336,7 +336,7 @@ function heading(view) {
     return [
       done === all ? `All ${all} steps finished` : `${done} of ${all} steps finished`,
       "Your Mac is ready",
-      view.xcode === "ready" ? "Everything is set up." : "Xcode is not finished yet. Everything else is set up.",
+      view.xcode === "ready" ? "Everything is set up." : "Everything is set up. Xcode is still installing in the background.",
     ];
   }
   if (phase === "stopped") return [step, "Setup stopped", "It was interrupted, and starts again by itself soon."];
@@ -455,7 +455,7 @@ function paint(row, view, words, jobs) {
 function finish(view) {
   const first = !document.body.dataset.view;
   document.body.dataset.view ||= "ready";
-  set($("took"), `Set up in ${span(view.total)}.` + (view.xcode === "ready" ? "" : " Xcode is still on its way and installs by itself."));
+  set($("took"), `Set up in ${span(view.total)}.` + (view.xcode === "ready" ? "" : " Xcode is still installing in the background. You don't have to wait for it."));
   // They chose to work during setup, so there is nothing to start.
   set($("start"), view.locked ? "Start using your Mac" : "Done");
   set($("close"), $("start").textContent);

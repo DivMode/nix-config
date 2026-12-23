@@ -231,9 +231,9 @@ rec {
             (
               state=$PWD/mismatch
               mkdir "$state"
-              check_login expected privacy
+              check_login expected expected
               setup_owned "$state"
-              check_login other privacy
+              check_login other expected
               [[ $(<"$state/wrong-login") == "This Mac's login is named \"other\", but the setup expects \"expected\". Erase the Mac and create the login with the expected name." ]]
               [[ $(stat -f %Lp "$state/wrong-login") == 600 ]]
               if setup_owned "$state"; then exit 1; fi

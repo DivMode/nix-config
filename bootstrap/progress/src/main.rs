@@ -119,15 +119,18 @@ impl Reader {
     }
 
     fn line(&mut self, line: &str, now: u64) {
-        let time = |prefix| line.strip_prefix(prefix)?.parse().ok();
-        if let Some(written) = time("@setup at ") {
-            self.written = Some(written);
-        } else if let Some(started) = time("@setup try ") {
-            self.written = Some(started);
-            self.progress.begin(started);
-        } else {
+        // softwareupdate and curl leave a line open, and the time joins it.
+        let (line, written) = match line.split_once("@setup at ") {
+            Some((line, written)) => (line, written.parse().ok()),
+            None => (line, None),
+        };
+        if let Some(started) = line.strip_prefix("@setup try ") {
+            self.written = started.parse().ok();
+            self.progress.begin(self.time(now));
+        } else if written.is_none() || !line.is_empty() {
             self.progress.observe(line, self.time(now));
         }
+        self.written = written.or(self.written);
     }
 
     fn time(&self, now: u64) -> u64 {

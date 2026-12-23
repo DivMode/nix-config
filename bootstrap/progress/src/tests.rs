@@ -26,7 +26,8 @@ fn lines(row: &Value) -> Vec<&str> {
 
 /// Lines of real `nix build --log-format internal-json` runs (Nix 2.34) that
 /// downloaded hello, built sample-tool, and failed to build sample-app.
-const DOWNLOAD: [&str; 8] = [
+const DOWNLOAD: [&str; 9] = [
+    r#"@nix {"action":"msg","column":0,"file":"«none»:0","level":1,"line":0,"msg":"\u001b[35;1mevaluation warning:\u001b[0m sample is not there.\n                    Clone it and rebuild.","raw_msg":"sample is not there.\nClone it and rebuild."}"#,
     r#"@nix {"action":"msg","level":3,"msg":"this path will be fetched (30.3 KiB download, 110.4 KiB unpacked):"}"#,
     r#"@nix {"action":"msg","level":3,"msg":"  /nix/store/39d1dayyys20hmc4mzliz43m8gnrj5bc-hello-2.12.3"}"#,
     r#"@nix {"action":"start","id":289283227254791,"level":0,"parent":0,"text":"","type":103}"#,
@@ -110,7 +111,7 @@ fn a_stalled_download_is_not_activity() {
     feed(&mut progress, 10, &DOWNLOAD);
     for now in 11..=250 {
         // Nix repeats both of these for as long as nothing moves.
-        feed(&mut progress, now, &DOWNLOAD[7..]);
+        feed(&mut progress, now, &DOWNLOAD[8..]);
         feed(
             &mut progress,
             now,
@@ -209,6 +210,7 @@ ERROR: Waiting for network.
 @setup preparing
 @setup at 1101
 @setup tools
+Downloading Command Line Tools@setup at 1103
 @setup at 1105
 @setup build
 @setup at 1705
@@ -230,6 +232,13 @@ ERROR: Waiting for network.
         (&"running".into(), &0.into())
     );
     assert_eq!(now["attempt"], 2);
+    let lines = &row(&now, "tools")["lines"];
+    assert!(
+        lines
+            .to_string()
+            .contains("Downloading Command Line Tools\""),
+        "{lines}"
+    );
 
     // From now on the lines come as they are written.
     reader

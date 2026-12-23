@@ -313,9 +313,7 @@ cleanup() {
 }
 
 check_login() {
-  local actual=$1 expected
-  expected=$(managed ExpectedLogin "$2") || return 1
-  [[ -n $expected ]] || fail "Missing configured login."
+  local actual=$1 expected=$2
   if [[ $actual != "$expected" ]]; then
     printf "This Mac's login is named \"%s\", but the setup expects \"%s\". Erase the Mac and create the login with the expected name." \
       "$actual" "$expected" > "$state/wrong-login.new"
@@ -472,12 +470,10 @@ run_main_copy() {
 # Everything that belongs to the Mac and not to a person: Apple's tools, Nix, the
 # checkout, the private settings and the finished system. As root and in the
 # background, so that it runs while somebody is still on Apple's screens.
-# prepare_mac PRIVACY
 prepare_mac() {
-  local present login
+  local present
   trap 'blame $? "$BASH_COMMAND"' EXIT
   export HOME=/var/root PATH="/nix/var/nix/profiles/default/bin:$PATH"
-  login=$(managed ExpectedLogin "$1")
   prepare_data "$data_volume"
   # An earlier try can have handed it over, and Git refuses another's checkout.
   if [[ -d $TARGET && ! -L $TARGET ]]; then chown -R root:wheel "$TARGET"; fi
@@ -497,7 +493,7 @@ prepare_mac() {
 
 unattended() {
   local endpoint fallback vault item travel_token client_id client_secret connect_reference
-  local uid='' account='' preparing
+  local uid='' account='' login preparing
   [[ $EUID == 0 && $# == 0 ]] || fail "Expected root and no arguments."
   export PATH=/usr/bin:/bin:/usr/sbin:/sbin
   umask 077
@@ -542,8 +538,12 @@ unattended() {
     # The first attempt can start before Apple delivers the settings.
     run_main_copy "$preferences"
     read_settings "$preferences"
+    # Not at the login, when macOS writes these files again. In a test Mac on
+    # 2026-12-23 they were gone at that moment.
+    login=$(managed ExpectedLogin "$privacy")
+    [[ -n $login ]] || fail "Missing configured login."
     curl -fsS --max-time 20 -o /dev/null https://github.com/ || fail "Waiting for network."
-    prepare_mac "$privacy" &
+    prepare_mac &
     preparing=$!
     until see_login; do
       if [[ -n $preparing ]] && ! kill -0 "$preparing" 2>/dev/null; then
@@ -557,7 +557,7 @@ unattended() {
       setup_owned "" || fail "This Mac was set up by hand."
       sleep 1
     done
-    check_login "$account" "$privacy"
+    check_login "$account" "$login"
     if [[ -s $state/wrong-login ]]; then
       progress_state stopped
       echo "Login mismatch. Automatic setup stopped."

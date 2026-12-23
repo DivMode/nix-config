@@ -47,7 +47,7 @@ const BUILD: [&str; 5] = [
     r#"@nix {"action":"start","id":274031798386702,"level":0,"parent":0,"text":"","type":104}"#,
     r#"@nix {"action":"start","fields":["/nix/store/rk9p2ya6xvhj2kn4vy6mbjv0ymlzbqsr-sample-tool-1.2.0.drv","",1,1],"id":274031798386706,"level":3,"parent":0,"text":"building '/nix/store/rk9p2ya6xvhj2kn4vy6mbjv0ymlzbqsr-sample-tool-1.2.0.drv'","type":105}"#,
     r#"@nix {"action":"result","fields":[1,4,1,0],"id":274031798386702,"type":105}"#,
-    r#"@nix {"action":"result","fields":["   Compiling sample v1.2.0"],"id":274031798386706,"type":101}"#,
+    r#"@nix {"action":"result","fields":["\u001b[32m   Compiling\u001b(B\u001b[m sample v1.2.0"],"id":274031798386706,"type":101}"#,
 ];
 const BUILT: &str = r#"@nix {"action":"stop","id":274031798386706}"#;
 const BROKEN: [&str; 6] = [

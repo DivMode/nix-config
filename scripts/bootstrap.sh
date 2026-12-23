@@ -479,6 +479,10 @@ prepare_mac() {
   if [[ -d $TARGET && ! -L $TARGET ]]; then chown -R root:wheel "$TARGET"; fi
   # Not in ( ), which bash does not name as the command that failed.
   umask 022
+  # The account in ../modules/darwin/macos-defaults.nix turns dark only at its
+  # next login. With this, one made from now on is dark from its first moment,
+  # and so are the rest of Apple's screens (a test Mac on macOS 27, 2026-12-23).
+  defaults write /Library/Preferences/.GlobalPreferences AppleInterfaceStyle Dark
   /bin/bash "$0" --repository "$repository" --prepare
   umask 077
   # The flake decides which hosts exist; a Host it lacks never switches.

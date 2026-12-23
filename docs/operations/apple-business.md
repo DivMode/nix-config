@@ -472,6 +472,18 @@ Apple, the remaining setup can finish. A job in
 simulator and the Metal Toolchain when Xcode arrives, and after each Xcode
 update. Its log is `/var/log/nix-config-xcode.log`.
 
+Nothing can reach the Mac before setup is done. So once it can use 1Password,
+setup saves the end of its log there as **nix-config setup log (travel-mac)**:
+when it starts to build, before the final rebuild, and when a try ends or fails.
+Read it on the Studio, in the vault that holds the travel Mac's `local.nix`:
+
+```sh
+nix-config-connect-note get <vault> 'nix-config setup log (travel-mac)' <new file>
+```
+
+A try that fails before 1Password works sends nothing. Its lines come with the
+next try that gets further.
+
 ### The setup window
 
 `/Library/LaunchDaemons/org.nix-config.bootstrap.progress.plist` runs a reader

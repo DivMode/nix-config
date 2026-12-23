@@ -597,6 +597,13 @@ install_tools() {
     rm -f "$marker"
     xcode-select -p >/dev/null 2>&1 || fail "Command Line Tools did not install."
   fi
+  # Until somebody chooses, macOS uses Xcode as soon as Apple delivers it, and
+  # git, python3 and Homebrew then refuse to run before its license is accepted.
+  # That stopped a try of the travel Mac on 2026-12-22 (seen in its window, not
+  # its log). So choose these tools: xcode.nix switches to Xcode by itself.
+  if [[ $(xcode-select -p) == /Library/Developer/CommandLineTools ]]; then
+    sudo -n xcode-select --switch /Library/Developer/CommandLineTools
+  fi
 }
 
 # Apps and Books can deliver Xcode before this package. If it is already

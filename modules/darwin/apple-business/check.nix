@@ -362,9 +362,9 @@ pkgs.runCommand "apple-business-check"
       (.[1].PayloadContent[] | select(.PayloadType == "com.apple.MCX")
         | ."com.apple.EnergySaver.desktop.ACPower"."System Sleep Timer") == 0 and
       (.[1].PayloadContent[] | select(.PayloadType == $setup) | .SkipSetupItems | sort) == [
-        "Accessibility", "AppStore", "Appearance", "AppleID", "Biometric", "Diagnostics", "Intelligence",
-        "Keyboard", "LiquidGlass", "Location", "OSShowcase", "Payment", "Privacy", "Restore", "ScreenTime", "Siri", "SoftwareUpdate", "TOS",
-        "TapToSetup", "TermsOfAddress", "UpdateCompleted", "Wallpaper", "Welcome", "iCloudDiagnostics"
+        "Accessibility", "AppStore", "Appearance", "AppleID", "Biometric", "Diagnostics", "EnableLockdownMode",
+        "FileVault", "Intelligence", "Keyboard", "LiquidGlass", "Location", "OSShowcase", "Payment", "Privacy", "Restore", "ScreenTime", "Siri", "SoftwareUpdate", "TOS",
+        "TapToSetup", "TermsOfAddress", "UpdateCompleted", "Wallpaper", "Welcome", "iCloudDiagnostics", "iCloudStorage"
       ] and
       (.[0] | restrictions | map(if .PayloadType == "com.apple.applicationaccess"
         then . + $travelOnly else . end)) == (.[1] | restrictions) and

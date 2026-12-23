@@ -310,6 +310,9 @@ pkgs.writeText "agent-privacy.plist" (
         "OSShowcase" # macOS 26.1–26.
         "LiquidGlass" # macOS 27+.
         "AppleID"
+        "iCloudStorage"
+        "EnableLockdownMode"
+        "FileVault" # Apple's own configuration should turn it on: ../apple-business/configuration.nix.
         "Biometric"
         "Privacy"
         "Diagnostics"

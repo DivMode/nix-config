@@ -151,9 +151,11 @@ The Location Services, terms, update and Screen Time screens are skipped.
 [Activation](../../modules/darwin/location.nix) turns on Location Services and
 the automatic time zone, so Location Services is off until setup gets that far.
 Tracking also requires Find My Mac. Screen Time stays off: Apple documents no
-way to turn it on for somebody, and it is not needed. The FileVault screen stays:
-Apple's [own configuration](apple-business.md#signing-and-portal-registration)
-may turn FileVault on only at a later login. FileVault covers macOS's own
+way to turn it on for somebody, and it is not needed. The FileVault screen is
+skipped too. Apple's
+[own configuration](apple-business.md#signing-and-portal-registration) should
+turn FileVault on. Apple does not say when, and macOS may ask at a later
+login or logout. Check `fdesetup status` after setup. FileVault covers macOS's own
 volumes only. The `Data` volume has no encryption of its own. Neither does the
 Nix volume: its installer encrypts it only when FileVault is already on, and
 setup runs before anybody can turn it on. Setup requests Dark appearance before

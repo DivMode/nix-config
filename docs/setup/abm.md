@@ -59,14 +59,16 @@ installer has arrived and the first administrator is logged in. Cloudflare
 One should connect automatically. A choice between personal browsing and
 organization security means the client needs a settings check. Leave the
 choice unanswered and check [delivery](../operations/apple-business.md#check-delivery-after-login).
-The window fills the screen while setup works, and the Mac cannot be used for
+The window fills the screen until setup is done, and the Mac cannot be used for
 anything else until then. The current step is open and shows what is happening.
 Click any earlier step to read what it did, and scroll up to read back.
 
-If something fails, or nothing changes for five minutes, the window shrinks and
-the Mac is yours to use. The window says why, and what is still running. Closing
-it stops nothing: click its icon in the Dock to bring it back. The finish
-message is **Your Mac is ready**. Xcode can still be pending.
+If something fails, or nothing changes for five minutes, the window says why and
+shows **Use this Mac anyway**. Setup usually carries on by itself, so wait if you
+can: until it is done, apps and settings are missing. After the button the window
+shrinks and the Mac is yours. It also shrinks when the same step fails three
+times in a row. Closing it stops nothing: click its icon in the Dock to bring it
+back. The finish message is **Your Mac is ready**. Xcode can still be pending.
 
 - **No window** or **Waiting for Apple** — check [delivery for this Mac](../operations/apple-business.md#check-delivery-after-login)
   before changing anything. Avoid erasing the Mac or starting another installer.

@@ -51,6 +51,8 @@ pub enum Outcome {
 
 #[derive(Default)]
 pub struct Progress {
+    /// The person took the Mac before it was ready.
+    pub taken: bool,
     /// When the first attempt this reader saw began.
     started: Option<u64>,
     /// When the current attempt stopped, for any reason.
@@ -487,8 +489,9 @@ impl Progress {
 
         let total = if outcome == Outcome::Done { end } else { now };
         let done = outcome == Outcome::Done;
-        // Nobody works on a Mac that is not ready, unless setup can't finish it.
-        let locked = !done && hopeless.is_none();
+        // Nobody works on a Mac that is not ready, unless setup can't finish it
+        // or they chose to.
+        let locked = !done && hopeless.is_none() && !self.taken;
         let moving = matches!(phase, "running" | "waiting") && !stuck && self.failure.is_none();
         json!({
             // The app itself reads these three.

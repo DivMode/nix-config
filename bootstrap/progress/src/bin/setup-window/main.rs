@@ -2,9 +2,10 @@
 //! (../../main.rs) writes to standard input, as the person at the Mac.
 //!
 //! Until setup is done the window holds the whole screen, and the reader's
-//! messages say when. The page can offer the Mac earlier, and the person decides.
-//! Nothing else may keep it there: a reader that ends or falls silent, a window
-//! that hangs and a page that breaks all give the Mac back.
+//! messages say when. The page can offer the Mac earlier. The person's choice
+//! goes to the reader, which lets go of the Mac and remembers it. Nothing else
+//! may keep the window there: a reader that ends or falls silent, a window that
+//! hangs and a page that breaks all give the Mac back.
 
 mod page;
 mod rows;
@@ -28,7 +29,7 @@ use objc2_web_kit::{
 use rows::Rows;
 use serde_json::Value;
 use std::cell::{Cell, OnceCell, RefCell};
-use std::io::BufRead;
+use std::io::{BufRead, Write};
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
@@ -63,8 +64,6 @@ struct State {
     /// Quit from the Dock menu before setup finished: only the icon comes back.
     background: bool,
     locked: Cell<bool>,
-    /// The person took the Mac before it was ready. It stays theirs.
-    released: Cell<bool>,
     /// Closing the window ends the program: setup is done, or its reader gone.
     finished: Cell<bool>,
     heard: Cell<Option<Instant>>,
@@ -141,8 +140,6 @@ impl App {
     fn new(background: bool, mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(State {
             background,
-            // They could only quit a window that did not hold the Mac.
-            released: Cell::new(background),
             ..State::default()
         });
         // SAFETY: NSObject's init takes no arguments and returns the object.
@@ -304,9 +301,9 @@ impl App {
                     self.show();
                 }
             }
+            // Without a reader the window lets go by itself.
             "release" => {
-                self.ivars().released.set(true);
-                self.lock(false);
+                let _ = writeln!(std::io::stdout(), "released");
             }
             "close" => NSApplication::sharedApplication(self.mtm()).terminate(None),
             _ => {
@@ -386,16 +383,15 @@ impl App {
         let rows = state.rows.get_or_init(|| RefCell::new(Rows::new(count)));
         rows.borrow_mut()
             .follow(view["open"].as_u64().map(|row| row as usize));
-        let released = state.released.get();
         let done = view["phase"] == "done";
-        let ended = !state.finished.replace(done) && done;
-        if ended && released {
+        if done && !state.finished.get() && !state.locked.get() {
             self.call();
         }
-        self.lock(view["locked"] == Value::Bool(true) && !released);
+        state.finished.set(done);
+        self.lock(view["locked"] == Value::Bool(true));
         // Re-encoded JSON is a JavaScript literal, whatever the log contained.
         let open = rows.borrow().open();
-        self.run(&format!("update({view},{open:?},{released})"));
+        self.run(&format!("update({view},{open:?})"));
     }
 }
 

@@ -490,8 +490,9 @@ never in a file that others could read. Setup waits for neither program.
   normal window level: a macOS prompt still appears above it.
 - **Use this Mac anyway** appears when nothing has changed for five minutes, and
   after a failure until a try gets past that step. The person decides, because a
-  long build is as quiet as a setup that hangs. It holds until that window ends,
-  or a new page replaces it, and the window keeps saying the Mac is not ready.
+  long build is as quiet as a setup that hangs. The reader keeps the choice in
+  `/private/var/db/nix-config-bootstrap/taken`, so it holds for the rest of
+  setup. The window goes on saying that the Mac is not ready.
 - The Mac is free, and the window an ordinary one that can be closed and opened
   again from the Dock, after that button, when setup is done or can't go on, and
   when the reader is gone. A window that hangs ends itself.

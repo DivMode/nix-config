@@ -78,6 +78,7 @@ progress::-webkit-progress-value { background: var(--blue); border-radius: 4px; 
 
 /* The reason and countdown belong under the heading, hints below the list. */
 #foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; order: 3; color: var(--soft); }
+#note { min-width: 0; overflow-wrap: anywhere; }
 main { order: 2; }
 [data-alert] #foot { order: 1; padding: 10px 14px; border-radius: 9px; color: var(--text); background: var(--panel); border-left: 4px solid var(--amber); }
 [data-alert][data-tone=bad] #foot { border-left-color: var(--red); }
@@ -296,7 +297,7 @@ function heading(view) {
   }
   if (phase === "stuck") {
     return [step, "This is taking a while",
-      "Large parts can be built for a long time without any news. Setup carries on by itself."];
+      "Setup is busy with something large, or stuck. It carries on by itself if it can."];
   }
   if (failure) {
     return [step, "Setting up your Mac", `The last try stopped: ${reason(view)} What it finished is kept.`];
@@ -399,15 +400,15 @@ function show(open) {
 }
 
 // Both functions are the app's: it calls them with each message of the reader,
-// whether each row is open, and whether the person took the Mac early.
-function update(view, open, released) {
+// and with whether each row is open.
+function update(view, open) {
   const list = document.querySelector("main").getBoundingClientRect();
   const before = rows[shown]?.li.getBoundingClientRect();
   const watching = !before || (before.top < list.bottom && before.bottom > list.top);
   const reading = rows.some((row) => !row.following && !row.panel.hidden);
 
   const done = view.phase === "done";
-  const early = !done && (released || !view.locked);
+  const early = !done && !view.locked;
   const [kicker, title, note] = heading(view);
   const [tone, news] = activity(view);
   document.body.dataset.tone = tone;
@@ -415,7 +416,7 @@ function update(view, open, released) {
   set($("kicker"), kicker);
   set($("title"), title);
   set($("note"), early ? "This Mac is not ready yet. " + note : note);
-  $("release").hidden = released || !view.release;
+  $("release").hidden = !view.release;
   set($("activity"), news);
   set($("total"), span(view.total));
   $("bar").max = view.rows.length;
@@ -445,6 +446,7 @@ function lost() {
   $("activity").textContent = "Not connected";
   $("note").textContent = "This window lost touch with setup. Setup does not need the window, so you can close it.";
   $("close").hidden = false;
+  $("release").hidden = true;
   for (const row of rows) row.jobs.replaceChildren();
 }
 

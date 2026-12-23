@@ -216,6 +216,26 @@ fn version(path: &Path) -> Option<Version> {
     Some((file.ino(), file.mtime(), file.mtime_nsec()))
 }
 
+/// Where the choice is kept, for every later window, reader and try. Only root
+/// can write there.
+fn choice(state: &Path) -> PathBuf {
+    state.join("taken")
+}
+
+fn taken(state: &Path) -> bool {
+    choice(state).exists()
+}
+
+/// The window's only word to this program: the person takes the Mac now.
+fn listen(window: impl Read, state: &Path) {
+    let mut lines = BufReader::new(window).lines().map_while(Result::ok);
+    if lines.any(|line| line == "released") {
+        if let Err(err) = File::create(choice(state)) {
+            eprintln!("Cannot let go of this Mac ({})", err.kind());
+        }
+    }
+}
+
 struct Window {
     child: Child,
     pipe: ChildStdin,
@@ -228,6 +248,7 @@ impl Window {
     /// Without a page the app shows its own.
     fn launch(
         uid: u32,
+        state: &Path,
         app: &Path,
         background: bool,
         page: Option<(&Path, Version)>,
@@ -246,10 +267,13 @@ impl Window {
             .args(background.then_some("--background"))
             .args(page.map(|(path, _)| path))
             .stdin(Stdio::piped())
-            .stdout(Stdio::null())
+            .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()?;
         let pipe = child.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?;
+        let words = child.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?;
+        let state = state.to_owned();
+        std::thread::spawn(move || listen(words, &state));
         Ok(Some(Self {
             child,
             pipe,
@@ -281,6 +305,7 @@ fn main() -> io::Result<()> {
     while let Some(attempt) = Attempt::read(state, interval)? {
         let now = clock();
         reader.follow(log, &attempt, now)?;
+        reader.progress.taken = taken(state);
         let latest = version(page);
         if let Some(ui) = &mut window {
             if let Some(status) = ui.child.try_wait()? {
@@ -305,7 +330,7 @@ fn main() -> io::Result<()> {
             let shown = latest
                 .filter(|_| latest != refused)
                 .map(|version| (page.as_path(), version));
-            match Window::launch(attempt.uid, app, background, shown) {
+            match Window::launch(attempt.uid, state, app, background, shown) {
                 Ok(opened) => window = opened,
                 Err(err) => eprintln!("Setup window unavailable ({})", err.kind()),
             }

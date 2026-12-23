@@ -324,6 +324,20 @@ fn the_mac_is_covered_until_setup_ends_and_offered_when_it_is_quiet_or_failed() 
     // The next try has not got past what failed.
     assert_eq!(look(21, Outcome::Running, None), json!(["running", true, true]));
     assert_eq!(look(22, Outcome::Done, None), json!(["done", false, false]));
+
+    // Once taken, no later try, window or reader covers it again.
+    let state = std::env::temp_dir().join(format!("setup-taken-{}", std::process::id()));
+    fs::create_dir_all(&state).unwrap();
+    assert!(!taken(&state));
+    listen(&b"released\n"[..], &state);
+    assert!(taken(&state));
+    fs::remove_dir_all(state).unwrap();
+    progress.taken = true;
+    let now = view(&mut progress, 23, Outcome::Running);
+    assert_eq!(
+        (&now["phase"], &now["locked"], &now["release"]),
+        (&"running".into(), &false.into(), &false.into())
+    );
 }
 
 #[test]

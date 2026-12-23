@@ -153,8 +153,12 @@ the automatic time zone, so Location Services is off until setup gets that far.
 Tracking also requires Find My Mac. Screen Time stays off: Apple documents no
 way to turn it on for somebody, and it is not needed. The FileVault screen stays:
 Apple's [own configuration](apple-business.md#signing-and-portal-registration)
-may turn FileVault on only at a later login. After login, the travel configuration
-requests Dark appearance, US region, automatic downloads and installation
+may turn FileVault on only at a later login. FileVault covers macOS's own
+volumes only. The `Data` volume has no encryption of its own. Neither does the
+Nix volume: its installer encrypts it only when FileVault is already on, and
+setup runs before anybody can turn it on. Setup requests Dark appearance before
+there is an account. After login, the travel configuration
+requests Dark appearance again, US region, automatic downloads and installation
 of macOS updates, and automatic App Store updates. Only unattended setup
 seeds English and the U.S. keyboard. Verify dictation language and update
 status on the Mac. These local defaults cannot select earlier questions.

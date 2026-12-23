@@ -239,8 +239,10 @@ NIX_BIN=$(command -v nix || true)
 # Install the private-name guard before anything else can be committed from
 # this clone. `.git/hooks` is per-clone and untracked, so a fresh machine has
 # no guard until this runs.
-# Before the first switch, Nix itself does not enable flakes yet.
-NIX_CONFIG="extra-experimental-features = nix-command flakes" "$REPO_ROOT/scripts/install-hooks.sh"
+# Before the first switch, Nix itself does not enable flakes yet. Root commits
+# nothing, and Git refuses it the person's other checkouts.
+[[ -n $before_login ]] ||
+  NIX_CONFIG="extra-experimental-features = nix-command flakes" "$REPO_ROOT/scripts/install-hooks.sh"
 
 run_switch() {
   local flake="path:$1#$host"
@@ -372,7 +374,8 @@ stage "Connect to 1Password Connect" 2
 # local.nix backup) goes through Connect with this token: never the `op` CLI,
 # a service account, or the desktop application, and never a fallback.
 CONNECT_ENV="$MAC_HOME/.config/op/connect.env"
-if [[ -n $before_login ]]; then CONNECT_ENV=$(mktemp); fi
+# In bootstrap.sh's own folder: the end of a later try removes what a power cut left.
+if [[ -n $before_login ]]; then CONNECT_ENV=$(mktemp /private/var/db/nix-config-bootstrap/run/connect-env.XXXXXX); fi
 CONNECT_NOTE=(/usr/bin/python3 "$REPO_ROOT/scripts/onepassword-connect-note.py")
 connect_note() {
   "${CONNECT_NOTE[@]}" "$CONNECT_ENV" "$@"

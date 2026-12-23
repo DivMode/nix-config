@@ -462,7 +462,6 @@ run_main_copy() {
     ! install -C -m 0644 -o root -g wheel "$work/window.html" "$package/setup-window.html"; then
     echo "Cannot get main's setup window. Continuing with the one here." >&2
   fi
-  # The user runs it too, with --prepare, and cannot read $work.
   install -m 0644 -o root -g wheel "$work/bootstrap.sh" "$current"
   exec /usr/bin/env SETUP_STARTED="$started" /bin/bash "$current" --unattended
 }
@@ -472,7 +471,10 @@ run_main_copy() {
 # background, so that it runs while somebody is still on Apple's screens.
 prepare_mac() {
   local present
-  trap 'blame $? "$BASH_COMMAND"' EXIT
+  # As in setup-mac.sh: after an unset variable this trap sees status 0, and
+  # only the last line makes this a success.
+  prepared=
+  trap 'status=$? last=$BASH_COMMAND; [[ -n $prepared || $status != 0 ]] || status=1; blame $status "$last"; exit $status' EXIT
   export HOME=/var/root PATH="/nix/var/nix/profiles/default/bin:$PATH"
   prepare_data "$data_volume"
   # An earlier try can have handed it over, and Git refuses another's checkout.
@@ -494,9 +496,13 @@ prepare_mac() {
   step "Managed enrollment settings"
   enroll
   eligible || fail "Configured host changed."
+  # A try that got to its last steps leaves GitHub's SSH address, for which root
+  # has no key.
+  git -C "$TARGET" remote set-url origin "$repository"
   umask 022
   /usr/bin/env SETUP_CONNECT_REFERENCE="$connect_reference" \
     /bin/bash "$TARGET/scripts/setup-mac.sh" --before-login "$login" --host "$host" < "$work/connect"
+  prepared=1
 }
 
 unattended() {

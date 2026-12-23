@@ -303,8 +303,8 @@ blame() {
 
 cleanup() {
   local status=$?
-  blame "$status" "$1"
   if (( status != 0 )); then
+    blame "$status" "$1"
     if [[ -n ${uid:-} ]]; then progress_state failed || true; fi
     echo "Bootstrap failed (exit $status). launchd will retry." >&2
   fi
@@ -533,9 +533,6 @@ unattended() {
     local privacy="/Library/Managed Preferences/org.nix-config.agent-launcher.privacy.plist"
     # Before anything that can fail for a reason main could fix.
     run_main_copy "$preferences"
-    # Nobody has to be at this Mac, and it must not go to sleep. As launchd's
-    # child, or the window would name it as what setup waits for.
-    ( caffeinate -is -w $$ & )
     see_login || true
     if ! wait_for_settings "$preferences" "$privacy" "" ||
       ! eligible; then

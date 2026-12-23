@@ -91,9 +91,8 @@
 
     # Alchemy, pinned to the release tag of the @alchemy.run/domain version the
     # projects install, for the alchemy-domain skill that package ships
-    # (packages/domain/skills/alchemy-domain). The tag, not main: upstream main
-    # already changes the Domain API the skill teaches (Api.testClient became
-    # clientInProcess, Story stubs changed), so a main-tracking skill would
+    # (packages/domain/skills/alchemy-domain). The tag, not main: the skill
+    # changes with the Domain API between releases, so a main-tracking one would
     # teach calls the installed package does not have. `./scripts/update.sh`
     # excludes this input from its release-tag moves, because upstream's
     # latest release is not necessarily the one the projects install: move

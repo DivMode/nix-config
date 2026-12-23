@@ -90,7 +90,8 @@ let
   # Alchemy's own alchemy-domain skill, from the release-tag pin (flake.nix
   # alchemy-src), for every project: the owner uses Alchemy everywhere. The
   # same portable SKILL.md tree serves both clients, linked whole so its
-  # references/ directory comes with it.
+  # references/ directory comes with it. For Codex that is one directory link
+  # under a new name, for the reasons at sharedCodexSkills.
   alchemyDomainSkill = "${inputs.alchemy-src}/packages/domain/skills/alchemy-domain";
 
   # iOS and App Store skills for both clients (flake.nix asc-skills and its
@@ -791,10 +792,7 @@ in
       // gcxCodexSkills
       // iosCodexSkills
       // {
-        ".codex/skills/alchemy-domain" = {
-          source = alchemyDomainSkill;
-          recursive = true;
-        };
+        ".codex/skills/alchemy-domain-skill".source = alchemyDomainSkill;
       }
       // sharedCodexSkills
       // tstackCommandFiles

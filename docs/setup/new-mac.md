@@ -193,7 +193,7 @@ Use one `KEY=value` per line. Keep credentials out of shell arguments.
 
 Before the first nix-darwin generation, use the official nix-darwin 26.11
 bootstrap command with an export of the clean, pushed revision. The setup
-wizard checks and builds this same export before switching.
+wizard builds this same export before switching.
 
 ```sh
 set -eo pipefail
@@ -204,9 +204,9 @@ sudo env \
   NIX_CONFIG_LOCAL="$NIX_CONFIG_LOCAL" \
   NIX_CONFIG_REVISION="$revision" \
   NIX_CONFIG_SETUP_BOOTSTRAP=1 \
-  NIX_CONFIG="extra-experimental-features = nix-command flakes" \
+  NIX_CONFIG=$'extra-experimental-features = nix-command flakes\nmax-jobs = auto' \
   /nix/var/nix/profiles/default/bin/nix \
-  run nix-darwin/nix-darwin-26.11#darwin-rebuild -- \
+  run "path:$source_path#darwin-rebuild" -- \
   switch --impure --flake "path:$source_path#example-mac"
 ```
 

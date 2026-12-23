@@ -469,7 +469,8 @@ window's Cloudflare row reports only that the app was installed. Verify the
 tunnel separately. Setup never waits for Xcode. A job in
 [`xcode.nix`](../../modules/darwin/xcode.nix) completes the license, the
 simulator and the Metal Toolchain beside it, as soon as Apple has sent Xcode,
-and again after each Xcode update. Its log is `/var/log/nix-config-xcode.log`.
+and again after each Xcode update. It repeats every few minutes until nothing is
+missing. Its log is `/var/log/nix-config-xcode.log`.
 
 Nothing can reach the Mac before setup is done. So once it can use 1Password,
 setup saves the end of its log there as **nix-config setup log (travel-mac)**:

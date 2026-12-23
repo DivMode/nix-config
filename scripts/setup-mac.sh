@@ -255,7 +255,8 @@ run_switch() {
 # For the first build, before a switch has written nix.conf. The installer's file
 # sets only the build group, so Nix would run one build at a time and know only
 # the official cache (read from the 2.36.1 installer and Nix's defaults), and
-# would compile Herdr. Only root may choose another cache, so root builds.
+# would compile Herdr. Only root may choose another cache, so root builds. A
+# download that breaks off is then built here instead (fallback).
 root_nix() {
   local metadata="$REPO_ROOT/bootstrap/metadata.nix" url key
   url=$(run_nix eval --raw --file "$metadata" nixCache.url)
@@ -268,6 +269,7 @@ root_nix() {
     NIX_CONFIG_UNATTENDED="${NIX_CONFIG_UNATTENDED:-}" \
     NIX_CONFIG="extra-experimental-features = nix-command flakes
 max-jobs = auto
+fallback = true
 extra-substituters = $url
 extra-trusted-public-keys = $key" \
     "$NIX_BIN" "$@"

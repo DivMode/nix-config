@@ -8,11 +8,11 @@
 }:
 let
   shell = import ../../lib/shell.nix { inherit pkgs; };
-  # `kache` and the `kache-engine` it needs beside it. A link, because a normal
-  # package build strips programs, which breaks their signatures.
+  # `kache` and the `kache-engine` it needs. Links, because a normal package
+  # build strips programs, which breaks their signatures.
   kache = pkgs.runCommand "kache" { meta.mainProgram = "kache"; } ''
-    mkdir $out
-    ln -s ${inputs.kache} $out/bin
+    mkdir -p $out/bin
+    ln -s ${inputs.kache}/{kache,kache-engine} $out/bin/
   '';
   # Where package and tool caches live, from the ignored local.nix (a path on an
   # external volume is machine-specific). Null leaves every cache at its default.

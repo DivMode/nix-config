@@ -150,8 +150,9 @@ The Location Services, terms and update screens are skipped.
 [Activation](../../modules/darwin/location.nix) turns on Location Services and
 the automatic time zone, so both are off until setup gets that far. Tracking
 also requires Find My Mac. Screen Time stays visible, because Apple offers no
-way to turn it on for somebody. Keep the FileVault choice available too.
-After login, the travel configuration
+way to turn it on for somebody. The FileVault screen stays too: Apple's
+[own configuration](apple-business.md#signing-and-portal-registration) can turn FileVault on
+later, but then only at a login. After login, the travel configuration
 requests Dark appearance, US region, automatic downloads and installation
 of macOS updates, and automatic App Store updates. Only unattended setup
 seeds English and the U.S. keyboard. Verify dictation language and update

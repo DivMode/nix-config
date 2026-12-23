@@ -186,6 +186,10 @@ let
     ];
     data.axm_packages.all = { };
     resource.axm_blueprint.mac = {
+      # Apple's own FileVault configuration keeps the recovery key. Only the
+      # website can create it (the API takes custom profiles only), so it joins
+      # the list once it exists.
+      configuration_ids = "\${concat([axm_configuration.privacy.id], [for c in data.axm_configurations.all.configurations : c.id if c.name == \"nix-config FileVault\"])}";
       app_ids = "\${local.xcode}";
       user_ids = [ ];
       package_ids = "\${flatten([for matches in values(local.packages) : matches[*].id])}";

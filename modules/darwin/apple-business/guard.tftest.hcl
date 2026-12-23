@@ -99,6 +99,15 @@ run "existing_list" {
 
 run "sync_contents" {
   command = plan
+  override_data {
+    target = data.axm_configurations.all
+    values = {
+      configurations = [for name in ["nix-config FileVault", "another"] : {
+        id = name, name = name, type = "configurations", configuration_type = "", configured_for_platforms = [],
+        created_date_time = "", updated_date_time = ""
+      }]
+    }
+  }
   assert {
     condition = (
       axm_blueprint.mac[0].device_ids == toset(["first", "second"]) &&
@@ -106,9 +115,9 @@ run "sync_contents" {
       axm_blueprint.mac[0].app_ids == toset(["licensed"]) &&
       length(axm_blueprint.mac[0].user_ids) == 0 &&
       length(axm_blueprint.mac[0].user_group_ids) == 0 &&
-      axm_blueprint.mac[0].configuration_ids == toset([axm_configuration.privacy.id])
+      axm_blueprint.mac[0].configuration_ids == toset([axm_configuration.privacy.id, "nix-config FileVault"])
     )
-    error_message = "Preserve both Macs and sync only the bootstrap, Xcode and one configuration. Leave Cloudflare unassigned even when registered."
+    error_message = "Preserve both Macs and sync only the bootstrap, Xcode, our configuration and FileVault. Leave Cloudflare unassigned even when registered."
   }
 }
 

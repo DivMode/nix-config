@@ -212,8 +212,9 @@ impl Progress {
     /// printed stays readable in its row.
     pub fn begin(&mut self, started: u64) {
         self.started.get_or_insert(started);
-        // An attempt cut short by a restart ended with its last sign of life.
-        let ended = self.ended.take().unwrap_or(self.active);
+        // A killed attempt has no recorded end, only its last sign of life. That
+        // can already be a line of this attempt.
+        let ended = self.ended.take().unwrap_or(self.active).min(started);
         self.tries += 1;
         self.active = started;
         self.waiting = false;

@@ -184,6 +184,16 @@ fn a_retry_adds_to_the_time_a_step_has_taken() {
     assert_eq!(seconds("tools"), 61);
     assert_eq!(seconds("network"), 37);
     assert_eq!(seconds("secrets"), 7);
+
+    // Killed without a recorded end. The reader saw the next try's first line
+    // before it learned that a new one had begun.
+    let mut progress = Progress::default();
+    progress.begin(0);
+    feed(&mut progress, 10, &["==> First setup"]);
+    feed(&mut progress, 55, &["==> First setup"]);
+    progress.begin(40);
+    let now = view(&mut progress, 56, Outcome::Running);
+    assert_eq!(row(&now, "preparing")["seconds"], now["total"]);
 }
 
 #[test]

@@ -123,8 +123,6 @@ li.open { display: flex; flex-direction: column; flex: 1 0 auto; }
 [data-state=failed] .bang { display: inline; stroke: #fff; }
 [data-state=failed] .now { color: var(--red); white-space: normal; }
 [data-state=later] .hands { display: inline; stroke: var(--soft); stroke-width: 1.5; }
-/* The steps join the list one by one, above Xcode. */
-#xcode { order: 1; }
 [data-state=skipped] .dash { display: inline; stroke: var(--soft); }
 [data-state=working] .icon { width: 26px; height: 26px; margin: 0; }
 [data-state=working] .disc { stroke: var(--track); stroke-width: 3; }
@@ -353,7 +351,7 @@ function build(index) {
     send((following ? "newest " : "reading ") + index);
   };
   new ResizeObserver(() => settle(row)).observe(row.log);
-  $("rows").append(li);
+  xcode.before(li);
   return row;
 }
 

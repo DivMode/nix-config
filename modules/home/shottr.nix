@@ -55,7 +55,7 @@ in
         if [[ -r $shottrPreferences ]]; then
           shottrSettingsChanged=$(${pkgs.python3}/bin/python3 -I ${./defaults-changed.py} ${domain} ${pkgs.writeText "shottr-settings.json" (builtins.toJSON settings)})
         elif [[ -e $shottrPreferences ]]; then
-          echo "note: macOS keeps this rebuild out of Shottr's settings; in Shottr, turn copying after a capture on and telemetry off once" >&2
+          echo "note: macOS keeps this rebuild out of Shottr's settings; in Shottr, turn copying after a capture on, and telemetry and the welcome screen off, once" >&2
         fi
         shottrWasRunning=0
         if [[ $shottrSettingsChanged == changed && -n "$(/usr/bin/lsappinfo find bundleid=${domain})" ]]; then

@@ -311,6 +311,13 @@ fn main() -> io::Result<()> {
         .filter(|&n| n > 0)
         .ok_or(io::ErrorKind::InvalidInput)?;
     let mut reader = Reader::default();
+    // The first try made this folder. A reader that starts later, as after a
+    // restart, counts from there too.
+    reader.progress.started = fs::metadata(state)?
+        .created()
+        .ok()
+        .and_then(|made| made.duration_since(UNIX_EPOCH).ok())
+        .map(|made| made.as_secs());
     let choice = Choice::new(state);
     let mut window: Option<Window> = None;
     let mut next_launch = Instant::now();

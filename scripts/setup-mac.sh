@@ -366,12 +366,13 @@ CONNECT_NOTE=(/usr/bin/python3 "$REPO_ROOT/scripts/onepassword-connect-note.py")
 connect_note() {
   "${CONNECT_NOTE[@]}" "$CONNECT_ENV" "$@"
 }
-# Nothing can reach this Mac before setup is done, so its log goes where whoever
-# repairs a failed try can read it. Nix's progress would crowd out the rest.
+# A step the setup window shows. The time is for whoever reads the log.
 mark() {
   echo "@setup $1"
   date '+Started at %H:%M:%S'
 }
+# Nothing can reach this Mac before setup is done, so its log goes where whoever
+# repairs a failed try can read it. Nix's progress would crowd out the rest.
 send_log() {
   local vault text
   text=$(mktemp) || return 1
@@ -415,9 +416,9 @@ if $unattended; then
   # On 2026-12-22 the first read right after Cloudflare was installed got HTTP
   # 403, and setup's next try got past it. Probably the new connection was not
   # ready (a guess). Ask for two minutes before failing this try.
-  for left in {11..0}; do
-    if connect_accepts "$connect_tmp"; then break; fi
-    [[ $left != 0 ]] || { warn "The password server still refuses this Mac."; exit 1; }
+  deadline=$((SECONDS + 120))
+  until connect_accepts "$connect_tmp"; do
+    (( SECONDS < deadline )) || { warn "This Mac still cannot read from the password server."; exit 1; }
     say "The password server is not ready yet. Asking again in 10 seconds."
     sleep 10
   done

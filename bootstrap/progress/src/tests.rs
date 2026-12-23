@@ -279,10 +279,13 @@ fn a_step_that_keeps_failing_is_hopeless_until_setup_gets_past_it() {
         "command": null,
     });
     assert_eq!(now["failure"], failure);
-    // The next try neither hides the reason nor takes the Mac away again.
+    // The next try does not hide the reason. The Mac is offered, never opened.
     let now = attempt(60, &network[..1], Outcome::Running);
     assert_eq!(now["failure"], failure);
-    assert_eq!((&now["open"], &now["locked"]), (&10.into(), &false.into()));
+    assert_eq!(
+        json!([now["open"], now["locked"], now["release"]]),
+        json!([10, true, true])
+    );
     assert_eq!(row(&now, "final")["state"], "failed");
     // What every try printed is still there to read.
     assert_eq!(lines(row(&now, "final")).len(), 5);
@@ -292,8 +295,8 @@ fn a_step_that_keeps_failing_is_hopeless_until_setup_gets_past_it() {
     assert_eq!(now["failure"]["hopeless"], false);
     let now = attempt(120, &broken[..2], Outcome::Running);
     assert_eq!(
-        (&now["failure"], &now["locked"]),
-        (&Value::Null, &true.into())
+        json!([now["failure"], now["locked"], now["release"]]),
+        json!([null, true, false])
     );
 }
 

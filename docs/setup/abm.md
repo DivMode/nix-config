@@ -66,10 +66,9 @@ Click any earlier step to read what it did, and scroll up to read back.
 If something fails, or nothing changes for five minutes, the window says why and
 shows **Use this Mac anyway**. Setup usually carries on by itself, so wait if you
 can: until it is done, apps and settings are missing. After the button the window
-shrinks and the Mac is yours. It also shrinks when the same step fails three
-times in a row, and covers the Mac again if a later try gets past that step.
-Closing it stops nothing: click its icon in the Dock to bring it back. The finish
-message is **Your Mac is ready**. Xcode can still be pending.
+shrinks and the Mac is yours. Closing it stops nothing: click its icon in the
+Dock to bring it back. The finish message is **Your Mac is ready**. Xcode can
+still be pending.
 
 - **No window** or **Waiting for Apple** — check [delivery for this Mac](../operations/apple-business.md#check-delivery-after-login)
   before changing anything. Avoid erasing the Mac or starting another installer.

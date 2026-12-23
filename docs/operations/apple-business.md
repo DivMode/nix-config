@@ -505,12 +505,11 @@ never in a file that others could read. Setup waits for neither program.
   `/private/var/db/nix-config-bootstrap/taken`, so it holds for the rest of
   setup. The window goes on saying that the Mac is not ready.
 - The Mac is free, and the window an ordinary one that can be closed and opened
-  again from the Dock, after that button, when setup is done or can't go on, and
-  when the reader is gone. A window that hangs ends itself.
+  again from the Dock, after that button, when setup is done, and when the
+  reader is gone. A window that hangs ends itself.
 - The reader opens a window that ended early again within a few seconds.
 - After three failures in a row at one step the window says **Setup can't fix
-  this by itself**, with the reason and the last lines. Setup keeps trying, and
-  the window stays unlocked until an attempt gets past that step.
+  this by itself**, with the reason and the last lines. Setup keeps trying.
 - A download that stops moving counts as no change, even while its tool keeps
   redrawing a clock.
 

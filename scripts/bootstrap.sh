@@ -293,16 +293,18 @@ enroll() {
 
 # For the setup window, when what failed printed no reason itself. The text is
 # this script's source, never a value.
+# blame STATUS COMMAND
 blame() {
-  local status=$?
-  if (( status != 0 )); then mark "failed ${1%%$'\n'*}"; fi
-  return "$status"
+  if (( $1 != 0 )); then
+    date '+@setup at %s'
+    echo "@setup failed ${2%%$'\n'*}"
+  fi
 }
 
 cleanup() {
   local status=$?
+  blame "$status" "$1"
   if (( status != 0 )); then
-    blame "$1" || true
     if [[ -n ${uid:-} ]]; then progress_state failed || true; fi
     echo "Bootstrap failed (exit $status). launchd will retry." >&2
   fi
@@ -473,7 +475,7 @@ run_main_copy() {
 # prepare_mac PRIVACY
 prepare_mac() {
   local present login
-  trap 'blame "$BASH_COMMAND"' EXIT
+  trap 'blame $? "$BASH_COMMAND"' EXIT
   export HOME=/var/root PATH="/nix/var/nix/profiles/default/bin:$PATH"
   login=$(managed ExpectedLogin "$1")
   prepare_data "$data_volume"

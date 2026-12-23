@@ -477,7 +477,10 @@ prepare_mac() {
   prepare_data "$data_volume"
   # An earlier try can have handed it over, and Git refuses another's checkout.
   if [[ -d $TARGET && ! -L $TARGET ]]; then chown -R root:wheel "$TARGET"; fi
-  ( umask 022; exec /bin/bash "$0" --repository "$repository" --prepare )
+  # Not in ( ), which bash does not name as the command that failed.
+  umask 022
+  /bin/bash "$0" --repository "$repository" --prepare
+  umask 077
   # The flake decides which hosts exist; a Host it lacks never switches.
   present=$(nix --extra-experimental-features 'nix-command flakes' eval --raw \
     "git+file://$TARGET#darwinConfigurations" --apply "c: if c ? \"$host\" then \"yes\" else \"no\"") \
@@ -487,8 +490,9 @@ prepare_mac() {
   step "Managed enrollment settings"
   enroll
   eligible || fail "Configured host changed."
-  ( umask 022; exec /usr/bin/env SETUP_CONNECT_REFERENCE="$connect_reference" \
-    /bin/bash "$TARGET/scripts/setup-mac.sh" --before-login "$login" --host "$host" < "$work/connect" )
+  umask 022
+  /usr/bin/env SETUP_CONNECT_REFERENCE="$connect_reference" \
+    /bin/bash "$TARGET/scripts/setup-mac.sh" --before-login "$login" --host "$host" < "$work/connect"
 }
 
 unattended() {

@@ -1,4 +1,9 @@
-{ lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
   karabinerConfiguration = {
     # Karabiner-Menu is a separate menu-bar process. Its visibility is part of
@@ -252,15 +257,16 @@ let
       }
     ];
   };
-
-  # Karabiner watches the configuration's parent directory and explicitly
-  # supports linking that complete directory, but not karabiner.json alone.
-  karabinerDirectory = pkgs.runCommand "karabiner-configuration" { } ''
-    mkdir -p "$out"
-    printf '%s\n' ${pkgs.lib.escapeShellArg (builtins.toJSON karabinerConfiguration)} > "$out/karabiner.json"
-  '';
 in
 {
+  # ../darwin/karabiner.nix puts the same file on a new Mac before Karabiner starts.
+  options.nixConfig.karabiner.configuration = lib.mkOption {
+    description = "The declared karabiner.json.";
+    type = lib.types.package;
+    readOnly = true;
+    default = pkgs.writeText "karabiner.json" (builtins.toJSON karabinerConfiguration + "\n");
+  };
+
   # Karabiner requires a writable, user-owned configuration directory. It
   # rewrites karabiner.json at runtime (selected profile and any GUI edit) and
   # runs a permission check on the directory before loading it. Pointing
@@ -273,7 +279,7 @@ in
   # activations; Nix owns the desired state. karabiner.json itself must not be a
   # symlink either, or Karabiner cannot detect configuration changes.
   # (https://karabiner-elements.pqrs.org/docs/manual/misc/configuration-file-path/)
-  home.activation.installKarabinerConfiguration = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+  config.home.activation.installKarabinerConfiguration = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
     configDirectory="$HOME/.config/karabiner"
 
     # Older generations symlinked the whole directory into the store. Replace
@@ -297,10 +303,10 @@ in
     # Karabiner still owns runtime drift between activations; Nix reasserts the
     # desired content only when that desired content has changed. `cmp` also
     # fails when the destination is missing, which correctly installs it.
-    if /usr/bin/cmp -s ${karabinerDirectory}/karabiner.json "$configDirectory/karabiner.json"; then
+    if /usr/bin/cmp -s ${config.nixConfig.karabiner.configuration} "$configDirectory/karabiner.json"; then
       verboseEcho "Karabiner configuration is already current; not restarting it"
     else
-      run /usr/bin/install -m 0644 ${karabinerDirectory}/karabiner.json \
+      run /usr/bin/install -m 0644 ${config.nixConfig.karabiner.configuration} \
         "$configDirectory/karabiner.json"
 
       userId=$(/usr/bin/id -u)

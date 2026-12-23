@@ -13,6 +13,10 @@ symlinks; nix-community/home-manager#3090 is still open), so `karabiner.nix`
 reasserts the declared content from an activation script instead. Nix owns the
 desired state; Karabiner owns runtime drift between activations.
 
+On a new Mac `modules/darwin/karabiner.nix` puts that file there before Homebrew
+starts Karabiner, and closes the settings window Karabiner opened by itself once
+nothing is missing.
+
 Run `scripts/check-karabiner.sh` to verify the whole chain at once.
 
 ## Mappings

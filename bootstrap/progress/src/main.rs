@@ -311,10 +311,11 @@ fn main() -> io::Result<()> {
         .filter(|&n| n > 0)
         .ok_or(io::ErrorKind::InvalidInput)?;
     let mut reader = Reader::default();
-    // The first try made this folder. A reader that starts later, as after a
-    // restart, counts from there too.
-    reader.progress.started = fs::metadata(state)?
-        .created()
+    // Setup writes this file once, at the first login. A reader that starts
+    // later, as after a restart, counts the total from there too. Its steps
+    // count only the tries it saw.
+    reader.progress.started = fs::metadata(state.join("account"))
+        .and_then(|account| account.created())
         .ok()
         .and_then(|made| made.duration_since(UNIX_EPOCH).ok())
         .map(|made| made.as_secs());

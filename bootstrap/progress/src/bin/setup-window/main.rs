@@ -17,10 +17,10 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly, Message};
 use objc2_app_kit::{
-    NSAnimatablePropertyContainer, NSAnimationContext, NSApplication,
-    NSApplicationActivationPolicy, NSApplicationDelegate, NSApplicationPresentationOptions,
-    NSApplicationTerminateReply, NSBackingStoreType, NSMenu, NSMenuItem,
-    NSRequestUserAttentionType, NSRunningApplication, NSScreen, NSWindow,
+    NSAnimatablePropertyContainer, NSAnimationContext, NSAppearance, NSAppearanceNameDarkAqua,
+    NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate,
+    NSApplicationPresentationOptions, NSApplicationTerminateReply, NSBackingStoreType, NSMenu,
+    NSMenuItem, NSRequestUserAttentionType, NSRunningApplication, NSScreen, NSWindow,
     NSWindowCollectionBehavior, NSWindowStyleMask, NSWorkspace,
 };
 use objc2_foundation::{NSError, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
@@ -532,6 +532,11 @@ fn main() {
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
     app.setMainMenu(Some(&menu(mtm)));
+    // Dark like the page, also before setup has made the whole Mac dark.
+    // SAFETY: a constant string of the framework.
+    app.setAppearance(
+        NSAppearance::appearanceNamed(unsafe { NSAppearanceNameDarkAqua }).as_deref(),
+    );
     let (background, page): (Vec<_>, Vec<_>) = std::env::args_os()
         .skip(1)
         .partition(|arg| arg == "--background");

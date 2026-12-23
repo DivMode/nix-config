@@ -14,19 +14,19 @@
 <title>Setup Your Mac</title>
 <style nonce="setup">
 :root {
-  color-scheme: light dark;
-  --back: light-dark(#fdfdfe, #17181b);
-  --text: light-dark(#1d1d1f, #f5f5f7);
-  --soft: light-dark(#66666b, #a5a5ab);
-  --line: light-dark(#d5d5da, #47484c);
-  --panel: light-dark(#f0f2f6, #202125);
-  --track: light-dark(#d9dbe3, #3d3e42);
-  --thumb: light-dark(#9a9a9f, #8a8b90);
-  --hover: light-dark(#f3f4f7, #1f2024);
-  --blue: light-dark(#0a66ff, #0a84ff);
-  --green: light-dark(#28a83c, #30b94c);
-  --amber: light-dark(#c97800, #f0a020);
-  --red: light-dark(#d1302a, #ff5a50);
+  color-scheme: dark;
+  --back: #17181b;
+  --text: #f5f5f7;
+  --soft: #a5a5ab;
+  --line: #47484c;
+  --panel: #202125;
+  --track: #3d3e42;
+  --thumb: #8a8b90;
+  --hover: #1f2024;
+  --blue: #0a84ff;
+  --green: #30b94c;
+  --amber: #f0a020;
+  --red: #ff5a50;
 }
 * { box-sizing: border-box; margin: 0; }
 [hidden] { display: none !important; }
@@ -455,7 +455,7 @@ function paint(row, view, words, jobs) {
 function finish(view) {
   const first = !document.body.dataset.view;
   document.body.dataset.view ||= "ready";
-  set($("took"), `Set up in ${span(view.total)}.` + (view.xcode === "ready" ? "" : " Xcode follows by itself."));
+  set($("took"), `Set up in ${span(view.total)}.` + (view.xcode === "ready" ? "" : " Xcode is still on its way and installs by itself."));
   // They chose to work during setup, so there is nothing to start.
   set($("start"), view.locked ? "Start using your Mac" : "Done");
   set($("close"), $("start").textContent);

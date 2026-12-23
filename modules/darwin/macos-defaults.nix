@@ -12,8 +12,8 @@ in
 {
   system.defaults = {
     NSGlobalDomain = {
-      AppleInterfaceStyle = lib.mkIf travel "Dark";
-      AppleInterfaceStyleSwitchesAutomatically = lib.mkIf travel false;
+      AppleInterfaceStyle = "Dark";
+      AppleInterfaceStyleSwitchesAutomatically = false;
       ApplePressAndHoldEnabled = false;
       InitialKeyRepeat = 15;
       KeyRepeat = 2;

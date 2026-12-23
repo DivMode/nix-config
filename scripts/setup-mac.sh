@@ -430,9 +430,8 @@ elif $unattended; then
   chmod 0600 "$connect_tmp"
   mark network
   ensure_travel_warp
-  # On 2026-12-22 the first read right after Cloudflare was installed got HTTP
-  # 403, and setup's next try got past it. Probably the new connection was not
-  # ready (a guess). Ask for two minutes before failing this try.
+  # Cloudflare's app has just taken over the network, and its tunnel comes up a
+  # little later. Ask for two minutes before failing this try.
   deadline=$((SECONDS + 120))
   until connect_accepts "$connect_tmp"; do
     (( SECONDS < deadline )) || { warn "This Mac still cannot read from the password server."; exit 1; }

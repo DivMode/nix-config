@@ -197,7 +197,9 @@ class Connect:
             self._fallback = tuple(values[name] for name in FALLBACK_KEYS)
 
     def raw(self, path, limit=2 * 1024 * 1024, method="GET", body=None, timeout=15.0):
-        headers = {"Authorization": f"Bearer {self._token}"}
+        # Cloudflare, in front of the fallback, refuses Python's own name: HTTP
+        # 403, "error code: 1010" (2026-12-23). Any other name passes.
+        headers = {"Authorization": f"Bearer {self._token}", "User-Agent": "nix-config"}
         data = None
         if body is not None:
             data = json.dumps(body).encode()

@@ -3,7 +3,6 @@
   lib,
   local,
   pkgs,
-  unattended,
   ...
 }:
 let
@@ -15,9 +14,8 @@ let
   travel = host == "travel-mac";
   xcode = "/Applications/Xcode.app";
   developer = "${xcode}/Contents/Developer";
-  # Only the two optional components can wait: a failed download must not stop
-  # the rest of the setup, and the job below tries again.
-  deferDownload = lib.optionalString travel " || echo >&2 'warning: optional Xcode component pending, trying again at the next login or rebuild'";
+  # A failed download does not stop the other one, and the job below tries again.
+  deferDownload = lib.optionalString travel " || echo >&2 'warning: an Xcode component is still missing, trying again in a few minutes'";
 
   # mas must run inside the signed-in user's GUI session: the App Store
   # download daemons answer that session, not root's (mas-cli/mas#1221, where
@@ -28,8 +26,6 @@ let
   xcodeBuild = "/usr/bin/plutil -extract ProductBuildVersion raw ${xcode}/Contents/version.plist";
   # The last Xcode build this Mac finished setting up.
   finishedBuild = "/private/var/db/nix-config-xcode-build";
-  # A rebuild and the job below never set Xcode up at the same time.
-  locked = "/usr/bin/lockf -k /private/var/run/nix-config-xcode.lock";
 
   # Everything an installed Xcode still needs.
   setUpXcode = shell.writeShellScript "set-up-xcode" ''
@@ -170,9 +166,12 @@ let
 
   finishXcode = shell.writeShellScript "finish-xcode" ''
     set -eo pipefail
+    finished() { [ "$(${xcodeBuild})" = "$(/bin/cat ${finishedBuild} 2>/dev/null)" ]; }
     [ -x ${developer}/usr/bin/xcodebuild ] || exit 0
-    [ "$(${xcodeBuild})" != "$(/bin/cat ${finishedBuild} 2>/dev/null)" ] || exit 0
-    exec ${locked} ${setUpXcode}
+    if finished; then exit 0; fi
+    ${setUpXcode}
+    # Anything still missing is a failure, so that launchd starts this again.
+    finished
   '';
 in
 {
@@ -236,32 +235,30 @@ in
             ${asUser} ${lib.getExe pkgs.mas} install ${xcodeId} \
               || echo >&2 "warning: Xcode was not installed; sign in to the App Store and rebuild"
           fi
+          if [ -x ${developer}/usr/bin/xcodebuild ]; then
+            ${setUpXcode}
+          fi
         ''
     }
-
-    ${lib.optionalString (!unattended) ''
-      if [ -x ${developer}/usr/bin/xcodebuild ]; then
-        ${locked} ${setUpXcode}
-      fi
-    ''}
   '';
 
   # Apple decides when it sends Xcode: before, during or after setup. macOS also
   # updates it by itself. Each time Xcode needs its license, simulator and Metal
-  # Toolchain, which are gigabytes more. This job gets them on its own, so the
-  # first setup goes on beside it and never waits. It runs once the first switch
-  # loads it, when an app is added to /Applications, replaced or removed there,
-  # and when a try of the setup starts or ends. Each login starts it too
-  # (../home/login-apps.nix), for a run that failed or that a restart cut off.
-  # For an Xcode that is already set up it only compares two version numbers.
+  # Toolchain, which are gigabytes more. Only this job gets them, so neither the
+  # first setup nor a rebuild waits. It runs when it is loaded, when the Mac
+  # starts, and when an app is added to /Applications, replaced or removed there.
+  # A run that leaves something missing fails, and launchd repeats it: before a
+  # login, for example, there is no session to get the simulator in. For an Xcode
+  # that is already set up it only compares two version numbers.
   launchd.daemons.xcode-setup = lib.mkIf travel {
     serviceConfig = {
       ProgramArguments = launchd.waitForStore [ "${finishXcode}" ];
       RunAtLoad = true;
+      KeepAlive.SuccessfulExit = false;
+      ThrottleInterval = 300;
       WatchPaths = [
         "/Applications"
         "${xcode}/Contents/version.plist"
-        "/private/var/db/nix-config-bootstrap"
       ];
       StandardOutPath = "/var/log/nix-config-xcode.log";
       StandardErrorPath = "/var/log/nix-config-xcode.log";

@@ -466,11 +466,10 @@ Check `/var/log/nix-config-bootstrap.log` (readable by administrators) and
 connected and the privacy settings match the travel Mac’s launcher certificate. The marker
 prevents a second bootstrap. Connect enrollment uses the HTTPS fallback. The
 window's Cloudflare row reports only that the app was installed. Verify the
-tunnel separately. If Xcode is waiting for
-Apple, the remaining setup can finish. A job in
+tunnel separately. Setup never waits for Xcode. A job in
 [`xcode.nix`](../../modules/darwin/xcode.nix) completes the license, the
-simulator and the Metal Toolchain when Xcode arrives, and after each Xcode
-update. Its log is `/var/log/nix-config-xcode.log`.
+simulator and the Metal Toolchain beside it, as soon as Apple has sent Xcode,
+and again after each Xcode update. Its log is `/var/log/nix-config-xcode.log`.
 
 Nothing can reach the Mac before setup is done. So once it can use 1Password,
 setup saves the end of its log there as **nix-config setup log (travel-mac)**:

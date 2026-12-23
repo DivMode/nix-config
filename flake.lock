@@ -269,31 +269,23 @@
       }
     },
     "kache": {
-      "inputs": {
-        "nixpkgs": "nixpkgs",
-        "rust-overlay": "rust-overlay",
-        "treefmt-nix": "treefmt-nix"
-      },
+      "flake": false,
       "locked": {
-        "lastModified": 1796596324,
-        "narHash": "sha256-OUihmDmiZMfPRw4jn69jSKHJYVvMry6BDeMumEm/4g0=",
-        "owner": "kunobi-ninja",
-        "repo": "kache",
-        "rev": "e3ea9d69554f50b679c3409ddc0f51c2d8a10a52",
-        "type": "github"
+        "lastModified": 1796601343,
+        "narHash": "sha256-1FFx76FNAVyJicimMi3Pce9IQgo4kdFjHKih4tnFQ40=",
+        "type": "tarball",
+        "url": "https://github.com/kunobi-ninja/kache/releases/download/v2.5.1/kache-aarch64-apple-darwin.tar.gz"
       },
       "original": {
-        "owner": "kunobi-ninja",
-        "ref": "stable",
-        "repo": "kache",
-        "type": "github"
+        "type": "tarball",
+        "url": "https://github.com/kunobi-ninja/kache/releases/download/v2.5.1/kache-aarch64-apple-darwin.tar.gz"
       }
     },
     "llm-agents": {
       "inputs": {
         "bun2nix": "bun2nix",
         "flake-parts": "flake-parts",
-        "nixpkgs": "nixpkgs_2",
+        "nixpkgs": "nixpkgs",
         "systems": "systems"
       },
       "locked": {
@@ -387,22 +379,6 @@
     },
     "nixpkgs": {
       "locked": {
-        "lastModified": 1773597492,
-        "narHash": "sha256-hQ284SkIeNaeyud+LS0WVLX+WL2rxcVZLFEaK0e03zg=",
-        "owner": "nixos",
-        "repo": "nixpkgs",
-        "rev": "a07d4ce6bee67d7c838a8a5796e75dff9caa21ef",
-        "type": "github"
-      },
-      "original": {
-        "owner": "nixos",
-        "ref": "nixpkgs-unstable",
-        "repo": "nixpkgs",
-        "type": "github"
-      }
-    },
-    "nixpkgs_2": {
-      "locked": {
         "lastModified": 1797493581,
         "narHash": "sha256-HMxPvn+E8xe2pPmMSAfY5wTMsLiTMo8adcwFCTZ0T9A=",
         "owner": "NixOS",
@@ -417,7 +393,7 @@
         "type": "github"
       }
     },
-    "nixpkgs_3": {
+    "nixpkgs_2": {
       "locked": {
         "lastModified": 1797938139,
         "narHash": "sha256-IrNib7ZkY/c3+dNLT9C5nse8FvIBjvX6samPYVNYhIE=",
@@ -470,34 +446,13 @@
         "membrake": "membrake",
         "nix-darwin": "nix-darwin",
         "nix-homebrew": "nix-homebrew",
-        "nixpkgs": "nixpkgs_3",
+        "nixpkgs": "nixpkgs_2",
         "pstack-src": "pstack-src",
         "swift-concurrency-skill": "swift-concurrency-skill",
         "swift-testing-skill": "swift-testing-skill",
         "swiftui-skill": "swiftui-skill",
         "t3-pstack-src": "t3-pstack-src",
         "tstack-src": "tstack-src"
-      }
-    },
-    "rust-overlay": {
-      "inputs": {
-        "nixpkgs": [
-          "kache",
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1794518310,
-        "narHash": "sha256-NmwbbRaUf/AoY+NoJimXOdjlbkwl6+aDbe8nodaaZzY=",
-        "owner": "oxalica",
-        "repo": "rust-overlay",
-        "rev": "8bbfc858c7b85f5e6ed6d6cc201ffcee1bb08a9b",
-        "type": "github"
-      },
-      "original": {
-        "owner": "oxalica",
-        "repo": "rust-overlay",
-        "type": "github"
       }
     },
     "swift-concurrency-skill": {
@@ -577,27 +532,6 @@
         "owner": "pmwoz",
         "repo": "t3-pstack",
         "rev": "37c1318593204a8fbb2db0c62cae83a7a16e5326",
-        "type": "github"
-      }
-    },
-    "treefmt-nix": {
-      "inputs": {
-        "nixpkgs": [
-          "kache",
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1784369104,
-        "narHash": "sha256-47cxbcZODibHv3rELFQ9vZly0vUNkND/atn/U7HLeb0=",
-        "owner": "numtide",
-        "repo": "treefmt-nix",
-        "rev": "df3c0640565d04a0261253cdd89fce78ec50168a",
-        "type": "github"
-      },
-      "original": {
-        "owner": "numtide",
-        "repo": "treefmt-nix",
         "type": "github"
       }
     },

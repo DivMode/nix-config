@@ -5,6 +5,9 @@
   pkgs,
   ...
 }:
+let
+  inherit (import ../../bootstrap/metadata.nix) nixCache;
+in
 {
   nix.channel.enable = false;
   nix.settings.experimental-features = [
@@ -30,10 +33,11 @@
   # the key the llm-agents flake itself publishes. This repository already
   # runs that flake's build recipes; trusting its signed builds of the same
   # recipes adds the cache operator, not a new author.
-  nix.settings.extra-substituters = [ "https://cache.numtide.com" ];
-  nix.settings.extra-trusted-public-keys = [
-    "niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g="
-  ];
+  #
+  # A new Mac's first build comes before this file reaches it, so
+  # scripts/setup-mac.sh reads the same two values.
+  nix.settings.extra-substituters = [ nixCache.url ];
+  nix.settings.extra-trusted-public-keys = [ nixCache.key ];
 
   nix.registry.nixpkgs.flake = inputs.nixpkgs;
 

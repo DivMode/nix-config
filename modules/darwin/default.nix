@@ -22,6 +22,7 @@ in
     ./homebrew.nix
     ./job-names.nix
     ./launchd-store.nix
+    ./location.nix
     ./log-rotation.nix
     ./membrake.nix
     ./macos-defaults.nix

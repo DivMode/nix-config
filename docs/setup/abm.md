@@ -47,7 +47,8 @@ if the screens appear.
 | Transfer data | Set up as new, without transferring data |
 | Accessibility and appearance | Skip accessibility and use Dark. Command-F5 toggles VoiceOver if it keeps speaking |
 | Mac login | Create the first administrator with the same short account name as on the Studio |
-| Location and Apple Account | Turn on Location Services. For tracking, sign in with a personal Apple Account and check **Find My Mac** under iCloud |
+| Location and time zone | Turn on Location Services, or pick any city: setup turns both on later |
+| Apple Account | Skip it here. For tracking, sign in after setup in **System Settings** and check **Find My Mac** under iCloud |
 | Analytics, Siri and Apple Intelligence | Leave sharing off and skip Siri and Apple Intelligence |
 | Screen Time | Turn on App & Website Activity for reports and leave Downtime off |
 | Terms and Mac updates | Agree, and turn on automatic updates |
@@ -83,6 +84,14 @@ ready**. Xcode can still be pending.
 - **Intel processor** — this setup requires Apple silicon.
 
 ## If the Mac has been reset
+
+Erased in Apple Business, in **Devices → Inventory** → the Mac → **Erase**, a
+Mac [skips the transfer screen](https://support.apple.com/124963). Nobody has
+tried this here yet. First run `sudo -n /usr/bin/profiles status -type
+bootstraptoken` on the Mac: it must say that the token is escrowed. If the Mac
+[can't do a normal erase](https://github.com/apple/device-management/blob/release/mdm/commands/device.erase.yaml),
+Apple's command can remove macOS as well. When in doubt, erase it on the Mac and
+choose **Set up as new**.
 
 Verify that Apple still shows the same Mac in built-in management and on
 the travel list. If both are present, skip pairing and continue through

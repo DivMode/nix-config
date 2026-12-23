@@ -126,8 +126,10 @@ yet.
 The same setting requests [Setup Assistant skips](https://developer.apple.com/documentation/devicemanagement/skipkeys)
 on macOS 15 and later. Only screens still ahead when it arrives can be
 affected. The initial language and region can precede enrollment. On
-macOS 15.4 and later the transfer screen can remain visible even with
-migration restricted. The accessibility skip is for additional users.
+macOS 15.4 and later the transfer screen stays, and only its choices are
+blocked. Since macOS 26 it is [skipped after a reset](https://support.apple.com/124963)
+that the management service started itself, so erase the Mac from Apple Business
+rather than on the Mac. The accessibility skip is for additional users.
 [Auto Advance](https://support.apple.com/guide/deployment/dep73069dd57/web)
 requires an active Ethernet connection for initial setup and instructions
 from the enrollment service before the Mac receives this profile. Specify
@@ -144,9 +146,12 @@ after enrollment. Apple's
 does not support macOS. Keep the working installation until independent
 access after a reset has been verified.
 
-Leave Location Services and Screen Time visible so the owner can turn them
-on. Tracking also requires Find My Mac. Keep the FileVault choice available.
-The terms and update screens are skipped. After login, the travel configuration
+The Location Services, terms and update screens are skipped.
+[Activation](../../modules/darwin/location.nix) turns on Location Services and
+the automatic time zone, so both are off until setup gets that far. Tracking
+also requires Find My Mac. Screen Time stays visible, because Apple offers no
+way to turn it on for somebody. Keep the FileVault choice available too.
+After login, the travel configuration
 requests Dark appearance, US region, automatic downloads and installation
 of macOS updates, and automatic App Store updates. Only unattended setup
 seeds English and the U.S. keyboard. Verify dictation language and update

@@ -500,11 +500,12 @@ never in a file that others could read. Setup waits for neither program.
 - Until setup is done, the window fills the screen and uses macOS's own kiosk
   options, so nobody can quit it, switch apps or log out. It stays at the
   normal window level: a macOS prompt still appears above it.
-- **Use this Mac anyway** appears when nothing has changed for five minutes, and
-  after a failure until a try gets past that step. The person decides, because a
-  long build is as quiet as a setup that hangs. The reader keeps the choice in
-  `/private/var/db/nix-config-bootstrap/taken`, so it holds for the rest of
-  setup. The window goes on saying that the Mac is not ready.
+- **Set up in the background** is there all the time and frees the Mac. Silence
+  or a failure never does: a long build is as quiet as a setup that hangs. The
+  reader keeps the choice in `/private/var/db/nix-config-bootstrap/taken`, so it
+  holds for the rest of setup. Until the first try has fetched this page, package
+  1.1.5 shows its own older one, which offers the Mac only after five quiet
+  minutes or a failure.
 - The Mac is free, and the window an ordinary one that can be closed and opened
   again from the Dock, after that button, when setup is done, and when the
   reader is gone. A window that hangs ends itself.
@@ -522,8 +523,9 @@ the signed app. The window then opens again with it. The app shows the copy buil
 into it when there is no such file, when the file is cut short or has another
 `setup-view` number, and after a window with it broke.
 
-That number is the version of the reader's message. A change of the message, of
-the lines made from the log, of the steps or of the lock needs a new package.
+That number is the version of the reader's message. A message with something new
+for the page, or a change of the lines made from the log, of the steps or of the
+lock, needs a new package.
 
 ## Loss or theft
 

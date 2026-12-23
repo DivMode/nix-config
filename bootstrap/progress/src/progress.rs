@@ -34,7 +34,7 @@ pub const LINES: usize = 5000;
 const JOBS: usize = 4;
 /// Without news for this long, setup may be stuck, or building something large:
 /// kache printed nothing for over 10 minutes (travel Mac, 2026-12-22, from its
-/// window). So the window then offers the Mac, and never opens it by itself.
+/// window). So the window then says so, and never opens the Mac by itself.
 const STUCK: u64 = 5 * 60;
 /// Failures in a row at one step that show a retry won't help.
 const HOPELESS: u64 = 3;
@@ -484,14 +484,11 @@ impl Progress {
         let done = outcome == Outcome::Done;
         // Nobody works on a Mac that is not ready, unless they chose to.
         let locked = !done && !self.taken;
-        let moving = matches!(phase, "running" | "waiting") && !stuck && self.failure.is_none();
         json!({
             // The app itself reads these three.
             "phase": phase,
             "open": (!done).then_some(hopeless.map_or(self.step, |failure| failure.step)),
             "locked": locked,
-            // Whether the page offers the Mac before it is ready.
-            "release": locked && !moving,
             "attempt": self.tries,
             "step": self.step,
             "total": total.saturating_sub(self.started.unwrap_or(total)),

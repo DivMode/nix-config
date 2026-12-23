@@ -279,13 +279,10 @@ fn a_step_that_keeps_failing_is_hopeless_until_setup_gets_past_it() {
         "command": null,
     });
     assert_eq!(now["failure"], failure);
-    // The next try does not hide the reason. The Mac is offered, never opened.
+    // The next try does not hide the reason, and nothing opens the Mac.
     let now = attempt(60, &network[..1], Outcome::Running);
     assert_eq!(now["failure"], failure);
-    assert_eq!(
-        json!([now["open"], now["locked"], now["release"]]),
-        json!([10, true, true])
-    );
+    assert_eq!((&now["open"], &now["locked"]), (&10.into(), &true.into()));
     assert_eq!(row(&now, "final")["state"], "failed");
     // What every try printed is still there to read.
     assert_eq!(lines(row(&now, "final")).len(), 5);
@@ -294,14 +291,11 @@ fn a_step_that_keeps_failing_is_hopeless_until_setup_gets_past_it() {
     let now = attempt(90, &network, Outcome::Failed(20));
     assert_eq!(now["failure"]["hopeless"], false);
     let now = attempt(120, &broken[..2], Outcome::Running);
-    assert_eq!(
-        json!([now["failure"], now["locked"], now["release"]]),
-        json!([null, true, false])
-    );
+    assert_eq!(now["failure"], Value::Null);
 }
 
 #[test]
-fn the_mac_is_covered_until_setup_ends_and_offered_when_it_is_quiet_or_failed() {
+fn the_mac_is_covered_until_setup_ends_or_somebody_takes_it() {
     let mut progress = Progress::default();
     progress.begin(0);
     feed(&mut progress, 0, &["@setup build"]);
@@ -310,20 +304,15 @@ fn the_mac_is_covered_until_setup_ends_and_offered_when_it_is_quiet_or_failed() 
         progress.settle(outcome, now);
         let mut sent = Progress::NOTHING_SENT;
         let view = progress.view(now, outcome, "coming", processes, &mut sent);
-        json!([view["phase"], view["locked"], view["release"]])
+        json!([view["phase"], view["locked"]])
     };
-    assert_eq!(look(309, Outcome::Running, None), json!(["running", true, false]));
+    assert_eq!(look(309, Outcome::Running, None), json!(["running", true]));
     // One long build prints nothing for minutes.
-    assert_eq!(look(310, Outcome::Running, None), json!(["stuck", true, true]));
+    assert_eq!(look(310, Outcome::Running, None), json!(["stuck", true]));
     // Setup's own process is gone, whatever its state file says.
-    assert_eq!(
-        look(20, Outcome::Running, Some(&[])),
-        json!(["stopped", true, true])
-    );
-    assert_eq!(look(20, Outcome::Failed(9), None), json!(["failed", true, true]));
-    // The next try has not got past what failed.
-    assert_eq!(look(21, Outcome::Running, None), json!(["running", true, true]));
-    assert_eq!(look(22, Outcome::Done, None), json!(["done", false, false]));
+    assert_eq!(look(20, Outcome::Running, Some(&[])), json!(["stopped", true]));
+    assert_eq!(look(20, Outcome::Failed(9), None), json!(["failed", true]));
+    assert_eq!(look(22, Outcome::Done, None), json!(["done", false]));
 
     // Once taken, no later try, window or reader covers it again.
     let state = std::env::temp_dir().join(format!("setup-taken-{}", std::process::id()));
@@ -340,10 +329,7 @@ fn the_mac_is_covered_until_setup_ends_and_offered_when_it_is_quiet_or_failed() 
     fs::remove_dir_all(state).unwrap();
     progress.taken = true;
     let now = view(&mut progress, 23, Outcome::Running);
-    assert_eq!(
-        (&now["phase"], &now["locked"], &now["release"]),
-        (&"running".into(), &false.into(), &false.into())
-    );
+    assert_eq!(json!([now["phase"], now["locked"]]), json!(["running", false]));
 }
 
 #[test]
@@ -359,7 +345,7 @@ fn a_redrawn_line_is_activity_while_its_count_moves() {
     write(b"@setup tools\nDownloading Command Line Tools\n", 0);
     for minute in 1..=9 {
         let now = write(format!("\rDownloading: {minute}.25%").as_bytes(), minute * 60);
-        assert_eq!((&now["idle"], &now["release"]), (&0.into(), &false.into()));
+        assert_eq!(now["idle"], 0);
         let now = row(&now, "tools")["now"].clone();
         assert_eq!(now, format!("Downloading: {minute}.25%"));
     }
@@ -392,7 +378,7 @@ fn a_redrawn_line_is_activity_while_its_count_moves() {
         write(meter.as_bytes(), 900);
     }
     let now = write(b"\r  2 42.9M    2  976k    0     0   108k      0  0:06:46  0:05:01  0:06:37     0", 1001);
-    assert_eq!((&now["idle"], &now["release"]), (&300.into(), &true.into()));
+    assert_eq!(json!([now["idle"], now["phase"]]), json!([300, "stuck"]));
     // Its columns of numbers say nothing to a person, and are not shown.
     let shown = "Downloading... (4.5 MB of 838.9 MB downloaded)";
     assert_eq!(row(&now, "tools")["now"], shown);
@@ -432,15 +418,11 @@ fn late_apple_settings_keep_the_same_attempt_running() {
     let mut look = |now, line: Option<&str>| {
         feed(&mut progress, now, line.as_slice());
         let view = view(&mut progress, now, Outcome::Running);
-        json!([view["phase"], view["release"], view["attempt"], view["step"]])
+        json!([view["phase"], view["attempt"], view["step"]])
     };
-    assert_eq!(look(299, None), json!(["waiting", false, 1, 0]));
-    // Apple gives no deadline. Do not hold the Mac for it.
-    assert_eq!(look(300, None), json!(["waiting", true, 1, 0]));
-    assert_eq!(
-        look(301, Some("@setup preparing")),
-        json!(["running", false, 1, 0])
-    );
+    // Apple gives no deadline, so a long wait is not a fault.
+    assert_eq!(look(300, None), json!(["waiting", 1, 0]));
+    assert_eq!(look(301, Some("@setup preparing")), json!(["running", 1, 0]));
 }
 
 #[test]

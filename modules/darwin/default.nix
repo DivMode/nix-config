@@ -14,6 +14,7 @@ in
     ./authorization-rights.nix
     ./chrome.nix
     ./dock.nix
+    ./download-marks.nix
     ./firewall.nix
     ./fonts.nix
     ./fseventsd-guard.nix

@@ -43,12 +43,20 @@ adds about 10 KB.
 
 ## Prompts a profile cannot answer
 
-Activation removes two more kinds of prompt, because no profile key covers them:
+This repository removes two more kinds of prompt, because no profile key covers
+them:
 
 - **Administrator password boxes.** See the next section.
 - **"Downloaded from the internet" warnings.** Homebrew marks each app it
   installs. [homebrew.nix](../../modules/darwin/homebrew.nix) removes the mark
-  from a declared app only while its signature matches `apps.nix`.
+  from a declared app only while its signature matches `apps.nix`. For what the
+  owner downloads by hand, the travel Mac runs
+  [download-marks.nix](../../modules/darwin/download-marks.nix) each time
+  Applications, Downloads or the Desktop changes. It removes the mark from an
+  app, disk image or installer package that macOS's own Gatekeeper check accepts.
+  macOS still blocks the rest. The warning can still appear for an app opened
+  within a second or two of arriving, for one opened inside a disk image that
+  Apple has not notarized itself, and for downloads saved anywhere else.
 
 ### Administrator password boxes
 

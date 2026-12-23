@@ -293,13 +293,13 @@ impl App {
         }
     }
 
-    /// The Dock and menu bar come back as the window fades into the desktop.
+    /// The window fades into the desktop, and its exit brings back the Dock and
+    /// menu bar. Asked for before the fade, they made it jump to the right (a
+    /// test Mac on macOS 27, 2026-12-23).
     fn leave(&self) {
         let Some(ui) = self.ivars().ui.get() else {
             return;
         };
-        NSApplication::sharedApplication(self.mtm())
-            .setPresentationOptions(NSApplicationPresentationOptions::Default);
         ui.window.setIgnoresMouseEvents(true);
         let window = ui.window.clone();
         let fade = RcBlock::new(move |context: NonNull<NSAnimationContext>| {

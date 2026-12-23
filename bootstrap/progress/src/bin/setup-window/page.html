@@ -399,8 +399,13 @@ function build(index) {
   // Follow the newest line until the person scrolls away from it.
   row.log.onscroll = () => {
     if (!row.log.clientHeight) return;
-    row.top = row.log.scrollTop;
-    const following = row.log.scrollHeight - row.log.clientHeight - row.top < 8;
+    const top = row.log.scrollTop;
+    const newest = row.log.scrollHeight - row.log.clientHeight - top < 8;
+    // A window that changes its size also leaves the end of the log. Only a
+    // person scrolls up from it.
+    const following = newest || (row.following && top >= row.top);
+    row.top = top;
+    if (following && !newest) settle(row);
     if (following === row.following) return;
     row.following = following;
     row.newest.hidden = following;
@@ -412,7 +417,9 @@ function build(index) {
 }
 
 function settle(row) {
-  if (row.log.clientHeight) row.log.scrollTop = row.following ? row.log.scrollHeight : row.top;
+  if (!row.log.clientHeight) return;
+  row.log.scrollTop = row.following ? row.log.scrollHeight : row.top;
+  row.top = row.log.scrollTop;
 }
 
 function paint(row, view, words, jobs) {

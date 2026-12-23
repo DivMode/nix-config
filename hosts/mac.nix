@@ -42,6 +42,11 @@ in
     text = "${host}\n";
   };
 
+  # The removed local MDM server (#509) ran as this hidden service account.
+  # Listing it here without a definition makes nix-darwin delete it.
+  users.knownUsers = lib.optionals isStudio [ "_nix-mdm" ];
+  users.knownGroups = lib.optionals isStudio [ "_nix-mdm" ];
+
   # Remote Login is only for FileVault unlock over SSH after a power cut.
   # The home network repo limits access to its WARP route and firewall rule
   # (ADR 0004, amended 2026-12-20). Deny all logins after boot, including

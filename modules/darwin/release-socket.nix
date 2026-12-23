@@ -57,8 +57,9 @@ let
   # test browser's. Keeping the service running does not help. macOS forgets the
   # answer: that day a resident service's git asked again after 48 idle minutes.
   # Full Disk Access is asked for first, from the system tccd, which kept
-  # answering within 7 ms during that dialog. ./mdm/privacy.nix grants it to the
-  # signed parent, but only on an enrolled Mac.
+  # answering within 7 ms during that dialog. So that grant should avoid the
+  # wait. ./mdm/privacy.nix gives it to the signed parent, but only on an
+  # enrolled Mac, so this is untested.
   home = config.home-manager.users.${local.user};
   shell = import ../../lib/shell.nix { inherit pkgs; };
   serve = shell.writeShellScript "serve-release" ''

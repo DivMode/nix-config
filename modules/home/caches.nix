@@ -184,9 +184,11 @@ in
       # session (auid 0) and fails at once ("forwardMessage error: Connection
       # invalid"), so no dialog is raised and nothing waits. Every launch that
       # night drew without one. The 10-29 request reached the user tccd, which
-      # raised the dialog and blocked. So did one from build 1255 on 2026-12-22,
-      # from 12:25:09 to 13:00:34, and a release waited behind it
-      # (../darwin/release-socket.nix).
+      # raised the dialog and blocked.
+      #
+      # So the internal volume does not always prevent the dialog: on 2026-12-22
+      # build 1255, installed there, raised one that stood from 12:25:09 to
+      # 13:00:34, and a release waited behind it (../darwin/release-socket.nix).
       PUPPETEER_CACHE_DIR = cacheDir "puppeteer";
       UV_CACHE_DIR = cacheDir "uv";
       HOMEBREW_CACHE = cacheDir "homebrew";

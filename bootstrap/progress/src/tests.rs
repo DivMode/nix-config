@@ -327,10 +327,16 @@ fn the_mac_is_covered_until_setup_ends_and_offered_when_it_is_quiet_or_failed() 
 
     // Once taken, no later try, window or reader covers it again.
     let state = std::env::temp_dir().join(format!("setup-taken-{}", std::process::id()));
+    let choice = Choice::new(&state);
+    // Nothing can be written there, as on a full disk: this reader still knows.
+    assert!(!choice.taken());
+    choice.listen(&b"released\n"[..]);
+    assert!(choice.taken());
+    // Every click counts, and a new reader finds the choice.
     fs::create_dir_all(&state).unwrap();
-    assert!(!taken(&state));
-    listen(&b"released\n"[..], &state);
-    assert!(taken(&state));
+    assert!(!Choice::new(&state).taken());
+    choice.listen(&b"released\nreleased\n"[..]);
+    assert!(Choice::new(&state).taken());
     fs::remove_dir_all(state).unwrap();
     progress.taken = true;
     let now = view(&mut progress, 23, Outcome::Running);

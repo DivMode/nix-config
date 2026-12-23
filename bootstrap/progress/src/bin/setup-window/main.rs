@@ -254,7 +254,7 @@ impl App {
         }
     }
 
-    /// Behind another window: one bounce when setup ends or gives up.
+    /// Behind another window: one bounce when setup ends or lets go of the Mac.
     fn call(&self) {
         let app = NSApplication::sharedApplication(self.mtm());
         if !app.isActive() {

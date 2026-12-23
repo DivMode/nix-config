@@ -8,7 +8,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="setup-view" content="1">
+<meta name="setup-view" content="2">
 <!-- Nothing loads but this page. Log text only ever enters through textContent. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-setup'; script-src 'nonce-setup'">
 <title>Setup Your Mac</title>
@@ -302,8 +302,9 @@ function heading(view) {
   if (failure) {
     return [step, "Setting up your Mac", `The last try stopped: ${reason(view)} What it finished is kept.`];
   }
-  return [step, "Setting up your Mac",
-    "Keep this Mac plugged in and online. You can use it as soon as setup is finished."];
+  return [step, "Setting up your Mac", view.locked
+    ? "Keep this Mac plugged in and online. You can use it as soon as setup is finished."
+    : "Keep it plugged in and online while setup works."];
 }
 
 // The dot's colour and the words beside it.

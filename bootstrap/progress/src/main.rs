@@ -15,6 +15,8 @@ use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -216,22 +218,35 @@ fn version(path: &Path) -> Option<Version> {
     Some((file.ino(), file.mtime(), file.mtime_nsec()))
 }
 
-/// Where the choice is kept, for every later window, reader and try. Only root
-/// can write there.
-fn choice(state: &Path) -> PathBuf {
-    state.join("taken")
+/// Whether the person took the Mac before it was ready. The file is for later
+/// readers, and only root can write it. This reader also knows without it: a
+/// full disk must not keep the Mac covered.
+#[derive(Clone)]
+struct Choice {
+    now: Arc<AtomicBool>,
+    file: PathBuf,
 }
 
-fn taken(state: &Path) -> bool {
-    choice(state).exists()
-}
+impl Choice {
+    fn new(state: &Path) -> Self {
+        Self {
+            now: Arc::default(),
+            file: state.join("taken"),
+        }
+    }
 
-/// The window's only word to this program: the person takes the Mac now.
-fn listen(window: impl Read, state: &Path) {
-    let mut lines = BufReader::new(window).lines().map_while(Result::ok);
-    if lines.any(|line| line == "released") {
-        if let Err(err) = File::create(choice(state)) {
-            eprintln!("Cannot let go of this Mac ({})", err.kind());
+    fn taken(&self) -> bool {
+        self.now.load(Ordering::Relaxed) || self.file.exists()
+    }
+
+    /// The button is all the window ever reports.
+    fn listen(&self, window: impl Read) {
+        let lines = BufReader::new(window).lines().map_while(Result::ok);
+        for _ in lines.filter(|line| line == "released") {
+            self.now.store(true, Ordering::Relaxed);
+            if let Err(err) = File::create(&self.file) {
+                eprintln!("Cannot keep the person's choice ({})", err.kind());
+            }
         }
     }
 }
@@ -248,7 +263,7 @@ impl Window {
     /// Without a page the app shows its own.
     fn launch(
         uid: u32,
-        state: &Path,
+        choice: &Choice,
         app: &Path,
         background: bool,
         page: Option<(&Path, Version)>,
@@ -272,8 +287,8 @@ impl Window {
             .spawn()?;
         let pipe = child.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?;
         let words = child.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?;
-        let state = state.to_owned();
-        std::thread::spawn(move || listen(words, &state));
+        let choice = choice.clone();
+        std::thread::spawn(move || choice.listen(words));
         Ok(Some(Self {
             child,
             pipe,
@@ -294,6 +309,7 @@ fn main() -> io::Result<()> {
         .filter(|&n| n > 0)
         .ok_or(io::ErrorKind::InvalidInput)?;
     let mut reader = Reader::default();
+    let choice = Choice::new(state);
     let mut window: Option<Window> = None;
     let mut next_launch = Instant::now();
     let mut background = false;
@@ -305,7 +321,7 @@ fn main() -> io::Result<()> {
     while let Some(attempt) = Attempt::read(state, interval)? {
         let now = clock();
         reader.follow(log, &attempt, now)?;
-        reader.progress.taken = taken(state);
+        reader.progress.taken = choice.taken();
         let latest = version(page);
         if let Some(ui) = &mut window {
             if let Some(status) = ui.child.try_wait()? {
@@ -330,7 +346,7 @@ fn main() -> io::Result<()> {
             let shown = latest
                 .filter(|_| latest != refused)
                 .map(|version| (page.as_path(), version));
-            match Window::launch(attempt.uid, state, app, background, shown) {
+            match Window::launch(attempt.uid, &choice, app, background, shown) {
                 Ok(opened) => window = opened,
                 Err(err) => eprintln!("Setup window unavailable ({})", err.kind()),
             }

@@ -365,7 +365,12 @@ impl Progress {
             let cause = text[prefix.len()..].trim();
             (head == prefix && !cause.is_empty()).then(|| cause.to_owned())
         };
-        let text = if let Some(cause) = cause("ERROR: ") {
+        // The password reader puts its own name first: "onepassword-connect-read: ERROR: ".
+        let ours = cause("ERROR: ").or_else(|| {
+            let (name, cause) = text.split_once(": ERROR: ")?;
+            (!name.contains(' ')).then(|| capital(cause))
+        });
+        let text = if let Some(cause) = ours {
             self.problem.insert(cause).clone()
         } else {
             let other = ["error: ", "Error: ", "fatal: "]

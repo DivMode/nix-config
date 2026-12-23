@@ -326,7 +326,7 @@ fn a_step_that_keeps_failing_is_hopeless_until_setup_gets_past_it() {
     let broken = [
         "@setup tools",
         "@setup final",
-        "ERROR: The settings file is damaged.",
+        "onepassword-connect-read: ERROR: the settings file is damaged.",
     ];
     // A different failure in between starts the count again.
     for lines in [&network[..], &broken, &broken] {

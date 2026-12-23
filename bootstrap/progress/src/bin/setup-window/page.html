@@ -8,7 +8,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="setup-view" content="2">
+<meta name="setup-view" content="3">
 <!-- Nothing loads but this page. Log text only ever enters through textContent. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-setup'; script-src 'nonce-setup'">
 <title>Setup Your Mac</title>
@@ -168,6 +168,37 @@ li.open { display: flex; flex-direction: column; flex: 1 0 auto; }
 /* Offered all the time, but not the thing to do. */
 #release { background: none; color: var(--text); box-shadow: inset 0 0 0 1px var(--thumb); }
 .newest.pill { border-radius: 15px; box-shadow: 0 2px 8px #0005; }
+
+/* The end. The ring that turned beside the last step closes and fills. */
+body[data-view=ready] > :not(#ready, .spoken), body:not([data-view=ready]) > #ready { display: none; }
+#ready { flex: 1; min-height: 0; overflow-y: auto; display: grid; align-content: safe center; justify-items: center; }
+#ready > svg { width: 112px; height: 112px; fill: none; stroke: var(--green); stroke-linecap: round; stroke-linejoin: round; }
+#ready .ring { stroke-width: 1.4; }
+#ready .fill { fill: var(--green); stroke: none; }
+#ready .tick { stroke: #fff; stroke-width: 1.5; }
+#ready h1 { margin-top: 24px; font-size: 40px; letter-spacing: -.02em; }
+#took { margin-top: 4px; font-size: 17px; color: var(--soft); }
+#left { margin-top: 36px; font-size: 15px; }
+#left h2 { font-size: inherit; font-weight: 400; color: var(--soft); }
+#left dt { margin-top: 12px; font-weight: 600; }
+#left dd { margin: 0; color: var(--soft); }
+#start { margin-top: 40px; padding: 11px 34px; border-radius: 12px; font-size: 17px; }
+#start:focus-visible { outline-color: color-mix(in srgb, var(--blue) 35%, transparent); }
+#details { margin-top: 14px; padding: 4px 8px; border: 0; background: none; color: var(--soft); font: inherit; }
+#details:hover { color: var(--text); }
+@media (max-height: 760px) {
+  #ready > svg { width: 64px; height: 64px; }
+  #ready h1 { margin-top: 14px; font-size: 30px; }
+  #left { margin-top: 24px; }
+  #start { margin-top: 26px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #ready .ring { stroke-dasharray: 1; animation: draw .7s ease-out both; }
+  #ready .fill { transform-origin: center; animation: grow .35s .55s cubic-bezier(.2, 1.3, .4, 1) both; }
+  #ready .tick { stroke-dasharray: 1; animation: draw .3s .8s ease-out both; }
+}
+@keyframes draw { from { stroke-dashoffset: 1; } }
+@keyframes grow { from { transform: scale(0); } }
 </style>
 </head>
 <body>
@@ -182,6 +213,30 @@ li.open { display: flex; flex-direction: column; flex: 1 0 auto; }
   <button id="release" class="pill" tabindex="0" hidden>Set up in the background</button>
   <button id="close" class="pill" tabindex="0" hidden>Close</button>
 </div>
+<section id="ready">
+  <svg viewBox="0 0 20 20" aria-hidden="true">
+    <circle class="fill" cx="10" cy="10" r="9.3"/>
+    <circle class="ring" cx="10" cy="10" r="9.3" pathLength="1" transform="rotate(-90 10 10)"/>
+    <path class="tick" d="M6 10.4l2.8 2.8 5.3-5.8" pathLength="1"/>
+  </svg>
+  <h1>Your Mac is ready</h1>
+  <p id="took"></p>
+  <div id="left">
+    <h2>Left for you</h2>
+    <dl>
+      <dt>Sign in to your Apple Account</dt>
+      <dd>In System Settings. It also turns on Find My Mac.</dd>
+      <dt>Sign in to your apps</dt>
+      <dd>1Password, Chrome, Claude and ChatGPT.</dd>
+      <dt>Click Import in Raycast</dt>
+      <dd>It opens by itself and brings back your settings.</dd>
+      <dt>Allow the microphone and screen recording</dt>
+      <dd>FluidVoice and Shottr ask the first time you use them.</dd>
+    </dl>
+  </div>
+  <button id="start" class="pill" tabindex="0"></button>
+  <button id="details" tabindex="0">Show what was done</button>
+</section>
 <p id="spoken" class="spoken" role="status"></p>
 
 <template id="row">
@@ -218,6 +273,7 @@ const STEPS = {
   network: "Cloudflare app",
   secrets: "Your private settings",
   build: "Building your Mac's system",
+  system: "Turning on your Mac's system",
   apps: "Apps",
   settings: "Your settings",
   final: "Final checks",
@@ -395,6 +451,17 @@ function paint(row, view, words, jobs) {
   row.row.disabled = view.state !== "working" && !row.lines.firstChild;
 }
 
+// Start with what is left to do. What was done is one click away.
+function finish(view) {
+  const first = !document.body.dataset.view;
+  document.body.dataset.view ||= "ready";
+  set($("took"), `Set up in ${span(view.total)}.` + (view.xcode === "ready" ? "" : " Xcode follows by itself."));
+  // They chose to work during setup, so there is nothing to start.
+  set($("start"), view.locked ? "Start using your Mac" : "Done");
+  set($("close"), $("start").textContent);
+  if (first) $("start").focus();
+}
+
 function show(open) {
   rows.forEach((row, index) => {
     const visible = open[index] && !row.row.disabled;
@@ -423,13 +490,14 @@ function update(view, open) {
   set($("kicker"), kicker);
   set($("title"), title);
   const missing = view.failure?.hopeless ? "may be missing" : "keep appearing";
-  set($("note"), view.locked ? `${note} If you start using this Mac now, apps and settings ${missing}.` : note);
-  $("release").hidden = !view.locked;
+  set($("note"), view.locked && !done ? `${note} If you start using this Mac now, apps and settings ${missing}.` : note);
+  $("release").hidden = done || !view.locked;
   set($("activity"), news);
   set($("total"), span(view.total));
   $("bar").max = view.rows.length;
   $("bar").value = done ? view.rows.length : view.step;
   $("close").hidden = !done;
+  if (done) finish(view);
   const jobs = view.more ? [...view.jobs, { more: view.more }] : view.jobs;
   view.rows.forEach((row, index) => {
     paint(rows[index] ??= build(index), row, now(row, view), !done && index === view.step ? jobs : []);
@@ -462,7 +530,8 @@ function lost() {
 }
 
 $("release").onclick = () => send("release");
-$("close").onclick = () => send("close");
+$("close").onclick = $("start").onclick = () => send("close");
+$("details").onclick = () => { document.body.dataset.view = "details"; $("close").focus(); };
 // The standard menu offers Reload, which would empty the page.
 document.oncontextmenu = (event) => event.preventDefault();
 send("ready");

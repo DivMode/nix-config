@@ -56,8 +56,9 @@ if the screens appear.
 
 ## After login
 
-Stay logged in and online. **Setup Your Mac** opens by itself once the
-installer has arrived and the first administrator is logged in. Cloudflare
+Setup begins while you are still on Apple's screens, as soon as the Mac is
+online and approved. Once you reach the desktop, stay logged in and online.
+**Setup Your Mac** opens by itself, with the first steps already done. Cloudflare
 One should connect automatically. A choice between personal browsing and
 organization security means the client needs a settings check. Leave the
 choice unanswered and check [delivery](../operations/apple-business.md#check-delivery-after-login).
@@ -69,8 +70,10 @@ window says why. Setup usually carries on by itself.
 To use the Mac before that, click **Set up in the background**. The window
 shrinks and setup goes on. Apps and settings are still missing then and keep
 appearing while you work, so wait if you can. Closing the window stops nothing:
-click its icon in the Dock to bring it back. The finish message is **Your Mac is
-ready**. Xcode can still be pending.
+click its icon in the Dock to bring it back.
+
+At the end the window says **Your Mac is ready** and lists what is left for you.
+Click **Start using your Mac**. Xcode can still be pending.
 
 - **No window** or **Waiting for Apple** — check [delivery for this Mac](../operations/apple-business.md#check-delivery-after-login)
   before changing anything. Avoid erasing the Mac or starting another installer.
@@ -80,7 +83,7 @@ ready**. Xcode can still be pending.
   regular Applications folder.
 - **Setup can't fix this by itself** — the same step failed three times in a
   row. Tell an agent what the window says.
-- **Wrong login** — automatic setup stopped before making disk changes.
+- **Wrong login** — automatic setup stopped before it changed the account.
   Check the short account name against the expected login privately.
 - **Intel processor** — this setup requires Apple silicon.
 

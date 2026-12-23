@@ -5,7 +5,8 @@
 #
 # Installs Apple's Command Line Tools and Nix without prompts, clones or
 # updates the repository on Data, then runs setup. The signed installer
-# also uses this script for the travel Mac's first unattended activation.
+# also uses this script for the travel Mac's first unattended activation,
+# which begins on Apple's first screens, before anybody has an account.
 set -euo pipefail
 
 REPO_URL=""
@@ -84,7 +85,7 @@ prepare_data() {
   fi
   [[ ! -L /Volumes/Data/Developer ]] || fail "Refusing symlink at /Volumes/Data/Developer."
   if [[ ! -e /Volumes/Data/Developer ]]; then
-    install -d -m 0755 -o "$uid" -g staff /Volumes/Data/Developer
+    install -d -m 0755 -o root -g wheel /Volumes/Data/Developer
   fi
 }
 
@@ -170,6 +171,7 @@ prepare_enrollment() {
   validate_endpoints "$endpoint" "$fallback"
   vault=$(managed VaultID "$settings")
   item=$(managed ItemID "$settings")
+  connect_reference="op://$vault/$item/access-token"
   travel_token=$(managed TravelToken "$settings")
   client_id=$(managed ConnectFallbackClientId "$settings")
   client_secret=$(managed ConnectFallbackClientSecret "$settings")
@@ -186,7 +188,6 @@ finish_enrollment() {
   # Prove the staged credential still matches. Never adopt a replacement
   # that has not passed the Studio's checks and arrived through Apple.
   [[ $token == "$travel_token" ]] || fail "The travel credential changed after setup settings were issued."
-  connect_reference="op://$vault/$item/access-token"
   {
     printf 'OP_CONNECT_HOST=%s\nOP_CONNECT_TOKEN=%s\nOP_CONNECT_PRIMARY_TUNNEL_ONLY=1\n' "$endpoint" "$travel_token"
     printf 'OP_CONNECT_FALLBACK_HOST=%s\n' "$fallback"
@@ -215,10 +216,34 @@ settings_ready() {
     /usr/bin/plutil -extract ExpectedLogin raw -expect string -o - "$privacy" >/dev/null 2>&1
 }
 
-# A step the setup window shows. The time is for whoever reads the log.
+# A step the setup window shows, and when it began: the window can open later.
+# The other time is for whoever reads the log.
 mark() {
-  echo "@setup $1"
-  date '+Started at %H:%M:%S'
+  date "+@setup at %s%n@setup $1%nStarted at %H:%M:%S"
+}
+
+# Once somebody is at the desktop, remember who and open the setup window. Apple's
+# last screens already run as that person, and the window would cover them.
+see_login() {
+  local id name
+  [[ -z ${uid:-} ]] || return 0
+  id=$(stat -f %u /dev/console) || return 1
+  [[ $id -ge 501 ]] || return 1
+  pgrep -u "$id" -x Dock >/dev/null || return 1
+  if pgrep -u "$id" -x "Setup Assistant" >/dev/null; then return 1; fi
+  name=$(id -un "$id") || return 1
+  [[ " $(id -Gn "$name") " == *" admin "* ]] || return 1
+  if [[ -f $state/account ]]; then
+    [[ $(<"$state/account") == "$id:$name" ]] || return 1
+  else
+    echo "$id:$name" > "$state/account"
+  fi
+  uid=$id account=$name
+  # Registration can fail during installation before the first login.
+  if ! progress_state running || ! ensure_setup_job org.nix-config.bootstrap.progress ||
+    ! launchctl kickstart system/org.nix-config.bootstrap.progress; then
+    echo "Setup window unavailable. Continuing setup." >&2
+  fi
 }
 
 wait_for_settings() {
@@ -227,9 +252,10 @@ wait_for_settings() {
     echo '@setup waiting'
     while true; do
       sleep 1
+      see_login || true
       # Manual recovery can finish even if Apple never sends the settings.
       setup_owned "$root" || return 1
-      [[ $(stat -f %u "$root/dev/console") == "$uid" ]] || fail "Console user changed."
+      [[ -z ${uid:-} || $(stat -f %u "$root/dev/console") == "$uid" ]] || fail "Console user changed."
       if settings_ready "$source" "$privacy"; then break; fi
     done
   fi
@@ -265,21 +291,23 @@ enroll() {
   rm -f "$work/header" "$work/item"
 }
 
+# For the setup window, when what failed printed no reason itself. The text is
+# this script's source, never a value.
+blame() {
+  local status=$?
+  if (( status != 0 )); then mark "failed ${1%%$'\n'*}"; fi
+  return "$status"
+}
+
 cleanup() {
   local status=$?
   if (( status != 0 )); then
-    # For the setup window, when what failed printed no reason itself. The
-    # text is this script's source, never a value.
-    echo "@setup failed ${1%%$'\n'*}"
-    if [[ -n ${offset:-} ]]; then progress_state failed || true; fi
+    blame "$1" || true
+    if [[ -n ${uid:-} ]]; then progress_state failed || true; fi
     echo "Bootstrap failed (exit $status). launchd will retry." >&2
   fi
   if [[ -n ${rule:-} ]]; then rm -f "$rule"; fi
   if [[ -n ${work:-} ]]; then rm -rf "$work"; fi
-}
-
-require_console_account() {
-  case "$1" in root|_mbsetupuser|loginwindow|'') fail "Waiting for first login." ;; esac
 }
 
 check_login() {
@@ -397,7 +425,8 @@ nix_unfinished() {
 
 # The reader can follow the existing private log, but the outcome comes
 # only from root. Never pipe setup through the UI or wait for dismissal.
-# Released readers need these five fields: keep them on main.
+# Released readers need these five fields: keep them on main. The offset is
+# for the ones before 1.1.6, which do not read the whole log.
 progress_state() {
   printf '%s %s %s %s %s\n' "$uid" "$offset" "$started" "$1" "$$" > "$state/progress.new" &&
     mv -f "$state/progress.new" "$state/progress"
@@ -438,8 +467,35 @@ run_main_copy() {
   exec /usr/bin/env SETUP_STARTED="$started" /bin/bash "$current" --unattended
 }
 
+# Everything that belongs to the Mac and not to a person: Apple's tools, Nix, the
+# checkout, the private settings and the finished system. As root and in the
+# background, so that it runs while somebody is still on Apple's screens.
+# prepare_mac PRIVACY
+prepare_mac() {
+  local present login
+  trap 'blame "$BASH_COMMAND"' EXIT
+  export HOME=/var/root PATH="/nix/var/nix/profiles/default/bin:$PATH"
+  login=$(managed ExpectedLogin "$1")
+  prepare_data "$data_volume"
+  # An earlier try can have handed it over, and Git refuses another's checkout.
+  if [[ -d $TARGET && ! -L $TARGET ]]; then chown -R root:wheel "$TARGET"; fi
+  ( umask 022; exec /bin/bash "$0" --repository "$repository" --prepare )
+  # The flake decides which hosts exist; a Host it lacks never switches.
+  present=$(nix --extra-experimental-features 'nix-command flakes' eval --raw \
+    "git+file://$TARGET#darwinConfigurations" --apply "c: if c ? \"$host\" then \"yes\" else \"no\"") \
+    || fail "Cannot evaluate the repository's hosts yet."
+  [[ $present == yes ]] || fail "The repository has no darwinConfigurations.$host."
+  mark enrollment
+  step "Managed enrollment settings"
+  enroll
+  eligible || fail "Configured host changed."
+  ( umask 022; exec /usr/bin/env SETUP_CONNECT_REFERENCE="$connect_reference" \
+    /bin/bash "$TARGET/scripts/setup-mac.sh" --before-login "$login" --host "$host" < "$work/connect" )
+}
+
 unattended() {
-  local endpoint fallback vault item travel_token client_id client_secret
+  local endpoint fallback vault item travel_token client_id client_secret connect_reference
+  local uid='' account='' preparing
   [[ $EUID == 0 && $# == 0 ]] || fail "Expected root and no arguments."
   export PATH=/usr/bin:/bin:/usr/sbin:/sbin
   umask 077
@@ -463,6 +519,8 @@ unattended() {
     chmod 0640 "$log"
     trap 'cleanup "$BASH_COMMAND"' EXIT
     trap 'exit 1' INT TERM HUP
+    offset=$(stat -f %z "$log")
+    if [[ -z ${SETUP_STARTED:-} ]]; then echo "@setup try $started"; fi
     step "First setup $(date)"
     install -d -m 0700 "$state"
     # launchd runs one attempt at a time. Reuse this private directory after
@@ -473,43 +531,48 @@ unattended() {
     local privacy="/Library/Managed Preferences/org.nix-config.agent-launcher.privacy.plist"
     # Before anything that can fail for a reason main could fix.
     run_main_copy "$preferences"
-    account=$(stat -f %Su /dev/console)
-    require_console_account "$account"
-    uid=$(id -u "$account")
-    [[ $uid -ge 501 && " $(id -Gn "$account") " == *" admin "* ]] || fail "Waiting for the first administrator."
-    if [[ -f $state/account ]]; then
-      [[ $(<"$state/account") == "$uid:$account" ]] || fail "Waiting for the original console user."
-    else
-      echo "$uid:$account" > "$state/account"
-    fi
-    if offset=$(stat -f %z "$log") && progress_state running; then
-      # Registration can fail during installation before the first login.
-      if ! ensure_setup_job org.nix-config.bootstrap.progress ||
-        ! launchctl kickstart system/org.nix-config.bootstrap.progress; then
-        echo "Setup window unavailable. Continuing setup." >&2
-      fi
-    fi
+    # Nobody has to be at this Mac, and it must not go to sleep. As launchd's
+    # child, or the window would name it as what setup waits for.
+    ( caffeinate -is -w $$ & )
+    see_login || true
     if ! wait_for_settings "$preferences" "$privacy" "" ||
       ! eligible; then
-      if [[ -n ${offset:-} ]]; then progress_state stopped; fi
+      if [[ -n $uid ]]; then progress_state stopped; fi
       return 0
     fi
     # The first attempt can start before Apple delivers the settings.
     run_main_copy "$preferences"
+    read_settings "$preferences"
+    curl -fsS --max-time 20 -o /dev/null https://github.com/ || fail "Waiting for network."
+    prepare_mac "$privacy" &
+    preparing=$!
+    until see_login; do
+      if [[ -n $preparing ]] && ! kill -0 "$preparing" 2>/dev/null; then
+        wait "$preparing" || exit 1
+        preparing=
+        # The time until somebody logs in is not setup's.
+        mark paused
+      fi
+      # From this the window later knows how long each thing took.
+      if [[ -n $preparing ]]; then date '+@setup at %s'; fi
+      setup_owned "" || fail "This Mac was set up by hand."
+      sleep 1
+    done
     check_login "$account" "$privacy"
     if [[ -s $state/wrong-login ]]; then
-      if [[ -n ${offset:-} ]]; then progress_state stopped; fi
+      progress_state stopped
       echo "Login mismatch. Automatic setup stopped."
       show_login_correction
       return 0
     fi
-    read_settings "$preferences"
-    curl -fsS --max-time 20 -o /dev/null https://github.com/ || fail "Waiting for network."
-    prepare_data "$data_volume"
+    if [[ -n $preparing ]]; then wait "$preparing" || exit 1; fi
 
-    # The official multi-user installer runs as the user and invokes sudo
-    # itself. Give only that administrator the same rights as sudo.nix until
-    # the first switch. A dot keeps the candidate out of sudoers.d until valid.
+    # The rest is this person's.
+    chown "$uid:staff" /Volumes/Data/Developer
+    chown -R "$uid:staff" "$TARGET"
+    # setup-mac.sh and Homebrew run as the user and invoke sudo themselves.
+    # Give only that administrator the same rights as sudo.nix until the first
+    # switch. A dot keeps the candidate out of sudoers.d until valid.
     candidate=$(mktemp /private/etc/sudoers.d/.nix-bootstrap.XXXXXXXX)
     rule=$candidate
     # A power cut can skip the trap. Bound the grant even then.
@@ -530,15 +593,6 @@ unattended() {
     mv -f "$candidate" "$destination"
     rule=$destination
     as_user sudo -n -k /usr/bin/true
-    as_user /bin/bash "$0" --repository "$repository" --prepare
-    # The flake decides which hosts exist; a Host it lacks never switches.
-    present=$(as_user nix --extra-experimental-features 'nix-command flakes' eval --raw \
-      "git+file://$TARGET#darwinConfigurations" --apply "c: if c ? \"$host\" then \"yes\" else \"no\"") \
-      || fail "Cannot evaluate the repository's hosts yet."
-    [[ $present == yes ]] || fail "The repository has no darwinConfigurations.$host."
-    mark enrollment
-    step "Managed enrollment settings"
-    enroll
     [[ $(stat -f %Su /dev/console) == "$account" ]] || fail "Console user changed."
     eligible || fail "Configured host changed."
     echo "$host" > "$work/host"
@@ -576,7 +630,8 @@ if [[ ${1:-} == --repository ]]; then
 fi
 valid_repository "$REPO_URL" \
   || fail "Pass --repository with the HTTPS clone URL, as in docs/setup/new-mac.md."
-[[ "$(id -u)" != 0 ]] || fail "Run this as your own user, not with sudo."
+[[ "$(id -u)" != 0 || ${1:-} == --prepare || ${1:-} == --install-nix ]] \
+  || fail "Run this as your own user, not with sudo."
 [[ -d /Volumes/Data ]] || fail "The external Data drive is not mounted at /Volumes/Data. Plug it in and rerun."
 
 # Your Mac password, once: kept valid while this runs, so later steps

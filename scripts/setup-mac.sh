@@ -196,10 +196,17 @@ TOTAL_MINUTES=16
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 unattended=false
 sudo_mode=-A
-if [[ ${1:-} == --unattended ]]; then
+# The account to prepare this Mac for, while it does not exist yet. Root then
+# restores the private settings and builds the system, and changes nothing else.
+before_login=
+if [[ ${1:-} == --before-login && $EUID == 0 && ${2:-} =~ ^[a-zA-Z_][a-zA-Z0-9_.-]*$ ]]; then
+  before_login=$2
   shift
-  [[ $EUID != 0 && $# == 2 && $1 == --host && $2 == travel-mac && ! -t 0 \
-    && $(stat -f %u /dev/console) == "$EUID" && $(stat -f '%u:%Lp') == 0:600 ]] \
+fi
+if [[ ${1:-} == --unattended || -n $before_login ]]; then
+  shift
+  [[ $# == 2 && $1 == --host && $2 == travel-mac && ! -t 0 && $(stat -f '%u:%Lp') == 0:600 ]] \
+    && [[ -n $before_login || ( $EUID != 0 && $(stat -f %u /dev/console) == "$EUID" ) ]] \
     || { warn "Unattended setup needs the console user, --host and a root-owned mode 0600 input."; exit 1; }
   /usr/bin/sudo -n /bin/bash /Library/Management/nix-config/bootstrap.sh --check
   unattended=true
@@ -217,7 +224,7 @@ else
   unset NIX_CONFIG_UNATTENDED
 fi
 if [[ $# -ne 0 && ( $# -ne 2 || "$1" != --host || -z "$2" ) ]]; then
-  printf 'Usage: %s [--host example-mac|travel-mac] | --unattended --host <host>\n' "${0##*/}" >&2
+  printf 'Usage: %s [--host example-mac|travel-mac] | [--before-login <account>|--unattended] --host <host>\n' "${0##*/}" >&2
   exit 2
 fi
 # shellcheck source=scripts/host.sh
@@ -350,8 +357,9 @@ printf '\n%s%s  Declarative Mac setup%s\n' "$BOLD" "$BLUE" "$RESET"
 
 stage "Detect this Mac" 1
 [[ "$(uname -s)" == "Darwin" ]] || { warn "This wizard supports macOS only."; exit 1; }
-MAC_USER=$(id -un)
-MAC_HOME="$HOME"
+MAC_USER=${before_login:-$(id -un)}
+MAC_HOME=${before_login:+/Users/$before_login}
+MAC_HOME=${MAC_HOME:-$HOME}
 case "$(uname -m)" in
   arm64) MAC_SYSTEM="aarch64-darwin" ;;
   *) warn "Unsupported Mac architecture: $(uname -m)"; exit 1 ;;
@@ -364,14 +372,15 @@ stage "Connect to 1Password Connect" 2
 # local.nix backup) goes through Connect with this token: never the `op` CLI,
 # a service account, or the desktop application, and never a fallback.
 CONNECT_ENV="$MAC_HOME/.config/op/connect.env"
+if [[ -n $before_login ]]; then CONNECT_ENV=$(mktemp); fi
 CONNECT_NOTE=(/usr/bin/python3 "$REPO_ROOT/scripts/onepassword-connect-note.py")
 connect_note() {
   "${CONNECT_NOTE[@]}" "$CONNECT_ENV" "$@"
 }
-# A step the setup window shows. The time is for whoever reads the log.
+# A step the setup window shows, and when it began: the window can open later.
+# The other time is for whoever reads the log.
 mark() {
-  echo "@setup $1"
-  date '+Started at %H:%M:%S'
+  date "+@setup at %s%n@setup $1%nStarted at %H:%M:%S"
 }
 # Nothing can reach this Mac before setup is done, so its log goes where whoever
 # repairs a failed try can read it. Nix's progress would crowd out the rest.
@@ -380,7 +389,7 @@ send_log() {
   text=$(mktemp) || return 1
   {
     vault=$(connect_note list "$(nix_config_note_title "$host")" | cut -f 1) &&
-      grep -avE '^@nix \{"action":"(start|stop|result)"' /var/log/nix-config-bootstrap.log |
+      grep -avE '^@(nix \{"action":"(start|stop|result)"|setup at )' /var/log/nix-config-bootstrap.log |
       tail -c 100000 | { iconv -c -f UTF-8 -t UTF-8 || true; } > "$text" &&
       connect_note save "$vault" "nix-config setup log ($host)" "$text"
   } >/dev/null 2>&1 || true
@@ -395,6 +404,7 @@ leave() {
   rm -f "${connect_tmp:-}" || true
   wait
   send_log || true
+  if [[ -n $before_login ]]; then rm -f "$CONNECT_ENV" || true; fi
   [[ -n $finished || $status != 0 ]] || status=1
   exit "$status"
 }
@@ -406,7 +416,12 @@ connect_accepts() {
   fi
   "${CONNECT_NOTE[@]}" "$1" check
 }
-if $unattended; then
+if [[ -n $before_login ]]; then
+  # Without Cloudflare's app this goes through the server's public address.
+  cat <&3 > "$CONNECT_ENV"
+  exec 3<&-
+  connect_accepts "$CONNECT_ENV" || { warn "This Mac cannot read from the password server."; exit 1; }
+elif $unattended; then
   mkdir -p "${CONNECT_ENV%/*}"
   chmod 0700 "${CONNECT_ENV%/*}"
   connect_tmp=$(mktemp "$CONNECT_ENV.tmp.XXXXXX")
@@ -454,7 +469,7 @@ else
   say "Connect accepted the token; wrote $CONNECT_ENV (mode 600)."
 fi
 
-if $unattended; then mark secrets; fi
+if [[ -n $before_login ]]; then mark secrets; fi
 stage "Restore local.nix from 1Password" 1
 # shellcheck source=scripts/restore-local.sh
 . "$REPO_ROOT/scripts/restore-local.sh"
@@ -463,15 +478,19 @@ local_is_complete() {
     && read_local_optional_attr "git.signingKeyReference" 2>/dev/null | grep -q '^op://' \
     && ! read_local_attr git.signingKey 2>/dev/null | grep -q 'AAAAAAAAAAAAAAAA'
 }
+# Once there is an account, root has just validated and built all of this.
+prepared=false
+if $unattended && [[ -z $before_login ]]; then prepared=true; fi
 if local_is_complete; then
-  adopt_local "$LOCAL_FILE"
+  $prepared || adopt_local "$LOCAL_FILE"
   say "local.nix is complete and matches this Mac; keeping it."
 else
   restore_local
   say "Restored local.nix from 1Password."
 fi
 
-if $unattended; then mark build; send_log & fi
+if [[ -n $before_login ]]; then mark build; elif $unattended; then mark system; fi
+if $unattended; then send_log & fi
 stage "Install the declared system" 8
 # Install-only first generation: applications and tools, credential checks deferred.
 cd "$REPO_ROOT"
@@ -483,9 +502,18 @@ source_path=$(run_nix flake prefetch --json "git+file://$REPO_ROOT?rev=$NIX_CONF
   /usr/bin/plutil -extract storePath raw -o - -)
 # No `nix flake check` first: main is checked before every merge, and here it
 # would also build the 65 packages that only the checks use.
-root_nix build --no-link --impure "path:$source_path#darwinConfigurations.${host}.system"
+packages=()
+# What the person's part needs besides, so that it has nothing to wait for.
+if [[ -n $before_login ]]; then packages=("path:$source_path#darwin-rebuild" "path:$source_path#travel-warp"); fi
+$prepared || root_nix build --no-link --impure \
+  "path:$source_path#darwinConfigurations.${host}.system" ${packages[@]+"${packages[@]}"}
 checked_revision=$("$source_path/scripts/require-pushed.sh" "$REPO_ROOT")
 [[ "$checked_revision" == "$NIX_CONFIG_REVISION" ]] || { warn "Checkout changed during build. Rerun setup."; exit 1; }
+if [[ -n $before_login ]]; then
+  say "This Mac is ready for its account."
+  finished=1
+  exit 0
+fi
 if $unattended; then /usr/bin/sudo -n /bin/bash /Library/Management/nix-config/bootstrap.sh --check; fi
 run_switch "$source_path"
 # rebuild.sh records the revision itself and refuses any other commit.

@@ -161,10 +161,6 @@ rec {
         # or run the daemon, even on a builder with a real console session.
         (
           source scripts/bootstrap.sh
-          for account in root _mbsetupuser loginwindow; do
-            if (require_console_account "$account"); then exit 1; fi
-          done
-          require_console_account admin
           apple_silicon 1
           if apple_silicon 0 || apple_silicon ""; then exit 1; fi
           can_bootstrap system installed claim
@@ -288,7 +284,7 @@ rec {
           if (verify_external external); then exit 1; fi
           echo "PASS: an external Data rule refuses a stale folder and a boot-disk volume"
           echo "PASS: accept only a safe managed Host and a known DataVolume rule"
-          echo "PASS: wait for login and never duplicate an unmounted Data volume"
+          echo "PASS: never duplicate an unmounted Data volume"
         )
         mv scripts "$out"
       '';

@@ -50,7 +50,7 @@ if the screens appear.
 | Location and Apple Account | Turn on Location Services. For tracking, sign in with a personal Apple Account and check **Find My Mac** under iCloud |
 | Analytics, Siri and Apple Intelligence | Leave sharing off and skip Siri and Apple Intelligence |
 | Screen Time | Turn on App & Website Activity for reports and leave Downtime off |
-| Mac updates | Turn on automatic updates |
+| Terms and Mac updates | Agree, and turn on automatic updates |
 
 ## After login
 

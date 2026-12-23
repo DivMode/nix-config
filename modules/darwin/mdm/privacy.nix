@@ -316,6 +316,8 @@ pkgs.writeText "agent-privacy.plist" (
         "iCloudDiagnostics"
         "Intelligence"
         "Siri"
+        "TOS"
+        "SoftwareUpdate" # ../macos-defaults.nix turns automatic updates on.
         "AppStore"
         "Payment"
         "UpdateCompleted"

@@ -406,6 +406,21 @@ stage "Restore local.nix from 1Password" 1
 connect_note() {
   "${CONNECT_NOTE[@]}" "$CONNECT_ENV" "$@"
 }
+# Nothing can reach this Mac before setup is done, so its log goes where whoever
+# repairs a failed try can read it. Nix's progress would crowd out the rest. A
+# log that cannot be sent never stops setup.
+send_log() {
+  local vault text
+  text=$(mktemp)
+  {
+    vault=$(connect_note list "$(nix_config_note_title "$host")" | cut -f 1) &&
+      grep -vE '^@nix \{"action":"(start|stop|result)"' /var/log/nix-config-bootstrap.log |
+      tail -c 100000 | { iconv -c -f UTF-8 -t UTF-8 || true; } > "$text" &&
+      connect_note save "$vault" "nix-config setup log ($host)" "$text"
+  } >/dev/null 2>&1 || echo "The setup log was not sent."
+  rm -f "$text"
+}
+if $unattended; then trap 'wait; send_log' EXIT; fi
 local_is_complete() {
   [[ -s "$LOCAL_FILE" ]] \
     && read_local_optional_attr "git.signingKeyReference" 2>/dev/null | grep -q '^op://' \
@@ -419,7 +434,7 @@ else
   say "Restored local.nix from 1Password."
 fi
 
-if $unattended; then echo '@setup build'; fi
+if $unattended; then echo '@setup build'; send_log & fi
 stage "Install the declared system" 8
 # Install-only first generation: applications and tools, credential checks deferred.
 cd "$REPO_ROOT"
@@ -439,7 +454,7 @@ run_switch "$source_path"
 export NIX_CONFIG_EXPECTED_REVISION="$NIX_CONFIG_REVISION"
 unset NIX_CONFIG_SETUP_BOOTSTRAP NIX_CONFIG_REVISION
 
-if $unattended; then echo '@setup final'; fi
+if $unattended; then echo '@setup final'; send_log & fi
 stage "Apply the final configuration" 3
 # A daemon inherits no login shell. The first generation just installed
 # jq and the remaining user commands needed by the final rebuild.

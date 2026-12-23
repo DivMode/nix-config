@@ -52,11 +52,13 @@ them:
   from a declared app only while its signature matches `apps.nix`. For what the
   owner downloads by hand, the travel Mac runs
   [download-marks.nix](../../modules/darwin/download-marks.nix) each time
-  Applications, Downloads or the Desktop changes. It removes the mark from an
-  app, disk image or installer package that macOS's own Gatekeeper check accepts.
-  macOS still blocks the rest. The warning can still appear for an app opened
-  within a second or two of arriving, for one opened inside a disk image that
-  Apple has not notarized itself, and for downloads saved anywhere else.
+  something arrives directly in Applications, Downloads or on the Desktop. It
+  removes the mark from an app, disk image or installer package that macOS's own
+  Gatekeeper check accepts. The rest keeps its mark, and macOS asks or refuses as
+  usual, for example for an app its maker never had notarized. The warning can
+  also appear for an app opened within a second or two of arriving, for one opened
+  inside a disk image that Apple has not notarized itself, and for downloads saved
+  anywhere else.
 
 ### Administrator password boxes
 

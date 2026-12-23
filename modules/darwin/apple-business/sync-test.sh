@@ -41,11 +41,12 @@ apply
 [[ -z $(<hold) ]]
 "$command" hold
 [[ $(<hold) == true ]]
-cp terraform.tfstate state-before
-"$command" status
-cmp terraform.tfstate state-before
+[[ $("$command" status) == $'Changes to Outputs:\npublic record' ]]
+touch no-records
+if "$command" status > shown; then exit 1; fi
+[[ ! -s shown ]]
 [[ -z $(find . -maxdepth 1 -name 'run.*') ]]
-[[ $(<calls) == $'init\napply\ninit\napply\ninit\nplan' ]]
+[[ $(<calls) == $'init\napply\ninit\napply\ninit\nplan\ninit\nplan' ]]
 echo 'PASS: private Access headers and first Connect cache, no temporary credentials left'
 if "$command" sync 2>error || "$command" destroy 2>error; then exit 1; fi
 touch fail

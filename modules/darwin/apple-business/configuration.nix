@@ -155,8 +155,9 @@ let
     };
   };
   travelPlan = {
-    # Apple sends the installer and Xcode once per addition to the list. A hold
-    # takes both off, so the next apply adds them again for a Mac that was erased.
+    # Probably (not confirmed) Apple sends the installer and Xcode once per
+    # addition to the list, even to a Mac that was erased since. A hold takes
+    # both off, so that the next apply adds them again.
     variable.hold = {
       type = "bool";
       default = false;

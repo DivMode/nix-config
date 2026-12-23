@@ -31,7 +31,7 @@ run "records" {
   assert {
     condition = (
       output.macs[0].enrolled == "2026-01-02T00:00:00Z" &&
-      output.macs[0].apps["com.apple.dt.Xcode"] == ["INSTALLED"] &&
+      output.macs[0].ours["com.apple.dt.Xcode"] == ["INSTALLED"] &&
       output.macs[0].lists == ["nix-config travel-mac"] &&
       output.lists[0].packages == 1
     )

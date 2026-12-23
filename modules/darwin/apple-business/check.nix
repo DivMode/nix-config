@@ -152,6 +152,8 @@ let
     if [[ $1 == plan ]]; then
       [[ $(<backend) == "-backend-config=path=$TMPDIR/status.tfstate" && -z ''${TF_VAR_profile+x} ]]
       cmp main.tf.json "$(<../status-config)"
+      [[ -e ../no-records ]] || printf 'private record\nChanges to Outputs:\n'
+      echo 'public record'
       exit
     fi
     [[ $(<backend) == "-backend-config=path=''${PWD%/*}/terraform.tfstate" ]]

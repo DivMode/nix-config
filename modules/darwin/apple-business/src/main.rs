@@ -190,6 +190,9 @@ fn main() -> Result<()> {
         return Err("expected plan, apply, hold or status".into());
     };
     let status = *action == "status";
+    if matches!(*action, "hold" | "status") && var("AB_BLUEPRINT")? != "travel" {
+        return Err(format!("{action} is only for the travel list").into());
+    }
     let directory = std::env::current_dir()?;
     let lock = File::create("sync.lock")?;
     lock.try_lock()
@@ -228,9 +231,6 @@ fn main() -> Result<()> {
         "Studio" => false,
         _ => return Err("unknown Apple Business blueprint".into()),
     };
-    if !travel && matches!(*action, "hold" | "status") {
-        return Err(format!("{action} is only for the travel list").into());
-    }
     let mut secrets = Vec::new();
     if !status {
         let profile = if travel {
@@ -308,9 +308,22 @@ fn main() -> Result<()> {
         return Err(recovery_error().into());
     }
     logged?;
-    print!("{}", redact(&result.stdout));
+    let output = redact(&result.stdout);
+    if status {
+        // Before its outputs OpenTofu names every device it reads, and prints
+        // Apple's whole log because a check block reads it.
+        let start = output
+            .find("Changes to Outputs:")
+            .ok_or("Apple Business returned no records")?;
+        print!("{}", &output[start..]);
+    } else {
+        print!("{output}");
+    }
     if !result.status.success() {
         return Err(format!("tofu {action} failed ({})", result.status).into());
+    }
+    if *action == "hold" {
+        println!("The installer and Xcode are off the list. Run apply now to add them again.");
     }
     Ok(())
 }

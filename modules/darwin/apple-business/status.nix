@@ -6,6 +6,11 @@
 # What Apple's built-in management has recorded for each Mac it manages. Only
 # data sources, so a run can change nothing. Names, serial numbers and IDs stay
 # out of the output (AGENTS.md); one value per line, as in ./configuration.nix.
+let
+  inherit (import ../../../bootstrap/metadata.nix) identifier;
+  # Only this repository's own lists by name.
+  name = "(startswith(list.name, \"nix-config \") ? list.name : \"another list\")";
+in
 (pkgs.formats.json { }).generate "status.tf.json" {
   terraform = {
     required_providers.axm = {
@@ -35,11 +40,12 @@
       macos = mac.os_version
       supervised = mac.is_supervised
       declarative = mac.is_declarative_management_enabled
-      apps = try({for app in mac.installed_apps : app.bundle_id => app.install_state...}, {})
-      lists = [for list in data.axm_blueprint.each : list.name if anytrue([for id in list.device_ids : contains([mac.id, mac.serial_number], id)])]
+      apps = try(length(mac.installed_apps), 0)
+      ours = try({for app in mac.installed_apps : app.bundle_id => app.install_state... if contains([\"com.apple.dt.Xcode\", \"${identifier}\"], app.bundle_id)}, {})
+      lists = [for list in data.axm_blueprint.each : ${name} if anytrue([for id in list.device_ids : contains([mac.id, mac.serial_number], id)])]
     }]}";
     lists.value = "\${[for list in data.axm_blueprint.each : {
-      name = list.name
+      name = ${name}
       status = list.status
       updated = list.updated_date_time
       macs = length(list.device_ids)
@@ -57,7 +63,7 @@
     };
     "assert" = {
       condition = "\${length(data.axm_audit_events.recent.events) == 0}";
-      error_message = "Apple's log, last 24 hours:\n\${join(\"\\n\", [for event in data.axm_audit_events.recent.events : \"\${event.event_date_time} \${event.event_type} \${event.subject_type} \${event.outcome}\"])}";
+      error_message = "Apple's log, last 24 hours:\n\${join(\"\\n\", [for event in data.axm_audit_events.recent.events : join(\" \", [for v in [event.event_date_time, event.event_type, event.subject_type, event.outcome] : coalesce(v, \"-\")])])}";
     };
   };
 }

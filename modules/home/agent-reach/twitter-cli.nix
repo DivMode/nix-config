@@ -73,7 +73,7 @@ python3Packages.buildPythonApplication rec {
   ++ lib.optionals (chromeProfile != null) [
     "--set-default"
     "TWITTER_CHROME_PROFILE"
-    (lib.escapeShellArg chromeProfile)
+    chromeProfile
   ];
   pythonImportsCheck = [ "twitter_cli" ];
   meta.mainProgram = "twitter";

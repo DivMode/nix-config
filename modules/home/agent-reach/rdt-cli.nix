@@ -37,7 +37,7 @@ python3Packages.buildPythonApplication {
   makeWrapperArgs = lib.optionals (chromeProfile != null) [
     "--set-default"
     "RDT_CHROME_PROFILE"
-    (lib.escapeShellArg chromeProfile)
+    chromeProfile
   ];
   pythonImportsCheck = [ "rdt_cli" ];
   meta.mainProgram = "rdt";

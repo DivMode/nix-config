@@ -21,6 +21,7 @@ in
     ./github-ssh.nix
     ./homebrew.nix
     ./job-names.nix
+    ./karabiner.nix
     ./launchd-store.nix
     ./location.nix
     ./log-rotation.nix

@@ -215,14 +215,20 @@ on the Mac. The provider can attach a licensed app but cannot set this
 switch. Keep the existing Xcode license.
 
 FileVault comes from [Apple's own configuration](https://support.apple.com/guide/business/axm1dd824baf/web),
-because that one stores the Mac's recovery key in Apple Business. Create it once
-on the website, with the exact name `nix-config FileVault`, and the next `apply`
-adds it to the travel list. It needs a certificate with an RSA key of at least
-2048 bits, in PEM format. Apple Business shows an administrator only the
-encrypted recovery key, and the private key of that certificate opens it. Keep
-the private key in 1Password: without it no recovery key can be read. Apple does
-not say when this configuration turns FileVault on. [Elsewhere](https://support.apple.com/guide/deployment/dep0a2cb7686/web)
-it names Setup Assistant and the next login.
+because that one stores the Mac's recovery key in Apple Business. Set it up once
+on the website, before the Mac is erased:
+
+1. Upload a certificate in **Devices → Management Services → Built-in device
+   management**: PEM format, with an RSA key of at least 2048 bits. Without it
+   Apple does not apply the configuration, even when it is on the list. Keep its
+   private key in 1Password: Apple Business shows an administrator only the
+   encrypted recovery key, and nothing else opens it.
+2. Create the configuration with the exact name `nix-config FileVault`. The next
+   `apply` adds it to the travel list, and one after a rename takes it off.
+
+Apple does not say when this configuration turns FileVault on.
+[Elsewhere](https://support.apple.com/guide/deployment/dep0a2cb7686/web) it names
+Setup Assistant and the next login.
 
 Xcode comes through Apps and Books, which licenses even free apps only after
 the organization's [tax status](https://support.apple.com/guide/business/axmb43b66449/web)

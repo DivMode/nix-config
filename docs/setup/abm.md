@@ -47,10 +47,11 @@ if the screens appear.
 | Transfer data | Set up as new, without transferring data |
 | Accessibility and appearance | Skip accessibility and use Dark. Command-F5 toggles VoiceOver if it keeps speaking |
 | Mac login | Create the first administrator with the same short account name as on the Studio |
-| Location and time zone | Turn on Location Services, or pick any city: setup turns both on later |
+| Location and time zone | Turn on Location Services and pick the nearest city. If the screens are skipped, setup turns on both |
 | Apple Account | Skip it here. For tracking, sign in after setup in **System Settings** and check **Find My Mac** under iCloud |
 | Analytics, Siri and Apple Intelligence | Leave sharing off and skip Siri and Apple Intelligence |
 | Screen Time | Turn on App & Website Activity for reports and leave Downtime off |
+| FileVault | Turn it on |
 | Terms and Mac updates | Agree, and turn on automatic updates |
 
 ## After login

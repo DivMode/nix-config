@@ -11,10 +11,16 @@ lib.mkIf (host == "travel-mac") {
     location=(/usr/bin/sudo -H -u _locationd /usr/bin/defaults -currentHost)
     if [[ $("''${location[@]}" read com.apple.locationd LocationServicesEnabled 2>/dev/null) != 1 ]]; then
       echo >&2 "turning on Location Services..."
-      "''${location[@]}" write com.apple.locationd LocationServicesEnabled -bool true
-      # It reads the value when it starts, and launchd starts it again.
-      /usr/bin/killall locationd || true
+      # Never stop a rebuild or a first setup for this.
+      if "''${location[@]}" write com.apple.locationd LocationServicesEnabled -bool true; then
+        # It reads the value when it starts, and launchd starts it again. The
+        # user keeps this off the one inside each iOS Simulator.
+        /usr/bin/killall -u _locationd locationd || true
+      else
+        echo >&2 "warning: turn on Location Services in System Settings > Privacy & Security"
+      fi
     fi
-    /usr/bin/sudo -H -u _timed /usr/bin/defaults write com.apple.timed TMAutomaticTimeZoneEnabled -bool true
+    /usr/bin/sudo -H -u _timed /usr/bin/defaults write com.apple.timed TMAutomaticTimeZoneEnabled -bool true \
+      || echo >&2 "warning: turn on the automatic time zone in System Settings > General > Date & Time"
   '';
 }

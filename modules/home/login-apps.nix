@@ -27,13 +27,18 @@ let
   # never been opened when its owner first pressed its hotkey (2026-12-22).
   apps = {
     "com.lujjjh.LinearMouse" = "/Applications/LinearMouse.app";
-    "com.FluidApp.app" = "/Applications/FluidVoice.app";
-    "cc.ffitch.shottr" = "/Applications/Shottr.app";
   }
   # Both hosts can open the desktop at login. Only the Studio serves ~/.t3,
   # through the app until t3-service-handoff.nix moves it to the service.
   // lib.optionalAttrs startT3Code {
     "com.t3tools.t3code" = "/Applications/T3 Code (Beta).app";
+  };
+
+  # These two each need a permission that only a person can give. On a new Mac
+  # ./new-mac.nix asks for them first.
+  askingApps = {
+    "com.FluidApp.app" = "/Applications/FluidVoice.app";
+    "cc.ffitch.shottr" = "/Applications/Shottr.app";
   };
 
   # Launched through LaunchServices with `open`, never by exec'ing the binary.
@@ -56,15 +61,20 @@ let
       # that it does not take the keyboard from Raycast.
       ${lib.optionalString startT3Code "${newMac.linkT3}/bin/link-t3"}
       ${newMac.restoreRaycast}/bin/restore-raycast
-      # Raycast shows its restore page once, at its first start, and closes it when
-      # another window is used. So wait until the setup window is closed.
+      # The setup window covers everything else, so wait until it is closed.
+      new=
       while window=$(/usr/bin/pgrep -x setup-window); do
+        new=1
         /usr/bin/caffeinate -w "$window"
       done
+      if [ -n "$new" ]; then ${newMac.askPermissions}/bin/ask-permissions; fi
+      # Raycast shows its restore page once, at its first start, and closes it when
+      # another window is used. So it comes last.
       if [ -e "$HOME/${newMac.backups}/pending-restore" ] && [ -d /Applications/Raycast.app ]; then
         /usr/bin/open /Applications/Raycast.app
       fi
     ''
+    + lib.concatStrings (lib.mapAttrsToList open askingApps)
     + open "com.raycast.macos" "/Applications/Raycast.app"
   );
 in

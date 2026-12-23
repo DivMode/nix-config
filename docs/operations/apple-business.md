@@ -550,6 +550,9 @@ waited for its account count for nothing (`@setup paused`).
 - When setup is done, the window keeps the screen but holds nothing any more. It
   says **Your Mac is ready** and what is left to do, so that nobody who walked
   away misses it. **Start using your Mac** fades it out.
+  On the travel Mac what is left then opens by itself, one after another: the
+  settings page for Shottr, FluidVoice and Raycast's restore page
+  ([new-mac.nix](../../modules/home/new-mac.nix)).
 - The reader opens a window that ended early again within a few seconds.
 - After three failures in a row at one step the window says **Setup can't fix
   this by itself**, with the reason and the last lines. Setup keeps trying.

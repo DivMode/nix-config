@@ -383,20 +383,22 @@ pkgs.runCommand "apple-business-check"
     jq -es --arg setup '${metadata.launcher}' '
       map(.PayloadContent[1].Services | del(.AppleEvents)) as [$plain, $granted] |
       ([$plain, $granted] | map(map_values(sort))) as [$studio, $travel] |
-      all($studio[]; . == $studio.Accessibility) and
+      all($studio, $travel; .ScreenCapture == .ListenEvent and
+        .ScreenCapture == (.Accessibility | map(.Authorization = "AllowStandardUserToSetSystemService"))) and
       ($studio | keys) == ($travel | keys) and
-      ([$travel.Camera, $travel.Microphone, $travel.ListenEvent, $travel.ScreenCapture] | all(. == null)) and
+      ([$travel.Camera, $travel.Microphone] | all(. == null)) and
       # The launcher comes first, under another path and requirement here.
       ($plain.Accessibility[1:] - $granted.Accessibility[1:]) == [] and
       ($granted.Accessibility[1:] - $plain.Accessibility[1:] | map(.Identifier) | sort) ==
         [$setup, "com.adobe.Acrobat.Pro", "com.adobe.distiller"] and
       all($travel.Accessibility[]; .Authorization == "Allow") and
-      all($travel[]; . == $travel.Accessibility) and
+      all($studio, $travel; .Accessibility as $every | del(.ScreenCapture, .ListenEvent) | all(.[]; . == $every)) and
       all($studio[][]; .Identifier != $setup) and
       ($travel.SystemPolicyAllFiles | map(select(.Identifier == $setup) | [.IdentifierType, .CodeRequirement])) ==
         [["path", $granted.SystemPolicyAllFiles[0].CodeRequirement]]
     ' studio.json travel.json
     echo 'PASS: both Macs grant every app the same services, and only travel adds the setup launcher and Acrobat'
+    echo 'PASS: screen recording and input monitoring are left to a person, without a password'
     jq -es --arg home '${example.homeDirectory}' '
       all(.[]; .PayloadContent[1].Services.AppleEvents == [{
         Identifier: ($home + "/.t3/runtime/launcher/t3"),

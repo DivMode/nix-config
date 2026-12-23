@@ -107,16 +107,15 @@ in
       (
         said=
         while sleep 5 && kill -0 $$; do
-          read -r size _ < <(/usr/bin/du -sh "$downloads") || continue
-          [[ $size == "$said" ]] || echo "Downloaded $size of apps so far"
+          read -r size _ < <(/usr/bin/du -sm "$downloads") || continue
+          [[ $size == "$said" ]] || echo "Downloaded $size MB of apps so far"
           said=$size
         done
       ) >&2 2>/dev/null &
-      watcher=$! bundled=
+      reporter=$!
       disown
-      ${config.homebrew.onActivation.brewBundleCmd { onlyCheck = false; }} && bundled=1
-      kill "$watcher"
-      [[ -n $bundled ]] || exit 1
+      ${config.homebrew.onActivation.brewBundleCmd { onlyCheck = false; }} || exit 1
+      kill "$reporter"
       # The rest of the activation: ./xcode.nix has a job of its own.
       /bin/date >&2 '+@setup at %s%n@setup settings%nStarted at %H:%M:%S'
     ''

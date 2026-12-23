@@ -225,14 +225,14 @@ body[data-view=ready] > :not(#ready, .spoken), body:not([data-view=ready]) > #re
   <div id="left">
     <h2>Left for you</h2>
     <dl>
-      <dt>Sign in to your Apple Account</dt>
-      <dd>In System Settings. It also turns on Find My Mac.</dd>
-      <dt>Sign in to your apps</dt>
-      <dd>1Password, Chrome, Claude and ChatGPT.</dd>
+      <dt>Turn on Shottr</dt>
+      <dd>System Settings opens on the right page. Turn on the switch and close the window.</dd>
       <dt>Click Import in Raycast</dt>
       <dd>It opens by itself and brings back your settings.</dd>
-      <dt>Allow the microphone and screen recording</dt>
-      <dd>FluidVoice and Shottr ask the first time you use them.</dd>
+      <dt>Allow the microphone in FluidVoice</dt>
+      <dd>It opens by itself. Click Set up beside Microphone, then Allow.</dd>
+      <dt>Sign in to your Apple Account and your apps</dt>
+      <dd>System Settings for Find My Mac, then 1Password, Chrome, Claude and ChatGPT.</dd>
     </dl>
   </div>
   <button id="start" class="pill" tabindex="0"></button>
@@ -512,7 +512,9 @@ function update(view, open) {
   $("bar").value = done ? view.rows.length : view.step;
   $("close").hidden = !done;
   if (done) finish(view);
-  const jobs = view.more ? [...view.jobs, { more: view.more }] : view.jobs;
+  // Setup waits with sleep between two reports. That is no work.
+  const working = view.jobs.filter((job) => job.label !== "Running sleep");
+  const jobs = view.more ? [...working, { more: view.more }] : working;
   view.rows.forEach((row, index) => {
     paint(rows[index] ??= build(index), row, now(row, view), !done && index === view.step ? jobs : []);
   });

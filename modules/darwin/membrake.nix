@@ -6,7 +6,7 @@
   ...
 }:
 let
-  membrake = inputs.membrake.packages.${pkgs.stdenv.hostPlatform.system}.default;
+  membrake = import ../../lib/membrake.nix { inherit inputs pkgs; };
   launchd = import ../../lib/launchd.nix;
 
   runnerUser = lib.optional (config.users.users ? _github-runner) "_github-runner";

@@ -296,12 +296,13 @@ temporary key file afterward. Verification uses OpenSSH without credentials.
   Raycast's welcome screens and record Command-Space first.
 - Say yes when T3 Code asks to add the Studio
   ([how](../operations/t3-host.md#travel-mac-mini)).
-- Allow Shottr to record the screen when it asks, at its first start or first
-  capture. No profile can approve that. Without Apple Business, also turn on
-  copying after a capture and turn off telemetry in Shottr's settings.
-- Connect a microphone, hold Caps Lock + S, and allow FluidVoice to use it. No
-  profile can approve a microphone. Then download **Ripple** in FluidVoice's
-  cleanup models.
+- Allow Shottr to record the screen. No profile can approve that. Once the setup
+  window is closed, System Settings opens on the page: turn on the switch and
+  close the window. Without Apple Business, also turn on copying after a capture
+  and turn off telemetry in Shottr's settings.
+- Allow FluidVoice to use the microphone. No profile can approve that either. Its
+  window opens by itself: click **Set up** beside **Microphone**, then **Allow**.
+  Then download **Ripple** in FluidVoice's cleanup models.
 
 On a Mac enrolled in Apple Business, the **Local application permissions**
 profile approves Karabiner's background items, driver extension and

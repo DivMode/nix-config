@@ -109,10 +109,10 @@ the travel list. If both are present, skip pairing. Then, as on 2026-12-23:
    screen.
 4. The desktop appears, and **Setup Your Mac** opens by itself.
 
-Usually nothing needs a click on Apple's website. If no window has opened
-two minutes after the desktop, open **Devices → Inventory** in Apple Business on
-another device and select the Mac. If it shows **Pending Approval**, click
-**Approve**. [Nothing arrives before that](../operations/apple-business.md#check-delivery-after-login).
+That reset needed no click on Apple's website, the one before it did. If no
+window has opened two minutes after the desktop, open **Devices → Inventory** in
+Apple Business on another device and select the Mac. If it shows **Pending
+Approval**, click **Approve**. [Nothing arrives before that](../operations/apple-business.md#check-delivery-after-login).
 
 Before testing another reset, verify a way to see and control the Mac
 before it joins Wi-Fi. A linked desktop app disappears with the installed

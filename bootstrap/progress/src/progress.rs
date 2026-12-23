@@ -82,9 +82,19 @@ struct Failure {
 struct Row {
     /// Kept across attempts, so a retry does not erase why the last one failed.
     lines: Lines,
+    /// Seconds in earlier attempts.
+    before: u64,
     began: Option<u64>,
     took: Option<u64>,
     now: String,
+}
+
+impl Row {
+    /// Seconds in the current attempt, once it got here.
+    fn took(&self, now: u64) -> Option<u64> {
+        self.took
+            .or(self.began.map(|began| now.saturating_sub(began)))
+    }
 }
 
 #[derive(Default)]
@@ -202,12 +212,14 @@ impl Progress {
     /// printed stays readable in its row.
     pub fn begin(&mut self, started: u64) {
         self.started.get_or_insert(started);
-        self.ended = None;
+        // An attempt cut short by a restart ended with its last sign of life.
+        let ended = self.ended.take().unwrap_or(self.active);
         self.tries += 1;
         self.active = started;
         self.waiting = false;
         self.xcode_ready = false;
         for row in &mut self.rows {
+            row.before += row.took(ended).unwrap_or(0);
             (row.began, row.took) = (None, None);
         }
         self.enter(0, started);
@@ -308,7 +320,7 @@ impl Progress {
                 }
                 if next > self.step {
                     let row = &mut self.rows[self.step];
-                    row.took = row.began.map(|began| now.saturating_sub(began));
+                    row.took = row.took(now);
                     self.enter(next, now);
                 } else {
                     // The final rebuild repeats earlier markers. It is still
@@ -455,9 +467,7 @@ impl Progress {
             .enumerate()
             .map(|(index, ((id, row), sent))| {
                 let state = self.state(index, outcome);
-                let took = row
-                    .took
-                    .or(row.began.map(|began| end.saturating_sub(began)));
+                let took = row.took(end).map(|took| row.before + took);
                 let mut view = row.lines.news(sent);
                 view["id"] = json!(id);
                 view["state"] = json!(state);

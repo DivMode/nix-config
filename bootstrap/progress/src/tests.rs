@@ -163,6 +163,30 @@ fn steps_follow_the_log_and_never_claim_more_than_happened() {
 }
 
 #[test]
+fn a_retry_adds_to_the_time_a_step_has_taken() {
+    let mut progress = Progress::default();
+    progress.begin(0);
+    feed(&mut progress, 40, &["@setup tools"]);
+    feed(&mut progress, 100, &["@setup network"]);
+    let now = view(&mut progress, 136, Outcome::Failed(24));
+    assert_eq!(row(&now, "network")["seconds"], 36);
+
+    // The next try passes what is already there within a second.
+    progress.begin(160);
+    feed(&mut progress, 161, &["@setup tools"]);
+    let now = view(&mut progress, 161, Outcome::Running);
+    assert_eq!(row(&now, "network")["seconds"], Value::Null);
+    feed(&mut progress, 162, &["@setup network"]);
+    feed(&mut progress, 163, &["@setup secrets"]);
+    let now = view(&mut progress, 170, Outcome::Running);
+    let seconds = |id| row(&now, id)["seconds"].clone();
+    assert_eq!(seconds("preparing"), 41);
+    assert_eq!(seconds("tools"), 61);
+    assert_eq!(seconds("network"), 37);
+    assert_eq!(seconds("secrets"), 7);
+}
+
+#[test]
 fn a_failure_blames_the_step_and_command_that_ran_not_homebrew() {
     // `brew bundle --verbose`, as Homebrew's bundle/installer.rb prints it.
     let homebrew = [

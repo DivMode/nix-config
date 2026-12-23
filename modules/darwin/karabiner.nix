@@ -2,7 +2,8 @@
 # setup is incomplete, and never closes it, so it stayed in the Dock of a freshly
 # set up Mac (travel Mac, 2026-12-22). Two of the reasons in its source (17.0.0,
 # ConsoleUserServer/settings_window_guidance_manager.hpp) are below; that Mac's
-# log was not read, so the actual one is not known. The settings themselves are in ../home/karabiner.nix.
+# log was not read, so the actual one is not known. The settings themselves
+# are in ../home/karabiner.nix.
 {
   config,
   lib,

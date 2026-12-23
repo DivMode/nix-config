@@ -51,7 +51,7 @@ if the screens appear.
 | Apple Account | Skip it here. For tracking, sign in after setup in **System Settings** and check **Find My Mac** under iCloud |
 | Analytics, Siri and Apple Intelligence | Leave sharing off and skip Siri and Apple Intelligence |
 | Screen Time | Choose **Set Up Later**. It is not needed |
-| FileVault | Turn it on. If the screen is skipped, Apple's configuration turns it on later |
+| FileVault | Turn it on. If the screen is skipped, Apple's configuration should turn it on. Apple does not say when |
 | Terms and Mac updates | Agree, and turn on automatic updates |
 
 ## After login

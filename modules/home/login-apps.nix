@@ -66,9 +66,9 @@ let
       while window=$(/usr/bin/pgrep -x setup-window); do
         new=1
         /usr/bin/caffeinate -w "$window"
-        # During setup a window that broke opens again within a few seconds.
-        if /bin/launchctl print system/org.nix-config.bootstrap 2>/dev/null |
-          /usr/bin/grep -q 'state = running'; then
+        # During setup a window that broke opens again within a few seconds. The
+        # job is gone once setup has finished.
+        if /bin/launchctl print system/org.nix-config.bootstrap >/dev/null 2>&1; then
           sleep 5
         fi
       done

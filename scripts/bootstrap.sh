@@ -684,8 +684,15 @@ install_tools() {
     marker=/tmp/.com.apple.dt.CommandLineTools.installondemand.in-progress
     touch "$marker"
     echo "Asking Apple for the newest version"
-    label=$(softwareupdate -l \
-      | sed -n 's/^[* ]*Label: \(Command Line Tools for Xcode.*\)$/\1/p' | sort -V | tail -n 1)
+    # A Mac that has just started can get an empty list. Seen on a test Mac on
+    # 2026-12-23, a minute after its start; 30 seconds later the list was full.
+    for try in {1..12}; do
+      label=$(softwareupdate -l \
+        | sed -n 's/^[* ]*Label: \(Command Line Tools for Xcode.*\)$/\1/p' | sort -V | tail -n 1)
+      [[ -z "$label" && $try -lt 12 ]] || break
+      echo "Apple's list is still empty. Asking again in 10 seconds"
+      sleep 10
+    done
     [[ -n "$label" ]] || { rm -f "$marker"; fail "softwareupdate offers no Command Line Tools; run 'xcode-select --install' and rerun."; }
     # Apple's program is silent while it downloads and while it installs, minutes
     # each, also with --verbose in a terminal (macOS 27.3.1, 2026-12-23). So say

@@ -26,6 +26,12 @@ rec {
   # them there: Chrome holds an extension that comes from a file for approval.
   switchable = {
     bgnkhhnnamicmpeenaelnjfhikgbkllg = webStore; # AdGuard AdBlocker
+    # Claude, for `claude --chrome`. Both must be signed in to the same claude.ai
+    # account. Claude Code's page also describes a native messaging host file.
+    # Don't add one: Claude Code reaches the extension through Anthropic's own
+    # server. On 2026-12-22 Claude Code 2.1.339 listed the Studio's Chrome as
+    # connected with no such host running.
+    fcoeoabgfenejglbffodgkkbkcdhcgfn = webStore;
     hehggadaopoacecdllhhajmbjkdcmajg = webStore; # ChatGPT
     inlikjemeeknofckkjolnjbpehgadgge = webStore; # Distill Web Monitor
     lmjnegcaeklhafolokijcfjliaokphfk = webStore; # Video Download Helper

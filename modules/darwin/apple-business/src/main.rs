@@ -186,12 +186,12 @@ fn preserve_state(stderr: &mut Vec<u8>, destination: &Path) -> Result<()> {
 fn main() -> Result<()> {
     let args: Vec<_> = args().skip(1).collect();
     let args: Vec<_> = args.iter().map(String::as_str).collect();
-    let [action @ ("plan" | "apply" | "hold" | "status")] = args.as_slice() else {
-        return Err("expected plan, apply, hold or status".into());
+    let [action @ ("plan" | "apply" | "status")] = args.as_slice() else {
+        return Err("expected plan, apply or status".into());
     };
     let status = *action == "status";
-    if matches!(*action, "hold" | "status") && var("AB_BLUEPRINT")? != "travel" {
-        return Err(format!("{action} is only for the travel list").into());
+    if status && var("AB_BLUEPRINT")? != "travel" {
+        return Err("status is only for the travel list".into());
     }
     let directory = std::env::current_dir()?;
     let lock = File::create("sync.lock")?;
@@ -267,14 +267,11 @@ fn main() -> Result<()> {
     run.envs(fields.iter().map(|(key, value)| (key, value)))
         .env("AXM_SCOPE", var("AB_SCOPE")?)
         .args([
-            if status { "plan" } else if *action == "hold" { "apply" } else { action },
+            if status { "plan" } else { action },
             "-input=false",
             "-no-color",
         ]);
-    if *action == "hold" {
-        run.env("TF_VAR_hold", "true");
-    }
-    if matches!(*action, "apply" | "hold") {
+    if *action == "apply" {
         run.arg("-auto-approve");
     }
     let mut result = run.output()?;
@@ -321,9 +318,6 @@ fn main() -> Result<()> {
     }
     if !result.status.success() {
         return Err(format!("tofu {action} failed ({})", result.status).into());
-    }
-    if *action == "hold" {
-        println!("The installer and Xcode are off the list. Run apply now to add them again.");
     }
     Ok(())
 }

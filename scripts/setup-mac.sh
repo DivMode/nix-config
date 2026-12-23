@@ -367,7 +367,15 @@ if $unattended; then
   chmod 0600 "$connect_tmp"
   echo '@setup network'
   ensure_travel_warp
-  connect_accepts "$connect_tmp"
+  # On 2026-12-22 the first read right after Cloudflare was installed got HTTP
+  # 403, and setup's next try got past it. Probably the new connection was not
+  # ready (a guess). Ask for two minutes before failing this try.
+  for left in {11..0}; do
+    if connect_accepts "$connect_tmp"; then break; fi
+    [[ $left != 0 ]] || exit 1
+    say "The password server is not ready yet. Asking again in 10 seconds."
+    sleep 10
+  done
   mv "$connect_tmp" "$CONNECT_ENV"
   trap - EXIT
 elif [[ -s "$CONNECT_ENV" ]] && connect_accepts "$CONNECT_ENV" 2>/dev/null; then

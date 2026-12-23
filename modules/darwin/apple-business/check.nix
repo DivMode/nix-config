@@ -158,7 +158,6 @@ let
     fi
     [[ $(<backend) == "-backend-config=path=''${PWD%/*}/terraform.tfstate" ]]
     [[ $1 == apply ]]
-    echo "''${TF_VAR_hold-}" > ../hold
     [[ $(<"$TF_VAR_profile") == *'certificate leaf = H"'* && $(<"$TF_VAR_profile") != *@REQUIREMENT@* ]]
     [[ -z ''${TF_VAR_warp+x} && -z ''${TF_VAR_bootstrap+x} ]]
     if [[ -e ../privacy.mobileconfig ]]; then

@@ -349,16 +349,21 @@ the setup package had no status row.
 - `nix-config-apple-business status` shows without the website when each Mac
   enrolled and last checked in, its list, whether Apple recorded the installer
   and Xcode for it, and Apple's own log of the last day. It changes nothing.
-- **After an erase**, Apple may send nothing: on 2026-12-22 the travel Mac was
-  erased on the Mac itself and enrolled again, and neither the installer nor
-  Xcode had been requested 30 minutes later. On its first setup both came
-  during Setup Assistant. The likely cause, not confirmed, is that Apple still
-  counts them as delivered. `nix-config-apple-business hold` takes both off
-  the travel list and keeps every Mac and its settings, and the next `apply`
-  adds them again, which should make Apple send them (also not confirmed).
-  Run `plan` first, because a hold also sends any other pending change, and
-  `apply` right after, because a new Mac gets neither during a hold. A hold
-  may remove Xcode from a listed Mac that has it.
+- **After a reset**, Apple can hold the Mac until someone approves it, and
+  until then sends it nothing: no settings, installer or Xcode. The Mac shows
+  **Pending Approval** in **Devices → Inventory**, and `status` ends with
+  `NOT_FOUND` for it. On 2026-12-22 the travel Mac was erased on the Mac itself
+  and stopped like this for 42 minutes, until the owner clicked **Approve**.
+  Then it fetched the installer at once. Taking the installer and Xcode off the
+  list and adding them again had changed nothing. Approve as soon as the Mac is
+  past **Remote Management**. The rest should then arrive during Apple's own
+  screens, as on its first setup (not tested after a reset).
+- Whether every reset needs that is not known. [Apple's
+  guide](https://support.apple.com/guide/business/axma9a72e8a5/web) approves only
+  Macs by itself that were "never previously" approved and managed. In [the one
+  published test](https://github.com/hitoshiichikawa/apple-business-go/blob/main/docs/specs/68-api-2-9-mdm-commands/impl-notes.md)
+  an iPhone erased three times by Apple's command was held after the first
+  erase only. The API shows no pending approval and cannot approve.
 - In **Inventory**, check **Last Seen**, **Apps** and **Configurations** on
   the same Mac. Verify **Configurations → nix-config travel-mac → Install
   Status** separately. Check **macOS Packages → each installer → Install
@@ -559,7 +564,6 @@ sudo -n /run/current-system/sw/bin/nix-config-apple-business-studio apply
 ```sh
 sudo -n /run/current-system/sw/bin/nix-config-apple-business status
 sudo -n /run/current-system/sw/bin/nix-config-apple-business plan
-sudo -n /run/current-system/sw/bin/nix-config-apple-business hold
 sudo -n /run/current-system/sw/bin/nix-config-apple-business apply
 ```
 

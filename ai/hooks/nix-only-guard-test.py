@@ -1409,7 +1409,6 @@ def main():
         for name, expected, command, closure in [
             ("the documented plan", "ALLOW", f"sudo -n {entry} plan", active),
             ("the documented apply", "ALLOW", f"sudo -n {entry} apply", active),
-            ("the documented hold", "ALLOW", f"sudo -n {entry} hold", active),
             ("the documented status", "ALLOW", f"sudo -n {entry} status", active),
             ("the field reader called directly", "DENY", f"sudo -n {store}/bbb-field/bin/tool apiKey", active),
             ("the wrapper traced", "DENY", f"sudo -n bash -x {entry} plan", active),

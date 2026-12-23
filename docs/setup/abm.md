@@ -86,6 +86,11 @@ Verify that Apple still shows the same Mac in built-in management and on
 the travel list. If both are present, skip pairing and continue through
 setup. Verify **Managed** and installation again after login.
 
+Once the Mac is past **Remote Management**, open **Devices → Inventory** in
+Apple Business on another device and select the Mac. If it shows **Pending
+Approval**, check the details and click **Approve**. [Nothing arrives before
+that](../operations/apple-business.md#check-delivery-after-login).
+
 Before testing another reset, verify a way to see and control the Mac
 before it joins Wi-Fi. A linked desktop app disappears with the installed
 system. Apple's [remote control command](https://developer.apple.com/documentation/devicemanagement/enable-remote-desktop-command)

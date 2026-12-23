@@ -481,6 +481,9 @@ Read it on the Studio, in the vault that holds the travel Mac's `local.nix`:
 nix-config-connect-note get <vault> 'nix-config setup log (travel-mac)' <new file>
 ```
 
+A try that fails before 1Password works sends nothing. Its lines come with the
+next try that gets further.
+
 ### The setup window
 
 `/Library/LaunchDaemons/org.nix-config.bootstrap.progress.plist` runs a reader

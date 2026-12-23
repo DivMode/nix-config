@@ -350,6 +350,35 @@ stage "Connect to 1Password Connect" 2
 # a service account, or the desktop application, and never a fallback.
 CONNECT_ENV="$MAC_HOME/.config/op/connect.env"
 CONNECT_NOTE=(/usr/bin/python3 "$REPO_ROOT/scripts/onepassword-connect-note.py")
+connect_note() {
+  "${CONNECT_NOTE[@]}" "$CONNECT_ENV" "$@"
+}
+# Nothing can reach this Mac before setup is done, so its log goes where whoever
+# repairs a failed try can read it. Nix's progress would crowd out the rest.
+send_log() {
+  local vault text
+  text=$(mktemp) || return 1
+  {
+    vault=$(connect_note list "$(nix_config_note_title "$host")" | cut -f 1) &&
+      grep -avE '^@nix \{"action":"(start|stop|result)"' /var/log/nix-config-bootstrap.log |
+      tail -c 100000 | { iconv -c -f UTF-8 -t UTF-8 || true; } > "$text" &&
+      connect_note save "$vault" "nix-config setup log ($host)" "$text"
+  } >/dev/null 2>&1 || true
+  rm -f "$text"
+}
+# bash 3.2 ends a script that dies of an unset variable with this trap's status,
+# and an attempt that ends with 0 is never repeated. So only the last line of
+# this script makes it a success.
+finished=
+leave() {
+  local status=$?
+  rm -f "${connect_tmp:-}" || true
+  wait
+  send_log || true
+  [[ -n $finished || $status != 0 ]] || status=1
+  exit "$status"
+}
+if $unattended; then trap leave EXIT; fi
 connect_accepts() {
   # An authenticated read, not just /heartbeat: a wrong or revoked token fails.
   if [[ $host == travel-mac ]] && ! /usr/bin/grep -qx 'OP_CONNECT_PRIMARY_TUNNEL_ONLY=1' "$1"; then
@@ -361,7 +390,6 @@ if $unattended; then
   mkdir -p "${CONNECT_ENV%/*}"
   chmod 0700 "${CONNECT_ENV%/*}"
   connect_tmp=$(mktemp "$CONNECT_ENV.tmp.XXXXXX")
-  trap 'rm -f "$connect_tmp"' EXIT
   cat <&3 > "$connect_tmp"
   exec 3<&-
   chmod 0600 "$connect_tmp"
@@ -369,7 +397,6 @@ if $unattended; then
   ensure_travel_warp
   connect_accepts "$connect_tmp"
   mv "$connect_tmp" "$CONNECT_ENV"
-  trap - EXIT
 elif [[ -s "$CONNECT_ENV" ]] && connect_accepts "$CONNECT_ENV" 2>/dev/null; then
   say "Using the existing Connect environment at $CONNECT_ENV."
 else
@@ -403,24 +430,6 @@ if $unattended; then echo '@setup secrets'; fi
 stage "Restore local.nix from 1Password" 1
 # shellcheck source=scripts/restore-local.sh
 . "$REPO_ROOT/scripts/restore-local.sh"
-connect_note() {
-  "${CONNECT_NOTE[@]}" "$CONNECT_ENV" "$@"
-}
-# Nothing can reach this Mac before setup is done, so its log goes where whoever
-# repairs a failed try can read it. Nix's progress would crowd out the rest. A
-# log that cannot be sent never stops setup.
-send_log() {
-  local vault text
-  text=$(mktemp)
-  {
-    vault=$(connect_note list "$(nix_config_note_title "$host")" | cut -f 1) &&
-      grep -vE '^@nix \{"action":"(start|stop|result)"' /var/log/nix-config-bootstrap.log |
-      tail -c 100000 | { iconv -c -f UTF-8 -t UTF-8 || true; } > "$text" &&
-      connect_note save "$vault" "nix-config setup log ($host)" "$text"
-  } >/dev/null 2>&1 || echo "The setup log was not sent."
-  rm -f "$text"
-}
-if $unattended; then trap 'wait; send_log' EXIT; fi
 local_is_complete() {
   [[ -s "$LOCAL_FILE" ]] \
     && read_local_optional_attr "git.signingKeyReference" 2>/dev/null | grep -q '^op://' \
@@ -454,7 +463,8 @@ run_switch "$source_path"
 export NIX_CONFIG_EXPECTED_REVISION="$NIX_CONFIG_REVISION"
 unset NIX_CONFIG_SETUP_BOOTSTRAP NIX_CONFIG_REVISION
 
-if $unattended; then echo '@setup final'; send_log & fi
+# Two first saves at once would leave two notes, and no later save would work.
+if $unattended; then echo '@setup final'; wait; send_log & fi
 stage "Apply the final configuration" 3
 # A daemon inherits no login shell. The first generation just installed
 # jq and the remaining user commands needed by the final rebuild.
@@ -477,3 +487,4 @@ fi
 
 finish
 note "Nothing on this Mac uses the 1Password app or CLI; Git, AWS and the network share read through Connect."
+finished=1

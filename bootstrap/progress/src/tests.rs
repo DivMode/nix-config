@@ -11,7 +11,7 @@ fn feed(progress: &mut Progress, now: u64, lines: &[&str]) {
 fn view(progress: &mut Progress, now: u64, outcome: Outcome) -> Value {
     progress.settle(outcome, now);
     let mut sent = Progress::NOTHING_SENT;
-    progress.view(now, outcome, false, None, &mut sent)
+    progress.view(now, outcome, "coming", None, &mut sent)
 }
 
 fn row<'a>(view: &'a Value, id: &str) -> &'a Value {
@@ -140,7 +140,7 @@ fn steps_follow_the_log_and_never_claim_more_than_happened() {
     // The log cannot end setup. Only root's private state can.
     reader
         .drain(
-            &mut &b"rets\n@setup done\n@setup xcode\n@setup final\n"[..],
+            &mut &b"rets\n@setup done\n@setup settings\n@setup final\n"[..],
             140,
         )
         .unwrap();
@@ -156,10 +156,41 @@ fn steps_follow_the_log_and_never_claim_more_than_happened() {
         (&Value::Null, &"done".into())
     );
     assert_eq!(row(&now, "network")["state"], "skipped");
-    assert_eq!(row(&now, "xcode")["state"], "later");
-    feed(&mut reader.progress, 151, &["@setup xcode-ready"]);
-    let now = view(&mut reader.progress, 152, Outcome::Done);
-    assert_eq!(row(&now, "xcode")["state"], "done");
+    assert_eq!(row(&now, "settings")["state"], "done");
+}
+
+#[test]
+fn a_retry_adds_to_the_time_a_step_has_taken() {
+    let mut progress = Progress::default();
+    progress.begin(0);
+    feed(&mut progress, 40, &["@setup tools"]);
+    feed(&mut progress, 100, &["@setup network"]);
+    let now = view(&mut progress, 136, Outcome::Failed(24));
+    assert_eq!(row(&now, "network")["seconds"], 36);
+
+    // The next try passes what is already there within a second.
+    progress.begin(160);
+    feed(&mut progress, 161, &["@setup tools"]);
+    let now = view(&mut progress, 161, Outcome::Running);
+    assert_eq!(row(&now, "network")["seconds"], Value::Null);
+    feed(&mut progress, 162, &["@setup network"]);
+    feed(&mut progress, 163, &["@setup secrets"]);
+    let now = view(&mut progress, 170, Outcome::Running);
+    let seconds = |id| row(&now, id)["seconds"].clone();
+    assert_eq!(seconds("preparing"), 41);
+    assert_eq!(seconds("tools"), 61);
+    assert_eq!(seconds("network"), 37);
+    assert_eq!(seconds("secrets"), 7);
+
+    // Killed without a recorded end. The reader saw the next try's first line
+    // before it learned that a new one had begun.
+    let mut progress = Progress::default();
+    progress.begin(0);
+    feed(&mut progress, 10, &["==> First setup"]);
+    feed(&mut progress, 55, &["==> First setup"]);
+    progress.begin(40);
+    let now = view(&mut progress, 56, Outcome::Running);
+    assert_eq!(row(&now, "preparing")["seconds"], now["total"]);
 }
 
 #[test]
@@ -187,20 +218,20 @@ fn a_failure_blames_the_step_and_command_that_ran_not_homebrew() {
     feed(
         &mut progress,
         2,
-        &["@setup xcode", "@setup xcode-ready", "@setup final"],
+        &["@setup settings", "@setup final"],
     );
     feed(&mut progress, 3, &homebrew);
     feed(
         &mut progress,
         4,
         &[
-            "@setup xcode",
+            "@setup settings",
             "@setup failed sudo -n visudo -c",
             "@setup failed as_user /bin/bash setup-mac.sh",
         ],
     );
     let now = view(&mut progress, 5, Outcome::Failed(20));
-    assert_eq!(row(&now, "xcode")["state"], "done");
+    assert_eq!(row(&now, "settings")["state"], "done");
     assert_eq!(row(&now, "final")["state"], "failed");
     assert_eq!(now["retry"], 20);
     assert_eq!(
@@ -248,10 +279,13 @@ fn a_step_that_keeps_failing_is_hopeless_until_setup_gets_past_it() {
         "command": null,
     });
     assert_eq!(now["failure"], failure);
-    // The next try neither hides the reason nor takes the Mac away again.
+    // The next try does not hide the reason. The Mac is offered, never opened.
     let now = attempt(60, &network[..1], Outcome::Running);
     assert_eq!(now["failure"], failure);
-    assert_eq!((&now["open"], &now["locked"]), (&10.into(), &false.into()));
+    assert_eq!(
+        json!([now["open"], now["locked"], now["release"]]),
+        json!([10, true, true])
+    );
     assert_eq!(row(&now, "final")["state"], "failed");
     // What every try printed is still there to read.
     assert_eq!(lines(row(&now, "final")).len(), 5);
@@ -261,13 +295,13 @@ fn a_step_that_keeps_failing_is_hopeless_until_setup_gets_past_it() {
     assert_eq!(now["failure"]["hopeless"], false);
     let now = attempt(120, &broken[..2], Outcome::Running);
     assert_eq!(
-        (&now["failure"], &now["locked"]),
-        (&Value::Null, &true.into())
+        json!([now["failure"], now["locked"], now["release"]]),
+        json!([null, true, false])
     );
 }
 
 #[test]
-fn the_mac_is_locked_only_while_setup_moves() {
+fn the_mac_is_covered_until_setup_ends_and_offered_when_it_is_quiet_or_failed() {
     let mut progress = Progress::default();
     progress.begin(0);
     feed(&mut progress, 0, &["@setup build"]);
@@ -275,18 +309,41 @@ fn the_mac_is_locked_only_while_setup_moves() {
     let mut look = |now, outcome, processes: Option<&[Running]>| {
         progress.settle(outcome, now);
         let mut sent = Progress::NOTHING_SENT;
-        let view = progress.view(now, outcome, false, processes, &mut sent);
-        json!([view["phase"], view["locked"]])
+        let view = progress.view(now, outcome, "coming", processes, &mut sent);
+        json!([view["phase"], view["locked"], view["release"]])
     };
-    assert_eq!(look(309, Outcome::Running, None), json!(["running", true]));
-    assert_eq!(look(310, Outcome::Running, None), json!(["stuck", false]));
+    assert_eq!(look(309, Outcome::Running, None), json!(["running", true, false]));
+    // One long build prints nothing for minutes.
+    assert_eq!(look(310, Outcome::Running, None), json!(["stuck", true, true]));
     // Setup's own process is gone, whatever its state file says.
     assert_eq!(
         look(20, Outcome::Running, Some(&[])),
-        json!(["stopped", false])
+        json!(["stopped", true, true])
     );
-    assert_eq!(look(20, Outcome::Failed(9), None), json!(["failed", false]));
-    assert_eq!(look(20, Outcome::Done, None), json!(["done", false]));
+    assert_eq!(look(20, Outcome::Failed(9), None), json!(["failed", true, true]));
+    // The next try has not got past what failed.
+    assert_eq!(look(21, Outcome::Running, None), json!(["running", true, true]));
+    assert_eq!(look(22, Outcome::Done, None), json!(["done", false, false]));
+
+    // Once taken, no later try, window or reader covers it again.
+    let state = std::env::temp_dir().join(format!("setup-taken-{}", std::process::id()));
+    let choice = Choice::new(&state);
+    // Nothing can be written there, as on a full disk: this reader still knows.
+    assert!(!choice.taken());
+    choice.listen(&b"released\n"[..]);
+    assert!(choice.taken());
+    // Every click counts, and a new reader finds the choice.
+    fs::create_dir_all(&state).unwrap();
+    assert!(!Choice::new(&state).taken());
+    choice.listen(&b"released\nreleased\n"[..]);
+    assert!(Choice::new(&state).taken());
+    fs::remove_dir_all(state).unwrap();
+    progress.taken = true;
+    let now = view(&mut progress, 23, Outcome::Running);
+    assert_eq!(
+        (&now["phase"], &now["locked"], &now["release"]),
+        (&"running".into(), &false.into(), &false.into())
+    );
 }
 
 #[test]
@@ -302,7 +359,7 @@ fn a_redrawn_line_is_activity_while_its_count_moves() {
     write(b"@setup tools\nDownloading Command Line Tools\n", 0);
     for minute in 1..=9 {
         let now = write(format!("\rDownloading: {minute}.25%").as_bytes(), minute * 60);
-        assert_eq!((&now["idle"], &now["locked"]), (&0.into(), &true.into()));
+        assert_eq!((&now["idle"], &now["release"]), (&0.into(), &false.into()));
         let now = row(&now, "tools")["now"].clone();
         assert_eq!(now, format!("Downloading: {minute}.25%"));
     }
@@ -335,7 +392,7 @@ fn a_redrawn_line_is_activity_while_its_count_moves() {
         write(meter.as_bytes(), 900);
     }
     let now = write(b"\r  2 42.9M    2  976k    0     0   108k      0  0:06:46  0:05:01  0:06:37     0", 1001);
-    assert_eq!((&now["idle"], &now["locked"]), (&300.into(), &false.into()));
+    assert_eq!((&now["idle"], &now["release"]), (&300.into(), &true.into()));
     // Its columns of numbers say nothing to a person, and are not shown.
     let shown = "Downloading... (4.5 MB of 838.9 MB downloaded)";
     assert_eq!(row(&now, "tools")["now"], shown);
@@ -356,7 +413,7 @@ fn quiet_names_what_setup_waits_for() {
     progress.begin(0);
     feed(&mut progress, 0, &["@setup tools"]);
     let mut sent = Progress::NOTHING_SENT;
-    let now = progress.view(240, Outcome::Running, false, Some(&found), &mut sent);
+    let now = progress.view(240, Outcome::Running, "coming", Some(&found), &mut sent);
     assert_eq!(
         (&now["idle"], &now["still"]),
         (&240.into(), &"Running softwareupdate".into())
@@ -375,14 +432,14 @@ fn late_apple_settings_keep_the_same_attempt_running() {
     let mut look = |now, line: Option<&str>| {
         feed(&mut progress, now, line.as_slice());
         let view = view(&mut progress, now, Outcome::Running);
-        json!([view["phase"], view["locked"], view["attempt"], view["step"]])
+        json!([view["phase"], view["release"], view["attempt"], view["step"]])
     };
-    assert_eq!(look(299, None), json!(["waiting", true, 1, 0]));
+    assert_eq!(look(299, None), json!(["waiting", false, 1, 0]));
     // Apple gives no deadline. Do not hold the Mac for it.
-    assert_eq!(look(300, None), json!(["waiting", false, 1, 0]));
+    assert_eq!(look(300, None), json!(["waiting", true, 1, 0]));
     assert_eq!(
         look(301, Some("@setup preparing")),
-        json!(["running", true, 1, 0])
+        json!(["running", false, 1, 0])
     );
 }
 
@@ -441,7 +498,7 @@ fn a_huge_log_stays_small_and_each_line_is_sent_once() {
     let mut next = |reader: &Reader| {
         let view = reader
             .progress
-            .view(2, Outcome::Running, false, None, &mut sent);
+            .view(2, Outcome::Running, "coming", None, &mut sent);
         row(&view, "preparing").clone()
     };
     let all = next(&reader);

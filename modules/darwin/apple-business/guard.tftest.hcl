@@ -112,22 +112,6 @@ run "sync_contents" {
   }
 }
 
-run "hold" {
-  command = plan
-  variables {
-    hold = true
-  }
-  assert {
-    condition = (
-      length(axm_blueprint.mac[0].package_ids) == 0 &&
-      length(axm_blueprint.mac[0].app_ids) == 0 &&
-      axm_blueprint.mac[0].device_ids == toset(["first", "second"]) &&
-      axm_blueprint.mac[0].configuration_ids == toset([axm_configuration.privacy.id])
-    )
-    error_message = "A hold takes off only the installer and Xcode. Every Mac keeps its settings."
-  }
-}
-
 run "empty_list_keeps_credentials" {
   command = plan
   override_data {

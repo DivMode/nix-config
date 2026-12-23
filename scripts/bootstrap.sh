@@ -215,6 +215,12 @@ settings_ready() {
     /usr/bin/plutil -extract ExpectedLogin raw -expect string -o - "$privacy" >/dev/null 2>&1
 }
 
+# A step the setup window shows. The time is for whoever reads the log.
+mark() {
+  echo "@setup $1"
+  date '+Started at %H:%M:%S'
+}
+
 wait_for_settings() {
   local source=$1 privacy=$2 root=$3
   if ! settings_ready "$source" "$privacy"; then
@@ -530,7 +536,7 @@ unattended() {
       "git+file://$TARGET#darwinConfigurations" --apply "c: if c ? \"$host\" then \"yes\" else \"no\"") \
       || fail "Cannot evaluate the repository's hosts yet."
     [[ $present == yes ]] || fail "The repository has no darwinConfigurations.$host."
-    echo '@setup enrollment'
+    mark enrollment
     step "Managed enrollment settings"
     enroll
     [[ $(stat -f %Su /dev/console) == "$account" ]] || fail "Console user changed."
@@ -681,10 +687,10 @@ install_nix() {
 
 case "${1:-}" in
   --prepare)
-    echo '@setup tools'
+    mark tools
     install_tools
     accept_xcode
-    echo '@setup clone'
+    mark clone
     update_clone
     # Everything from here on runs from the checkout, so a fix to it reaches
     # the Mac with the next attempt instead of needing a new signed package.
@@ -694,7 +700,7 @@ case "${1:-}" in
     exec /bin/bash "$TARGET/scripts/bootstrap.sh" --repository "$REPO_URL" --install-nix
     ;;
   --install-nix)
-    echo '@setup nix'
+    mark nix
     install_nix
     exit 0
     ;;

@@ -368,6 +368,11 @@ CONNECT_NOTE=(/usr/bin/python3 "$REPO_ROOT/scripts/onepassword-connect-note.py")
 connect_note() {
   "${CONNECT_NOTE[@]}" "$CONNECT_ENV" "$@"
 }
+# A step the setup window shows. The time is for whoever reads the log.
+mark() {
+  echo "@setup $1"
+  date '+Started at %H:%M:%S'
+}
 # Nothing can reach this Mac before setup is done, so its log goes where whoever
 # repairs a failed try can read it. Nix's progress would crowd out the rest.
 send_log() {
@@ -408,9 +413,17 @@ if $unattended; then
   cat <&3 > "$connect_tmp"
   exec 3<&-
   chmod 0600 "$connect_tmp"
-  echo '@setup network'
+  mark network
   ensure_travel_warp
-  connect_accepts "$connect_tmp"
+  # On 2026-12-22 the first read right after Cloudflare was installed got HTTP
+  # 403, and setup's next try got past it. Probably the new connection was not
+  # ready (a guess). Ask for two minutes before failing this try.
+  deadline=$((SECONDS + 120))
+  until connect_accepts "$connect_tmp"; do
+    (( SECONDS < deadline )) || { warn "This Mac still cannot read from the password server."; exit 1; }
+    say "The password server is not ready yet. Asking again in 10 seconds."
+    sleep 10
+  done
   mv "$connect_tmp" "$CONNECT_ENV"
 elif [[ -s "$CONNECT_ENV" ]] && connect_accepts "$CONNECT_ENV" 2>/dev/null; then
   say "Using the existing Connect environment at $CONNECT_ENV."
@@ -441,7 +454,7 @@ else
   say "Connect accepted the token; wrote $CONNECT_ENV (mode 600)."
 fi
 
-if $unattended; then echo '@setup secrets'; fi
+if $unattended; then mark secrets; fi
 stage "Restore local.nix from 1Password" 1
 # shellcheck source=scripts/restore-local.sh
 . "$REPO_ROOT/scripts/restore-local.sh"
@@ -458,7 +471,7 @@ else
   say "Restored local.nix from 1Password."
 fi
 
-if $unattended; then echo '@setup build'; send_log & fi
+if $unattended; then mark build; send_log & fi
 stage "Install the declared system" 8
 # Install-only first generation: applications and tools, credential checks deferred.
 cd "$REPO_ROOT"
@@ -480,7 +493,7 @@ export NIX_CONFIG_EXPECTED_REVISION="$NIX_CONFIG_REVISION"
 unset NIX_CONFIG_SETUP_BOOTSTRAP NIX_CONFIG_REVISION
 
 # Two first saves at once would leave two notes, and no later save would work.
-if $unattended; then echo '@setup final'; wait; send_log & fi
+if $unattended; then mark final; wait; send_log & fi
 stage "Apply the final configuration" 3
 # A daemon inherits no login shell. The first generation just installed
 # jq and the remaining user commands needed by the final rebuild.
@@ -502,5 +515,6 @@ if ! "$REPO_ROOT/scripts/kubeconfigs.sh" --restore; then
 fi
 
 finish
+if $unattended; then date '+Finished at %H:%M:%S'; fi
 note "Nothing on this Mac uses the 1Password app or CLI; Git, AWS and the network share read through Connect."
 finished=1

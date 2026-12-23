@@ -158,7 +158,7 @@ disables timestamping and checks for the expected untrusted signer.
 ```sh
 membrake exec --label "nix-config: unsigned package" -- nix build --no-link --print-out-paths .#travel-bootstrap
 membrake exec --label "nix-config: signature test" -- nix run .#sign-travel-bootstrap -- --self-test
-membrake exec --label "nix-config: sign package" -- nix run --impure .#sign-travel-bootstrap -- nix-config-bootstrap-1.1.4.pkg
+membrake exec --label "nix-config: sign package" -- nix run --impure .#sign-travel-bootstrap -- nix-config-bootstrap-1.1.5.pkg
 ```
 
 The builder wraps the scripts in a product archive. In the first macOS 15
@@ -195,7 +195,7 @@ or change its management service as part of a package update.
 
 | Name | URL | SHA-256 | Bundle ID |
 | --- | --- | --- | --- |
-| `nix-config bootstrap 1.1.4` | `appleBusiness.bootstrapUrl` | `appleBusiness.bootstrapSha256` | `org.nix-config.bootstrap` |
+| `nix-config bootstrap 1.1.5` | `appleBusiness.bootstrapUrl` | `appleBusiness.bootstrapSha256` | `org.nix-config.bootstrap` |
 
 This package carries its own setup window. swiftDialog, which drew it up to
 1.1.3, is no longer on the list.
@@ -349,16 +349,22 @@ the setup package had no status row.
 - `nix-config-apple-business status` shows without the website when each Mac
   enrolled and last checked in, its list, whether Apple recorded the installer
   and Xcode for it, and Apple's own log of the last day. It changes nothing.
-- **After an erase**, Apple may send nothing: on 2026-12-22 the travel Mac was
-  erased on the Mac itself and enrolled again, and neither the installer nor
-  Xcode had been requested 30 minutes later. On its first setup both came
-  during Setup Assistant. The likely cause, not confirmed, is that Apple still
-  counts them as delivered. `nix-config-apple-business hold` takes both off
-  the travel list and keeps every Mac and its settings, and the next `apply`
-  adds them again, which should make Apple send them (also not confirmed).
-  Run `plan` first, because a hold also sends any other pending change, and
-  `apply` right after, because a new Mac gets neither during a hold. A hold
-  may remove Xcode from a listed Mac that has it.
+- **After a reset**, Apple can hold the Mac until someone approves it, and
+  until then sends it nothing: no settings, installer or Xcode. The Mac shows
+  **Pending Approval** in **Devices → Inventory**, and `status` ends with
+  `NOT_FOUND` for it. On 2026-12-22 the travel Mac was erased on the Mac itself
+  and stopped like this for 42 minutes, until the owner clicked **Approve**.
+  Then it fetched the installer at once. Taking the installer and Xcode off the
+  list and adding them again had changed nothing. Approve as soon as the Mac is
+  past **Remote Management**. The rest should then arrive during Apple's own
+  screens, as on its first setup (not tested after a reset).
+- Whether every reset needs that is not known. [Apple's
+  guide](https://support.apple.com/guide/business/axma9a72e8a5/web) says that a Mac
+  "with a device subscription" needs approval, without explaining the term, and
+  skips it only for one that was "never previously" approved and managed. In [the one
+  published test](https://github.com/hitoshiichikawa/apple-business-go/blob/main/docs/specs/68-api-2-9-mdm-commands/impl-notes.md)
+  an iPhone erased three times by Apple's command was held after the first
+  erase only. The API shows no pending approval and cannot approve.
 - In **Inventory**, check **Last Seen**, **Apps** and **Configurations** on
   the same Mac. Verify **Configurations → nix-config travel-mac → Install
   Status** separately. Check **macOS Packages → each installer → Install
@@ -491,17 +497,20 @@ as root. It turns the setup log into plain lines and sends them to **Setup Your
 Mac**, an app that runs as the person at the Mac, through a pipe. The text is
 never in a file that others could read. Setup waits for neither program.
 
-- While setup runs, the window fills the screen and uses macOS's own kiosk
+- Until setup is done, the window fills the screen and uses macOS's own kiosk
   options, so nobody can quit it, switch apps or log out. It stays at the
   normal window level: a macOS prompt still appears above it.
+- **Use this Mac anyway** appears when nothing has changed for five minutes, and
+  after a failure until a try gets past that step. The person decides, because a
+  long build is as quiet as a setup that hangs. The reader keeps the choice in
+  `/private/var/db/nix-config-bootstrap/taken`, so it holds for the rest of
+  setup. The window goes on saying that the Mac is not ready.
 - The Mac is free, and the window an ordinary one that can be closed and opened
-  again from the Dock, when setup is done, failed or waiting to retry, when
-  nothing has changed for five minutes, and when setup or the reader is gone.
-  A window that hangs ends itself.
+  again from the Dock, after that button, when setup is done, and when the
+  reader is gone. A window that hangs ends itself.
 - The reader opens a window that ended early again within a few seconds.
 - After three failures in a row at one step the window says **Setup can't fix
-  this by itself**, with the reason and the last lines. Setup keeps trying, and
-  the window stays unlocked until an attempt gets past that step.
+  this by itself**, with the reason and the last lines. Setup keeps trying.
 - A download that stops moving counts as no change, even while its tool keeps
   redrawing a clock.
 
@@ -571,7 +580,6 @@ sudo -n /run/current-system/sw/bin/nix-config-apple-business-studio apply
 ```sh
 sudo -n /run/current-system/sw/bin/nix-config-apple-business status
 sudo -n /run/current-system/sw/bin/nix-config-apple-business plan
-sudo -n /run/current-system/sw/bin/nix-config-apple-business hold
 sudo -n /run/current-system/sw/bin/nix-config-apple-business apply
 ```
 

@@ -1,10 +1,11 @@
 //! The setup window. Draws page.html with the messages the reader
 //! (../../main.rs) writes to standard input, as the person at the Mac.
 //!
-//! While setup runs the window holds the whole screen, and the reader's
-//! messages say when. Nothing else may keep it there: a reader that ends or
-//! falls silent, a window that hangs and a page that breaks all give the Mac
-//! back.
+//! Until setup is done the window holds the whole screen, and the reader's
+//! messages say when. The page can offer the Mac earlier. The person's choice
+//! goes to the reader, which lets go of the Mac and remembers it. Nothing else
+//! may keep the window there: a reader that ends or falls silent, a window that
+//! hangs and a page that breaks all give the Mac back.
 
 mod page;
 mod rows;
@@ -28,7 +29,7 @@ use objc2_web_kit::{
 use rows::Rows;
 use serde_json::Value;
 use std::cell::{Cell, OnceCell, RefCell};
-use std::io::BufRead;
+use std::io::{BufRead, Write};
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
@@ -249,10 +250,15 @@ impl App {
             ui.window.setTitle(&NSString::from_str(NAME));
             ui.window.setContentSize(normal_size(self.mtm()));
             ui.window.center();
-            // Behind another window: one bounce when setup ends or fails.
-            if !app.isActive() {
-                app.requestUserAttention(NSRequestUserAttentionType::InformationalRequest);
-            }
+            self.call();
+        }
+    }
+
+    /// Behind another window: one bounce when setup ends or lets go of the Mac.
+    fn call(&self) {
+        let app = NSApplication::sharedApplication(self.mtm());
+        if !app.isActive() {
+            app.requestUserAttention(NSRequestUserAttentionType::InformationalRequest);
         }
     }
 
@@ -294,6 +300,10 @@ impl App {
                 if !self.ivars().background {
                     self.show();
                 }
+            }
+            // Without a reader the window lets go by itself.
+            "release" => {
+                let _ = writeln!(std::io::stdout(), "released");
             }
             "close" => NSApplication::sharedApplication(self.mtm()).terminate(None),
             _ => {
@@ -373,7 +383,11 @@ impl App {
         let rows = state.rows.get_or_init(|| RefCell::new(Rows::new(count)));
         rows.borrow_mut()
             .follow(view["open"].as_u64().map(|row| row as usize));
-        state.finished.set(view["phase"] == "done");
+        let done = view["phase"] == "done";
+        if done && !state.finished.get() && !state.locked.get() {
+            self.call();
+        }
+        state.finished.set(done);
         self.lock(view["locked"] == Value::Bool(true));
         // Re-encoded JSON is a JavaScript literal, whatever the log contained.
         let open = rows.borrow().open();

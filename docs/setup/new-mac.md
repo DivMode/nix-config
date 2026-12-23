@@ -191,9 +191,9 @@ When the primary has no WARP tunnel route, also include
 `OP_CONNECT_FALLBACK_CF_ACCESS_CLIENT_SECRET` for the declared HTTPS replica.
 Use one `KEY=value` per line. Keep credentials out of shell arguments.
 
-Before the first nix-darwin generation, use the official nix-darwin 26.11
-bootstrap command with an export of the clean, pushed revision. The setup
-wizard builds this same export before switching.
+Before the first nix-darwin generation, run the locked `darwin-rebuild` from an
+export of the clean, pushed revision. The setup wizard builds this same export
+before switching.
 
 ```sh
 set -eo pipefail

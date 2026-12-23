@@ -8,7 +8,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="setup-view" content="1">
+<meta name="setup-view" content="2">
 <!-- Nothing loads but this page. Log text only ever enters through textContent. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-setup'; script-src 'nonce-setup'">
 <title>Setup Your Mac</title>
@@ -78,6 +78,7 @@ progress::-webkit-progress-value { background: var(--blue); border-radius: 4px; 
 
 /* The reason and countdown belong under the heading, hints below the list. */
 #foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; order: 3; color: var(--soft); }
+#note { min-width: 0; overflow-wrap: anywhere; }
 main { order: 2; }
 [data-alert] #foot { order: 1; padding: 10px 14px; border-radius: 9px; color: var(--text); background: var(--panel); border-left: 4px solid var(--amber); }
 [data-alert][data-tone=bad] #foot { border-left-color: var(--red); }
@@ -155,6 +156,7 @@ li.open { display: flex; flex-direction: column; flex: 1 0 auto; }
 .jobs span { color: var(--soft); }
 .newest { position: absolute; bottom: 12px; left: 50%; translate: -50%; }
 .pill {
+  flex: none;
   padding: 5px 14px;
   border: 0;
   border-radius: 7px;
@@ -163,6 +165,8 @@ li.open { display: flex; flex-direction: column; flex: 1 0 auto; }
   font: 600 13px/1.4 -apple-system, system-ui, sans-serif;
 }
 .pill:focus-visible { outline-offset: 2px; }
+/* A way out, not the thing to do. */
+#release { background: none; color: var(--text); box-shadow: inset 0 0 0 1px var(--thumb); }
 .newest.pill { border-radius: 15px; box-shadow: 0 2px 8px #0005; }
 </style>
 </head>
@@ -173,7 +177,11 @@ li.open { display: flex; flex-direction: column; flex: 1 0 auto; }
   <progress id="bar" aria-label="Finished steps"></progress>
 </header>
 <main><ol id="rows"></ol></main>
-<div id="foot"><p id="note"></p><button id="close" class="pill" tabindex="0" hidden>Close</button></div>
+<div id="foot">
+  <p id="note"></p>
+  <button id="release" class="pill" tabindex="0" hidden>Use this Mac anyway</button>
+  <button id="close" class="pill" tabindex="0" hidden>Close</button>
+</div>
 <p id="spoken" class="spoken" role="status"></p>
 
 <template id="row">
@@ -211,9 +219,7 @@ const STEPS = {
   secrets: "Your private settings",
   build: "Building your Mac's system",
   apps: "Apps",
-  // Homebrew runs before the rest of the activation, so this step also applies
-  // the person's own settings.
-  xcode: "Your settings and Xcode",
+  settings: "Your settings",
   final: "Final checks",
 };
 // Lines of setup's own that need more than their text.
@@ -222,6 +228,12 @@ const PLAIN = {
   "Waiting for device settings.": "Apple has not sent this Mac's settings yet.",
   "Connect request failed.": "The server that keeps your passwords did not answer correctly.",
   "Cannot read the managed Connect item.": "The server that keeps your passwords did not answer correctly.",
+};
+// The last row is no step: setup never waits for Xcode.
+const XCODE = {
+  coming: "Apple has not sent it yet. Once it arrives, this Mac sets it up by itself.",
+  installed: "Installed. This Mac gets the iPhone simulator and other parts by itself.",
+  ready: "",
 };
 const SPOKEN = { waiting: "waiting", working: "working", done: "done", failed: "stopped", later: "not finished", skipped: "" };
 // Without news for this long, say what is still running.
@@ -252,8 +264,6 @@ function now(row, view) {
     case "working": return plain(row.now);
     case "failed": return reason(view);
     case "skipped": return "Skipped";
-    case "later": return view.xcode ? "Xcode is installed. This Mac finishes its downloads and setup by itself."
-      : "Apple has not sent Xcode yet. Once it arrives, this Mac sets it up by itself.";
   }
   return "";
 }
@@ -267,11 +277,10 @@ function heading(view) {
   const { phase, failure } = view;
   if (phase === "done") {
     const done = view.rows.filter((row) => row.state === "done").length;
-    const later = view.rows.some((row) => row.state === "later");
     return [
       done === all ? `All ${all} steps finished` : `${done} of ${all} steps finished`,
       "Your Mac is ready",
-      later ? "Xcode is not finished yet. Everything else is set up." : "Everything is set up.",
+      view.xcode === "ready" ? "Everything is set up." : "Xcode is not finished yet. Everything else is set up.",
     ];
   }
   if (phase === "stopped") return [step, "Setup stopped", "It was interrupted, and starts again by itself soon."];
@@ -279,18 +288,24 @@ function heading(view) {
     const failed = `"${nameOf(view.rows[failure.step])}" has failed ${failure.times} times in a row.`;
     return [step, "Setup can't fix this by itself", `${reason(view)} ${failed} ${again}`];
   }
-  if (phase === "failed") return [step, "Setup stopped", `${reason(view)} ${again}`];
+  if (phase === "failed") {
+    return [step, "Setup hit a problem", `${reason(view)} ${again} What is finished is kept.`];
+  }
   if (phase === "waiting") {
     const soon = "Setup continues by itself as soon as this Mac's settings arrive.";
     const check = ' If this lasts, check that the Mac is on the "nix-config travel-mac" list in Apple Business.';
     return [step, "Waiting for Apple", view.idle < QUIET ? soon : soon + check];
   }
   if (phase === "stuck") {
-    return [step, "Setup may be stuck",
-      "Nothing has changed for a while. You can use this Mac meanwhile, and setup carries on if it can."];
+    return [step, "This is taking a while",
+      "Setup is busy with something large, or stuck. It carries on by itself if it can."];
   }
-  return [step, "Setting up your Mac",
-    "Keep this Mac plugged in and online. You can use it as soon as setup is finished."];
+  if (failure) {
+    return [step, "Setting up your Mac", `The last try stopped: ${reason(view)} What it finished is kept.`];
+  }
+  return [step, "Setting up your Mac", view.locked
+    ? "Keep this Mac plugged in and online. You can use it as soon as setup is finished."
+    : "Keep it plugged in and online while setup works."];
 }
 
 // The dot's colour and the words beside it.
@@ -304,6 +319,12 @@ function activity({ phase, idle, still }) {
   const what = still ? `, still ${still[0].toLowerCase()}${still.slice(1).split(",")[0]}` : "";
   return ["quiet", `Quiet for ${span(idle)}${what}`];
 }
+
+const xcode = $("row").content.firstElementChild.cloneNode(true);
+xcode.id = "xcode";
+xcode.querySelector(".row").disabled = true;
+xcode.querySelector(".title").textContent = "Xcode";
+$("rows").append(xcode);
 
 const rows = [];
 let shown;
@@ -330,7 +351,7 @@ function build(index) {
     send((following ? "newest " : "reading ") + index);
   };
   new ResizeObserver(() => settle(row)).observe(row.log);
-  $("rows").append(li);
+  xcode.before(li);
   return row;
 }
 
@@ -343,7 +364,7 @@ function paint(row, view, words, jobs) {
   set(row.title, nameOf(view));
   set(row.state, `, ${SPOKEN[view.state]} `);
   set(row.now, words);
-  // A retry passes finished steps in no time, which says nothing.
+  // Less than a second says nothing.
   set(row.time, view.seconds ? span(view.seconds) : "");
   row.log.setAttribute("aria-label", "What happened in " + nameOf(view));
 
@@ -395,13 +416,15 @@ function update(view, open) {
   const reading = rows.some((row) => !row.following && !row.panel.hidden);
 
   const done = view.phase === "done";
+  const early = !done && !view.locked;
   const [kicker, title, note] = heading(view);
   const [tone, news] = activity(view);
   document.body.dataset.tone = tone;
-  document.body.toggleAttribute("data-alert", !done && (view.phase !== "running" || Boolean(view.failure?.hopeless)));
+  document.body.toggleAttribute("data-alert", !done && (early || view.phase !== "running" || Boolean(view.failure)));
   set($("kicker"), kicker);
   set($("title"), title);
-  set($("note"), note);
+  set($("note"), early ? "This Mac is not ready yet. " + note : note);
+  $("release").hidden = !view.release;
   set($("activity"), news);
   set($("total"), span(view.total));
   $("bar").max = view.rows.length;
@@ -412,6 +435,9 @@ function update(view, open) {
     paint(rows[index] ??= build(index), row, now(row, view), !done && index === view.step ? jobs : []);
   });
   show(open);
+  xcode.dataset.state = view.xcode === "ready" ? "done" : "later";
+  set(xcode.querySelector(".state"), `, ${SPOKEN[xcode.dataset.state]} `);
+  set(xcode.querySelector(".now"), XCODE[view.xcode]);
 
   // Bring a new step into a small window, but never pull them from what they
   // are reading or have scrolled to.
@@ -431,9 +457,11 @@ function lost() {
   $("activity").textContent = "Not connected";
   $("note").textContent = "This window lost touch with setup. Setup does not need the window, so you can close it.";
   $("close").hidden = false;
+  $("release").hidden = true;
   for (const row of rows) row.jobs.replaceChildren();
 }
 
+$("release").onclick = () => send("release");
 $("close").onclick = () => send("close");
 // The standard menu offers Reload, which would empty the page.
 document.oncontextmenu = (event) => event.preventDefault();

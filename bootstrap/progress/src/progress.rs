@@ -20,10 +20,9 @@ const STEPS: [&str; 11] = [
     "secrets",
     "build",
     "apps",
-    XCODE,
+    "settings",
     "final",
 ];
-const XCODE: &str = "xcode";
 
 fn index(marker: &str) -> Option<usize> {
     STEPS.iter().position(|step| *step == marker)
@@ -33,7 +32,9 @@ fn index(marker: &str) -> Option<usize> {
 pub const LINES: usize = 5000;
 /// Running jobs sent at a time.
 const JOBS: usize = 4;
-/// Without news for this long, setup counts as stuck and the Mac is unlocked.
+/// Without news for this long, setup may be stuck, or building something large:
+/// kache printed nothing for over 10 minutes (travel Mac, 2026-12-22, from its
+/// window). So the window then offers the Mac, and never opens it by itself.
 const STUCK: u64 = 5 * 60;
 /// Failures in a row at one step that show a retry won't help.
 const HOPELESS: u64 = 3;
@@ -49,8 +50,10 @@ pub enum Outcome {
 
 #[derive(Default)]
 pub struct Progress {
-    /// When the first attempt this reader saw began.
-    started: Option<u64>,
+    /// The person took the Mac before it was ready.
+    pub taken: bool,
+    /// When setup first began on this Mac.
+    pub started: Option<u64>,
     /// When the current attempt stopped, for any reason.
     ended: Option<u64>,
     tries: u64,
@@ -58,7 +61,6 @@ pub struct Progress {
     step: usize,
     rows: [Row; STEPS.len()],
     waiting: bool,
-    xcode_ready: bool,
     problem: Option<String>,
     warning: Option<String>,
     command: Option<String>,
@@ -82,9 +84,19 @@ struct Failure {
 struct Row {
     /// Kept across attempts, so a retry does not erase why the last one failed.
     lines: Lines,
+    /// Seconds in earlier attempts.
+    before: u64,
     began: Option<u64>,
     took: Option<u64>,
     now: String,
+}
+
+impl Row {
+    /// Seconds in the current attempt, once it got here.
+    fn took(&self, now: u64) -> Option<u64> {
+        self.took
+            .or(self.began.map(|began| now.saturating_sub(began)))
+    }
 }
 
 #[derive(Default)]
@@ -202,12 +214,14 @@ impl Progress {
     /// printed stays readable in its row.
     pub fn begin(&mut self, started: u64) {
         self.started.get_or_insert(started);
-        self.ended = None;
+        // A killed attempt has no recorded end, only its last sign of life. That
+        // can already be a line of this attempt.
+        let ended = self.ended.take().unwrap_or(self.active).min(started);
         self.tries += 1;
         self.active = started;
         self.waiting = false;
-        self.xcode_ready = false;
         for row in &mut self.rows {
+            row.before += row.took(ended).unwrap_or(0);
             (row.began, row.took) = (None, None);
         }
         self.enter(0, started);
@@ -300,7 +314,6 @@ impl Progress {
                 self.waiting = true;
                 self.say("Waiting for Apple to send this Mac's settings".into());
             }
-            "xcode-ready" => self.xcode_ready |= Some(self.step) >= index(XCODE),
             _ => {
                 let Some(next) = index(marker) else { return };
                 if std::mem::take(&mut self.waiting) {
@@ -308,7 +321,7 @@ impl Progress {
                 }
                 if next > self.step {
                     let row = &mut self.rows[self.step];
-                    row.took = row.began.map(|began| now.saturating_sub(began));
+                    row.took = row.took(now);
                     self.enter(next, now);
                 } else {
                     // The final rebuild repeats earlier markers. It is still
@@ -396,10 +409,6 @@ impl Progress {
             let failed = self.hopeless().is_some_and(|failure| failure.step == index);
             return if failed { "failed" } else { "waiting" };
         }
-        // Setup finishes without Xcode, which Apple sends on its own schedule.
-        if STEPS[index] == XCODE && !self.xcode_ready {
-            return "later";
-        }
         if self.rows[index].began.is_none() {
             return "skipped";
         }
@@ -407,13 +416,14 @@ impl Progress {
     }
 
     /// One message for the window: facts, which the page puts into words.
-    /// `processes` is what setup runs right now, when somebody looked: an empty
-    /// list means setup itself is gone.
+    /// `xcode` is "coming", "installed" or "ready", and no step of setup, which
+    /// never waits for it. `processes` is what setup runs right now, when
+    /// somebody looked: an empty list means setup itself is gone.
     pub fn view(
         &self,
         now: u64,
         outcome: Outcome,
-        xcode_delivered: bool,
+        xcode: &str,
         processes: Option<&[Running]>,
         sent: &mut [u64; STEPS.len()],
     ) -> Value {
@@ -455,9 +465,7 @@ impl Progress {
             .enumerate()
             .map(|(index, ((id, row), sent))| {
                 let state = self.state(index, outcome);
-                let took = row
-                    .took
-                    .or(row.began.map(|began| end.saturating_sub(began)));
+                let took = row.took(end).map(|took| row.before + took);
                 let mut view = row.lines.news(sent);
                 view["id"] = json!(id);
                 view["state"] = json!(state);
@@ -474,12 +482,16 @@ impl Progress {
 
         let total = if outcome == Outcome::Done { end } else { now };
         let done = outcome == Outcome::Done;
+        // Nobody works on a Mac that is not ready, unless they chose to.
+        let locked = !done && !self.taken;
+        let moving = matches!(phase, "running" | "waiting") && !stuck && self.failure.is_none();
         json!({
             // The app itself reads these three.
             "phase": phase,
             "open": (!done).then_some(hopeless.map_or(self.step, |failure| failure.step)),
-            // Nobody works on this Mac while setup does, and only then.
-            "locked": matches!(phase, "running" | "waiting") && !stuck && hopeless.is_none(),
+            "locked": locked,
+            // Whether the page offers the Mac before it is ready.
+            "release": locked && !moving,
             "attempt": self.tries,
             "step": self.step,
             "total": total.saturating_sub(self.started.unwrap_or(total)),
@@ -505,7 +517,7 @@ impl Progress {
                 "problem": failure.problem,
                 "command": failure.command,
             })),
-            "xcode": xcode_delivered,
+            "xcode": xcode,
             "rows": rows,
         })
     }

@@ -15,10 +15,14 @@ use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const XCODE: &str = "/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild";
+/// modules/darwin/xcode.nix writes this once Xcode has all its parts.
+const XCODE_READY: &str = "/private/var/db/nix-config-xcode-build";
 /// Look at the processes only once the log has been silent this long.
 const SILENT: u64 = 10;
 const PROBE: Duration = Duration::from_secs(10);
@@ -216,6 +220,39 @@ fn version(path: &Path) -> Option<Version> {
     Some((file.ino(), file.mtime(), file.mtime_nsec()))
 }
 
+/// Whether the person took the Mac before it was ready. The file is for later
+/// readers, and only root can write it. This reader also knows without it: a
+/// full disk must not keep the Mac covered.
+#[derive(Clone)]
+struct Choice {
+    now: Arc<AtomicBool>,
+    file: PathBuf,
+}
+
+impl Choice {
+    fn new(state: &Path) -> Self {
+        Self {
+            now: Arc::default(),
+            file: state.join("taken"),
+        }
+    }
+
+    fn taken(&self) -> bool {
+        self.now.load(Ordering::Relaxed) || self.file.exists()
+    }
+
+    /// The button is all the window ever reports.
+    fn listen(&self, window: impl Read) {
+        let lines = BufReader::new(window).lines().map_while(Result::ok);
+        for _ in lines.filter(|line| line == "released") {
+            self.now.store(true, Ordering::Relaxed);
+            if let Err(err) = File::create(&self.file) {
+                eprintln!("Cannot keep the person's choice ({})", err.kind());
+            }
+        }
+    }
+}
+
 struct Window {
     child: Child,
     pipe: ChildStdin,
@@ -228,6 +265,7 @@ impl Window {
     /// Without a page the app shows its own.
     fn launch(
         uid: u32,
+        choice: &Choice,
         app: &Path,
         background: bool,
         page: Option<(&Path, Version)>,
@@ -246,10 +284,13 @@ impl Window {
             .args(background.then_some("--background"))
             .args(page.map(|(path, _)| path))
             .stdin(Stdio::piped())
-            .stdout(Stdio::null())
+            .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()?;
         let pipe = child.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?;
+        let words = child.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?;
+        let choice = choice.clone();
+        std::thread::spawn(move || choice.listen(words));
         Ok(Some(Self {
             child,
             pipe,
@@ -270,6 +311,15 @@ fn main() -> io::Result<()> {
         .filter(|&n| n > 0)
         .ok_or(io::ErrorKind::InvalidInput)?;
     let mut reader = Reader::default();
+    // Setup writes this file once, at the first login. A reader that starts
+    // later, as after a restart, counts the total from there too. Its steps
+    // count only the tries it saw.
+    reader.progress.started = fs::metadata(state.join("account"))
+        .and_then(|account| account.created())
+        .ok()
+        .and_then(|made| made.duration_since(UNIX_EPOCH).ok())
+        .map(|made| made.as_secs());
+    let choice = Choice::new(state);
     let mut window: Option<Window> = None;
     let mut next_launch = Instant::now();
     let mut background = false;
@@ -281,6 +331,7 @@ fn main() -> io::Result<()> {
     while let Some(attempt) = Attempt::read(state, interval)? {
         let now = clock();
         reader.follow(log, &attempt, now)?;
+        reader.progress.taken = choice.taken();
         let latest = version(page);
         if let Some(ui) = &mut window {
             if let Some(status) = ui.child.try_wait()? {
@@ -305,7 +356,7 @@ fn main() -> io::Result<()> {
             let shown = latest
                 .filter(|_| latest != refused)
                 .map(|version| (page.as_path(), version));
-            match Window::launch(attempt.uid, app, background, shown) {
+            match Window::launch(attempt.uid, &choice, app, background, shown) {
                 Ok(opened) => window = opened,
                 Err(err) => eprintln!("Setup window unavailable ({})", err.kind()),
             }
@@ -323,7 +374,11 @@ fn main() -> io::Result<()> {
                 .map(|ps| working(&String::from_utf8_lossy(&ps.stdout), attempt.setup));
         }
         if let Some(ui) = &mut window {
-            let xcode = fs::metadata(XCODE).is_ok_and(|m| m.is_file() && m.mode() & 0o111 != 0);
+            let xcode = match () {
+                _ if !Path::new(XCODE).exists() => "coming",
+                _ if !Path::new(XCODE_READY).exists() => "installed",
+                _ => "ready",
+            };
             let view = reader.progress.view(
                 now,
                 attempt.outcome,

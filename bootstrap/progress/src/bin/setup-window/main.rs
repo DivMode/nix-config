@@ -1,10 +1,10 @@
 //! The setup window. Draws page.html with the messages the reader
 //! (../../main.rs) writes to standard input, as the person at the Mac.
 //!
-//! While setup runs the window holds the whole screen, and the reader's
-//! messages say when. Nothing else may keep it there: a reader that ends or
-//! falls silent, a window that hangs and a page that breaks all give the Mac
-//! back.
+//! Until setup is done the window holds the whole screen, and the reader's
+//! messages say when. The page can offer the Mac earlier, and the person decides.
+//! Nothing else may keep it there: a reader that ends or falls silent, a window
+//! that hangs and a page that breaks all give the Mac back.
 
 mod page;
 mod rows;
@@ -63,6 +63,8 @@ struct State {
     /// Quit from the Dock menu before setup finished: only the icon comes back.
     background: bool,
     locked: Cell<bool>,
+    /// The person took the Mac before it was ready. It stays theirs.
+    released: Cell<bool>,
     /// Closing the window ends the program: setup is done, or its reader gone.
     finished: Cell<bool>,
     heard: Cell<Option<Instant>>,
@@ -139,6 +141,8 @@ impl App {
     fn new(background: bool, mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(State {
             background,
+            // They could only quit a window that did not hold the Mac.
+            released: Cell::new(background),
             ..State::default()
         });
         // SAFETY: NSObject's init takes no arguments and returns the object.
@@ -249,10 +253,15 @@ impl App {
             ui.window.setTitle(&NSString::from_str(NAME));
             ui.window.setContentSize(normal_size(self.mtm()));
             ui.window.center();
-            // Behind another window: one bounce when setup ends or fails.
-            if !app.isActive() {
-                app.requestUserAttention(NSRequestUserAttentionType::InformationalRequest);
-            }
+            self.call();
+        }
+    }
+
+    /// Behind another window: one bounce when setup ends or gives up.
+    fn call(&self) {
+        let app = NSApplication::sharedApplication(self.mtm());
+        if !app.isActive() {
+            app.requestUserAttention(NSRequestUserAttentionType::InformationalRequest);
         }
     }
 
@@ -294,6 +303,10 @@ impl App {
                 if !self.ivars().background {
                     self.show();
                 }
+            }
+            "release" => {
+                self.ivars().released.set(true);
+                self.lock(false);
             }
             "close" => NSApplication::sharedApplication(self.mtm()).terminate(None),
             _ => {
@@ -373,11 +386,16 @@ impl App {
         let rows = state.rows.get_or_init(|| RefCell::new(Rows::new(count)));
         rows.borrow_mut()
             .follow(view["open"].as_u64().map(|row| row as usize));
-        state.finished.set(view["phase"] == "done");
-        self.lock(view["locked"] == Value::Bool(true));
+        let released = state.released.get();
+        let done = view["phase"] == "done";
+        let ended = !state.finished.replace(done) && done;
+        if ended && released {
+            self.call();
+        }
+        self.lock(view["locked"] == Value::Bool(true) && !released);
         // Re-encoded JSON is a JavaScript literal, whatever the log contained.
         let open = rows.borrow().open();
-        self.run(&format!("update({view},{open:?})"));
+        self.run(&format!("update({view},{open:?},{released})"));
     }
 }
 

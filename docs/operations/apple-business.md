@@ -485,13 +485,16 @@ as root. It turns the setup log into plain lines and sends them to **Setup Your
 Mac**, an app that runs as the person at the Mac, through a pipe. The text is
 never in a file that others could read. Setup waits for neither program.
 
-- While setup runs, the window fills the screen and uses macOS's own kiosk
+- Until setup is done, the window fills the screen and uses macOS's own kiosk
   options, so nobody can quit it, switch apps or log out. It stays at the
   normal window level: a macOS prompt still appears above it.
+- **Use this Mac anyway** appears when nothing has changed for five minutes, and
+  after a failure until a try gets past that step. The person decides, because a
+  long build is as quiet as a setup that hangs. It holds until that window ends,
+  or a new page replaces it, and the window keeps saying the Mac is not ready.
 - The Mac is free, and the window an ordinary one that can be closed and opened
-  again from the Dock, when setup is done, failed or waiting to retry, when
-  nothing has changed for five minutes, and when setup or the reader is gone.
-  A window that hangs ends itself.
+  again from the Dock, after that button, when setup is done or can't go on, and
+  when the reader is gone. A window that hangs ends itself.
 - The reader opens a window that ended early again within a few seconds.
 - After three failures in a row at one step the window says **Setup can't fix
   this by itself**, with the reason and the last lines. Setup keeps trying, and

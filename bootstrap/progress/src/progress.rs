@@ -33,7 +33,9 @@ fn index(marker: &str) -> Option<usize> {
 pub const LINES: usize = 5000;
 /// Running jobs sent at a time.
 const JOBS: usize = 4;
-/// Without news for this long, setup counts as stuck and the Mac is unlocked.
+/// Without news for this long, setup may be stuck, or building something large:
+/// kache printed nothing for over 10 minutes (travel Mac, 2026-12-22, from its
+/// window). So the window then offers the Mac, and never opens it by itself.
 const STUCK: u64 = 5 * 60;
 /// Failures in a row at one step that show a retry won't help.
 const HOPELESS: u64 = 3;
@@ -485,12 +487,16 @@ impl Progress {
 
         let total = if outcome == Outcome::Done { end } else { now };
         let done = outcome == Outcome::Done;
+        // Nobody works on a Mac that is not ready, unless setup can't finish it.
+        let locked = !done && hopeless.is_none();
+        let moving = matches!(phase, "running" | "waiting") && !stuck && self.failure.is_none();
         json!({
             // The app itself reads these three.
             "phase": phase,
             "open": (!done).then_some(hopeless.map_or(self.step, |failure| failure.step)),
-            // Nobody works on this Mac while setup does, and only then.
-            "locked": matches!(phase, "running" | "waiting") && !stuck && hopeless.is_none(),
+            "locked": locked,
+            // Whether the page offers the Mac before it is ready.
+            "release": locked && !moving,
             "attempt": self.tries,
             "step": self.step,
             "total": total.saturating_sub(self.started.unwrap_or(total)),

@@ -301,7 +301,7 @@ fn a_step_that_keeps_failing_is_hopeless_until_setup_gets_past_it() {
 }
 
 #[test]
-fn the_mac_is_locked_only_while_setup_moves() {
+fn the_mac_is_covered_until_setup_ends_and_offered_when_it_is_quiet_or_failed() {
     let mut progress = Progress::default();
     progress.begin(0);
     feed(&mut progress, 0, &["@setup build"]);
@@ -310,17 +310,20 @@ fn the_mac_is_locked_only_while_setup_moves() {
         progress.settle(outcome, now);
         let mut sent = Progress::NOTHING_SENT;
         let view = progress.view(now, outcome, false, processes, &mut sent);
-        json!([view["phase"], view["locked"]])
+        json!([view["phase"], view["locked"], view["release"]])
     };
-    assert_eq!(look(309, Outcome::Running, None), json!(["running", true]));
-    assert_eq!(look(310, Outcome::Running, None), json!(["stuck", false]));
+    assert_eq!(look(309, Outcome::Running, None), json!(["running", true, false]));
+    // One long build prints nothing for minutes.
+    assert_eq!(look(310, Outcome::Running, None), json!(["stuck", true, true]));
     // Setup's own process is gone, whatever its state file says.
     assert_eq!(
         look(20, Outcome::Running, Some(&[])),
-        json!(["stopped", false])
+        json!(["stopped", true, true])
     );
-    assert_eq!(look(20, Outcome::Failed(9), None), json!(["failed", false]));
-    assert_eq!(look(20, Outcome::Done, None), json!(["done", false]));
+    assert_eq!(look(20, Outcome::Failed(9), None), json!(["failed", true, true]));
+    // The next try has not got past what failed.
+    assert_eq!(look(21, Outcome::Running, None), json!(["running", true, true]));
+    assert_eq!(look(22, Outcome::Done, None), json!(["done", false, false]));
 }
 
 #[test]
@@ -336,7 +339,7 @@ fn a_redrawn_line_is_activity_while_its_count_moves() {
     write(b"@setup tools\nDownloading Command Line Tools\n", 0);
     for minute in 1..=9 {
         let now = write(format!("\rDownloading: {minute}.25%").as_bytes(), minute * 60);
-        assert_eq!((&now["idle"], &now["locked"]), (&0.into(), &true.into()));
+        assert_eq!((&now["idle"], &now["release"]), (&0.into(), &false.into()));
         let now = row(&now, "tools")["now"].clone();
         assert_eq!(now, format!("Downloading: {minute}.25%"));
     }
@@ -369,7 +372,7 @@ fn a_redrawn_line_is_activity_while_its_count_moves() {
         write(meter.as_bytes(), 900);
     }
     let now = write(b"\r  2 42.9M    2  976k    0     0   108k      0  0:06:46  0:05:01  0:06:37     0", 1001);
-    assert_eq!((&now["idle"], &now["locked"]), (&300.into(), &false.into()));
+    assert_eq!((&now["idle"], &now["release"]), (&300.into(), &true.into()));
     // Its columns of numbers say nothing to a person, and are not shown.
     let shown = "Downloading... (4.5 MB of 838.9 MB downloaded)";
     assert_eq!(row(&now, "tools")["now"], shown);
@@ -409,14 +412,14 @@ fn late_apple_settings_keep_the_same_attempt_running() {
     let mut look = |now, line: Option<&str>| {
         feed(&mut progress, now, line.as_slice());
         let view = view(&mut progress, now, Outcome::Running);
-        json!([view["phase"], view["locked"], view["attempt"], view["step"]])
+        json!([view["phase"], view["release"], view["attempt"], view["step"]])
     };
-    assert_eq!(look(299, None), json!(["waiting", true, 1, 0]));
+    assert_eq!(look(299, None), json!(["waiting", false, 1, 0]));
     // Apple gives no deadline. Do not hold the Mac for it.
-    assert_eq!(look(300, None), json!(["waiting", false, 1, 0]));
+    assert_eq!(look(300, None), json!(["waiting", true, 1, 0]));
     assert_eq!(
         look(301, Some("@setup preparing")),
-        json!(["running", true, 1, 0])
+        json!(["running", false, 1, 0])
     );
 }
 

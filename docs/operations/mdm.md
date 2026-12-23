@@ -134,14 +134,19 @@ from the enrollment service before the Mac receives this profile. Specify
 English and US region there. To reach the login window without creating an
 account by hand, that service also needs to provision a managed administrator
 and skip local account creation. At the login window someone still signs in.
-On Wi-Fi, individual screens can be skipped after enrollment. Apple's
+Apple's built-in service offers neither: its
+[guide](https://support.apple.com/guide/business/toc) and
+[release notes](https://support.apple.com/guide/business/release-notes-axm357705f83/web)
+name no such setting (checked 2026-12-22). So here Ethernet does not make setup
+hands-free, and a person creates the account. Individual screens can be skipped
+after enrollment. Apple's
 [Return to Service](https://developer.apple.com/documentation/devicemanagement/returning-a-managed-device-to-service)
 does not support macOS. Keep the working installation until independent
 access after a reset has been verified.
 
 Leave Location Services and Screen Time visible so the owner can turn them
-on. Tracking also requires Find My Mac. Keep the personal Apple Account,
-security and update choices available. After login, the travel configuration
+on. Tracking also requires Find My Mac. Keep the FileVault choice available.
+The terms and update screens are skipped. After login, the travel configuration
 requests Dark appearance, US region, automatic downloads and installation
 of macOS updates, and automatic App Store updates. Only unattended setup
 seeds English and the U.S. keyboard. Verify dictation language and update

@@ -9,16 +9,18 @@ use serde_json::{json, Value};
 use std::collections::VecDeque;
 
 /// The `@setup` marker a script prints as each step begins. The scripts run
-/// them in this order, and the final rebuild repeats some.
-const STEPS: [&str; 11] = [
+/// them in this order, and the final rebuild repeats some. Those up to "build"
+/// can run before anybody has an account.
+const STEPS: [&str; 12] = [
     "preparing",
     "tools",
     "clone",
     "nix",
     "enrollment",
-    "network",
     "secrets",
     "build",
+    "network",
+    "system",
     "apps",
     "settings",
     "final",
@@ -52,10 +54,14 @@ pub enum Outcome {
 pub struct Progress {
     /// The person took the Mac before it was ready.
     pub taken: bool,
-    /// When setup first began on this Mac.
-    pub started: Option<u64>,
+    /// When the current attempt began.
+    began: u64,
     /// When the current attempt stopped, for any reason.
     ended: Option<u64>,
+    /// The log says that the current attempt failed.
+    broke: bool,
+    /// Setup did all it can until somebody logs in.
+    paused: bool,
     tries: u64,
     active: u64,
     step: usize,
@@ -213,13 +219,18 @@ impl Progress {
     /// Another attempt starts from the first step. What earlier attempts
     /// printed stays readable in its row.
     pub fn begin(&mut self, started: u64) {
-        self.started.get_or_insert(started);
+        // Nobody was there to see an attempt that failed before the login.
+        if self.ended.is_none() && self.broke {
+            self.fail();
+        }
         // A killed attempt has no recorded end, only its last sign of life. That
         // can already be a line of this attempt.
         let ended = self.ended.take().unwrap_or(self.active).min(started);
         self.tries += 1;
+        self.began = started;
         self.active = started;
         self.waiting = false;
+        self.broke = false;
         for row in &mut self.rows {
             row.before += row.took(ended).unwrap_or(0);
             (row.began, row.took) = (None, None);
@@ -228,6 +239,7 @@ impl Progress {
     }
 
     fn enter(&mut self, step: usize, now: u64) {
+        self.paused = false;
         self.step = step;
         self.nix = Nix::default();
         self.forget();
@@ -302,6 +314,7 @@ impl Progress {
 
     fn mark(&mut self, marker: &str, now: u64) {
         if let Some(command) = marker.strip_prefix("failed ") {
+            self.broke = true;
             // The innermost script reports first. "exit" ends a script that
             // has already said why.
             if !command.starts_with("exit ") {
@@ -313,6 +326,11 @@ impl Progress {
             "waiting" if self.step == 0 => {
                 self.waiting = true;
                 self.say("Waiting for Apple to send this Mac's settings".into());
+            }
+            "paused" => {
+                self.paused = true;
+                let row = &mut self.rows[self.step];
+                row.took = row.took(now);
             }
             _ => {
                 let Some(next) = index(marker) else { return };
@@ -347,7 +365,12 @@ impl Progress {
             let cause = text[prefix.len()..].trim();
             (head == prefix && !cause.is_empty()).then(|| cause.to_owned())
         };
-        let text = if let Some(cause) = cause("ERROR: ") {
+        // The password reader puts its own name first: "onepassword-connect-read: ERROR: ".
+        let ours = cause("ERROR: ").or_else(|| {
+            let (name, cause) = text.split_once(": ERROR: ")?;
+            (!name.contains(' ')).then(|| capital(cause))
+        });
+        let text = if let Some(cause) = ours {
             self.problem.insert(cause).clone()
         } else {
             let other = ["error: ", "Error: ", "fatal: "]
@@ -365,29 +388,42 @@ impl Progress {
         row.lines.push(text);
     }
 
-    /// Follow the private state: an attempt's clock stops when it does.
-    pub fn settle(&mut self, outcome: Outcome, now: u64) {
+    /// Follow the private state: an attempt's clock stops when it does. The
+    /// state is of the attempt that began at `started`, and can lag behind the
+    /// log, where the next one already runs. Returns what holds for that one.
+    pub fn settle(&mut self, outcome: Outcome, started: u64, now: u64) -> Outcome {
+        if started < self.began {
+            return Outcome::Running;
+        }
         match outcome {
             Outcome::Running => self.ended = None,
             _ if self.ended.is_some() => {}
             Outcome::Done => self.ended = Some(now),
             Outcome::Failed(_) => {
                 self.ended = Some(now);
-                let before = self
-                    .failure
-                    .take()
-                    .filter(|failure| failure.step == self.step);
-                self.failure = Some(Failure {
-                    step: self.step,
-                    times: before.map_or(0, |failure| failure.times) + 1,
-                    problem: self.problem.clone().or_else(|| self.warning.clone()),
-                    command: self.command.clone(),
-                });
+                self.fail();
             }
         }
+        outcome
+    }
+
+    fn fail(&mut self) {
+        let before = self
+            .failure
+            .take()
+            .filter(|failure| failure.step == self.step);
+        self.failure = Some(Failure {
+            step: self.step,
+            times: before.map_or(0, |failure| failure.times) + 1,
+            problem: self.problem.clone().or_else(|| self.warning.clone()),
+            command: self.command.clone(),
+        });
     }
 
     pub fn idle(&self, now: u64) -> u64 {
+        if self.paused {
+            return 0;
+        }
         now.saturating_sub(self.active)
     }
 
@@ -480,10 +516,16 @@ impl Progress {
             })
             .collect();
 
-        let total = if outcome == Outcome::Done { end } else { now };
+        // What the steps took, not the hours a Mac waited for somebody.
+        let total: u64 = self
+            .rows
+            .iter()
+            .map(|row| row.before + row.took(end).unwrap_or(0))
+            .sum();
         let done = outcome == Outcome::Done;
-        // Nobody works on a Mac that is not ready, unless they chose to.
-        let locked = !done && !self.taken;
+        // Nobody works on a Mac that is not ready, unless they chose to. A
+        // finished one shows that it is, until they start using it.
+        let locked = !self.taken;
         json!({
             // The app itself reads these three.
             "phase": phase,
@@ -491,7 +533,7 @@ impl Progress {
             "locked": locked,
             "attempt": self.tries,
             "step": self.step,
-            "total": total.saturating_sub(self.started.unwrap_or(total)),
+            "total": total,
             "idle": idle,
             "still": still,
             "jobs": jobs

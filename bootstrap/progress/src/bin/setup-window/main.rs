@@ -5,7 +5,8 @@
 //! messages say when. The page can offer the Mac earlier. The person's choice
 //! goes to the reader, which lets go of the Mac and remembers it. Nothing else
 //! may keep the window there: a reader that ends or falls silent, a window that
-//! hangs and a page that breaks all give the Mac back.
+//! hangs and a page that breaks all give the Mac back. A finished setup keeps
+//! the screen, so that nobody misses it, until they start using the Mac.
 
 mod page;
 mod rows;
@@ -16,6 +17,7 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly, Message};
 use objc2_app_kit::{
+    NSAnimatablePropertyContainer, NSAnimationContext, NSAppearance, NSAppearanceNameDarkAqua,
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate,
     NSApplicationPresentationOptions, NSApplicationTerminateReply, NSBackingStoreType, NSMenu,
     NSMenuItem, NSRequestUserAttentionType, NSRunningApplication, NSScreen, NSWindow,
@@ -30,6 +32,7 @@ use rows::Rows;
 use serde_json::Value;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::io::{BufRead, Write};
+use std::ptr::NonNull;
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
@@ -52,6 +55,21 @@ const KIOSK: NSApplicationPresentationOptions = NSApplicationPresentationOptions
     .union(NSApplicationPresentationOptions::DisableSessionTermination)
     .union(NSApplicationPresentationOptions::DisableHideApplication);
 
+/// Setup is done, and the desktop is one click away.
+const READY: NSApplicationPresentationOptions =
+    NSApplicationPresentationOptions::HideDock.union(NSApplicationPresentationOptions::HideMenuBar);
+
+/// How much of the Mac the window takes.
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Cover {
+    #[default]
+    Nothing,
+    /// The whole screen, for as long as setup runs.
+    Held,
+    /// The whole screen, until they close it.
+    Ready,
+}
+
 struct Window {
     window: Retained<Frame>,
     page: Retained<WKWebView>,
@@ -63,7 +81,7 @@ struct State {
     rows: OnceCell<RefCell<Rows>>,
     /// Quit from the Dock menu before setup finished: only the icon comes back.
     background: bool,
-    locked: Cell<bool>,
+    cover: Cell<Cover>,
     /// Closing the window ends the program: setup is done, or its reader gone.
     finished: Cell<bool>,
     heard: Cell<Option<Instant>>,
@@ -109,10 +127,22 @@ define_class!(
 
         #[unsafe(method(applicationShouldTerminate:))]
         fn quit(&self, _app: &NSApplication) -> NSApplicationTerminateReply {
-            if self.ivars().locked.get() {
+            if self.ivars().cover.get() == Cover::Held {
                 NSApplicationTerminateReply::TerminateCancel
             } else {
                 NSApplicationTerminateReply::TerminateNow
+            }
+        }
+    }
+
+    impl App {
+        /// Close and Quit. A window without a title bar has no button to press.
+        #[unsafe(method(dismiss:))]
+        fn dismiss(&self, sender: Option<&AnyObject>) {
+            match (self.ivars().cover.get(), self.ivars().ui.get()) {
+                (Cover::Ready, _) => self.leave(),
+                (_, Some(ui)) => ui.window.performClose(sender),
+                _ => {}
             }
         }
     }
@@ -212,46 +242,74 @@ impl App {
         ui.window.makeFirstResponder(Some(&ui.page));
     }
 
-    fn lock(&self, on: bool) {
+    fn cover(&self, cover: Cover) {
         let Some(ui) = self.ivars().ui.get() else {
             return;
         };
         let app = NSApplication::sharedApplication(self.mtm());
-        let changed = self.ivars().locked.replace(on) != on;
-        if on {
+        let before = self.ivars().cover.replace(cover);
+        let changed = cover != before;
+        if cover == Cover::Nothing {
             if changed {
-                app.unhide(None);
-                ui.window.deminiaturize(None);
-                app.setPresentationOptions(KIOSK);
-                Self::restyle(ui, NSWindowStyleMask::Borderless);
+                app.setPresentationOptions(NSApplicationPresentationOptions::Default);
+                Self::restyle(ui, NORMAL);
+                ui.window.setTitle(&NSString::from_str(NAME));
+                ui.window.setContentSize(normal_size(self.mtm()));
+                ui.window.center();
+                self.call();
             }
-            // The normal window level keeps macOS's own prompts above this one.
-            let screen = ui
-                .window
-                .screen()
-                .or_else(|| NSScreen::mainScreen(self.mtm()));
-            if let Some(screen) = screen.filter(|screen| screen.frame() != ui.window.frame()) {
-                ui.window.setFrame_display(screen.frame(), true);
-            }
-            // An application that setup starts must not end up in front. The
-            // programs that show macOS's prompts have no Dock icon.
-            let front = NSWorkspace::sharedWorkspace().frontmostApplication();
-            if changed
-                || !app.isActive()
-                    && front.is_some_and(|front| {
-                        front.activationPolicy() == NSApplicationActivationPolicy::Regular
-                    })
-            {
-                self.show();
-            }
-        } else if changed {
-            app.setPresentationOptions(NSApplicationPresentationOptions::Default);
-            Self::restyle(ui, NORMAL);
-            ui.window.setTitle(&NSString::from_str(NAME));
-            ui.window.setContentSize(normal_size(self.mtm()));
-            ui.window.center();
-            self.call();
+            return;
         }
+        let covers = before == Cover::Nothing;
+        if covers {
+            app.unhide(None);
+            ui.window.deminiaturize(None);
+        }
+        if changed {
+            app.setPresentationOptions(if cover == Cover::Held { KIOSK } else { READY });
+        }
+        if covers {
+            Self::restyle(ui, NSWindowStyleMask::Borderless);
+        }
+        // The normal window level keeps macOS's own prompts above this one.
+        let screen = ui
+            .window
+            .screen()
+            .or_else(|| NSScreen::mainScreen(self.mtm()));
+        if let Some(screen) = screen.filter(|screen| screen.frame() != ui.window.frame()) {
+            ui.window.setFrame_display(screen.frame(), true);
+        }
+        // An application that setup starts must not end up in front. The
+        // programs that show macOS's prompts have no Dock icon.
+        let behind = || {
+            let front = NSWorkspace::sharedWorkspace().frontmostApplication();
+            !app.isActive()
+                && front.is_some_and(|front| {
+                    front.activationPolicy() == NSApplicationActivationPolicy::Regular
+                })
+        };
+        if covers || (changed || cover == Cover::Held) && behind() {
+            self.show();
+        }
+    }
+
+    /// The window fades into the desktop, and its exit brings back the Dock and
+    /// menu bar. Asked for before the fade, they made it jump to the right (a
+    /// test Mac on macOS 27, 2026-12-23).
+    fn leave(&self) {
+        let Some(ui) = self.ivars().ui.get() else {
+            return;
+        };
+        ui.window.setIgnoresMouseEvents(true);
+        let window = ui.window.clone();
+        let fade = RcBlock::new(move |context: NonNull<NSAnimationContext>| {
+            // SAFETY: AppKit calls the block with a valid context.
+            unsafe { context.as_ref() }.setDuration(0.4);
+            window.animator().setAlphaValue(0.0);
+        });
+        // The reader takes a successful exit after setup as seen.
+        let gone = RcBlock::new(|| std::process::exit(0));
+        NSAnimationContext::runAnimationGroup_completionHandler(&fade, Some(&gone));
     }
 
     /// Behind another window: one bounce when setup ends or lets go of the Mac.
@@ -264,7 +322,10 @@ impl App {
 
     /// Nothing will say when setup is finished, so nothing may hold the Mac.
     fn lose(&self) {
-        self.lock(false);
+        if self.ivars().finished.get() {
+            return;
+        }
+        self.cover(Cover::Nothing);
         self.ivars().finished.set(true);
         self.run("lost()");
     }
@@ -305,7 +366,7 @@ impl App {
             "release" => {
                 let _ = writeln!(std::io::stdout(), "released");
             }
-            "close" => NSApplication::sharedApplication(self.mtm()).terminate(None),
+            "close" => self.leave(),
             _ => {
                 if let Some(rows) = self.ivars().rows.get() {
                     rows.borrow_mut().act(message);
@@ -384,11 +445,15 @@ impl App {
         rows.borrow_mut()
             .follow(view["open"].as_u64().map(|row| row as usize));
         let done = view["phase"] == "done";
-        if done && !state.finished.get() && !state.locked.get() {
+        if done && !state.finished.get() && state.cover.get() == Cover::Nothing {
             self.call();
         }
         state.finished.set(done);
-        self.lock(view["locked"] == Value::Bool(true));
+        self.cover(match (view["locked"] == Value::Bool(true), done) {
+            (false, _) => Cover::Nothing,
+            (true, false) => Cover::Held,
+            (true, true) => Cover::Ready,
+        });
         // Re-encoded JSON is a JavaScript literal, whatever the log contained.
         let open = rows.borrow().open();
         self.run(&format!("update({view},{open:?})"));
@@ -420,10 +485,7 @@ fn menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     let menus: [(&str, &[(&str, Sel, &str)]); 3] = [
         (
             NAME,
-            &[
-                ("Hide", sel!(hide:), "h"),
-                ("Quit", sel!(performClose:), "q"),
-            ],
+            &[("Hide", sel!(hide:), "h"), ("Quit", sel!(dismiss:), "q")],
         ),
         (
             "Edit",
@@ -435,7 +497,7 @@ fn menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
         (
             "Window",
             &[
-                ("Close", sel!(performClose:), "w"),
+                ("Close", sel!(dismiss:), "w"),
                 ("Minimize", sel!(performMiniaturize:), "m"),
             ],
         ),
@@ -470,6 +532,11 @@ fn main() {
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
     app.setMainMenu(Some(&menu(mtm)));
+    // Dark like the page, also before setup has made the whole Mac dark.
+    // SAFETY: a constant string of the framework.
+    app.setAppearance(
+        NSAppearance::appearanceNamed(unsafe { NSAppearanceNameDarkAqua }).as_deref(),
+    );
     let (background, page): (Vec<_>, Vec<_>) = std::env::args_os()
         .skip(1)
         .partition(|arg| arg == "--background");

@@ -11,7 +11,7 @@ mod text;
 use nix::Running;
 use progress::{Outcome, Progress};
 use std::fs::{self, File};
-use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
+use std::io::{self, BufRead, BufReader, Read, Seek, Write};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -31,7 +31,6 @@ const REOPEN: Duration = Duration::from_secs(3);
 
 struct Attempt {
     uid: u32,
-    offset: u64,
     started: u64,
     outcome: Outcome,
     setup: u32,
@@ -41,8 +40,8 @@ impl Attempt {
     fn parse(state: &str, changed: u64, now: u64, interval: u64) -> Option<Self> {
         let mut fields = state.split_whitespace();
         let uid = fields.next()?.parse().ok()?;
-        let offset = fields.next()?.parse().ok()?;
-        let started: u64 = fields.next()?.parse().ok()?;
+        // Where the attempt's log begins, for readers before package 1.1.6.
+        let started: u64 = fields.nth(1)?.parse().ok()?;
         let outcome = match fields.next()? {
             "running" => Outcome::Running,
             "failed" => {
@@ -59,7 +58,6 @@ impl Attempt {
         };
         Some(Self {
             uid,
-            offset,
             started,
             outcome,
             setup: fields.next()?.parse().ok()?,
@@ -92,33 +90,23 @@ fn clock() -> u64 {
         .as_secs()
 }
 
-/// The log from the attempt's first byte, or all of it when it was emptied since.
-fn open_log(path: &Path, offset: u64) -> io::Result<BufReader<File>> {
-    let mut file = File::open(path)?;
-    if file.metadata()?.len() >= offset {
-        file.seek(SeekFrom::Start(offset))?;
-    }
-    Ok(BufReader::with_capacity(256 * 1024, file))
-}
-
 #[derive(Default)]
 struct Reader {
     progress: Progress,
-    /// When the attempt started, and its log. An attempt that starts over in
-    /// main's script saves a new offset, but it is still the same attempt.
-    log: Option<(u64, BufReader<File>)>,
+    /// All of it: most of setup can be over before anybody has an account.
+    log: Option<BufReader<File>>,
     partial: Vec<u8>,
+    /// When the last line was written, as far as the log says. It counts until
+    /// this reader has caught up. From then on it is there when they come.
+    written: Option<u64>,
+    live: bool,
 }
 
 impl Reader {
-    fn follow(&mut self, path: &Path, attempt: &Attempt, now: u64) -> io::Result<()> {
+    fn follow(&mut self, path: &Path, attempt: &Attempt, now: u64) -> io::Result<Outcome> {
         let mut log = match self.log.take() {
-            Some((started, log)) if started == attempt.started => log,
-            _ => {
-                self.partial.clear();
-                self.progress.begin(attempt.started);
-                open_log(path, attempt.offset)?
-            }
+            Some(log) => log,
+            None => BufReader::with_capacity(256 * 1024, File::open(path)?),
         };
         // Emptied in place: go on from its new start, and keep the steps so far.
         if log.get_ref().metadata()?.len() < log.stream_position()? {
@@ -126,15 +114,36 @@ impl Reader {
             log.rewind()?;
         }
         self.drain(&mut log, now)?;
-        self.log = Some((attempt.started, log));
-        self.progress.settle(attempt.outcome, now);
-        Ok(())
+        self.log = Some(log);
+        Ok(self.progress.settle(attempt.outcome, attempt.started, now))
+    }
+
+    fn line(&mut self, line: &str, now: u64) {
+        // softwareupdate and curl leave a line open, and the time joins it.
+        let (line, written) = match line.split_once("@setup at ") {
+            Some((line, written)) => (line, written.parse().ok()),
+            None => (line, None),
+        };
+        if let Some(started) = line.strip_prefix("@setup try ") {
+            // The state file names an attempt by this time. A busy Mac reads the
+            // line later, and the end of an attempt older than that is ignored.
+            self.written = started.parse().ok();
+            self.progress.begin(self.written.unwrap_or(now));
+        } else if written.is_none() || !line.is_empty() {
+            self.progress.observe(line, self.time(now));
+        }
+        self.written = written.or(self.written);
+    }
+
+    fn time(&self, now: u64) -> u64 {
+        self.written.filter(|_| !self.live).unwrap_or(now)
     }
 
     fn drain(&mut self, input: &mut impl BufRead, now: u64) -> io::Result<()> {
         loop {
             let bytes = input.fill_buf()?;
             if bytes.is_empty() {
+                self.live = true;
                 return Ok(());
             }
             for part in bytes.split_inclusive(|&b| b == b'\n') {
@@ -145,8 +154,8 @@ impl Reader {
                 }
                 if part.ends_with(b"\n") {
                     if self.partial.len() <= LIMIT {
-                        let line = String::from_utf8_lossy(&self.partial);
-                        self.progress.observe(line.trim_end(), now);
+                        let line = std::mem::take(&mut self.partial);
+                        self.line(String::from_utf8_lossy(&line).trim_end(), now);
                     }
                     self.partial.clear();
                 } else if !self.partial.starts_with(b"@") {
@@ -158,7 +167,7 @@ impl Reader {
                         self.partial.drain(..at);
                     }
                     let line = String::from_utf8_lossy(&self.partial);
-                    self.progress.redraw(&line, now);
+                    self.progress.redraw(&line, self.time(now));
                 }
             }
             let len = bytes.len();
@@ -311,14 +320,6 @@ fn main() -> io::Result<()> {
         .filter(|&n| n > 0)
         .ok_or(io::ErrorKind::InvalidInput)?;
     let mut reader = Reader::default();
-    // Setup writes this file once, at the first login. A reader that starts
-    // later, as after a restart, counts the total from there too. Its steps
-    // count only the tries it saw.
-    reader.progress.started = fs::metadata(state.join("account"))
-        .and_then(|account| account.created())
-        .ok()
-        .and_then(|made| made.duration_since(UNIX_EPOCH).ok())
-        .map(|made| made.as_secs());
     let choice = Choice::new(state);
     let mut window: Option<Window> = None;
     let mut next_launch = Instant::now();
@@ -330,14 +331,14 @@ fn main() -> io::Result<()> {
     let mut next_probe = Instant::now();
     while let Some(attempt) = Attempt::read(state, interval)? {
         let now = clock();
-        reader.follow(log, &attempt, now)?;
+        let outcome = reader.follow(log, &attempt, now)?;
         reader.progress.taken = choice.taken();
         let latest = version(page);
         if let Some(ui) = &mut window {
             if let Some(status) = ui.child.try_wait()? {
-                // Only the Close button's successful exit acknowledges setup.
+                // Only the button's successful exit acknowledges setup.
                 // A failed GUI launch can race the end of installation.
-                if status.success() && attempt.outcome == Outcome::Done {
+                if status.success() && outcome == Outcome::Done {
                     break;
                 }
                 background = status.success();
@@ -362,7 +363,7 @@ fn main() -> io::Result<()> {
             }
             next_launch = Instant::now() + REOPEN;
         }
-        if attempt.outcome != Outcome::Running || reader.progress.idle(now) < SILENT {
+        if outcome != Outcome::Running || reader.progress.idle(now) < SILENT {
             processes = None;
         } else if processes.is_none() || Instant::now() >= next_probe {
             next_probe = Instant::now() + PROBE;
@@ -379,13 +380,10 @@ fn main() -> io::Result<()> {
                 _ if !Path::new(XCODE_READY).exists() => "installed",
                 _ => "ready",
             };
-            let view = reader.progress.view(
-                now,
-                attempt.outcome,
-                xcode,
-                processes.as_deref(),
-                &mut ui.sent,
-            );
+            let view =
+                reader
+                    .progress
+                    .view(now, outcome, xcode, processes.as_deref(), &mut ui.sent);
             // A window that just went away is noticed above, on the next turn.
             let _ = writeln!(ui.pipe, "{view}");
         }

@@ -94,6 +94,8 @@ class ConnectTests(unittest.TestCase):
         self.assertEqual(headers.get("Authorization"), f"Bearer {token}")
         self.assertEqual(headers.get("CF-Access-Client-Id"), CLIENT_ID if fallback else None)
         self.assertEqual(headers.get("CF-Access-Client-Secret"), CLIENT_SECRET if fallback else None)
+        # Cloudflare answers Python's own name with 403.
+        self.assertNotRegex(headers.get("User-Agent"), "(?i)python")
 
     def test_refused_primary_uses_fallback(self):
         fallback, requests = self.server()

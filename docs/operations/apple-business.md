@@ -158,7 +158,7 @@ disables timestamping and checks for the expected untrusted signer.
 ```sh
 membrake exec --label "nix-config: unsigned package" -- nix build --no-link --print-out-paths .#travel-bootstrap
 membrake exec --label "nix-config: signature test" -- nix run .#sign-travel-bootstrap -- --self-test
-membrake exec --label "nix-config: sign package" -- nix run --impure .#sign-travel-bootstrap -- nix-config-bootstrap-1.1.5.pkg
+membrake exec --label "nix-config: sign package" -- nix run --impure .#sign-travel-bootstrap -- nix-config-bootstrap-1.1.6.pkg
 ```
 
 The builder wraps the scripts in a product archive. In the first macOS 15
@@ -195,7 +195,7 @@ or change its management service as part of a package update.
 
 | Name | URL | SHA-256 | Bundle ID |
 | --- | --- | --- | --- |
-| `nix-config bootstrap 1.1.5` | `appleBusiness.bootstrapUrl` | `appleBusiness.bootstrapSha256` | `org.nix-config.bootstrap` |
+| `nix-config bootstrap 1.1.6` | `appleBusiness.bootstrapUrl` | `appleBusiness.bootstrapSha256` | `org.nix-config.bootstrap` |
 
 This package carries its own setup window. swiftDialog, which drew it up to
 1.1.3, is no longer on the list.
@@ -422,14 +422,26 @@ file access. The setup job therefore starts through a signed launcher, and the
 profile gives it the [same 19 permissions](mdm.md) as the resident one.
 
 Apple Business (the MDM) sends the installer and settings
-independently. The installer starts on delivery, even after login. At the first active
-administrator session it starts the window and checks for setup and privacy
+independently. The installer starts on delivery, usually while somebody is still
+on Apple's first screens, and checks for setup and privacy
 settings every second. Out-of-order delivery keeps the same attempt running.
-After a minute the window suggests checking list membership. The local
+
+Setup has two parts:
+
+1. **The Mac's**, as root, without waiting for an account: Apple's command line
+   tools, the Data volume, this repository, Nix, `local.nix`, and the finished
+   system in the Nix store (`setup-mac.sh --before-login`). It is made for the
+   account in `ExpectedLogin`, but creates nothing in a home folder.
+2. **The person's**, once the first administrator is at the desktop and Apple's
+   screens are gone: Cloudflare, the first activation with apps and settings, and
+   the final rebuild (`setup-mac.sh --unattended`).
+
+The window opens at that login and shows what was already done. After a minute of
+waiting for settings it suggests checking list membership. The local
 administrator and window use the same console session. Personal iCloud is
 optional. If the account name differs from `ExpectedLogin`, a local alert
 shows the correction and the private `wrong-login` marker stops retries
-before disk changes. If the session is unavailable,
+before the second part. If the session is unavailable,
 only the message is retried for the original login. It stays until
 acknowledged. That clears the names from the marker and leaves setup
 stopped. Other failures are retried every 30 seconds. The setup
@@ -437,10 +449,7 @@ job unloads after success.
 A retry
 can resume an activated system only when the installed generation carries
 the unattended marker and the private setup state matches. A manual switch
-omits that marker and stops retries. The installer waits for an
-administrator at the console, checks network access, prepares the travel
-volume and clones this repository. From there it runs the clone's
-`scripts/bootstrap.sh --install-nix` and `scripts/setup-mac.sh`.
+omits that marker and stops retries.
 
 Each attempt starts in the installed `bootstrap.sh`, which downloads `main`'s
 as `bootstrap-main.sh` and restarts in it, so a merged fix to it or to
@@ -453,10 +462,10 @@ download. A run in progress keeps the commit it started with when `main` moves.
 
 The
 [multi-user Nix installer](https://nix.dev/manual/nix/2.19/installation/installing-binary)
-runs as that account, and again after an attempt that ended before it finished. A validated temporary sudoers rule for that UID expires
+runs as root, and again after an attempt that ended before it finished. A validated temporary sudoers rule for the first administrator's UID expires
 after four hours even if a power failure prevents cleanup. The daemon
 removes it on exit. Each attempt checks the APFS container, mount point
-and volume UUID, then checks that the Nix daemon answers as the user.
+and volume UUID, then checks that the Nix daemon answers.
 If the installed daemon is unloaded, setup loads its existing plist once
 and checks the store again. An unmounted store, missing plist or unresponsive
 loaded daemon stops the attempt for repair. The daemon reads the
@@ -465,7 +474,7 @@ token through Access over verified HTTPS without redirects. A private
 0600 header file holds the bearer and both Access headers. Setup verifies
 the returned vault and item IDs. The returned `access-token` must match
 the credential delivered by Apple before setup can cache it. A root-written
-0600 file on stdin supplies the user setup process, which validates and
+0600 file on stdin supplies both parts. The person's validates and
 atomically publishes the token and fallback cache before the first activation.
 Each attempt prefers the latest settings from Apple so a corrected grant
 can replace an expired one. The private copy covers a missing settings file
@@ -513,18 +522,24 @@ as root. It turns the setup log into plain lines and sends them to **Setup Your
 Mac**, an app that runs as the person at the Mac, through a pipe. The text is
 never in a file that others could read. Setup waits for neither program.
 
+The reader opens with the login, so it reads the log from its beginning. Setup
+therefore writes the time into the log (`@setup at`): with each step, and every
+second before the login. The total is the sum of the steps. The hours a Mac
+waited for its account count for nothing (`@setup paused`).
+
 - Until setup is done, the window fills the screen and uses macOS's own kiosk
   options, so nobody can quit it, switch apps or log out. It stays at the
   normal window level: a macOS prompt still appears above it.
 - **Set up in the background** is there all the time and frees the Mac. Silence
   or a failure never does: a long build is as quiet as a setup that hangs. The
   reader keeps the choice in `/private/var/db/nix-config-bootstrap/taken`, so it
-  holds for the rest of setup. Until the first try has fetched this page, package
-  1.1.5 shows its own older one, which offers the Mac only after five quiet
-  minutes or a failure.
-- The Mac is free, and the window an ordinary one that can be closed and opened
-  again from the Dock, after that button, when setup is done, and when the
-  reader is gone. A window that hangs ends itself.
+  holds for the rest of setup.
+- After that button, and when the reader is gone, the Mac is free and the window
+  an ordinary one that can be closed and opened again from the Dock. A window
+  that hangs ends itself.
+- When setup is done, the window keeps the screen but holds nothing any more. It
+  says **Your Mac is ready** and what is left to do, so that nobody who walked
+  away misses it. **Start using your Mac** fades it out.
 - The reader opens a window that ended early again within a few seconds.
 - After three failures in a row at one step the window says **Setup can't fix
   this by itself**, with the reason and the last lines. Setup keeps trying.

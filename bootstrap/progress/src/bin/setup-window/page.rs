@@ -29,7 +29,7 @@ mod tests {
         assert_ne!(main, BUILT_IN);
         assert_eq!(choose(Some(main.clone())), main);
 
-        let newer = main.replace(r#"content="2""#, r#"content="3""#);
+        let newer = main.replace(r#"content="3""#, r#"content="4""#);
         assert_ne!(newer, main);
         let cut = main[..main.len() / 2].to_owned();
         let other = "<html>Sign in to continue</html>".to_owned();

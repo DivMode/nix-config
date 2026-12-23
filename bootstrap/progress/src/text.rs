@@ -28,9 +28,12 @@ pub fn tidy(line: &str) -> String {
     while let Some(c) = chars.next() {
         match c {
             '\x1b' => {
-                if chars.next() == Some('[') {
+                match chars.next() {
                     // A colour sequence ends at its first letter.
-                    chars.by_ref().find(|c| ('@'..='~').contains(c));
+                    Some('[') => _ = chars.by_ref().find(|c| ('@'..='~').contains(c)),
+                    // cargo ends its colours with "\x1b(B" too, one letter more.
+                    Some('(') => _ = chars.next(),
+                    _ => {}
                 }
             }
             '\t' => text.push(' '),

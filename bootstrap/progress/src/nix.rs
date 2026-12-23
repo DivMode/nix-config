@@ -243,11 +243,17 @@ fn message(event: &Value, said: &mut Vec<String>) -> bool {
 
 /// One line of ordinary output. Also reads Nix's own text log, which the final
 /// rebuild prints. None for a blank line or one entry of a list of store paths.
+/// None also for a warning about the configuration, whose other lines Nix
+/// indents by 20: it is for whoever maintains that, and stays in the log.
 pub fn plain(line: &str) -> Option<String> {
-    if line.trim_start().starts_with("/nix/store/") {
+    let indent = line.len() - line.trim_start().len();
+    let text = tidy(line);
+    if line[indent..].starts_with("/nix/store/")
+        || indent >= 20
+        || text.starts_with("evaluation warning: ")
+    {
         return None;
     }
-    let text = tidy(line);
     let quoted = |prefix: &str| Some(text.strip_prefix(prefix)?.split_once('\'')?.0.to_owned());
     if let Some(name) = quoted("building '") {
         return Some(format!("Building {}", versioned(&name)));

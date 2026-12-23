@@ -316,6 +316,7 @@ pkgs.writeText "agent-privacy.plist" (
         "iCloudDiagnostics"
         "Intelligence"
         "Siri"
+        "Location" # ../location.nix turns Location Services on.
         "TOS"
         "SoftwareUpdate" # ../macos-defaults.nix turns automatic updates on.
         "AppStore"

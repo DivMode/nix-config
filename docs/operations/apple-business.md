@@ -500,11 +500,10 @@ never in a file that others could read. Setup waits for neither program.
 - Until setup is done, the window fills the screen and uses macOS's own kiosk
   options, so nobody can quit it, switch apps or log out. It stays at the
   normal window level: a macOS prompt still appears above it.
-- **Use this Mac anyway** appears when nothing has changed for five minutes, and
-  after a failure until a try gets past that step. The person decides, because a
-  long build is as quiet as a setup that hangs. The reader keeps the choice in
-  `/private/var/db/nix-config-bootstrap/taken`, so it holds for the rest of
-  setup. The window goes on saying that the Mac is not ready.
+- **Set up in the background** is there all the time and frees the Mac. Nothing
+  else does before setup is done: a long build is as quiet as a setup that hangs.
+  The reader keeps the choice in `/private/var/db/nix-config-bootstrap/taken`, so
+  it holds for the rest of setup.
 - The Mac is free, and the window an ordinary one that can be closed and opened
   again from the Dock, after that button, when setup is done, and when the
   reader is gone. A window that hangs ends itself.

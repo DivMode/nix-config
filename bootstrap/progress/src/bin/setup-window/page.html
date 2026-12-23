@@ -165,7 +165,7 @@ li.open { display: flex; flex-direction: column; flex: 1 0 auto; }
   font: 600 13px/1.4 -apple-system, system-ui, sans-serif;
 }
 .pill:focus-visible { outline-offset: 2px; }
-/* A way out, not the thing to do. */
+/* Offered all the time, but not the thing to do. */
 #release { background: none; color: var(--text); box-shadow: inset 0 0 0 1px var(--thumb); }
 .newest.pill { border-radius: 15px; box-shadow: 0 2px 8px #0005; }
 </style>
@@ -179,7 +179,7 @@ li.open { display: flex; flex-direction: column; flex: 1 0 auto; }
 <main><ol id="rows"></ol></main>
 <div id="foot">
   <p id="note"></p>
-  <button id="release" class="pill" tabindex="0" hidden>Use this Mac anyway</button>
+  <button id="release" class="pill" tabindex="0" hidden>Set up in the background</button>
   <button id="close" class="pill" tabindex="0" hidden>Close</button>
 </div>
 <p id="spoken" class="spoken" role="status"></p>
@@ -304,8 +304,8 @@ function heading(view) {
     return [step, "Setting up your Mac", `The last try stopped: ${reason(view)} What it finished is kept.`];
   }
   return [step, "Setting up your Mac", view.locked
-    ? "Keep this Mac plugged in and online. You can use it as soon as setup is finished."
-    : "Keep it plugged in and online while setup works."];
+    ? "Keep this Mac plugged in and online. If you start using it now, apps and settings keep appearing."
+    : "Apps and settings keep appearing while you work. Keep this Mac plugged in and online."];
 }
 
 // The dot's colour and the words beside it.
@@ -416,15 +416,14 @@ function update(view, open) {
   const reading = rows.some((row) => !row.following && !row.panel.hidden);
 
   const done = view.phase === "done";
-  const early = !done && !view.locked;
   const [kicker, title, note] = heading(view);
   const [tone, news] = activity(view);
   document.body.dataset.tone = tone;
-  document.body.toggleAttribute("data-alert", !done && (early || view.phase !== "running" || Boolean(view.failure)));
+  document.body.toggleAttribute("data-alert", !done && (view.phase !== "running" || Boolean(view.failure)));
   set($("kicker"), kicker);
   set($("title"), title);
-  set($("note"), early ? "This Mac is not ready yet. " + note : note);
-  $("release").hidden = !view.release;
+  set($("note"), note);
+  $("release").hidden = !view.locked;
   set($("activity"), news);
   set($("total"), span(view.total));
   $("bar").max = view.rows.length;

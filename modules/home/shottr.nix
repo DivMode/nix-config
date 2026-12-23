@@ -1,9 +1,9 @@
 # Shottr: screenshot capture, annotation and OCR. The cask is declared in
 # ../darwin/homebrew.nix, and ./login-apps.nix opens it. Shottr runs with its own
-# defaults, except that telemetry is off and every capture is also copied to the
-# clipboard, which the owner asked for on 2026-12-22. On the Studio both have to
-# be set in Shottr itself, once (below). Its hotkeys stay its own; Command-Shift-2 is an
-# area.
+# defaults, except that telemetry is off, every capture is also copied to the
+# clipboard and it starts without its welcome screen, which the owner asked for on
+# 2026-12-22. On the Studio these have to be set in Shottr itself, once (below).
+# Its hotkeys stay its own; Command-Shift-2 is an area.
 #
 # Shottr is sandboxed, so its preferences live in
 # ~/Library/Containers/cc.ffitch.shottr/Data/Library/Preferences. `defaults`
@@ -12,7 +12,9 @@
 # domain as a boolean after Shottr 1.9.3 wrote it (2026-11-11); it is on by
 # default, and Shottr queued launch events within a minute of first start.
 # `afterGrabCopy` was read back from the same version (commit 16d693d) and is
-# still a setting in 1.10.0's program.
+# still a setting in 1.10.0's program. `showIntro` is that version's "Don't show
+# splash", read from its program and not yet seen to work: Shottr looks at it
+# only in some state of its own, which may be a licensed copy (a guess).
 #
 # macOS guards another app's container. A rebuild started from T3 Code on the
 # unmanaged Studio can neither read nor write these values: cfprefsd logged
@@ -29,6 +31,7 @@ let
   settings = {
     allowTelemetry = false;
     afterGrabCopy = true;
+    showIntro = 0;
   };
 in
 {

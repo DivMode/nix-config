@@ -21,6 +21,8 @@ use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const XCODE: &str = "/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild";
+/// modules/darwin/xcode.nix writes this once Xcode has all its parts.
+const XCODE_READY: &str = "/private/var/db/nix-config-xcode-build";
 /// Look at the processes only once the log has been silent this long.
 const SILENT: u64 = 10;
 const PROBE: Duration = Duration::from_secs(10);
@@ -364,7 +366,11 @@ fn main() -> io::Result<()> {
                 .map(|ps| working(&String::from_utf8_lossy(&ps.stdout), attempt.setup));
         }
         if let Some(ui) = &mut window {
-            let xcode = fs::metadata(XCODE).is_ok_and(|m| m.is_file() && m.mode() & 0o111 != 0);
+            let xcode = match () {
+                _ if !Path::new(XCODE).exists() => "coming",
+                _ if !Path::new(XCODE_READY).exists() => "installed",
+                _ => "ready",
+            };
             let view = reader.progress.view(
                 now,
                 attempt.outcome,

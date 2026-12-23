@@ -20,10 +20,9 @@ const STEPS: [&str; 11] = [
     "secrets",
     "build",
     "apps",
-    XCODE,
+    "settings",
     "final",
 ];
-const XCODE: &str = "xcode";
 
 fn index(marker: &str) -> Option<usize> {
     STEPS.iter().position(|step| *step == marker)
@@ -62,7 +61,6 @@ pub struct Progress {
     step: usize,
     rows: [Row; STEPS.len()],
     waiting: bool,
-    xcode_ready: bool,
     problem: Option<String>,
     warning: Option<String>,
     command: Option<String>,
@@ -222,7 +220,6 @@ impl Progress {
         self.tries += 1;
         self.active = started;
         self.waiting = false;
-        self.xcode_ready = false;
         for row in &mut self.rows {
             row.before += row.took(ended).unwrap_or(0);
             (row.began, row.took) = (None, None);
@@ -317,7 +314,6 @@ impl Progress {
                 self.waiting = true;
                 self.say("Waiting for Apple to send this Mac's settings".into());
             }
-            "xcode-ready" => self.xcode_ready |= Some(self.step) >= index(XCODE),
             _ => {
                 let Some(next) = index(marker) else { return };
                 if std::mem::take(&mut self.waiting) {
@@ -413,10 +409,6 @@ impl Progress {
             let failed = self.hopeless().is_some_and(|failure| failure.step == index);
             return if failed { "failed" } else { "waiting" };
         }
-        // Setup finishes without Xcode, which Apple sends on its own schedule.
-        if STEPS[index] == XCODE && !self.xcode_ready {
-            return "later";
-        }
         if self.rows[index].began.is_none() {
             return "skipped";
         }
@@ -424,13 +416,14 @@ impl Progress {
     }
 
     /// One message for the window: facts, which the page puts into words.
-    /// `processes` is what setup runs right now, when somebody looked: an empty
-    /// list means setup itself is gone.
+    /// `xcode` is "coming", "installed" or "ready", and no step of setup, which
+    /// never waits for it. `processes` is what setup runs right now, when
+    /// somebody looked: an empty list means setup itself is gone.
     pub fn view(
         &self,
         now: u64,
         outcome: Outcome,
-        xcode_delivered: bool,
+        xcode: &str,
         processes: Option<&[Running]>,
         sent: &mut [u64; STEPS.len()],
     ) -> Value {
@@ -525,7 +518,7 @@ impl Progress {
                 "problem": failure.problem,
                 "command": failure.command,
             })),
-            "xcode": xcode_delivered,
+            "xcode": xcode,
             "rows": rows,
         })
     }

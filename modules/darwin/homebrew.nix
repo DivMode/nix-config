@@ -97,11 +97,14 @@ in
   system.activationScripts.homebrew.text = lib.mkIf unattended (
     lib.mkForce ''
       echo >&2 "@setup apps"
+      /bin/date >&2 '+Started at %H:%M:%S'
       ${config.system.activationScripts.setup-homebrew.text}
       echo >&2 "Homebrew bundle (unattended)..."
       unset SUDO_ASKPASS
       ${config.homebrew.onActivation.brewBundleCmd { onlyCheck = false; }} || exit 1
-      echo >&2 "@setup xcode"
+      # The rest of the activation: ./xcode.nix has a job of its own.
+      echo >&2 "@setup settings"
+      /bin/date >&2 '+Started at %H:%M:%S'
     ''
   );
 

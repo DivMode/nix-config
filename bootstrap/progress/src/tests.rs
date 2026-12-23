@@ -11,7 +11,7 @@ fn feed(progress: &mut Progress, now: u64, lines: &[&str]) {
 fn view(progress: &mut Progress, now: u64, outcome: Outcome) -> Value {
     progress.settle(outcome, now);
     let mut sent = Progress::NOTHING_SENT;
-    progress.view(now, outcome, false, None, &mut sent)
+    progress.view(now, outcome, "coming", None, &mut sent)
 }
 
 fn row<'a>(view: &'a Value, id: &str) -> &'a Value {
@@ -140,7 +140,7 @@ fn steps_follow_the_log_and_never_claim_more_than_happened() {
     // The log cannot end setup. Only root's private state can.
     reader
         .drain(
-            &mut &b"rets\n@setup done\n@setup xcode\n@setup final\n"[..],
+            &mut &b"rets\n@setup done\n@setup settings\n@setup final\n"[..],
             140,
         )
         .unwrap();
@@ -156,10 +156,7 @@ fn steps_follow_the_log_and_never_claim_more_than_happened() {
         (&Value::Null, &"done".into())
     );
     assert_eq!(row(&now, "network")["state"], "skipped");
-    assert_eq!(row(&now, "xcode")["state"], "later");
-    feed(&mut reader.progress, 151, &["@setup xcode-ready"]);
-    let now = view(&mut reader.progress, 152, Outcome::Done);
-    assert_eq!(row(&now, "xcode")["state"], "done");
+    assert_eq!(row(&now, "settings")["state"], "done");
 }
 
 #[test]
@@ -221,20 +218,20 @@ fn a_failure_blames_the_step_and_command_that_ran_not_homebrew() {
     feed(
         &mut progress,
         2,
-        &["@setup xcode", "@setup xcode-ready", "@setup final"],
+        &["@setup settings", "@setup final"],
     );
     feed(&mut progress, 3, &homebrew);
     feed(
         &mut progress,
         4,
         &[
-            "@setup xcode",
+            "@setup settings",
             "@setup failed sudo -n visudo -c",
             "@setup failed as_user /bin/bash setup-mac.sh",
         ],
     );
     let now = view(&mut progress, 5, Outcome::Failed(20));
-    assert_eq!(row(&now, "xcode")["state"], "done");
+    assert_eq!(row(&now, "settings")["state"], "done");
     assert_eq!(row(&now, "final")["state"], "failed");
     assert_eq!(now["retry"], 20);
     assert_eq!(
@@ -309,7 +306,7 @@ fn the_mac_is_covered_until_setup_ends_and_offered_when_it_is_quiet_or_failed() 
     let mut look = |now, outcome, processes: Option<&[Running]>| {
         progress.settle(outcome, now);
         let mut sent = Progress::NOTHING_SENT;
-        let view = progress.view(now, outcome, false, processes, &mut sent);
+        let view = progress.view(now, outcome, "coming", processes, &mut sent);
         json!([view["phase"], view["locked"], view["release"]])
     };
     assert_eq!(look(309, Outcome::Running, None), json!(["running", true, false]));
@@ -413,7 +410,7 @@ fn quiet_names_what_setup_waits_for() {
     progress.begin(0);
     feed(&mut progress, 0, &["@setup tools"]);
     let mut sent = Progress::NOTHING_SENT;
-    let now = progress.view(240, Outcome::Running, false, Some(&found), &mut sent);
+    let now = progress.view(240, Outcome::Running, "coming", Some(&found), &mut sent);
     assert_eq!(
         (&now["idle"], &now["still"]),
         (&240.into(), &"Running softwareupdate".into())
@@ -498,7 +495,7 @@ fn a_huge_log_stays_small_and_each_line_is_sent_once() {
     let mut next = |reader: &Reader| {
         let view = reader
             .progress
-            .view(2, Outcome::Running, false, None, &mut sent);
+            .view(2, Outcome::Running, "coming", None, &mut sent);
         row(&view, "preparing").clone()
     };
     let all = next(&reader);

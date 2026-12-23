@@ -123,6 +123,8 @@ li.open { display: flex; flex-direction: column; flex: 1 0 auto; }
 [data-state=failed] .bang { display: inline; stroke: #fff; }
 [data-state=failed] .now { color: var(--red); white-space: normal; }
 [data-state=later] .hands { display: inline; stroke: var(--soft); stroke-width: 1.5; }
+/* The steps join the list one by one, above Xcode. */
+#xcode { order: 1; }
 [data-state=skipped] .dash { display: inline; stroke: var(--soft); }
 [data-state=working] .icon { width: 26px; height: 26px; margin: 0; }
 [data-state=working] .disc { stroke: var(--track); stroke-width: 3; }
@@ -219,9 +221,7 @@ const STEPS = {
   secrets: "Your private settings",
   build: "Building your Mac's system",
   apps: "Apps",
-  // Homebrew runs before the rest of the activation, so this step also applies
-  // the person's own settings.
-  xcode: "Your settings and Xcode",
+  settings: "Your settings",
   final: "Final checks",
 };
 // Lines of setup's own that need more than their text.
@@ -230,6 +230,12 @@ const PLAIN = {
   "Waiting for device settings.": "Apple has not sent this Mac's settings yet.",
   "Connect request failed.": "The server that keeps your passwords did not answer correctly.",
   "Cannot read the managed Connect item.": "The server that keeps your passwords did not answer correctly.",
+};
+// The last row is no step: setup never waits for Xcode.
+const XCODE = {
+  coming: "Apple is still sending it. This Mac then sets it up by itself.",
+  installed: "Installed. The iPhone simulator and other parts are downloading.",
+  ready: "",
 };
 const SPOKEN = { waiting: "waiting", working: "working", done: "done", failed: "stopped", later: "not finished", skipped: "" };
 // Without news for this long, say what is still running.
@@ -260,8 +266,6 @@ function now(row, view) {
     case "working": return plain(row.now);
     case "failed": return reason(view);
     case "skipped": return "Skipped";
-    case "later": return view.xcode ? "Xcode is installed. This Mac finishes its downloads and setup by itself."
-      : "Apple has not sent Xcode yet. Once it arrives, this Mac sets it up by itself.";
   }
   return "";
 }
@@ -275,11 +279,10 @@ function heading(view) {
   const { phase, failure } = view;
   if (phase === "done") {
     const done = view.rows.filter((row) => row.state === "done").length;
-    const later = view.rows.some((row) => row.state === "later");
     return [
       done === all ? `All ${all} steps finished` : `${done} of ${all} steps finished`,
       "Your Mac is ready",
-      later ? "Xcode is not finished yet. Everything else is set up." : "Everything is set up.",
+      view.xcode === "ready" ? "Everything is set up." : "Xcode is not finished yet. Everything else is set up.",
     ];
   }
   if (phase === "stopped") return [step, "Setup stopped", "It was interrupted, and starts again by itself soon."];
@@ -318,6 +321,12 @@ function activity({ phase, idle, still }) {
   const what = still ? `, still ${still[0].toLowerCase()}${still.slice(1).split(",")[0]}` : "";
   return ["quiet", `Quiet for ${span(idle)}${what}`];
 }
+
+const xcode = $("row").content.firstElementChild.cloneNode(true);
+xcode.id = "xcode";
+xcode.querySelector(".row").disabled = true;
+xcode.querySelector(".title").textContent = "Xcode";
+$("rows").append(xcode);
 
 const rows = [];
 let shown;
@@ -428,6 +437,9 @@ function update(view, open) {
     paint(rows[index] ??= build(index), row, now(row, view), !done && index === view.step ? jobs : []);
   });
   show(open);
+  xcode.dataset.state = view.xcode === "ready" ? "done" : "later";
+  set(xcode.querySelector(".state"), `, ${SPOKEN[xcode.dataset.state]} `);
+  set(xcode.querySelector(".now"), XCODE[view.xcode]);
 
   // Bring a new step into a small window, but never pull them from what they
   // are reading or have scrolled to.

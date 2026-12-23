@@ -128,8 +128,9 @@ on macOS 15 and later. Only screens still ahead when it arrives can be
 affected. The initial language and region can precede enrollment. On
 macOS 15.4 and later the transfer screen stays, and only its choices are
 blocked. Since macOS 26 it is [skipped after a reset](https://support.apple.com/124963)
-that the management service started itself, so erase the Mac from Apple Business
-rather than on the Mac. The accessibility skip is for additional users.
+that the management service started itself. Read
+[what to check first](../setup/abm.md#if-the-mac-has-been-reset). The
+accessibility skip is for additional users.
 [Auto Advance](https://support.apple.com/guide/deployment/dep73069dd57/web)
 requires an active Ethernet connection for initial setup and instructions
 from the enrollment service before the Mac receives this profile. Specify
@@ -148,11 +149,11 @@ access after a reset has been verified.
 
 The Location Services, terms and update screens are skipped.
 [Activation](../../modules/darwin/location.nix) turns on Location Services and
-the automatic time zone, so both are off until setup gets that far. Tracking
-also requires Find My Mac. Screen Time stays visible, because Apple offers no
-way to turn it on for somebody. The FileVault screen stays too: Apple's
-[own configuration](apple-business.md#signing-and-portal-registration) can turn FileVault on
-later, but then only at a login. After login, the travel configuration
+the automatic time zone, so Location Services is off until setup gets that far.
+Tracking also requires Find My Mac. Screen Time stays visible, because Apple
+documents no way to turn it on for somebody. The FileVault screen stays too:
+Apple's [own configuration](apple-business.md#signing-and-portal-registration)
+may turn FileVault on only at a later login. After login, the travel configuration
 requests Dark appearance, US region, automatic downloads and installation
 of macOS updates, and automatic App Store updates. Only unattended setup
 seeds English and the U.S. keyboard. Verify dictation language and update

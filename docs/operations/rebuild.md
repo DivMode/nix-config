@@ -181,7 +181,10 @@ ciRunnerVms = {
 Each entry defaults to `name = <instance name>`, `labels = [ "mac-vm" ]`, and
 `runners = 1`. The optional `cpus` and `memory` set per-machine limits. Specify
 at least 1 GiB of memory in whole `GiB` or `MiB`. Each omitted limit shares
-OrbStack's global capacity for that resource.
+OrbStack's global capacity for that resource. The optional `jobTmp = "8GiB"`
+gives each runner its own `/tmp` in memory with that size limit, empty at the
+start of every job. Without it, the machine's runners share one `/tmp`. Files in
+memory count towards `memory`.
 `runners` must be a positive integer. All expanded runner names must be
 distinct across entries. Instance names start with an alphanumeric character
 and contain only alphanumeric characters, dots, underscores or hyphens.

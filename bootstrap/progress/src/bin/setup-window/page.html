@@ -304,7 +304,7 @@ function heading(view) {
     return [step, "Setting up your Mac", `The last try stopped: ${reason(view)} What it finished is kept.`];
   }
   return [step, "Setting up your Mac", view.locked
-    ? "Keep this Mac plugged in and online. If you start using it now, apps and settings keep appearing."
+    ? "Keep it plugged in and online."
     : "Apps and settings keep appearing while you work. Keep this Mac plugged in and online."];
 }
 
@@ -422,7 +422,7 @@ function update(view, open) {
   document.body.toggleAttribute("data-alert", !done && (view.phase !== "running" || Boolean(view.failure)));
   set($("kicker"), kicker);
   set($("title"), title);
-  set($("note"), note);
+  set($("note"), view.locked ? note + " If you start using this Mac now, apps and settings keep appearing." : note);
   $("release").hidden = !view.locked;
   set($("activity"), news);
   set($("total"), span(view.total));

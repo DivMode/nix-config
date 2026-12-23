@@ -422,7 +422,8 @@ function update(view, open) {
   document.body.toggleAttribute("data-alert", !done && (view.phase !== "running" || Boolean(view.failure)));
   set($("kicker"), kicker);
   set($("title"), title);
-  set($("note"), view.locked ? note + " If you start using this Mac now, apps and settings keep appearing." : note);
+  const missing = view.failure?.hopeless ? "may be missing" : "keep appearing";
+  set($("note"), view.locked ? `${note} If you start using this Mac now, apps and settings ${missing}.` : note);
   $("release").hidden = !view.locked;
   set($("activity"), news);
   set($("total"), span(view.total));

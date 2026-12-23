@@ -503,8 +503,9 @@ never in a file that others could read. Setup waits for neither program.
 - **Set up in the background** is there all the time and frees the Mac. Silence
   or a failure never does: a long build is as quiet as a setup that hangs. The
   reader keeps the choice in `/private/var/db/nix-config-bootstrap/taken`, so it
-  holds for the rest of setup. Until the Mac has its settings from Apple, package
-  1.1.5 shows its own older page, which offers the Mac only after five minutes.
+  holds for the rest of setup. Until the first try has fetched this page, package
+  1.1.5 shows its own older one, which offers the Mac only after five quiet
+  minutes or a failure.
 - The Mac is free, and the window an ordinary one that can be closed and opened
   again from the Dock, after that button, when setup is done, and when the
   reader is gone. A window that hangs ends itself.

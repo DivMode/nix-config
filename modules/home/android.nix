@@ -1,5 +1,7 @@
 { pkgs, ... }:
 let
+  shell = import ../../lib/shell.nix { inherit pkgs; };
+
   # A JDK and Android SDK so a project's Gradle build (Kotlin compile, unit
   # tests) runs on this Mac instead of only in CI. The versions follow the
   # Android project this was added for, not a general preference: its Gradle
@@ -35,6 +37,14 @@ let
       toolsVersion = null;
     }).androidsdk;
   androidHome = "${androidSdk}/libexec/android-sdk";
+
+  # A VNC viewer that takes the password from VNC_PASSWORD, so a script can open
+  # it without a prompt; macOS's own Screen Sharing cannot. The package's command
+  # hands the app to `open` and returns at once, which would let that script close
+  # its tunnel under the window. This one runs until the window closes.
+  vncviewer = shell.writeShellScriptBin "vncviewer" ''
+    exec ${pkgs.tigervnc}/Applications/TigerVNC.app/Contents/MacOS/vncviewer "$@"
+  '';
 in
 {
   home.packages = [
@@ -42,6 +52,8 @@ in
     # Shows and controls a phone's screen over adb. The caller picks the adb
     # through ADB=; the wrapper's own copy never reaches PATH.
     pkgs.scrcpy
+    # The same for a phone whose adb is down.
+    vncviewer
   ];
 
   home.sessionVariables = {

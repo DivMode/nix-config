@@ -319,7 +319,7 @@ pkgs.writeText "agent-privacy.plist" (
         "iCloudDiagnostics"
         "Intelligence"
         "Siri"
-        "Location" # ../location.nix turns Location Services on.
+        "Location" # Brings up the time zone screen instead: ../location.nix.
         "TOS"
         "SoftwareUpdate" # ../macos-defaults.nix turns automatic updates on.
         "AppStore"

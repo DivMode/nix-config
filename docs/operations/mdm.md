@@ -148,8 +148,14 @@ does not support macOS. Keep the working installation until independent
 access after a reset has been verified.
 
 The Location Services, terms, update and Screen Time screens are skipped.
-[Activation](../../modules/darwin/location.nix) turns on Location Services and
-the automatic time zone, so Location Services is off until setup gets that far.
+Skipping the first one brings up Apple's time zone screen, which has [no
+key](https://github.com/apple/device-management/blob/release/other/skipkeys.yaml)
+to skip it. macOS 27.3.1 switches Location Services and the automatic time zone
+off when it skips that screen, even if both were on before, and then asks for the
+time zone (its log on a test Mac, 2026-12-23). Showing the Location Services screen
+instead costs a click more, because its box is not ticked. So the time zone
+screen stays, with one click on **Continue**, and
+[activation](../../modules/darwin/location.nix) turns on both afterwards.
 Tracking also requires Find My Mac. Screen Time stays off: Apple documents no
 way to turn it on for somebody, and it is not needed. The FileVault screen is
 skipped too. Apple's

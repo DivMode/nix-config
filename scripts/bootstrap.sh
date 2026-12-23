@@ -488,7 +488,8 @@ prepare_mac() {
   /bin/bash "$0" --repository "$repository" --prepare
   umask 077
   # The flake decides which hosts exist; a Host it lacks never switches.
-  present=$(nix --extra-experimental-features 'nix-command flakes' eval --raw \
+  # This also downloads most of Nix's catalog, so the window needs to hear of it.
+  present=$(nix --extra-experimental-features 'nix-command flakes' --log-format internal-json eval --raw \
     "git+file://$TARGET#darwinConfigurations" --apply "c: if c ? \"$host\" then \"yes\" else \"no\"") \
     || fail "Cannot evaluate the repository's hosts yet."
   [[ $present == yes ]] || fail "The repository has no darwinConfigurations.$host."
@@ -664,6 +665,7 @@ install_tools() {
     # softwareupdate list the Command Line Tools package.
     marker=/tmp/.com.apple.dt.CommandLineTools.installondemand.in-progress
     touch "$marker"
+    echo "Asking Apple for the newest version"
     label=$(softwareupdate -l \
       | sed -n 's/^[* ]*Label: \(Command Line Tools for Xcode.*\)$/\1/p' | sort -V | tail -n 1)
     [[ -n "$label" ]] || { rm -f "$marker"; fail "softwareupdate offers no Command Line Tools; run 'xcode-select --install' and rerun."; }
@@ -696,7 +698,7 @@ update_clone() {
     [[ -z "$(git -C "$TARGET" status --porcelain --untracked-files=no)" ]] \
       || fail "$TARGET has uncommitted changes. Commit or stash them, then rerun."
     # Over HTTPS: the Connect-backed SSH transport is not configured yet.
-    git -C "$TARGET" fetch "$REPO_URL" main
+    git -C "$TARGET" fetch --progress "$REPO_URL" main
     remote_main=$(git -C "$TARGET" rev-parse FETCH_HEAD)
     git -C "$TARGET" merge-base --is-ancestor HEAD "$remote_main" \
       || fail "$TARGET has local commits not on GitHub's main. Push or move them to a branch, then rerun."
@@ -719,7 +721,7 @@ update_clone() {
     # A clone cut off by a power loss must not become the checkout.
     partial=$TARGET.partial
     rm -rf "$partial"
-    git clone "$REPO_URL" "$partial"
+    git clone --progress "$REPO_URL" "$partial"
     mv "$partial" "$TARGET"
   fi
 }

@@ -10,7 +10,8 @@
   ...
 }:
 let
-  # Only the Studio hosts CI, release sockets and remote desktop access.
+  # Only the Studio hosts CI, Linux machines, release sockets, local AI models and
+  # remote desktop access.
   isStudio = host == "example-mac";
 in
 {
@@ -90,6 +91,10 @@ in
     users.${local.user}.imports = [
       ../profiles/example-user.nix
     ]
-    ++ lib.optional isStudio ../modules/home/ci-runner-vm.nix;
+    ++ lib.optionals isStudio [
+      ../modules/home/ci-runner-vm.nix
+      ../modules/home/omlx.nix
+      ../modules/home/orbstack.nix
+    ];
   };
 }

@@ -110,7 +110,8 @@ li.open { display: flex; flex-direction: column; flex: 1 0 auto; }
 .words { flex: 1; min-width: 0; }
 .title { font-size: 15px; font-weight: 600; }
 .now { color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.now:empty { display: none; }
+.now:empty, .about { display: none; }
+.open .about { display: block; }
 .time { color: var(--soft); }
 .chevron { flex: none; width: 9px; height: 9px; margin: 0 4px; border: solid var(--soft); border-width: 1.7px 1.7px 0 0; transform: rotate(45deg); }
 .open .chevron { transform: translateY(-2px) rotate(135deg); }
@@ -250,7 +251,7 @@ body[data-view=ready] > :not(#ready, .spoken), body:not([data-view=ready]) > #re
         <path class="dash" d="M6.5 10h7"/>
         <path class="arc" d="M10 1a9 9 0 1 1-8.2 5.3"/>
       </svg>
-      <span class="words"><span class="title"></span><span class="spoken state"></span><div class="now"></div></span>
+      <span class="words"><span class="title"></span><span class="spoken state"></span><div class="about"></div><div class="now"></div></span>
       <span class="time"></span>
       <span class="chevron" aria-hidden="true"></span>
     </button>
@@ -263,20 +264,21 @@ body[data-view=ready] > :not(#ready, .spoken), body:not([data-view=ready]) > #re
 
 <script nonce="setup">
 "use strict";
-// The steps by the name of their marker in the setup scripts.
+// The steps by the name of their marker in the setup scripts: what each does, and
+// what that means to somebody who has never heard of it.
 const STEPS = {
-  preparing: "Getting ready",
-  tools: "Apple's command line tools",
-  clone: "Setup files",
-  nix: "Nix, which installs the rest",
-  enrollment: "Access to your passwords",
-  network: "Cloudflare app",
-  secrets: "Your private settings",
-  build: "Building your Mac's system",
-  system: "Turning on your Mac's system",
-  apps: "Apps",
-  settings: "Your settings",
-  final: "Final checks",
+  preparing: ["Getting this Mac's settings from Apple", "This Mac is registered to you with Apple, which sends it the first settings."],
+  tools: ["Installing Apple's developer tools", "The next steps need them. They come from Apple."],
+  clone: ["Downloading the list of your apps and settings", "Setup works through this list. It is kept on GitHub."],
+  nix: ["Installing Nix, which installs everything else", "Nix is a program that reads your list and sets this Mac up from it."],
+  enrollment: ["Connecting to your 1Password server", "A quick check that this Mac may read your passwords."],
+  secrets: ["Getting your private details from 1Password", "Your name, email address and other details that are not on GitHub."],
+  build: ["Downloading your tools and settings", "Everything on your list except the apps. With slow internet this takes a while."],
+  network: ["Installing the Cloudflare app", "It lets this Mac reach your servers at home while you are away."],
+  system: ["Turning on your tools and settings", "Everything downloaded so far is put in place."],
+  apps: ["Installing your apps", "Chrome, 1Password, T3 Code and the others on your list."],
+  settings: ["Setting up your apps", "Your settings for the Dock, the keyboard and each app."],
+  final: ["Checking that everything worked", "Setup goes through the whole list once more."],
 };
 // Lines of setup's own that need more than their text.
 const PLAIN = {
@@ -298,8 +300,10 @@ const QUIET = 60;
 const $ = (id) => document.getElementById(id);
 const send = (message) => webkit.messageHandlers.setup.postMessage(message);
 const set = (node, text) => { if (node.textContent !== text) node.textContent = text; };
-const plain = (text) => PLAIN[text] ?? text;
-const nameOf = (row) => STEPS[row.id] ?? row.id;
+// Whatever kept it from the private address, which needs Cloudflare's app.
+const ONLINE = "; trying the Connect fallback";
+const plain = (text) => text.endsWith(ONLINE) ? "Reading from your 1Password server over the internet" : PLAIN[text] ?? text;
+const nameOf = (row) => STEPS[row.id]?.[0] ?? row.id;
 const span = (seconds) => {
   const minutes = Math.floor(seconds / 60);
   if (seconds < 60) return `${seconds} sec`;
@@ -389,7 +393,7 @@ let said;
 function build(index) {
   const li = $("row").content.firstElementChild.cloneNode(true);
   const row = { li, first: null, following: true, top: 0 };
-  for (const name of ["row", "title", "state", "now", "time", "panel", "log", "cut", "lines", "jobs", "newest"]) {
+  for (const name of ["row", "title", "state", "about", "now", "time", "panel", "log", "cut", "lines", "jobs", "newest"]) {
     row[name] = li.querySelector("." + name);
   }
   row.panel.id = "panel" + index;
@@ -426,6 +430,7 @@ function paint(row, view, words, jobs) {
   row.li.dataset.state = view.state;
   set(row.title, nameOf(view));
   set(row.state, `, ${SPOKEN[view.state]} `);
+  set(row.about, STEPS[view.id]?.[1] ?? "");
   set(row.now, words);
   // Less than a second says nothing.
   set(row.time, view.seconds ? span(view.seconds) : "");
@@ -440,6 +445,8 @@ function paint(row, view, words, jobs) {
   for (const text of view.lines) {
     const line = document.createElement("div");
     line.textContent = plain(text);
+    // Every read from 1Password says the same.
+    line.hidden = line.textContent === row.lines.lastChild?.textContent;
     row.lines.append(line);
   }
   while (row.jobs.children.length > jobs.length) row.jobs.lastChild.remove();

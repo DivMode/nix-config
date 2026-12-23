@@ -196,6 +196,8 @@ TOTAL_MINUTES=16
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 unattended=false
 sudo_mode=-A
+# How Nix reports what it does. The setup window reads its events.
+nix_steps=()
 # The account to prepare this Mac for, while it does not exist yet. Root then
 # restores the private settings and builds the system, and changes nothing else.
 before_login=
@@ -210,6 +212,7 @@ if [[ ${1:-} == --unattended || -n $before_login ]]; then
     || { warn "Unattended setup needs the console user, --host and a root-owned mode 0600 input."; exit 1; }
   /usr/bin/sudo -n /bin/bash /Library/Management/nix-config/bootstrap.sh --check
   unattended=true
+  nix_steps=(-v --log-format internal-json)
   sudo_mode=-n
   unset SUDO_ASKPASS
   export NIX_CONFIG_UNATTENDED=1
@@ -368,7 +371,7 @@ case "$(uname -m)" in
 esac
 say "Detected $MAC_USER ($MAC_SYSTEM)."
 
-stage "Connect to 1Password Connect" 2
+stage "Connect to your 1Password server" 2
 # The one credential provided by the daemon or by hand. Everything that reads or writes
 # 1Password afterwards (Git signing and push, AWS, the network share, the
 # local.nix backup) goes through Connect with this token: never the `op` CLI,
@@ -392,7 +395,7 @@ send_log() {
   text=$(mktemp) || return 1
   {
     vault=$(connect_note list "$(nix_config_note_title "$host")" | cut -f 1) &&
-      grep -avE '^@(nix \{"action":"(start|stop|result)"|setup at )' /var/log/nix-config-bootstrap.log |
+      grep -avE '^(@nix \{"action":"(start|stop|result)"|@setup at |Reading )' /var/log/nix-config-bootstrap.log |
       tail -c 100000 | { iconv -c -f UTF-8 -t UTF-8 || true; } > "$text" &&
       connect_note save "$vault" "nix-config setup log ($host)" "$text"
   } >/dev/null 2>&1 || true
@@ -472,7 +475,7 @@ else
 fi
 
 if [[ -n $before_login ]]; then mark secrets; fi
-stage "Restore local.nix from 1Password" 1
+stage "Get your private details from 1Password" 1
 # shellcheck source=scripts/restore-local.sh
 . "$REPO_ROOT/scripts/restore-local.sh"
 local_is_complete() {
@@ -485,10 +488,10 @@ prepared=false
 if $unattended && [[ -z $before_login ]]; then prepared=true; fi
 if local_is_complete; then
   $prepared || adopt_local "$LOCAL_FILE"
-  say "local.nix is complete and matches this Mac; keeping it."
+  say "This Mac already has your private details (local.nix)."
 else
   restore_local
-  say "Restored local.nix from 1Password."
+  say "This Mac now has your private details (local.nix)."
 fi
 
 if [[ -n $before_login ]]; then mark build; elif $unattended; then mark system; fi

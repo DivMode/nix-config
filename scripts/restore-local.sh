@@ -2,13 +2,17 @@
 # Sourced by setup-mac.sh. The wizard supplies the detected Mac and connect_note.
 
 # Check the selected flake host before installing a file or saving a new note.
-# Nix diagnostics can include lines from the private file.
+# Nix diagnostics can include lines from the private file. So show only what it
+# downloads and which files it reads, and only where setup-mac.sh asks for it:
+# on a new Mac this is minutes of downloads that looked like a setup that hangs.
 adopt_local() (
   cd "$REPO_ROOT"
+  if [[ -n ${before_login:-} ]]; then mark build; fi
+  echo "Checking your whole list with your private details"
   export MAC_USER MAC_SYSTEM MAC_HOME
   NIX_CONFIG_LOCAL="$1" SETUP_HOST="$host" STUDIO_LOCAL="${2:-}" \
     NIX_CONFIG="extra-experimental-features = nix-command flakes" \
-    "$NIX_BIN" eval --impure --expr '
+    "$NIX_BIN" eval ${nix_steps[@]+"${nix_steps[@]}"} --impure --expr '
       let
         local = import (builtins.toPath (builtins.getEnv "NIX_CONFIG_LOCAL"));
         studio = builtins.getEnv "STUDIO_LOCAL";
@@ -26,8 +30,10 @@ adopt_local() (
         local.onePassword.vault != "" && local.git.signingKeyReference != ""
       );
       builtins.seq flake.darwinConfigurations.${builtins.getEnv "SETUP_HOST"}.system.drvPath true
-    ' >/dev/null 2>&1 || {
-      echo "error: cannot validate local.nix for $host. Check the host, account, home, architecture, Connect token reference, launcher and identity fields." >&2
+    ' 2>&1 >/dev/null | /usr/bin/sed -lnE \
+      -e "s|^@nix .*\"msg\":\"evaluating file '(/nix/store/[^/]*/)?([^']*)'.*|Reading \2|p" \
+      -e '/^@nix \{"action":"(start|stop|result)"/p' >&2 || {
+      echo "error: cannot validate local.nix for $host. A download broke off, or its host, account, home, architecture, Connect token reference, launcher or identity fields are wrong." >&2
       exit 1
     }
 )

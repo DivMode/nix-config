@@ -371,10 +371,12 @@ the setup package had no status row.
   `NOT_FOUND` for it. On 2026-12-22 the travel Mac was erased on the Mac itself
   and stopped like this for 42 minutes, until the owner clicked **Approve**.
   Then it fetched the installer at once. Taking the installer and Xcode off the
-  list and adding them again had changed nothing. Approve as soon as the Mac is
-  past **Remote Management**. The rest should then arrive during Apple's own
-  screens, as on its first setup (not tested after a reset).
-- Whether every reset needs that is not known. [Apple's
+  list and adding them again had changed nothing.
+- The next reset, on 2026-12-23, needed no approval. The owner clicked
+  **Enroll** on the Mac at 08:23 HST, and the website showed the Mac only then.
+  Settings and installer arrived during Apple's own screens. The likely reason,
+  a guess, is that Apple kept the approval of the day before.
+- So a reset can need approval, and when is not known. [Apple's
   guide](https://support.apple.com/guide/business/axma9a72e8a5/web) says that a Mac
   "with a device subscription" needs approval, without explaining the term, and
   skips it only for one that was "never previously" approved and managed. In [the one
@@ -435,6 +437,14 @@ Setup has two parts:
 2. **The person's**, once the first administrator is at the desktop and Apple's
    screens are gone: Cloudflare, the first activation with apps and settings, and
    the final rebuild (`setup-mac.sh --unattended`).
+
+The first part reads 1Password through the HTTPS fallback, which needs only the
+keys Apple sent. Cloudflare's app comes later because it needs somebody at the
+desktop, and nothing before it needs the home network.
+
+Most of the time is downloads. On 2026-12-23 one home connection gave GitHub
+0.05 MB/s while other sites got 2 to 5 MB/s, and steps that had taken seconds the
+night before took minutes.
 
 The window opens at that login and shows what was already done. After a minute of
 waiting for settings it suggests checking list membership. The local

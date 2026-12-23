@@ -321,6 +321,7 @@ pkgs.writeText "agent-privacy.plist" (
         "SoftwareUpdate" # ../macos-defaults.nix turns automatic updates on.
         "AppStore"
         "Payment"
+        "ScreenTime" # Stays off: no profile can turn it on.
         "UpdateCompleted"
         "Welcome"
       ];

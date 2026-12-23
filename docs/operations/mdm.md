@@ -147,11 +147,11 @@ after enrollment. Apple's
 does not support macOS. Keep the working installation until independent
 access after a reset has been verified.
 
-The Location Services, terms and update screens are skipped.
+The Location Services, terms, update and Screen Time screens are skipped.
 [Activation](../../modules/darwin/location.nix) turns on Location Services and
 the automatic time zone, so Location Services is off until setup gets that far.
-Tracking also requires Find My Mac. Screen Time stays visible, because Apple
-documents no way to turn it on for somebody. The FileVault screen stays too:
+Tracking also requires Find My Mac. Screen Time stays off: Apple documents no
+way to turn it on for somebody, and it is not needed. The FileVault screen stays:
 Apple's [own configuration](apple-business.md#signing-and-portal-registration)
 may turn FileVault on only at a later login. After login, the travel configuration
 requests Dark appearance, US region, automatic downloads and installation

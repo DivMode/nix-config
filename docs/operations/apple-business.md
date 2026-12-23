@@ -359,8 +359,9 @@ the setup package had no status row.
   past **Remote Management**. The rest should then arrive during Apple's own
   screens, as on its first setup (not tested after a reset).
 - Whether every reset needs that is not known. [Apple's
-  guide](https://support.apple.com/guide/business/axma9a72e8a5/web) approves only
-  Macs by itself that were "never previously" approved and managed. In [the one
+  guide](https://support.apple.com/guide/business/axma9a72e8a5/web) says that a Mac
+  "with a device subscription" needs approval, without explaining the term, and
+  skips it only for one that was "never previously" approved and managed. In [the one
   published test](https://github.com/hitoshiichikawa/apple-business-go/blob/main/docs/specs/68-api-2-9-mdm-commands/impl-notes.md)
   an iPhone erased three times by Apple's command was held after the first
   erase only. The API shows no pending approval and cannot approve.

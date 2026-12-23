@@ -372,7 +372,7 @@ if $unattended; then
   # ready (a guess). Ask for two minutes before failing this try.
   for left in {11..0}; do
     if connect_accepts "$connect_tmp"; then break; fi
-    [[ $left != 0 ]] || exit 1
+    [[ $left != 0 ]] || { warn "The password server still refuses this Mac."; exit 1; }
     say "The password server is not ready yet. Asking again in 10 seconds."
     sleep 10
   done

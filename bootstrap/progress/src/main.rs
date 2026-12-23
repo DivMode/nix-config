@@ -125,8 +125,10 @@ impl Reader {
             None => (line, None),
         };
         if let Some(started) = line.strip_prefix("@setup try ") {
+            // The state file names an attempt by this time. A busy Mac reads the
+            // line later, and the end of an attempt older than that is ignored.
             self.written = started.parse().ok();
-            self.progress.begin(self.time(now));
+            self.progress.begin(self.written.unwrap_or(now));
         } else if written.is_none() || !line.is_empty() {
             self.progress.observe(line, self.time(now));
         }

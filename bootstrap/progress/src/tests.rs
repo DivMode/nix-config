@@ -258,6 +258,11 @@ Downloading Command Line Tools@setup at 1103
     // The private state still says how the try before ended.
     let state = reader.progress.settle(Outcome::Failed(9), 1000, login);
     assert_eq!(state, Outcome::Running);
+    // A busy Mac reads the next try's first line late, and its end still counts.
+    let next = &b"@setup try 50010\n"[..];
+    reader.drain(&mut &*next, 50_013).unwrap();
+    let state = reader.progress.settle(Outcome::Done, 50_010, 50_020);
+    assert_eq!(state, Outcome::Done);
 }
 
 #[test]

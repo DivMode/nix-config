@@ -1,8 +1,9 @@
 //! A release handed over a Unix socket (../release-socket.nix).
 //!
-//! launchd owns the socket and hands it to `listen`, which stays running and
-//! starts `serve` for each connection. The client (`request`) sends one commit
-//! SHA and receives the release's output and its exit status.
+//! launchd owns the socket and starts `serve` for each connection
+//! (`inetdCompatibility`, `Wait = false`), so nothing runs while no release
+//! is asked for. The client (`request`) sends one commit SHA and receives the
+//! release's output and its exit status.
 //!
 //! Wire format. Client to server: one line, 40 lowercase hex digits and
 //! `\n`; the client then keeps the connection open until the server closes
@@ -14,11 +15,11 @@
 //! connection that ends without an `x` frame is a failure.
 
 use std::ffi::OsString;
-use std::fs::{self, File, OpenOptions, TryLockError};
+use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{self, Read, Write};
-use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::net::UnixStream;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -146,79 +147,6 @@ pub fn request(socket: &Path, sha: &str, output: &mut impl Write) -> i32 {
     }
 }
 
-/// Starts `command` for each connection, with the connection as its standard
-/// input, until SIGTERM. Then it takes no more connections and returns once
-/// every command has ended or launchd's exit timeout kills it.
-///
-/// macOS asks its privacy service about the external volume once for each
-/// process launchd starts, and what that process starts reuses the answer.
-/// Those questions queue behind any permission dialog on screen: on 2026-12-22
-/// a test browser's dialog held a release for five minutes. Reading `file` here
-/// asks when the service starts, not when a release does. It has to be a read:
-/// opening a directory on that volume asked nothing.
-pub fn listen(file: PathBuf, listener: UnixListener, command: Vec<OsString>) -> i32 {
-    let Some((program, args)) = command.split_first() else {
-        return EX_USAGE;
-    };
-    let (program, args) = (program.clone(), args.to_vec());
-    // Blocked before the first thread starts, so only sigwait receives it.
-    // The standard library gives each child an empty signal mask.
-    let mut stop: libc::sigset_t = unsafe { std::mem::zeroed() };
-    unsafe {
-        libc::sigemptyset(&mut stop);
-        libc::sigaddset(&mut stop, libc::SIGTERM);
-        libc::pthread_sigmask(libc::SIG_BLOCK, &stop, std::ptr::null_mut());
-    }
-    // Each running command holds a sender, so `finished` disconnects after
-    // the last one ends.
-    let (running, finished) = mpsc::channel::<()>();
-    let accepting = Arc::new(Mutex::new(Some(running)));
-    let open = Arc::clone(&accepting);
-    thread::spawn(move || {
-        if let Err(error) = fs::read(&file) {
-            eprintln!("release-socket: cannot read {}: {error}", file.display());
-        }
-        loop {
-            let connection = match listener.accept() {
-                Ok((connection, _)) => connection,
-                Err(error) => {
-                    eprintln!("release-socket: cannot accept a connection: {error}");
-                    thread::sleep(Duration::from_secs(1));
-                    continue;
-                }
-            };
-            let Some(running) = open
-                .lock()
-                .unwrap_or_else(|poison| poison.into_inner())
-                .clone()
-            else {
-                return;
-            };
-            let mut command = Command::new(&program);
-            command
-                .args(&args)
-                .stdin(OwnedFd::from(connection))
-                .stdout(Stdio::null());
-            thread::spawn(move || {
-                if let Err(error) = command.status() {
-                    eprintln!("release-socket: cannot start the service: {error}");
-                }
-                drop(running);
-            });
-        }
-    });
-    let mut signal = 0;
-    while unsafe { libc::sigwait(&stop, &mut signal) } != 0 {}
-    drop(
-        accepting
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner())
-            .take(),
-    );
-    let _ = finished.recv();
-    0
-}
-
 #[derive(Clone)]
 pub struct ServeConfig {
     pub repository: PathBuf,
@@ -266,7 +194,7 @@ impl Session {
     }
 }
 
-/// One connection, from `listen` or a test. Returns the exit status, which
+/// One connection, from launchd or a test. Returns the exit status, which
 /// was also sent to the client.
 pub fn serve(config: &ServeConfig, connection: UnixStream) -> i32 {
     let log = OpenOptions::new()

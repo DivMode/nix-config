@@ -7,7 +7,6 @@ use release_socket::{
 };
 use std::fs;
 use std::io::{Read, Write};
-use std::os::fd::OwnedFd;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -414,63 +413,6 @@ fn a_client_that_goes_away_stops_the_release_with_sigterm() {
     drop(client);
     assert_eq!(server.join().unwrap(), 143);
     assert!(terminated.exists(), "the release did not receive SIGTERM");
-}
-
-/// Asks the service at `socket` for the head of `main`.
-fn ask(socket: &Path, sha: &str) -> UnixStream {
-    let mut client = UnixStream::connect(socket).unwrap();
-    client.write_all(format!("{sha}\n").as_bytes()).unwrap();
-    client
-}
-
-#[test]
-fn the_listener_serves_each_release_and_finishes_the_last_one_before_it_stops() {
-    let fixture = fixture(
-        "echo \"started $1\"\n[ -e MARKER ] && while [ ! -e MARKER.go ]; do sleep 0.1; done\n: > MARKER\nexit 4\n",
-    );
-    let go = PathBuf::from(format!("{}.go", fixture.marker.display()));
-    let sha = head(&fixture.config.repository);
-    let socket = fixture.temp.0.join("s");
-    let binary = env!("CARGO_BIN_EXE_release-socket");
-    let config = &fixture.config;
-    let mut listener = Command::new(binary)
-        .arg("listen")
-        .arg(config.repository.join(".git/HEAD"))
-        .args([binary, "serve", "--branch", "main", "--repository"])
-        .arg(&config.repository)
-        .arg("--worktree")
-        .arg(&config.worktree)
-        .arg("--lock")
-        .arg(&config.lock)
-        .arg("--log")
-        .arg(&config.log)
-        .arg("--")
-        .args(&config.command)
-        .stdin(OwnedFd::from(UnixListener::bind(&socket).unwrap()))
-        .spawn()
-        .unwrap();
-
-    let (output, code) = collect(&mut ask(&socket, &sha));
-    assert_eq!((output.contains("started"), code), (true, 4), "{output}");
-
-    let mut second = ask(&socket, &sha);
-    let mut output = String::new();
-    while !output.contains("started") {
-        let (kind, payload) = read_frame(&mut second).unwrap().unwrap();
-        assert_eq!(kind, OUTPUT, "the second release never started: {output}");
-        output.push_str(&String::from_utf8(payload).unwrap());
-    }
-    let stopped = Command::new("/bin/kill")
-        .arg(listener.id().to_string())
-        .status()
-        .unwrap();
-    assert!(stopped.success());
-    // Long enough for a listener that does not wait to be gone.
-    thread::sleep(Duration::from_millis(500));
-    assert_eq!(listener.try_wait().unwrap(), None);
-    fs::write(&go, "").unwrap();
-    assert_eq!(collect(&mut second).1, 4);
-    assert_eq!(listener.wait().unwrap().code(), Some(0));
 }
 
 /// A stand-in service on a filesystem socket for the client binary.

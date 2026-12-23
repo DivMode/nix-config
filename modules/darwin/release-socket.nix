@@ -6,15 +6,15 @@
   ...
 }:
 let
-  inherit (lib) escapeShellArg getExe getExe';
+  inherit (lib) escapeShellArg getExe';
 
   # Releases asked for over a Unix socket. A self-hosted GitHub Actions job
   # (which runs as the runner account and holds no credentials) connects,
   # sends one commit SHA, and receives the release's output and exit status
-  # (./release-socket/src/lib.rs). launchd owns the socket and keeps one small
-  # listener per service running, which starts a server for each connection.
-  # Which repositories and commands is machine identity, so they come from the
-  # ignored local.nix, keyed by a service name:
+  # (./release-socket/src/lib.rs). launchd owns the socket and starts the
+  # service only when a connection arrives, so nothing stays resident between
+  # releases. Which repositories and commands is machine identity, so they
+  # come from the ignored local.nix, keyed by a service name:
   #
   #   releaseSockets.<name> = {
   #     repository = "/abs/path/to/canonical/checkout";
@@ -49,9 +49,16 @@ let
 
   # On 2026-12-19 tccd logged responsible_path=/nix/store/…/bin/release-socket
   # even with /bin/zsh waiting for it. The signed parent in ./agent-launcher.nix
-  # now owns the request. The listener starts this script for each connection.
-  # It only loads the release environment, then becomes the server with the
-  # accepted socket still on stdin.
+  # now owns the request. This child only loads the release environment, then
+  # becomes the server with the accepted socket still on stdin (Wait = false).
+  #
+  # The owner's tccd answers one volume request at a time, so a release waits
+  # behind any permission dialog on screen: 302 seconds on 2026-12-22, behind a
+  # test browser's. Keeping the service running does not help. macOS forgets the
+  # answer: that day a resident service's git asked again after 48 idle minutes.
+  # Full Disk Access is asked for first, from the system tccd, which kept
+  # answering within 7 ms during that dialog. ./mdm/privacy.nix grants it to the
+  # signed parent, but only on an enrolled Mac.
   home = config.home-manager.users.${local.user};
   shell = import ../../lib/shell.nix { inherit pkgs; };
   serve = shell.writeShellScript "serve-release" ''
@@ -59,15 +66,12 @@ let
     . ${config.system.build.setEnvironment}
     . ${home.home.sessionVariablesPackage}/etc/profile.d/hm-session-vars.sh
     export PATH="$PATH:/opt/homebrew/bin:${home.xdg.dataHome}/mise/shims"
-    exec ${getExe package} serve "$@"
+    exec ${lib.getExe package} serve "$@"
   '';
 
-  listenArgs =
+  serveArgs =
     name: service:
     [
-      (getExe package)
-      "listen"
-      "${service.repository}/.git/HEAD"
       "${serve}"
       "--repository"
       service.repository
@@ -131,24 +135,13 @@ lib.mkIf (services != { }) {
       lib.nameValuePair "release-socket-${name}" {
         enable = true;
         config = {
-          ProgramArguments = listenArgs name service;
+          ProgramArguments = serveArgs name service;
           Sockets.Listeners = {
             SockPathName = "${directory name}/release.sock";
             # The 0750 directory controls access. 0666 lets the runner use the owner's socket.
             SockPathMode = 438;
           };
-          # Pass the listening socket to one resident listener. Started for
-          # each release instead, the service asked macOS for the external
-          # volume every time and waited behind whatever permission dialog was
-          # on screen (`listen` in ./release-socket/src/lib.rs).
-          inetdCompatibility.Wait = true;
-          RunAtLoad = true;
-          KeepAlive = true;
-          # A rebuild that changes this agent stops it first, and a release
-          # still running when this runs out is killed with it. 60 seconds is
-          # the most launchd gives an agent, whatever is asked for; the default
-          # is 5 (`exit timeout`, launchctl print, 2026-12-22).
-          ExitTimeOut = 60;
+          inetdCompatibility.Wait = false;
           # A release waits behind nobody's agents. Without this, launchd ran it
           # as spawn type daemon (3): on 2026-12-22, 754 of 797 process samples
           # of one release read priority 20 (ps -o pri), while agent work and

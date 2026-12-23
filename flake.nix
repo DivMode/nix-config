@@ -100,7 +100,7 @@
     # this tag by hand when the projects move to a new Alchemy release.
     # Apache-2.0, referenced not vendored.
     alchemy-src = {
-      url = "github:alchemy-run/alchemy/v2.0.0-beta.84";
+      url = "github:alchemy-run/alchemy/v2.0.0-beta.88";
       flake = false;
     };
 

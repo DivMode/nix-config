@@ -149,8 +149,14 @@ let
     [[ $AXM_PRIVATE_KEY == fixture-private_key && $AXM_SCOPE == business.api ]]
     [[ $* != *fixture-* ]]
     echo "simulated metadata" > "$TMPDIR/metadata"
+    if [[ $1 == plan ]]; then
+      [[ $(<backend) == "-backend-config=path=$TMPDIR/status.tfstate" && -z ''${TF_VAR_profile+x} ]]
+      cmp main.tf.json "$(<../status-config)"
+      exit
+    fi
     [[ $(<backend) == "-backend-config=path=''${PWD%/*}/terraform.tfstate" ]]
     [[ $1 == apply ]]
+    echo "''${TF_VAR_hold-}" > ../hold
     [[ $(<"$TF_VAR_profile") == *'certificate leaf = H"'* && $(<"$TF_VAR_profile") != *@REQUIREMENT@* ]]
     [[ -z ''${TF_VAR_warp+x} && -z ''${TF_VAR_bootstrap+x} ]]
     if [[ -e ../privacy.mobileconfig ]]; then
@@ -280,6 +286,8 @@ pkgs.runCommand "apple-business-check"
       ${lib.getExe app.tofu} -chdir="$work" test -no-color
     }
     plans ${studioApp.main} ${./studio.tftest.hcl}
+    plans ${app.status} ${./status.tftest.hcl}
+    jq -e 'has("resource") or has("import") or has("removed") | not' ${app.status}
     jq -e '.resource | (keys == ["axm_blueprint","axm_configuration"]) and
       (.axm_configuration | keys == ["privacy"]) and
       .axm_blueprint.mac.configuration_ids == ["''${axm_configuration.privacy.id}"] and
@@ -325,7 +333,8 @@ pkgs.runCommand "apple-business-check"
     export AB_REPOSITORY='${repository}'
     export AB_WARP_READER=${reader}
     export AB_LAUNCHER_READER=${reader} AB_PRIVACY_TEMPLATE=${app.agentPrivacy.profile}
-    export AB_MAIN=${app.main} AB_LOG="$PWD/log"
+    export AB_MAIN=${app.main} AB_STATUS=${app.status} AB_LOG="$PWD/log"
+    echo "$AB_STATUS" > status-config
     bash ${./sync-test.sh} ${sync app} || { cat log; exit 1; }
     /usr/bin/plutil -lint rendered.mobileconfig
     grep -q 'nix-agent-launcher' rendered.mobileconfig

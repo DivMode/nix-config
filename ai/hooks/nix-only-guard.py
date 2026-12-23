@@ -1998,7 +1998,7 @@ def repository_script(full):
 
 # The documented manual Apple Business run, typed exactly as
 # `sudo -n /run/current-system/sw/bin/nix-config-apple-business plan` (or
-# apply, or the -studio wrapper), is the repository's own mechanism: its
+# apply, hold, status, or the -studio wrapper), is the repository's own mechanism: its
 # scripts hand the Connect loader the env path under ~/.config/op, which
 # policy allows, and it keeps every secret away from the agent's output.
 # Read as agent text that path refused it on 2026-12-20. Only this exact form
@@ -2031,7 +2031,7 @@ def system_script(full):
 def declared_entry(command):
     """True when the typed command is exactly a documented manual run."""
     match = re.fullmatch(r"sudo -n (" + re.escape(SYSTEM_PROFILE)
-                         + r"/sw/bin/nix-config-apple-business(?:-studio)?) (?:plan|apply)", command.strip())
+                         + r"/sw/bin/nix-config-apple-business(?:-studio)?) (?:plan|apply|hold|status)", command.strip())
     return bool(match) and system_script(os.path.realpath(match.group(1)))
 
 

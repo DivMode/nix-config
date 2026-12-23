@@ -346,6 +346,16 @@ Neither proves that a package ran. In the first setup, the Mac reported the
 configuration installed while two packages still showed **Installing** and
 the setup package had no status row.
 
+- `nix-config-apple-business status` shows without the website when each Mac
+  enrolled and last checked in, its list, the apps Apple recorded for it and
+  Apple's own log of the last day. It changes nothing.
+- **After an erase**, Apple may send nothing: on 2026-12-22 the travel Mac was
+  erased on the Mac itself and enrolled again, and neither the installer nor
+  Xcode had been requested 30 minutes later. On its first setup both came
+  during Setup Assistant. The likely cause, not confirmed, is that Apple still
+  counts them as delivered. `nix-config-apple-business hold` takes both off
+  the travel list and keeps every Mac and its settings, and the next `apply`
+  adds them again. A hold may remove Xcode from a listed Mac that has it.
 - In **Inventory**, check **Last Seen**, **Apps** and **Configurations** on
   the same Mac. Verify **Configurations → nix-config travel-mac → Install
   Status** separately. Check **macOS Packages → each installer → Install
@@ -544,8 +554,10 @@ sudo -n /run/current-system/sw/bin/nix-config-apple-business-studio apply
 ```
 
 ```sh
+sudo -n /run/current-system/sw/bin/nix-config-apple-business status
 sudo -n /run/current-system/sw/bin/nix-config-apple-business plan
 sudo -n /run/current-system/sw/bin/nix-config-apple-business apply
+sudo -n /run/current-system/sw/bin/nix-config-apple-business hold
 ```
 
 For [manual recovery](../setup/new-mac.md#travel-mac), the travel host's

@@ -38,6 +38,7 @@ let
       ;
     inherit (cfg) manageOrganizationDefaults bootstrapUrl bootstrapSha256;
   };
+  status = import ./status.nix { inherit pkgs provider scope; };
   runner = pkgs.rustPlatform.buildRustPackage {
     pname = "apple-business-sync";
     version = "0.1.0";
@@ -141,6 +142,7 @@ shell.writeShellApplication {
       }
     else
       {
+        AB_STATUS = toString status;
         AB_BOOTSTRAP_READER = toString bootstrapReader;
         AB_STUDIO_TOKEN_ITEM = enrollment.studioTokenItem;
         AB_CONNECT_HOST = toString (enrollment.connectHost or null);
@@ -154,6 +156,7 @@ shell.writeShellApplication {
   passthru = {
     inherit
       main
+      status
       tofu
       run
       agentPrivacy

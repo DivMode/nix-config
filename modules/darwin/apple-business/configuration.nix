@@ -155,6 +155,12 @@ let
     };
   };
   travelPlan = {
+    # Apple sends the installer and Xcode once per addition to the list. A hold
+    # takes both off, so the next apply adds them again for a Mac that was erased.
+    variable.hold = {
+      type = "bool";
+      default = false;
+    };
     locals = {
       has_list = "\${length(local.blueprints) == 1}";
       studio_devices = "\${flatten([for b in data.axm_blueprints.all.blueprints : tolist(data.axm_blueprint.members[b.id].device_ids) if b.name == \"${studioName}\"])}";
@@ -186,9 +192,9 @@ let
     ];
     data.axm_packages.all = { };
     resource.axm_blueprint.mac = {
-      app_ids = "\${local.xcode}";
+      app_ids = "\${[for id in local.xcode : id if !var.hold]}";
       user_ids = [ ];
-      package_ids = "\${flatten([for matches in values(local.packages) : matches[*].id])}";
+      package_ids = "\${[for id in flatten([for matches in values(local.packages) : matches[*].id]) : id if !var.hold]}";
     };
   };
   defaults = lib.optionalAttrs manageOrganizationDefaults {

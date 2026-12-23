@@ -186,16 +186,17 @@ fn preserve_state(stderr: &mut Vec<u8>, destination: &Path) -> Result<()> {
 fn main() -> Result<()> {
     let args: Vec<_> = args().skip(1).collect();
     let args: Vec<_> = args.iter().map(String::as_str).collect();
-    let [action @ ("plan" | "apply")] = args.as_slice() else {
-        return Err("expected plan or apply".into());
+    let [action @ ("plan" | "apply" | "hold" | "status")] = args.as_slice() else {
+        return Err("expected plan, apply, hold or status".into());
     };
+    let status = *action == "status";
     let directory = std::env::current_dir()?;
     let lock = File::create("sync.lock")?;
     lock.try_lock()
         .map_err(|_| "another Apple Business sync is running")?;
     let tmp = var("TMPDIR")?;
     let tofu = var("AB_TOFU")?;
-    let config = var("AB_MAIN")?;
+    let config = var(if status { "AB_STATUS" } else { "AB_MAIN" })?;
     let state = directory.join("terraform.tfstate");
     let recovery = directory.join("errored.tfstate");
     let emergency = directory.join("emergency.tfstate");
@@ -227,17 +228,26 @@ fn main() -> Result<()> {
         "Studio" => false,
         _ => return Err("unknown Apple Business blueprint".into()),
     };
+    if !travel && matches!(*action, "hold" | "status") {
+        return Err(format!("{action} is only for the travel list").into());
+    }
     let mut secrets = Vec::new();
-    let profile = if travel {
-        let path = Path::new(&tmp).join("travel.mobileconfig");
-        fs::write(&path, render_travel(&mut secrets)?)?;
-        path
-    } else {
-        var("AB_PROFILE")?.into()
-    };
-    run.env("TF_VAR_profile", profile);
+    if !status {
+        let profile = if travel {
+            let path = Path::new(&tmp).join("travel.mobileconfig");
+            fs::write(&path, render_travel(&mut secrets)?)?;
+            path
+        } else {
+            var("AB_PROFILE")?.into()
+        };
+        run.env("TF_VAR_profile", profile);
+    }
     fs::copy(config, Path::new(&tmp).join("main.tf.json"))?;
-    let backend = format!("-backend-config=path={}", state.display());
+    // status reads Apple's records only. Keep it away from the real state.
+    let backend = format!(
+        "-backend-config=path={}",
+        if status { Path::new(&tmp).join("status.tfstate") } else { state.clone() }.display()
+    );
     let init = command()
         .args(["init", "-input=false", "-no-color", &backend])
         .output()?;
@@ -256,8 +266,15 @@ fn main() -> Result<()> {
     ];
     run.envs(fields.iter().map(|(key, value)| (key, value)))
         .env("AXM_SCOPE", var("AB_SCOPE")?)
-        .args([*action, "-input=false", "-no-color"]);
-    if *action == "apply" {
+        .args([
+            if status { "plan" } else if *action == "hold" { "apply" } else { action },
+            "-input=false",
+            "-no-color",
+        ]);
+    if *action == "hold" {
+        run.env("TF_VAR_hold", "true");
+    }
+    if matches!(*action, "apply" | "hold") {
         run.arg("-auto-approve");
     }
     let mut result = run.output()?;

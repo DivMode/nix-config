@@ -204,7 +204,6 @@
   # Each entry creates an isolated OrbStack Ubuntu machine with rootful Docker
   # (modules/home/ci-runner-vm.nix). `labels` go in the workflows' `runs-on`.
   # Omit `cpus` or `memory` to share the corresponding OrbStack global limit.
-  # `jobTmp = "8GiB"` gives each runner its own /tmp in memory, empty for each job.
   # Omit ciRunnerVms to declare no Linux CI machines.
   # ciRunnerVms.example-runner = {
   #   repository = "example-owner/example-linux-repository";

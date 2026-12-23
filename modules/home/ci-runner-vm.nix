@@ -232,25 +232,6 @@ let
         Environment="NIX_CONFIG=experimental-features = nix-command flakes"
       '';
 
-      # Optional `jobTmp = "8GiB"`: each runner gets its own /tmp in memory
-      # with this size limit. systemd mounts it when the runner starts and
-      # drops it when the runner stops, and a runner takes one job per start.
-      # So every job starts with an empty /tmp, and a job that fills it gets
-      # "No space left on device" alone. Programs may run from it.
-      #
-      # Without the option all runners share the /tmp of Ubuntu 26.04
-      # (tmp.mount). That is in memory too, but its limit was 75 GiB in a
-      # machine with `memory = "40GiB"` (2026-12-22), and files that a job
-      # leaves there use the machine's memory until it restarts.
-      #
-      # PrivateTmp= would not work: OrbStack resets it for every service in its
-      # guests (/run/systemd/system/service.d/zzz-lxc-service.conf). Docker
-      # runs outside the unit, so a container that mounts a path under /tmp
-      # sees the machine's /tmp, not the job's.
-      jobTmpUnit = lib.optionalString (cfg ? jobTmp) ''
-        TemporaryFileSystem=/tmp:mode=1777,size=${sizeMiB "jobTmp"}M
-      '';
-
       # Runs as root inside the guest after Docker provisioning. Idempotent:
       # each step checks for its own result.
       provisionRunner = runner: ''
@@ -390,7 +371,7 @@ let
         Wants=network-online.target
 
         [Service]
-        ${nixUnitEnvironment}${jobTmpUnit}User=runner
+        ${nixUnitEnvironment}User=runner
         # Every runner on a machine shares the runner user's HOME, and rustup
         # is not safe for concurrent use (rust-lang/rustup#988, open): two jobs
         # installing one toolchain into /home/runner/.rustup at once failed with
@@ -446,19 +427,20 @@ let
       reconcileCommand = "${reconcile}/bin/nix-config-${agentName}-reconcile";
 
       cpus = toString (lib.toIntBase10 (toString (cfg.cpus or 0)));
-      sizeMiB =
-        option:
-        let
-          value = cfg.${option};
-          parts = if builtins.isString value then builtins.match "([1-9][0-9]*)(GiB|MiB)" value else null;
-          size = lib.toInt (builtins.elemAt parts 0) * (if builtins.elemAt parts 1 == "GiB" then 1024 else 1);
-        in
-        # OrbStack 2.2.5 `create --memory 768`: "memory limit must be at least 1 GiB".
-        if parts == null || size < 1024 then
-          throw "ciRunnerVms.${instance}.${option} must be at least 1 GiB, specified in whole GiB or MiB"
+      memoryMiB =
+        if !(cfg ? memory) then
+          "0"
         else
-          toString size;
-      memoryMiB = if cfg ? memory then sizeMiB "memory" else "0";
+          let
+            parts =
+              if builtins.isString cfg.memory then builtins.match "([1-9][0-9]*)(GiB|MiB)" cfg.memory else null;
+            size = lib.toInt (builtins.elemAt parts 0) * (if builtins.elemAt parts 1 == "GiB" then 1024 else 1);
+          in
+          # OrbStack 2.2.5 `create --memory 768`: "memory limit must be at least 1 GiB".
+          if parts == null || size < 1024 then
+            throw "ciRunnerVms.${instance}.memory must be at least 1 GiB, specified in whole GiB or MiB"
+          else
+            toString size;
       createArgs = lib.escapeShellArgs (
         [ "--isolated" ]
         ++ lib.optionals (cfg ? cpus) [

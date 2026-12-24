@@ -401,9 +401,15 @@ would otherwise compile it, never one that reads `local.nix` or that we may not
 redistribute.
 
 GitHub's `github-pages` environment holds the only copy of the signing key. To
-replace it, pipe the output of `nix key generate-secret --key-name nix-config-2`
-into `gh secret set NIX_CACHE_KEY --env github-pages`, and put its public half
-(`nix key convert-secret-to-public`) in `lib/binary-caches.nix`.
+replace it, run this and put the public half that it prints in
+`lib/binary-caches.nix`:
+
+```sh
+key=$(nix key generate-secret --key-name nix-config-2)
+printf '%s' "$key" | nix key convert-secret-to-public
+printf '%s' "$key" | gh secret set NIX_CACHE_KEY --env github-pages
+unset key
+```
 
 ## Safety boundaries
 

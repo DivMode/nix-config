@@ -40,7 +40,11 @@
   # A new Mac's first build comes before this file reaches it, so
   # scripts/setup-mac.sh reads the same list.
   nix.settings = {
-    inherit (import ../../lib/binary-caches.nix) extra-substituters extra-trusted-public-keys;
+    inherit (import ../../lib/binary-caches.nix)
+      extra-substituters
+      extra-trusted-public-keys
+      fallback
+      ;
   };
 
   nix.registry.nixpkgs.flake = inputs.nixpkgs;

@@ -268,8 +268,7 @@ run_switch() {
 # sets only the build group, so Nix would run one build at a time and know only
 # the official cache (read from the 2.36.1 installer and Nix's defaults), and
 # would compile Herdr, Bash and our own programs. Only root may choose another
-# cache, so root builds. A download that breaks off is then built here instead
-# (fallback).
+# cache, so root builds.
 root_nix() {
   local caches
   caches=$(run_nix eval --raw --file "$REPO_ROOT/lib/binary-caches.nix" conf)
@@ -281,7 +280,6 @@ root_nix() {
     NIX_CONFIG_UNATTENDED="${NIX_CONFIG_UNATTENDED:-}" \
     NIX_CONFIG="extra-experimental-features = nix-command flakes
 max-jobs = auto
-fallback = true
 $caches" \
     "$NIX_BIN" "$@"
 }

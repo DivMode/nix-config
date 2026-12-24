@@ -41,6 +41,49 @@ let
     "cc.ffitch.shottr" = "/Applications/Shottr.app";
   };
 
+  # The travel Mac runs T3's server inside the app, so that agents can work there.
+  # That is T3's default, so only an "off" in its settings has to go, and this
+  # repository wrote one until 2026-12-23. T3 reads the file when it starts and
+  # writes all of it back while it runs, so it has to quit first.
+  serveT3 = shell.writeShellApplication {
+    name = "serve-t3";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.jq
+    ];
+    text = ''
+      settings="$HOME/.t3/userdata/desktop-settings.json"
+      if [[ ! -f $settings ]] || ! jq -e '.localEnvironmentEnabled == false' "$settings" > /dev/null; then
+        exit 0
+      fi
+      running() { [[ -n $(/usr/bin/lsappinfo find bundleid=com.t3tools.t3code) ]]; }
+      reopen=
+      if running; then
+        reopen=1
+        for second in {0..89}; do
+          if ! running; then break; fi
+          # The same request as Quit in the menu. Unlike an Apple event it needs no
+          # permission. T3 finishes starting before it quits. When that takes over ten
+          # seconds, a second request ends it at once (DesktopLifecycle.ts, 0.1.17).
+          if ((second % 15 == 0)); then
+            /usr/bin/osascript -l JavaScript -e "ObjC.import('AppKit');
+              $.NSRunningApplication.runningApplicationsWithBundleIdentifier('com.t3tools.t3code')
+                .js.forEach(app => app.terminate)" > /dev/null
+          fi
+          sleep 1
+        done
+        if running; then
+          echo "$(date): T3 Code did not quit, so its server stays off until the next login." >&2
+          exit 1
+        fi
+      fi
+      next=$(mktemp "$settings.XXXXXX")
+      jq 'del(.localEnvironmentEnabled)' "$settings" > "$next"
+      mv "$next" "$settings"
+      if [[ -n $reopen ]]; then /usr/bin/open "/Applications/T3 Code (Beta).app"; fi
+    '';
+  };
+
   # Launched through LaunchServices with `open`, never by exec'ing the binary.
   # That is what makes this safe beside the application's own login item, if
   # one is ever switched on: `open` without -n hands an already running (or
@@ -55,7 +98,8 @@ let
     fi
   '';
   startApps = shell.writeShellScript "start-login-apps" (
-    lib.concatStrings (lib.mapAttrsToList open apps)
+    lib.optionalString (!isStudio) "${serveT3}/bin/serve-t3\n"
+    + lib.concatStrings (lib.mapAttrsToList open apps)
     + lib.optionalString (!isStudio) ''
       # For a new Mac (./new-mac.nix). T3 asks its question before Raycast opens, so
       # that it does not take the keyboard from Raycast.
@@ -90,13 +134,18 @@ in
 {
   # Runs once at login. Not KeepAlive: if an application is quit on purpose it
   # stays quit until the next login. A rebuild reloads this agent only when its
-  # plist changes, and then the check above leaves running apps alone.
+  # plist changes, and then the check above leaves running apps alone, except a T3
+  # Code whose server is off.
   launchd.agents.start-login-apps = {
     enable = true;
     config = {
       ProgramArguments = [ "${startApps}" ];
       RunAtLoad = true;
       ProcessType = "Interactive";
+    }
+    // lib.optionalAttrs (!isStudio) {
+      # The steps for a new Mac say here why one of them stopped.
+      StandardErrorPath = "${local.homeDirectory}/Library/Logs/start-login-apps.log";
     };
   };
 

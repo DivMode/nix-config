@@ -64,11 +64,15 @@ effect on the mini.
    that the Studio's agents can work on the mini. It runs with the job that renews the
    links above, which can take a week. Any agent on the Studio can run
    `link-travel-mac` to have it at once. Without a link it says what the mini reported.
-   If one side has forgotten the link and the other has not, run
-   `t3 environment unlink ID` on the Studio with the ID from `t3 environment list`,
-   end its session on the mini in **Settings → Sharing & access**, and reopen T3
-   there.
+   If the Studio has lost the link, end its session on the mini in **Settings →
+   Sharing & access** and reopen T3 there, so that the mini saves a new one.
    Then sign in to Claude on the same page. Only the mini's own agents need that.
+   After a reset the mini is the same one to T3: `keep-t3-identity` saved its ID, key
+   and place in the account in 1Password, and `restore-t3-identity` puts them back
+   before T3 first starts. So it has its address again without a sign-in, within
+   about 80 seconds in a test with T3 0.1.17 on 2026-12-24, and takes no second
+   place. A free account has three. A Mac that is gone for good keeps its place until
+   someone deregisters it on T3's account page.
 4. Leave the Studio logged in. Move the mini off the home LAN, for example
    to a phone hotspot. Reopen T3 Code and verify that the Studio reconnects.
    Open an existing Studio project and run `cat /etc/nix-config/host` in

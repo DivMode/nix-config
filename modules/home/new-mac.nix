@@ -63,12 +63,66 @@ let
   # opens them, so nobody types a password.
   backups = "Library/Application Support/.com.raycast.macos.backups/rayconfig";
 
+  # What makes this Mac the same one to T3 after a reset: its key, its place in the
+  # owner's T3 account and its ID. A free account has three places, and it keeps
+  # counting a Mac that was erased: on 2026-12-24 two of the three were this Mac's own
+  # past, so it got no address. T3 0.1.17 reads these files at every start and asks for
+  # a new tunnel itself when the saved one is gone (CloudLink.ts and the relay's
+  # ManagedEndpointProvider.ts). The ID comes last: while it is missing, the restore can
+  # start over. A Mac's serial number outlives a reset, and keeps two Macs apart.
+  identityFiles = lib.concatStringsSep " " (
+    map (name: "secrets/cloud-${name}.bin") [
+      "link-ed25519-key-pair"
+      "mint-ed25519-public-key"
+      "relay-url"
+      "relay-issuer"
+      "relay-environment-credential"
+      "endpoint-runtime-config"
+      "publish-agent-activity"
+      "linked-user-id"
+    ]
+    ++ [ "environment-id" ]
+  );
+  identity = ''
+    t3data="$HOME/.t3/userdata"
+    serial=$(/usr/sbin/ioreg -rd1 -c IOPlatformExpertDevice |
+      sed -n 's/.*"IOPlatformSerialNumber" = "\(.*\)"$/\1/p')
+    [[ -n $serial ]]
+    identity="nix-config T3 identity of $serial"
+  '';
+
+  # On the travel Mac: save them whenever they changed.
+  keepT3 = shell.writeShellApplication {
+    name = "keep-t3-identity";
+    runtimeInputs = [ pkgs.coreutils ];
+    text = ''
+      ${common}
+      ${identity}
+      cd "$t3data"
+      # Not linked yet, or the account refused the link.
+      if [[ ! -e secrets/cloud-linked-user-id.bin || -e secrets/cloud-link-revoked.bin ]]; then exit 0; fi
+      for file in ${identityFiles}; do
+        # Only there if its owner has chosen about notifications on other devices.
+        if [[ $file == */cloud-publish-agent-activity.bin && ! -e $file ]]; then continue; fi
+        data=$(base64 -w 0 "$file")
+        echo "$file $data"
+      done > "$work/now"
+      saved=$(note list "$identity")
+      if [[ -n $saved ]]; then note get "$vault" "$identity" "$work/saved"; fi
+      if cmp -s "$work/saved" "$work/now"; then exit 0; fi
+      note save "$vault" "$identity" "$work/now" > /dev/null
+    '';
+  };
+
   # On the Studio: use the link that the travel Mac has saved (offerLink below), so
   # that agents here can work there. Nothing tells the Studio about a new one, so
   # this runs with every share-with-new-macs, and an agent can run it at once.
   linkTravelMac = shell.writeShellApplication {
     name = "link-travel-mac";
-    runtimeInputs = [ pkgs.coreutils ];
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.jq
+    ];
     text = ''
       ${common}
       t3="$HOME/.local/bin/t3"
@@ -80,6 +134,14 @@ let
         cat "$work/back"
         exit 0
       fi
+      # The travel Mac offers a link only when it has none from here. After a reset it
+      # has the same ID, and T3 would keep the old link, which no longer works. A link
+      # that is newer than the offer does work.
+      read -r address _ < "$work/back"
+      made=$(sed -n '2s/^# //p' "$work/back")
+      old=$("$t3" environment list --json | jq -r --arg url "$address" --arg made "$made" \
+        '.[] | select(.linkedAt < $made and (.urls | index($url))) | .environmentId')
+      for id in $old; do "$t3" environment unlink "$id" > /dev/null; done
       if link_to < "$work/back"; then
         echo "The saved link was used or refused. t3 environment list shows if one works." > "$work/rest"
         note save "$vault" "${t3BackNote}" "$work/rest" > /dev/null
@@ -125,6 +187,28 @@ in
       ${linkTravelMac}/bin/link-travel-mac || status=1
 
       exit "$status"
+    '';
+  };
+
+  # On a Mac that was set up before: give T3 its old identity back before it first starts.
+  restoreT3 = shell.writeShellApplication {
+    name = "restore-t3-identity";
+    runtimeInputs = [ pkgs.coreutils ];
+    text = ''
+      ${common}
+      ${identity}
+      if [[ -e $t3data/environment-id ]]; then exit 0; fi
+      saved=$(note list "$identity")
+      if [[ -z $saved ]]; then exit 0; fi
+      note get "$vault" "$identity" "$work/saved"
+      # The T3 from before the reset made the code in this note.
+      echo "The travel Mac was reset." > "$work/back"
+      note save "$vault" "${t3BackNote}" "$work/back" > /dev/null || true
+      mkdir -p "$t3data/secrets"
+      while read -r file data; do
+        base64 -d <<< "$data" > "$work/file"
+        mv "$work/file" "$t3data/$file"
+      done < "$work/saved"
     '';
   };
 
@@ -220,13 +304,15 @@ in
       t3="$HOME/.t3/bin/t3"
       server="$HOME/.t3/userdata/server-runtime.json"
       # launchd can miss a change that comes while this runs (launchd.plist(5)), and T3
-      # has the address only a few seconds after it first writes this file.
+      # has the address some time after it first writes this file: a few seconds, or
+      # half a minute after a reset.
       address() { host=$(jq -er '.connectTunnel.hostname // empty' "$server" 2> /dev/null); }
-      for _ in {1..30}; do
+      for _ in {1..90}; do
         if address; then break; fi
         sleep 1
       done
       if [[ ! -e $server ]]; then exit 0; fi
+      ${keepT3}/bin/keep-t3-identity || true
       # A Mac that is linked to this one has a session here with such a name.
       if "$t3" auth session list --json | jq -e 'any(.subject == "mcp-client"
         and (.client.label // "" | startswith("T3 Code · ")) and .expiresAt > (now | todate))' > /dev/null; then
@@ -251,6 +337,8 @@ in
         if grep -qsF "https://$host " "$work/old"; then exit 0; fi
         "$t3" auth pairing create --ttl 30d --label Studio --base-url "https://$host/" --json |
           jq -er '.pairUrl | sub("/pair#token="; " ")' > "$work/back"
+        # When it was made, for link-travel-mac. T3 skips such a line.
+        date -u '+# %FT%TZ' >> "$work/back"
       fi
       if cmp -s "$work/old" "$work/back"; then exit 0; fi
       note save "$vault" "${t3BackNote}" "$work/back" > /dev/null

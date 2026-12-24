@@ -45,9 +45,9 @@ rec {
     # and that (chrome/browser/metrics/metrics_reporting_state.cc) is
     # `pref->IsManaged()` on kMetricsReportingEnabled — true only for a forced
     # value. The dialog's other checkbox, default browser, is
-    # modules/home/browser.nix. Chrome 159 still showed it at a first start on a test
-    # Mac without MDM, with this value forced (2026-12-23), so
-    # modules/home/login-apps.nix also skips it. The policy's own definition
+    # modules/home/browser.nix. On a Mac without MDM, such as the Studio,
+    # Chrome ignores this policy (FilterSensitivePolicies in policy_loader_mac.mm; seen
+    # in chrome://policy with Chrome 159, 2026-12-23). The policy's own definition
     # (policy_definitions/Miscellaneous/MetricsReportingEnabled.yaml): "When
     # this policy is Disabled, anonymous reporting is disabled and no usage or
     # crash data is sent to Google. Users won't be able to change this setting."

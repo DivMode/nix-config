@@ -104,8 +104,8 @@ let
     + ''
       # Chrome makes the Gmail app (./chrome-app-icons.nix) when it first starts, and
       # until then the Dock shows a question mark. So a new Mac starts it once, without
-      # a window. The first start of Chrome 159 waited for an answer to "Welcome to
-      # Google Chrome" despite the policy against that (test Mac, 2026-12-23), so skip it.
+      # a window. --no-first-run because on a Mac without MDM Chrome would first wait
+      # for an answer to its welcome question (../darwin/chrome-policy.nix).
       if [ ! -e "$HOME/Applications/Chrome Apps.localized/Gmail.app" ]; then
         ${openWith "--args --no-first-run --no-startup-window" "com.google.Chrome"
           "/Applications/Google Chrome.app"

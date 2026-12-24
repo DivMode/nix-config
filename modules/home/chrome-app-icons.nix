@@ -48,24 +48,30 @@ let
 
   keepGmail = shell.writeShellScript "keep-gmail-app" ''
     set -euo pipefail
+    shopt -s nullglob
     cd ${lib.escapeShellArg appsDir} 2>/dev/null || exit 0
     about() { /usr/bin/plutil -extract "$2" raw -o - "$1/Contents/Info.plist" 2>/dev/null || true; }
     state=${lib.escapeShellArg "${config.xdg.stateHome}/chrome-app-icons"}
     wanted=${builtins.hashFile "sha256" icon}
 
     tidy() {
-      local app profile changed=()
+      local app profile changed=() failed=0
       for app in *.app; do
+        if [[ -z $(about "$app" CFBundleIdentifier) ]]; then
+          failed=1 # Chrome is still writing it.
+          continue
+        fi
         profile=$(about "$app" CrAppModeUserDataDir)
-        # Without a profile Chrome is still writing it.
-        if [[ $(about "$app" CrAppModeShortcutName) != Gmail || -z $profile ]]; then continue; fi
-        if [[ $profile != ${lib.escapeShellArg "${home}/Library/Application Support/Google/Chrome/"}* ]]; then
-          /bin/rm -rf -- "$app"
+        if [[ $(about "$app" CrAppModeShortcutName) != Gmail || -z $profile ]]; then
+          continue
+        elif [[ $profile != ${lib.escapeShellArg "${home}/Library/Application Support/Google/Chrome/"}* ]]; then
+          /bin/rm -rf -- "$app" || failed=1
         elif [[ ! -e Gmail.app ]]; then
-          /bin/mv -- "$app" Gmail.app
+          # -T never moves it into a Gmail.app that appeared just now.
+          ${pkgs.coreutils}/bin/mv -T -- "$app" Gmail.app || failed=1
         fi
       done
-      if [[ ! -d Gmail.app ]]; then return 0; fi
+      if [[ ! -d Gmail.app ]]; then return "$failed"; fi
 
       if [[ $(/bin/cat "$state/Gmail" 2>/dev/null || true) != "$wanted" ]]; then
         changed=(--icon-changed)
@@ -74,7 +80,8 @@ let
         /usr/bin/osascript -l JavaScript ${setIcon} ${icon} "$PWD/Gmail.app" || return 1
       fi
       ${pkgs.python3}/bin/python3 -I ${../darwin/dock.py} --refresh-app "$PWD/Gmail.app" "''${changed[@]}" || return 1
-      /bin/mkdir -p "$state" && echo "$wanted" > "$state/Gmail"
+      /bin/mkdir -p "$state" && echo "$wanted" > "$state/Gmail" || return 1
+      return "$failed"
     }
 
     # Chrome changes things for a few seconds, also in the middle of a step here, and

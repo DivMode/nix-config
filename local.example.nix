@@ -151,9 +151,8 @@
   power.startOnPowerConnect = false;
 
   # Open the T3 Code desktop app, and with it this machine's T3 server and T3
-  # Connect, at every login (modules/home/login-apps.nix). For a host other
-  # devices reach; a Mac that only connects to another host needs none.
-  # Omit for false.
+  # Connect, at every login (modules/home/login-apps.nix). The travel Mac needs
+  # true: only then does it get linked to the Studio. Omit for false.
   t3Code.startAtLogin = false;
 
   # One-shot move of ~/.t3 from the desktop app's server to T3's background

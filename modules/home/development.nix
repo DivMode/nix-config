@@ -151,15 +151,12 @@ let
   );
 
   # Grafana's kubectl-style CLI for dashboards, alerts, metrics, logs and
-  # traces, agent-optimized. Rebuilt from the flake-pinned release tag rather
-  # than taken from nixpkgs as-is: nixpkgs trails upstream (on 2026-12-22,
-  # 26.11 packages 1.8.0 and upstream is at v1.12.0), and ../ai loads the SAME
-  # source's claude-plugin/ directory into Claude Code, so the binary and the
-  # skills that describe it must move together. The derivation is
-  # finalAttrs-style, so overriding version and src recomputes the tag-dependent
-  # ldflags; vendorHash carries over until a Go dependency changes, at which point
-  # the build fails with the new hash, which scripts/update.sh reads from that
-  # failure and writes to the pin.
+  # traces, agent-optimized. Grafana's own Mac download rather than nixpkgs'
+  # package, because nixpkgs trails upstream (on 2026-12-22, 26.11 packages 1.8.0
+  # and upstream is at v1.12.0), and ../ai loads the SAME release's claude-plugin/
+  # directory into Claude Code, so the binary and the skills that describe it must
+  # move together. Compiling it instead took a new Mac 170 seconds, and 132 more
+  # for the Go it needs (test Mac, 2026-12-23).
   #
   # Why it is declared at all: the work monorepo's health and alert-liveness
   # scripts spawn `gcx` from PATH and hard-exit without it. On 2026-08-16 its
@@ -169,22 +166,37 @@ let
   #
   # The release is named ONCE, by the tag on the gcx-src input in flake.nix:
   # the version here is read back from the lock's record of that tag, and the
-  # Go vendor hash lives in ./gcx-pin.json. `scripts/update.sh` moves the tag
-  # to the latest release and rewrites the hash when Go dependencies changed,
-  # so neither is edited by hand. It builds with ./go.nix's toolchain, because
-  # gcx raises its go.mod requirement faster than nixpkgs packages Go.
+  # download's hash lives in ./gcx-pin.json. `scripts/update.sh` moves both, so
+  # neither is edited by hand.
   gcxTag = (builtins.fromJSON (builtins.readFile ../../flake.lock)).nodes.gcx-src.original.ref;
-  gcxPin = builtins.fromJSON (builtins.readFile ./gcx-pin.json);
-  gcx =
-    (pkgs.gcx.override { inherit (import ./go.nix { inherit lib pkgs; }) buildGoModule; }).overrideAttrs
-      (old: {
-        version = lib.removePrefix "v" gcxTag;
-        src = inputs.gcx-src;
-        inherit (gcxPin) vendorHash;
-        meta = old.meta // {
-          changelog = "https://github.com/grafana/gcx/releases/tag/${gcxTag}";
-        };
-      });
+  gcx = pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
+    pname = "gcx";
+    version = lib.removePrefix "v" gcxTag;
+    src = pkgs.fetchurl {
+      url = "https://github.com/grafana/gcx/releases/download/${gcxTag}/gcx_${finalAttrs.version}_darwin_arm64.tar.gz";
+      inherit (lib.importJSON ./gcx-pin.json) hash;
+    };
+    sourceRoot = ".";
+    nativeBuildInputs = [ pkgs.installShellFiles ];
+    installPhase = ''
+      runHook preInstall
+      install -Dm755 gcx -t $out/bin
+      installShellCompletion --cmd gcx \
+        --bash <($out/bin/gcx completion bash) \
+        --fish <($out/bin/gcx completion fish) \
+        --zsh <($out/bin/gcx completion zsh)
+      runHook postInstall
+    '';
+    # Stripping a program breaks its signature.
+    dontStrip = true;
+    meta = {
+      description = "Grafana Cloud CLI";
+      homepage = "https://github.com/grafana/gcx";
+      license = lib.licenses.asl20;
+      mainProgram = "gcx";
+      platforms = [ "aarch64-darwin" ];
+    };
+  });
 
   # gh, wrapped so nothing posts a private name to a public repository: PR
   # and issue text never passes the pre-push hook. The public repositories are

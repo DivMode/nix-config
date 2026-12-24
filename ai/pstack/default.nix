@@ -15,13 +15,7 @@ let
     url = "${upstream}/LICENSE";
     hash = "sha256-k12PKvDHA/nDlRfuV8xJMLGdAtUzvpMLY/DoL5NhS0M=";
   };
-  contract = pkgs.rustPlatform.buildRustPackage {
-    pname = "pstack-contract";
-    version = "0.1.0";
-    src = ./contract;
-    cargoLock.lockFile = ./contract/Cargo.lock;
-    meta.mainProgram = "pstack-contract";
-  };
+  contract = (import ../../lib/programs.nix { inherit inputs pkgs; }).pstack-contract;
 in
 {
   references = pkgs.runCommand "t3-references" { } ''

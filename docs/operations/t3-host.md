@@ -58,9 +58,12 @@ effect on the mini.
    **Allow**: agents sign commits through a server on the home network. The question
    comes only with the local environment on, and no profile can answer it
    ([why](mdm.md)). Seen on a test Mac with T3 0.1.17 and macOS 27.3.1, 2026-12-23.
-3. T3's welcome page offers a sign-in. With the Studio's account and T3 Connect on,
-   the mini gets a public address too, and the Studio's agents can be linked to it.
-   Then set up Claude there. Only the mini's own agents need that.
+3. Sign in to T3 on its welcome page with the Studio's account, and click **Continue**
+   under **Set up T3 Connect**. That gives the mini an address, and `offer-link` then
+   saves a link to the mini in 1Password. `link-travel-mac` uses it on the Studio, so
+   that the Studio's agents can work on the mini. It runs with the job that renews the
+   links above. To have it at once, run `link-travel-mac` on the Studio.
+   Then sign in to Claude on the same page. Only the mini's own agents need that.
 4. Leave the Studio logged in. Move the mini off the home LAN, for example
    to a phone hotspot. Reopen T3 Code and verify that the Studio reconnects.
    Open an existing Studio project and run `cat /etc/nix-config/host` in

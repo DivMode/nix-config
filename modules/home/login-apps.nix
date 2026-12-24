@@ -41,6 +41,45 @@ let
     "cc.ffitch.shottr" = "/Applications/Shottr.app";
   };
 
+  # The travel Mac runs T3's server inside the app, so that agents can work there.
+  # That is T3's default, so only an "off" in its settings has to go, and this
+  # repository wrote one until 2026-12-23. T3 reads the file when it starts and
+  # writes all of it back while it runs, so it has to quit first.
+  serveT3 = shell.writeShellApplication {
+    name = "serve-t3";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.jq
+    ];
+    text = ''
+      settings="$HOME/.t3/userdata/desktop-settings.json"
+      if [[ ! -f $settings ]] || ! jq -e '.localEnvironmentEnabled == false' "$settings" > /dev/null; then
+        exit 0
+      fi
+      running() { [[ -n $(/usr/bin/lsappinfo find bundleid=com.t3tools.t3code) ]]; }
+      reopen=
+      if running; then
+        reopen=1
+        # The same request as Quit in the menu. Unlike an Apple event it needs no permission.
+        /usr/bin/osascript -l JavaScript -e "ObjC.import('AppKit');
+          $.NSRunningApplication.runningApplicationsWithBundleIdentifier('com.t3tools.t3code')
+            .js.forEach(app => app.terminate)" > /dev/null
+        for _ in {1..150}; do
+          if ! running; then break; fi
+          sleep 0.1
+        done
+        if running; then
+          echo "T3 Code is still open, so its server stays off until the next login." >&2
+          exit 1
+        fi
+      fi
+      next=$(mktemp "$settings.XXXXXX")
+      jq 'del(.localEnvironmentEnabled)' "$settings" > "$next"
+      mv "$next" "$settings"
+      if [[ -n $reopen ]]; then /usr/bin/open "/Applications/T3 Code (Beta).app"; fi
+    '';
+  };
+
   # Launched through LaunchServices with `open`, never by exec'ing the binary.
   # That is what makes this safe beside the application's own login item, if
   # one is ever switched on: `open` without -n hands an already running (or
@@ -55,7 +94,8 @@ let
     fi
   '';
   startApps = shell.writeShellScript "start-login-apps" (
-    lib.concatStrings (lib.mapAttrsToList open apps)
+    lib.optionalString (!isStudio) "${serveT3}/bin/serve-t3\n"
+    + lib.concatStrings (lib.mapAttrsToList open apps)
     + lib.optionalString (!isStudio) ''
       # For a new Mac (./new-mac.nix). T3 asks its question before Raycast opens, so
       # that it does not take the keyboard from Raycast.

@@ -39,22 +39,28 @@ disconnecting the display.
 
 Start with [Set up a Mac](../setup/abm.md#set-up-a-mac).
 
-The mini (`travel-mac`) uses the Studio's server, at the public address that
-T3 Connect gives it. Before the login agent can open T3 Code, Home Manager sets
-`localEnvironmentEnabled` to the JSON boolean `false` in
-`~/.t3/userdata/desktop-settings.json`. T3 Code 0.1.16 and 0.1.17 skip the local server for that value. The file stays
-writable by the app. Rebuilds preserve other preferences, leave sign-in and
-session data alone, and never restart T3 Code. An inherited
-`t3Code.serviceHandoff` has no effect on the mini.
+The mini (`travel-mac`) runs agents of its own and uses the Studio's as well. T3
+Code's picker chooses the Mac for each thread. Its own server runs inside the app,
+which is T3's default, and stops when T3 Code quits. The Studio is reached at the
+public address that T3 Connect gives it. Rebuilds never restart T3 Code. An
+inherited `t3Code.serviceHandoff` has no effect on the mini.
 
 1. Setup opens T3 Code with a link to the Studio (`modules/home/new-mac.nix`).
-   Say yes when it asks to add that backend. No account is needed. The Studio
-   keeps three such links in 1Password. Each adds one Mac, and they expire after
-   30 days, so the Studio renews them at login and with every weekly Raycast
+   Say yes when it asks to add that backend. A second link lets the mini's agents
+   give work to the Studio, and nobody is asked. Neither needs an account. The
+   Studio keeps four such links in 1Password, enough for two Macs. They expire
+   after 30 days, so the Studio renews them at login and with every weekly Raycast
    backup. If none is left, sign in to T3 Connect with the Studio's account.
    In **Settings → Environments**, check that the Studio is connected and
-   **Local environment** is off.
-2. Leave the Studio logged in. Move the mini off the home LAN, for example
+   **Local environment** is on.
+2. macOS asks once whether T3 Code may find devices on local networks. Click
+   **Allow**: agents sign commits through a server on the home network. The question
+   comes only with the local environment on, and no profile can answer it
+   ([why](mdm.md)). Seen on a test Mac with T3 0.1.17 and macOS 27.3.1, 2026-12-23.
+3. T3's welcome page offers a sign-in. With the Studio's account and T3 Connect on,
+   the mini gets a public address too, and the Studio's agents can be linked to it.
+   Then set up Claude there. Only the mini's own agents need that.
+4. Leave the Studio logged in. Move the mini off the home LAN, for example
    to a phone hotspot. Reopen T3 Code and verify that the Studio reconnects.
    Open an existing Studio project and run `cat /etc/nix-config/host` in
    a new T3 terminal. The Studio prints `example-mac` and the mini prints

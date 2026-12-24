@@ -1,5 +1,5 @@
 # What a new Mac takes over from the Studio, so that its owner sets nothing up
-# again: Raycast's settings, and a link to the Studio's T3 server that needs no
+# again: Raycast's settings, and links to the Studio's T3 server that need no
 # account. The Studio keeps both ready in 1Password, and the new Mac fetches them
 # through Connect. And it opens the two places where only a person can allow
 # something. ./login-apps.nix runs these scripts.
@@ -34,6 +34,20 @@ let
   raycastNote = "nix-config Raycast settings";
   t3Note = "nix-config T3 links";
 
+  # Reads the first link into $link. It works once, so it then has to go off the list.
+  firstLink = ''
+    note get "$vault" "${t3Note}" "$work/t3"
+    link=$(sed -n 1p "$work/t3")
+    if [[ $link != "t3code://pair?"* ]]; then
+      echo "No T3 link is left in 1Password." >&2
+      exit 1
+    fi
+  '';
+  dropLink = ''
+    { sed 1d "$work/t3"; echo "Used up."; } > "$work/rest"
+    note save "$vault" "${t3Note}" "$work/rest" > /dev/null || true
+  '';
+
   # Raycast's own weekly backups (its backend/index.mjs, 2.18.1), below the home
   # directory. Each one holds every setting, hotkey and extension. backup.key
   # opens them, so nobody types a password.
@@ -42,7 +56,7 @@ in
 {
   inherit backups;
 
-  # On the Studio: save three fresh T3 links and the newest backup.
+  # On the Studio: save four fresh T3 links and the newest backup.
   share = shell.writeShellApplication {
     name = "share-with-new-macs";
     runtimeInputs = [
@@ -55,10 +69,11 @@ in
       backups="$HOME/${backups}"
       status=0
 
-      # Each link adds one Mac and then stops working. Unused ones expire. The
-      # address is the public one of T3 Connect, so it works away from home too.
+      # A new Mac uses two, one for its T3 app and one for its agents. Each works
+      # once, and unused ones expire. The address is the public one of T3 Connect,
+      # so it works away from home too.
       host=$(jq -er .connectTunnel.hostname "$HOME/.t3/userdata/server-runtime.json") &&
-        for _ in 1 2 3; do
+        for _ in 1 2 3 4; do
           "$HOME/.local/bin/t3" auth pairing create --ttl 30d --label "New Mac" \
             --base-url "https://$host/" --json |
             jq -er '"t3code://pair?pairingUrl=" + (.pairUrl | @uri)'
@@ -110,16 +125,45 @@ in
       ${common}
       app="/Applications/T3 Code (Beta).app"
       if [[ ! -d $app || -e $HOME/.t3/userdata/connection-catalog.json ]]; then exit 0; fi
-      note get "$vault" "${t3Note}" "$work/t3"
-      link=$(sed -n 1p "$work/t3")
-      if [[ $link != "t3code://pair?"* ]]; then
-        echo "No T3 link is left in 1Password." >&2
-        exit 1
-      fi
-      # Take it off the list first: a link works once.
-      { sed 1d "$work/t3"; echo "Used up."; } > "$work/rest"
-      note save "$vault" "${t3Note}" "$work/rest" > /dev/null || true
+      ${firstLink}
+      ${dropLink}
       /usr/bin/open -a "$app" "$link"
+    '';
+  };
+
+  # On a new Mac: link its own T3 server to the Studio's, so that its agents can
+  # give work to the Studio. Without this, T3 asks for the link in a card. T3 ends
+  # a link after 30 days without use, and then the next login makes a new one.
+  linkStudio = shell.writeShellApplication {
+    name = "link-studio";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.jq
+    ];
+    text = ''
+      ${common}
+      # The app writes both when it starts its server, and a server that is off has
+      # no file. The t3 in ~/.local/bin is missing on a Mac where T3 had settings
+      # before its first start.
+      t3="$HOME/.t3/bin/t3"
+      server="$HOME/.t3/userdata/server-runtime.json"
+      for _ in {1..60}; do
+        if [[ -x $t3 && -e $server ]]; then break; fi
+        sleep 1
+      done
+      if [[ ! -x $t3 || ! -e $server ]]; then exit 0; fi
+      links=$("$t3" environment list --json)
+      if jq -e 'any(.status != "expired")' <<< "$links" > /dev/null; then exit 0; fi
+      ${firstLink}
+      # T3 wants the address and the code of https://ADDRESS/pair#token=CODE. They go
+      # through a pipe, because every program can read another one's arguments. While
+      # the Studio is away T3 does not send the code, so that link stays on the list.
+      if said=$(jq -Rr 'sub("^.*[?]pairingUrl="; "") | @urid | sub("/pair#token="; " ")' <<< "$link" |
+        "$t3" environment link --from - --access full-access) ||
+        [[ $said == *": code refused: "* ]]; then
+        ${dropLink}
+      fi
+      echo "$said"
     '';
   };
 

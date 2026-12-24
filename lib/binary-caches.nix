@@ -5,7 +5,7 @@ rec {
     # numtide's (../modules/darwin/nix.nix says what it is for).
     (import ../bootstrap/metadata.nix).nixCache.url
     # This repository's own, for ./programs.nix. ../.github/workflows/nix-cache.yml
-    # fills it, and holds the only copy of the key that signs it.
+    # fills it and signs what is in it.
     "https://divmode.github.io/nix-config"
   ];
   extra-trusted-public-keys = [

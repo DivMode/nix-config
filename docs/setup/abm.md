@@ -49,7 +49,7 @@ if the screens appear.
 | Accessibility and appearance | Skip accessibility and use Dark. Command-F5 toggles VoiceOver if it keeps speaking |
 | Mac login | Create the first administrator with the same short account name as on the Studio |
 | Age range | Adult. Since macOS 26.4 Apple [skips it](https://support.apple.com/124963) on a Mac that enrolls through Apple Business, so only a Mac that is not enrolled should ask |
-| Time zone | Click **Continue** and change nothing, even if the city is wrong. Setup turns on Location Services and the automatic time zone. Apple has [no way to skip this screen](../operations/mdm.md#travel-setup-choices) |
+| Location Services | Tick **Enable Location Services on this Mac**, then click **Continue**. The Mac then sets its time zone by itself. Without the tick Apple asks for the [time zone](../operations/mdm.md#travel-setup-choices) next: click **Continue** there, and setup turns both on later |
 | Apple Account | Skip it here. For tracking, sign in after setup in **System Settings** and check **Find My Mac** under iCloud |
 | Analytics, Siri and Apple Intelligence | Leave sharing off and skip Siri and Apple Intelligence |
 | Screen Time | Choose **Set Up Later**. It is not needed |
@@ -100,16 +100,17 @@ Apple's command can remove macOS as well. When in doubt, erase it on the Mac and
 choose **Set up as new**.
 
 Verify that Apple still shows the same Mac in built-in management and on
-the travel list. If both are present, skip pairing. Then, as on 2026-12-23:
+the travel list. If both are present, skip pairing. Then:
 
 1. Connect Ethernet, and choose the language and country.
 2. Click **Enroll** on the **Remote Management** screen. Every erased or new Mac
    asks for this click, and Apple's website changes only after it.
-3. Create the login, and click **Continue** on the time zone screen.
+3. Create the login. On the Location Services screen, tick the box and click
+   **Continue**.
 4. The desktop appears, and **Setup Your Mac** opens by itself.
 
-That reset needed no click on Apple's website, the one before it did. If no
-window has opened two minutes after the desktop, open **Devices → Inventory** in
+The reset on 2026-12-23 needed no click on Apple's website, the one before it
+did. If no window has opened two minutes after the desktop, open **Devices → Inventory** in
 Apple Business on another device and select the Mac. If it shows **Pending
 Approval**, click **Approve**. [Nothing arrives before that](../operations/apple-business.md#check-delivery-after-login).
 

@@ -313,6 +313,8 @@ pkgs.writeText "agent-privacy.plist" (
       PayloadIdentifier = "${identifier}.privacy.setupassistant";
       PayloadDisplayName = "Setup Assistant";
       # macOS 15+. Panes shown before enrollment can still appear.
+      # Location is left out on purpose. Skipping it brings up Apple's time zone
+      # screen, which nothing can skip: docs/operations/mdm.md.
       # https://github.com/apple/device-management/blob/release/other/skipkeys.yaml
       SkipSetupItems = [
         "Restore" # Request no migration. macOS 15.4+ still shows the transfer pane.
@@ -334,7 +336,6 @@ pkgs.writeText "agent-privacy.plist" (
         "iCloudDiagnostics"
         "Intelligence"
         "Siri"
-        "Location" # Brings up the time zone screen instead: ../location.nix.
         "TOS"
         "SoftwareUpdate" # ../macos-defaults.nix turns automatic updates on.
         "AppStore"

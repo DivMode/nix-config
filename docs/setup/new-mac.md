@@ -304,7 +304,7 @@ temporary key file afterward. Verification uses OpenSSH without credentials.
   window opens next: click **Set up** beside **Microphone**, then **Allow**.
   Its two models, 1.3 GB together, arrive by themselves during setup
   ([how](../../modules/home/fluidvoice-models.nix)). If one is missing, log in
-  again or click **Download** beside it.
+  again, or click **Download** or **Activate** beside it.
 
 On a Mac enrolled in Apple Business, the **Local application permissions**
 profile approves Karabiner's background items, driver extension and

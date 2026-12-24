@@ -7,10 +7,10 @@
 #
 # They come from the same public server and end up in the same places, byte for
 # byte, as after that click (compared with the Studio's, 2026-12-23). A model that
-# is there already belongs to the app, which also updates it. One deleted in the
-# app comes back at the next login for as long as this file names it. Ripple's
-# licence allows use in FluidVoice only and no copies elsewhere, so the models
-# stay out of the Nix store and its cache.
+# is there already belongs to the app. One deleted in the app comes back at the next
+# login for as long as this file names it; Ripple then needs a click on Activate.
+# Ripple's licence allows use in FluidVoice only and no copies elsewhere, so the
+# models stay out of the Nix store and its cache.
 {
   config,
   pkgs,
@@ -61,7 +61,8 @@ let
           and (.version | test("^[0-9.]+$"))
           and all(.files[]; (.sha256 | test("^[0-9a-f]{64}$"))
             and (.filename | test("^([A-Za-z0-9_-][A-Za-z0-9._-]*/)*[A-Za-z0-9_-][A-Za-z0-9._-]*$")))' \
-          "$work/release" > /dev/null
+          "$work/release" > /dev/null ||
+          { echo "Ripple's release list does not have the expected form" >&2; exit 1; }
         revision=$(jq -r .revision "$work/release")
         name=$(jq -r '"\(.modelID)-\(.version)-\(.revision[:12])"' "$work/release")
         # Otherwise the app is at it, or was.
@@ -84,7 +85,8 @@ let
       fi
 
       # Fluid Speech Pro: ParakeetSpeechModelCatalog.swift names the archive, and
-      # ParakeetArchiveDownloader.swift writes its hash beside the files.
+      # ParakeetArchiveDownloader.swift writes its hash beside the files. The app never
+      # updates this model, so when the catalog names a newer one, change both here.
       if [[ ! -e $speech ]]; then
         sum=f7af24d8352757b088dd18d150dfbbd2adf37f1d5013ebb036674f507a794333
         fetch parakeet/fluid-pro/1.0.0/fluid-parakeet-pro-coreml.tar $sum "$work/speech.tar"

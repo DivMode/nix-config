@@ -161,7 +161,7 @@ in
     };
   };
 
-  # Runs at login, and when T3's server starts or gets another address.
+  # Runs at login, and when T3's server starts or stops or gets its address.
   launchd.agents.offer-link = lib.mkIf (!isStudio && startT3Code) {
     enable = true;
     config = {

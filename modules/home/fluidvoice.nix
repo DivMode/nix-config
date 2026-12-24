@@ -122,7 +122,7 @@ in
     # Parakeet TDT v2, so the next rebuild would have undone the choice.
     #
     # The models themselves are the app's downloads. On a new Mac
-    # ./fluidvoice-models.nix fetches both before the app is first opened.
+    # ./fluidvoice-models.nix fetches both during setup.
     SelectedSpeechModel = "fluid-parakeet-pro";
     SelectedProviderID = "fluid-1";
     FluidIntelligenceSelectedModelID = "fluid-1.1-ripple";

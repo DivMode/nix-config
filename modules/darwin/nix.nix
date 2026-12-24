@@ -5,9 +5,6 @@
   pkgs,
   ...
 }:
-let
-  inherit (import ../../bootstrap/metadata.nix) nixCache;
-in
 {
   nix.channel.enable = false;
   nix.settings.experimental-features = [
@@ -34,10 +31,21 @@ in
   # runs that flake's build recipes; trusting its signed builds of the same
   # recipes adds the cache operator, not a new author.
   #
+  # Beside it is this repository's own cache (../../lib/binary-caches.nix), for
+  # the programs that nobody else builds. A new Mac compiled them for 576
+  # seconds, 419 of those on Bash, after downloading a Rust compiler (test Mac,
+  # 2026-12-23; some ran at once). Its key signs only what GitHub built from the
+  # public main branch.
+  #
   # A new Mac's first build comes before this file reaches it, so
-  # scripts/setup-mac.sh reads the same two values.
-  nix.settings.extra-substituters = [ nixCache.url ];
-  nix.settings.extra-trusted-public-keys = [ nixCache.key ];
+  # scripts/setup-mac.sh reads the same list.
+  nix.settings = {
+    inherit (import ../../lib/binary-caches.nix)
+      extra-substituters
+      extra-trusted-public-keys
+      fallback
+      ;
+  };
 
   nix.registry.nixpkgs.flake = inputs.nixpkgs;
 

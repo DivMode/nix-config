@@ -136,7 +136,7 @@ To move the pinned inputs forward and apply the result in one step, type
 ```sh
 nixup                  # every input and every pin
 nixup codex            # ChatGPT/Codex: the cask definition, and where the app stands
-nixup gcx              # gcx: its release tag and Go vendor hash
+nixup gcx              # gcx: its release tag and its download's hash
 nixup homebrew-cask    # any flake input, by its name
 ```
 

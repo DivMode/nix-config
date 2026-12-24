@@ -1,8 +1,8 @@
-{ local, ... }:
+{ isStudio, local, ... }:
 {
   imports = [ ../modules/home ];
 
   home.username = local.user;
   home.homeDirectory = local.homeDirectory;
-  nixConfig.cliProxy.enable = true;
+  nixConfig.cliProxy.enable = isStudio;
 }

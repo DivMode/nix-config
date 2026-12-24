@@ -16,9 +16,9 @@
 #   nixup pstack             # review upstream playbooks; moves only to t3-pstack's pin
 #   nixup t3-pstack pstack   # move pmwoz's T3 port and pstack to the revision it pins
 #   nixup codex              # ChatGPT/Codex: the cask definition, plus where the app stands
-#   nixup gcx                # gcx: the release tag in flake.nix and the Go vendor hash
+#   nixup gcx                # gcx: the release tag in flake.nix and its download's hash
 #   nixup kache              # kache: the release its Mac download comes from
-#   nixup go                 # Go toolchain for source-built Go programs (go-pin.json)
+#   nixup go                 # Go toolchain for the CLI proxy (go-pin.json)
 #   nixup cli-proxy          # upstream gateway and Manager Full source releases
 #   nixup herdr              # Herdr: the llm-agents input that packages it
 #   nixup baredeck           # BareDeck, the Stream Deck app: the DivMode Homebrew tap
@@ -34,10 +34,10 @@
 # on a full run or by name: any input whose URL in flake.nix names a release
 # TAG, which `nix flake update` alone never moves — the tag is rewritten to the
 # latest GitHub release and the input re-locked (`gcx` and `kache`).
-# The Go toolchain those Go programs build with (modules/home/go.nix) is pinned
-# in go-pin.json and moves first, so a tag never outruns the Go it needs.
 # Gateway/dashboard source releases in cli-proxy-pin.json move on a full run
 # or `nixup cli-proxy`; local patches and dependency hashes are checked by Nix.
+# The Go toolchain they build with (modules/home/go.nix) is pinned in go-pin.json
+# and moves first. Both move only on the Studio, the one Mac that builds them.
 # The pstack and t3-pstack revisions only move by name. Alchemy follows the projects' release.
 #
 # Most declared casks carry Homebrew's `auto_updates` flag and update themselves,
@@ -159,6 +159,17 @@ fi
 # shellcheck source=scripts/host.sh
 . "$repository/scripts/host.sh"
 host=$(nix_config_host "${HOST:-}")
+
+# Building the system is what checks these pins, and only the Studio's has them.
+if [[ "$host" == example-mac ]]; then
+  if [[ "$fullUpdate" == true ]]; then
+    cliProxyUpdate=true
+    goUpdate=true
+  fi
+elif [[ "$cliProxyUpdate" == true || "$goUpdate" == true ]]; then
+  echo "error: only the Studio runs the CLI proxy; update it and its Go there." >&2
+  exit 1
+fi
 
 # ── Tag-pinned inputs: found here, moved below ──────────────────────────────
 # An input whose flake.nix URL names a release tag (gcx-src, or kache's
@@ -370,7 +381,7 @@ goPin="modules/home/go-pin.json"
 versionFiles=(flake.lock "$gcxPin" "$goPin")
 if [[ -n "$delivery" ]]; then versionFiles=(flake.lock "$deckFile"); fi
 cliProxyPin="modules/home/cli-proxy-pin.json"
-if [[ "$fullUpdate" == true || "$cliProxyUpdate" == true ]]; then
+if [[ "$cliProxyUpdate" == true ]]; then
   if ! git diff --quiet HEAD -- "$cliProxyPin"; then
     echo "error: CLIProxyAPI pins have uncommitted changes; not updating over them." >&2
     exit 1
@@ -452,15 +463,14 @@ elif (( ${#inputs[@]} > 0 )); then
 fi
 
 # ── Go: go.dev's newest release, before anything that builds with it ───────
-# modules/home/go.nix builds this repository's Go programs with the release in
-# go-pin.json, through nixpkgs' derivation for that minor line, because nixpkgs
-# trails Go patch releases and upstreams raise their go.mod requirement on
-# release day (2026-10-21: gcx v1.7.1 needed go 1.26.10; nixos-26.05 had
-# 1.26.8). It moves after the lock, so the minor-line derivations it can use
-# are the updated nixpkgs' ones, and before the tags, which are checked
-# against it.
+# modules/home/go.nix builds the CLI proxy with the release in go-pin.json,
+# through nixpkgs' derivation for that minor line, because nixpkgs trails Go
+# patch releases and upstreams raise their go.mod requirement on release day
+# (2026-10-21: gcx v1.7.1, then built here too, needed go 1.26.10; nixos-26.05
+# had 1.26.8). It moves after the lock, so the minor-line derivations it can use
+# are the updated nixpkgs' ones.
 goMoveLines=()
-if [[ "$fullUpdate" == true || "$goUpdate" == true ]]; then
+if [[ "$goUpdate" == true ]]; then
   goLines="$(nix eval --impure --json --expr '
     builtins.filter (name: builtins.match "go_[0-9]+_[0-9]+" name != null)
       (builtins.attrNames (builtins.getFlake "git+file://'"$repository"'").inputs.nixpkgs.legacyPackages.${builtins.currentSystem})')"
@@ -482,7 +492,6 @@ if [[ "$fullUpdate" == true || "$goUpdate" == true ]]; then
     echo "==> Go: ${goVersion} (current)"
   fi
 fi
-goVersion="$(jq -er '.version' "$goPin")"
 
 # ── Tag-pinned inputs: rewrite the tag, re-lock ─────────────────────────────
 # The URL in flake.nix is the single place a tag is written; versions derived
@@ -491,23 +500,9 @@ goVersion="$(jq -er '.version' "$goPin")"
 # lock, or on `github.com/owner/repo/releases/download/oldtag/` for a file of a
 # release, and verified to have changed the file, so a URL written any other
 # way fails loudly instead of re-locking the old tag and calling it moved.
-# A release whose go.mod needs a newer Go than go-pin.json holds stays where
-# it is, said loudly, rather than failing the whole build: go.dev had no such
-# Go yet, or nixpkgs has no derivation for its minor line.
 tagMoveLines=()
-heldLines=()
 for move in "${tagMoves[@]}"; do
   IFS=$'\t' read -r name owner repo ref latest <<<"$move"
-  requiredGo=""
-  if [[ "$name" != pstack-src && "$name" != t3-pstack-src ]]; then
-    requiredGo="$(curl -fsSL --max-time 30 \
-      "https://raw.githubusercontent.com/${owner}/${repo}/${latest}/go.mod" 2>/dev/null \
-      | sed -n 's/^go \([0-9][0-9.]*\).*/\1/p' || true)"
-  fi
-  if [[ -n "$requiredGo" ]] && versionNewer "$requiredGo" "$goVersion"; then
-    heldLines+=("    ${name}: held at ${ref}; ${latest} needs go ${requiredGo}, newest buildable is ${goVersion}")
-    continue
-  fi
   download="github.com/${owner}/${repo}/releases/download"
   sed -i '' -e "s|github:${owner}/${repo}/${ref}\"|github:${owner}/${repo}/${latest}\"|" \
     -e "s|${download}/${ref}/|${download}/${latest}/|" flake.nix
@@ -516,11 +511,18 @@ for move in "${tagMoves[@]}"; do
     exit 1
   fi
   nix flake update "$name"
+  if [[ "$name" == gcx-src ]]; then
+    # The skills come from this input, the program from the same release's Mac
+    # download (modules/home/development.nix).
+    gcxHash=$(nix store prefetch-file --json \
+      "https://${download}/${latest}/gcx_${latest#v}_darwin_arm64.tar.gz" | jq -er '.hash')
+    jq -n --arg hash "$gcxHash" '{ hash: $hash }' > "$gcxPin"
+  fi
   tagMoveLines+=("    ${name}: ${ref} -> ${latest}")
 done
 
 sourceMoveLines=()
-if [[ "$fullUpdate" == true || "$cliProxyUpdate" == true ]]; then
+if [[ "$cliProxyUpdate" == true ]]; then
   echo "==> Updating CLIProxyAPI and CPA Manager Plus source pins"
   for component in gateway manager; do
     repo=$(jq -er --arg component "$component" '.[$component].repository' "$cliProxyPin")
@@ -566,10 +568,6 @@ if command -v jq >/dev/null 2>&1; then
 else
   git --no-pager diff --stat -- "${versionFiles[@]}" || true
 fi
-if (( ${#heldLines[@]} > 0 )); then
-  echo "==> Held back" >&2
-  printf '%s\n' "${heldLines[@]}" >&2
-fi
 
 # Check and build before publishing a bump. A build failure leaves the
 # changes in the working tree for inspection.
@@ -593,16 +591,6 @@ for attempt in 1 2 3 4; do
     break
   fi
   movedHash=false
-  gcxVendorHash=""
-  if printf '%s\n' "${tagMoveLines[@]}" | grep -q '^    gcx-src:'; then
-    gcxVendorHash="$(/usr/bin/awk '
-      /hash mismatch in fixed-output derivation .*-gcx-[^ ]*-go-modules\.drv/ { found = 1 }
-      found && $1 == "got:" { print $2; exit }' "$before/build.log")"
-  fi
-  if [[ "$gcxVendorHash" =~ ^sha256-[A-Za-z0-9+/]{43}=$ ]]; then
-    jq -n --arg vendorHash "$gcxVendorHash" '{ vendorHash: $vendorHash }' > "$gcxPin"
-    movedHash=true
-  fi
   if (( ${#sourceMoveLines[@]} > 0 )); then
     for spec in 'gateway:vendorHash:cli-proxy-api-local:go-modules' \
                 'manager:vendorHash:cpa-manager-plus-local:go-modules' \
@@ -695,7 +683,6 @@ if command -v jq >/dev/null 2>&1; then
     (( ${#goMoveLines[@]} > 0 )) && printf '%s\n' "${goMoveLines[@]}"
     (( ${#tagMoveLines[@]} > 0 )) && printf '%s\n' "${tagMoveLines[@]}"
     (( ${#sourceMoveLines[@]} > 0 )) && printf '%s\n' "${sourceMoveLines[@]}"
-    (( ${#heldLines[@]} > 0 )) && printf '%s\n' "${heldLines[@]}"
     describeLockMoves "$headLock" || echo "    (listing failed)"
   )"
   rm -f "$headLock"

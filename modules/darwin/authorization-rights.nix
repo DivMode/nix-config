@@ -1,4 +1,9 @@
-{ lib, pkgs, ... }:
+{
+  inputs,
+  lib,
+  pkgs,
+  ...
+}:
 let
   # macOS asks for an administrator's password through named "rights" that
   # authd evaluates. OrbStack Helper stopped the travel Mac's unattended setup
@@ -34,13 +39,7 @@ let
   # No profile can set a right: apple/device-management release 27.3 has no
   # payload for it. A macOS update can restore Apple's rules, so every
   # activation checks.
-  openRights = pkgs.rustPlatform.buildRustPackage {
-    pname = "nix-config-authorization-rights";
-    version = "0.1.0";
-    src = ./authorization-rights;
-    cargoLock.lockFile = ./authorization-rights/Cargo.lock;
-    meta.mainProgram = "nix-config-authorization-rights";
-  };
+  openRights = (import ../../lib/programs.nix { inherit inputs pkgs; }).authorization-rights;
 in
 {
   # Before Home Manager's fragment, whose steps can make such a request, as

@@ -328,6 +328,20 @@
         // {
           # For a new Mac's first switch (scripts/setup-mac.sh).
           inherit (inputs.nix-darwin.packages.aarch64-darwin) darwin-rebuild;
+          # For the binary cache (.github/workflows/nix-cache.yml): a file that names
+          # every output, so that all of them are in its closure.
+          programs =
+            let
+              pkgs = nixpkgs.legacyPackages.aarch64-darwin;
+              outputs = program: map (output: program.${output}) program.outputs;
+            in
+            pkgs.writeText "programs" (
+              toString (
+                builtins.concatMap outputs (
+                  builtins.attrValues (import ./lib/programs.nix { inherit inputs pkgs; })
+                )
+              )
+            );
         };
 
       checks =

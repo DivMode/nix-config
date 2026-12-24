@@ -1,0 +1,53 @@
+# Builds lib/programs.nix and publishes it as this repository's own binary cache
+# (https://divmode.github.io/nix-config, a GitHub Pages site), so that a new Mac
+# downloads those programs instead of compiling them. Each run replaces the whole
+# site, so it holds what main needs now and never grows. A Mac that is ahead of
+# it, or cannot reach it, builds the program itself.
+#
+# Nothing private can get in. This runs on GitHub's machines from the public
+# commit, where there is no local.nix, and without --impure Nix could not read
+# one: it evaluates the flake with local.example.nix. The signing key belongs to
+# the github-pages environment, which only main may use.
+name: nix-cache
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: nix-cache
+
+jobs:
+  publish:
+    runs-on: macos-26
+    permissions:
+      contents: read
+      id-token: write
+      pages: write
+    environment: github-pages
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - name: Build the programs
+        run: |
+          # What the last run published is downloaded, not built again.
+          NIX_CONFIG=$(nix eval --raw --file lib/binary-caches.nix conf)
+          export NIX_CONFIG
+          nix build --print-build-logs --out-link programs .#programs
+      - name: Sign them
+        env:
+          NIX_CACHE_KEY: ${{ secrets.NIX_CACHE_KEY }}
+        run: |
+          key=$RUNNER_TEMP/key
+          (umask 077 && printf '%s' "$NIX_CACHE_KEY" > "$key")
+          nix copy --to "file://$PWD/site?compression=zstd&secret-key=$key" ./programs
+          # After cache.nixos.org (40), which has the libraries these need too.
+          printf '%s\n' 'StoreDir: /nix/store' 'WantMassQuery: 1' 'Priority: 50' > site/nix-cache-info
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

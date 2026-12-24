@@ -10,6 +10,7 @@
 # the XDG state directory, and runs no service: it is a command agents call.
 {
   config,
+  inputs,
   lib,
   local,
   pkgs,
@@ -17,15 +18,7 @@
 }:
 let
   shell = import ../../lib/shell.nix { inherit pkgs; };
-  program = pkgs.rustPlatform.buildRustPackage {
-    pname = "t3-ensure-project";
-    version = "0.1.0";
-    src = ./t3-ensure-project;
-    cargoLock.lockFile = ./t3-ensure-project/Cargo.lock;
-    # The clone tests run real git against local repositories.
-    nativeCheckInputs = [ pkgs.git ];
-    meta.mainProgram = "t3-ensure-project";
-  };
+  program = (import ../../lib/programs.nix { inherit inputs pkgs; }).t3-ensure-project;
   # The folder that holds every checkout, the same value modules/darwin/t3code.nix
   # gives T3 as addProjectBaseDirectory: both derive it from the nix-config
   # checkout in local.nix.

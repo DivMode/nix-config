@@ -1,5 +1,6 @@
 {
   config,
+  inputs,
   lib,
   pkgs,
   ...
@@ -7,13 +8,7 @@
 let
   shell = import ../../lib/shell.nix { inherit pkgs; };
   lock = "/var/run/nix-config-activation.lock";
-  guard = pkgs.rustPlatform.buildRustPackage {
-    pname = "nix-config-activation-guard";
-    version = "0.1.0";
-    src = ./activation-guard;
-    cargoLock.lockFile = ./activation-guard/Cargo.lock;
-    meta.mainProgram = "nix-config-activation-guard";
-  };
+  guard = (import ../../lib/programs.nix { inherit inputs pkgs; }).activation-guard;
 in
 {
   # Put the check at the entry point shared even by older checkouts.

@@ -60,16 +60,20 @@ let
       reopen=
       if running; then
         reopen=1
-        # The same request as Quit in the menu. Unlike an Apple event it needs no permission.
-        /usr/bin/osascript -l JavaScript -e "ObjC.import('AppKit');
-          $.NSRunningApplication.runningApplicationsWithBundleIdentifier('com.t3tools.t3code')
-            .js.forEach(app => app.terminate)" > /dev/null
-        for _ in {1..150}; do
+        for second in {0..89}; do
           if ! running; then break; fi
-          sleep 0.1
+          # The same request as Quit in the menu. Unlike an Apple event it needs no
+          # permission. T3 finishes starting before it quits. When that takes over ten
+          # seconds, a second request ends it at once (DesktopLifecycle.ts, 0.1.17).
+          if ((second % 15 == 0)); then
+            /usr/bin/osascript -l JavaScript -e "ObjC.import('AppKit');
+              $.NSRunningApplication.runningApplicationsWithBundleIdentifier('com.t3tools.t3code')
+                .js.forEach(app => app.terminate)" > /dev/null
+          fi
+          sleep 1
         done
         if running; then
-          echo "T3 Code is still open, so its server stays off until the next login." >&2
+          echo "$(date): T3 Code did not quit, so its server stays off until the next login." >&2
           exit 1
         fi
       fi
@@ -130,13 +134,18 @@ in
 {
   # Runs once at login. Not KeepAlive: if an application is quit on purpose it
   # stays quit until the next login. A rebuild reloads this agent only when its
-  # plist changes, and then the check above leaves running apps alone.
+  # plist changes, and then the check above leaves running apps alone, except a T3
+  # Code whose server is off.
   launchd.agents.start-login-apps = {
     enable = true;
     config = {
       ProgramArguments = [ "${startApps}" ];
       RunAtLoad = true;
       ProcessType = "Interactive";
+    }
+    // lib.optionalAttrs (!isStudio) {
+      # The steps for a new Mac say here why one of them stopped.
+      StandardErrorPath = "${local.homeDirectory}/Library/Logs/start-login-apps.log";
     };
   };
 

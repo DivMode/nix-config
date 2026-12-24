@@ -44,7 +44,7 @@ Code's picker chooses the Mac for each thread. Its own server runs inside the ap
 and stops when T3 Code quits. The Studio is reached at the public address that T3
 Connect gives it. If **Local environment** is off in T3's settings, `serve-t3` in
 `modules/home/login-apps.nix` turns it on and restarts T3 Code for it, at login or
-after a rebuild that changes the login script. Nothing else restarts the app. An inherited `t3Code.serviceHandoff` has no
+after a rebuild that changes the login script. Nothing else here restarts the app. An inherited `t3Code.serviceHandoff` has no
 effect on the mini.
 
 1. Setup opens T3 Code with a link to the Studio (`modules/home/new-mac.nix`).

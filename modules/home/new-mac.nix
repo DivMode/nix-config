@@ -132,14 +132,20 @@ in
     runtimeInputs = [ pkgs.coreutils ];
     text = ''
       # answered SERVICE APP PROGRAM: until APP's permission changes, which macOS
-      # writes to its log, or PROGRAM quits, which was showing the question. After a
-      # minute the next question comes anyway.
+      # writes to its log, or PROGRAM quits, which was showing the question. After five
+      # minutes the next question comes anyway. Sooner, it would come over the one
+      # that somebody is still answering.
       answered() {
+        local program
+        for _ in {1..50}; do
+          if program=$(/usr/bin/pgrep -nx "$3"); then break; fi
+          sleep 0.2
+        done
         /usr/bin/grep -q TCCDEvent < <(
-          timeout 60 /usr/bin/log stream --predicate "process == 'tccd' AND
+          timeout 300 /usr/bin/log stream --predicate "process == 'tccd' AND
             eventMessage CONTAINS 'service=kTCCService$1,' AND eventMessage CONTAINS 'identifier=$2>'"
         ) &
-        timeout 60 /usr/bin/caffeinate -w "$(/usr/bin/pgrep -nx "$3")" &
+        timeout 300 /usr/bin/caffeinate -w "$program" &
         wait -n || true
         jobs -p | /usr/bin/xargs kill 2> /dev/null || true
         wait || true

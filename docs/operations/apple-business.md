@@ -538,8 +538,8 @@ second before the login. The total is the sum of the steps. The hours a Mac
 waited for its account count for nothing (`@setup paused`).
 
 - Until setup is done, the window fills the screen and uses macOS's own kiosk
-  options, so nobody can quit it, switch apps or log out. It stays at the
-  normal window level: a macOS prompt still appears above it.
+  options, so nobody can quit it, switch apps or log out. It lies above
+  the Dock, but below any question of macOS until that is answered.
 - **Set up in the background** is there all the time and frees the Mac. Silence
   or a failure never does: a long build is as quiet as a setup that hangs. The
   reader keeps the choice in `/private/var/db/nix-config-bootstrap/taken`, so it

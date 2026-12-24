@@ -93,7 +93,7 @@ fn real_nix_events_read_as_plain_lines_and_say_what_runs_now() {
         [
             "This package will be fetched (30.3 KiB download, 110.4 KiB unpacked)",
             "Downloaded hello 2.12.3",
-            "These 3 packages will be built",
+            "These 3 packages will be prepared",
             "Built sample-tool 1.2.0 (42 sec)",
             "Could not build sample-app 2.1",
             &format!("error: {reason}"),
@@ -101,6 +101,36 @@ fn real_nix_events_read_as_plain_lines_and_say_what_runs_now() {
         ]
     );
     assert_eq!(now["failure"]["problem"], reason);
+}
+
+/// Nix has one event for both. Only the .drv tells them apart.
+#[test]
+fn a_build_that_only_fetches_a_file_is_a_download() {
+    let drv = std::env::temp_dir().join(format!("client-{}.drv", std::process::id()));
+    let line = format!("building '{}'...", drv.display());
+    fs::write(&drv, r#"Derive([("out","/nix/store/x","","")],[],"#).unwrap();
+    assert!(nix::plain(&line).unwrap().starts_with("Building "));
+    fs::write(&drv, r#"Derive([("out","/nix/store/x","sha256","6e5a")],[],"#).unwrap();
+    assert!(nix::plain(&line).unwrap().starts_with("Downloading "));
+
+    let mut progress = Progress::default();
+    progress.begin(0);
+    feed(&mut progress, 0, &["@setup build"]);
+    for event in [
+        json!({"action": "start", "id": 1, "level": 0, "type": 104}),
+        json!({"action": "start", "fields": [drv], "id": 2, "level": 3, "type": 105}),
+        json!({"action": "stop", "id": 2}),
+        json!({"action": "start", "fields": [drv], "id": 3, "level": 3, "type": 105}),
+        json!({"action": "result", "fields": [1, 2, 0, 1], "id": 1, "type": 105}),
+        json!({"action": "stop", "id": 3}),
+    ] {
+        feed(&mut progress, 0, &[&format!("@nix {event}")]);
+    }
+    fs::remove_file(&drv).unwrap();
+    let now = view(&mut progress, 0, Outcome::Running);
+    let said = lines(row(&now, "build"));
+    assert!(said[0].starts_with("Downloaded "), "{said:?}");
+    assert!(said[1].starts_with("Could not download "), "{said:?}");
 }
 
 #[test]

@@ -128,14 +128,10 @@ impl Nix {
                 self.builds = Counts::default();
                 (Kind::Builds, String::new())
             }
-            105 => {
-                let verb = if is_download(field(0)) {
-                    "Downloading"
-                } else {
-                    "Building"
-                };
-                (Kind::Build, format!("{verb} {}", package(field(0))))
-            }
+            105 => (
+                Kind::Build,
+                format!("{} {}", building(field(0)), package(field(0))),
+            ),
             0 if text.starts_with("evaluating") || text.starts_with("checking") => {
                 (Kind::Task, "Working out what to build".into())
             }
@@ -267,14 +263,16 @@ pub fn plain(line: &str) -> Option<String> {
     }
     let quoted = |prefix: &str| Some(text.strip_prefix(prefix)?.split_once('\'')?.0.to_owned());
     if let Some(name) = quoted("building '") {
-        return Some(format!("Building {}", versioned(&name)));
+        let drv = line.split('\'').nth(1).unwrap_or_default();
+        return Some(format!("{} {}", building(drv), versioned(&name)));
     }
     if let Some(name) = quoted("copying path '") {
         return Some(format!("Downloading {}", versioned(&name)));
     }
     if text.starts_with("th") && text.contains(" will be ") {
-        // "these 860 derivations will be built:"
+        // "these 860 derivations will be built:", some of which are downloads
         let text = text
+            .replace(" built", " prepared")
             .replace("derivation", "package")
             .replace("path", "package");
         return Some(capital(text.trim_end_matches(':')));
@@ -285,9 +283,11 @@ pub fn plain(line: &str) -> Option<String> {
 /// Nix also "builds" a file it only downloads. Such a .drv names the hash that the
 /// file must have, as the fourth part of its first output:
 /// `Derive([("out","/nix/store/...","sha256","6e5a..."`. Any other leaves it empty.
-fn is_download(drv: &str) -> bool {
-    std::fs::read_to_string(drv)
-        .is_ok_and(|text| text.split('"').nth(7).is_some_and(|hash| !hash.is_empty()))
+fn building(drv: &str) -> &'static str {
+    match std::fs::read_to_string(drv) {
+        Ok(text) if text.split('"').nth(7).is_some_and(|hash| !hash.is_empty()) => "Downloading",
+        _ => "Building",
+    }
 }
 
 /// "/nix/store/<hash>-kache-0.14.0.drv" as "kache 0.14.0"

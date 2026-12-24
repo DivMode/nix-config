@@ -24,7 +24,10 @@ use objc2_app_kit::{
     NSRunningApplication, NSScreen, NSWindow, NSWindowCollectionBehavior, NSWindowStyleMask,
     NSWorkspace,
 };
-use objc2_foundation::{NSError, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{
+    NSArray, NSDictionary, NSError, NSNumber, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize,
+    NSString,
+};
 use objc2_web_kit::{
     WKErrorDomain, WKNavigationDelegate, WKScriptMessage, WKScriptMessageHandler,
     WKUserContentController, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore,
@@ -274,10 +277,10 @@ impl App {
             Self::restyle(ui, NSWindowStyleMask::Borderless);
         }
         // Above the Dock, which hides on request but shows itself again when it
-        // restarts (a test Mac, 2026-12-23). Setup restarts it for its settings. A
-        // prompt of macOS takes over as the active application, and some are ordinary
-        // windows, so this one then goes below them.
-        let level = if covers || app.isActive() {
+        // restarts (a test Mac, 2026-12-23). Setup restarts it for its settings. But
+        // never above a question, which waits for an answer that setup may need: not
+        // when another application is active, nor after a click beside a panel.
+        let level = if (covers || app.isActive()) && !panel_waits() {
             NSMainMenuWindowLevel
         } else {
             NSNormalWindowLevel
@@ -482,6 +485,34 @@ fn broken() -> ! {
 fn normal_size(mtm: MainThreadMarker) -> NSSize {
     let screen = NSScreen::mainScreen(mtm).map_or(800.0, |s| s.visibleFrame().size.height);
     NSSize::new(800.0, (screen - 60.0).clamp(420.0, 800.0))
+}
+
+/// Whether another program shows a window between the ordinary ones and the Dock,
+/// at level 20. The questions of macOS are such panels, mostly at level 8.
+fn panel_waits() -> bool {
+    const ON_SCREEN_ONLY: u32 = 1;
+    // SAFETY: returns an array of dictionaries that the caller owns, or null.
+    let windows = unsafe { Retained::from_raw(CGWindowListCopyWindowInfo(ON_SCREEN_ONLY, 0)) };
+    let number = |window: &NSDictionary<NSString>, key| {
+        let value = window.objectForKey(&NSString::from_str(key))?;
+        value.downcast_ref::<NSNumber>().map(NSNumber::as_f64)
+    };
+    windows.is_some_and(|windows| {
+        windows.iter().any(|window| {
+            number(&window, "kCGWindowLayer").is_some_and(|level| (1.0..20.0).contains(&level))
+                // FluidVoice keeps an invisible one.
+                && number(&window, "kCGWindowAlpha") != Some(0.0)
+                && number(&window, "kCGWindowOwnerPID") != Some(f64::from(std::process::id()))
+        })
+    })
+}
+
+#[link(name = "CoreGraphics", kind = "framework")]
+extern "C" {
+    fn CGWindowListCopyWindowInfo(
+        option: u32,
+        relative: u32,
+    ) -> *mut NSArray<NSDictionary<NSString>>;
 }
 
 /// Whether no other setup window runs.

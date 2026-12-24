@@ -39,8 +39,7 @@ screen. Some choices still require the person at the Mac. See the
 
 ## Choices that can still appear
 
-The settings skip every screen that Apple lets them skip. These can still
-appear.
+The settings skip every other screen that they can. These can still appear.
 
 | Screen | Choice |
 | --- | --- |
@@ -50,8 +49,9 @@ appear.
 | Mac login | Create the first administrator with the same short account name as on the Studio |
 | Location Services | Tick **Enable Location Services on this Mac**, then click **Continue**. The Mac then sets its time zone by itself. Without the tick Apple asks for the [time zone](../operations/mdm.md#travel-setup-choices) next: click **Continue** there, and setup turns both on later |
 
-If Apple shows any other screen, the settings came too late for it. Skip it, or
-choose **Set Up Later**, and leave sharing off.
+If Apple shows any other screen, the settings came too late for it. Agree to the
+terms, turn FileVault on, and skip the rest or choose **Set Up Later**. Leave
+sharing off.
 
 ## After login
 
@@ -73,11 +73,13 @@ click its icon in the Dock to bring it back.
 
 At the end the window says **Your Mac is ready** and lists what is left for you.
 Click **Start using your Mac**. Xcode can still be pending. Then three things open
-one after the other, the next as soon as you have answered the last:
+one after the other, the next as soon as you have answered the last, or after five
+minutes:
 
 1. System Settings. Turn on the switch beside **Shottr**.
 2. FluidVoice. Click **Set up** beside **Microphone**, then **Allow**.
-3. Raycast. Click **Restore**.
+3. Raycast. Click **Restore**. If the page is gone, open Raycast and run
+   **Restore Automatic Backup**.
 
 To find the Mac if it is lost, sign in to your Apple Account in **System
 Settings** and check **Find My Mac** under iCloud.

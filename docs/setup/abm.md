@@ -82,8 +82,9 @@ minutes:
    **Restore Automatic Backup**.
 
 T3 Code is open behind them. Click **Allow** when macOS asks about local networks,
-which agents need to sign commits, and **Confirm** to add the Studio. To run agents
-on this Mac too, go through T3's welcome page and set up Claude.
+which agents need to sign commits, and **Confirm** to add the Studio. So that agents
+can use this Mac, sign in on T3's welcome page with the same T3 account as on the
+Studio, click **Continue**, then sign in to Claude.
 
 To find the Mac if it is lost, sign in to your Apple Account in **System
 Settings** and check **Find My Mac** under iCloud.

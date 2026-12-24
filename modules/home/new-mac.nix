@@ -33,6 +33,7 @@ let
   '';
   raycastNote = "nix-config Raycast settings";
   t3Note = "nix-config T3 links";
+  t3BackNote = "nix-config T3 link to the travel Mac";
 
   # Reads the first link into $link. It works once, so it then has to go off the list.
   firstLink = ''
@@ -48,13 +49,49 @@ let
     note save "$vault" "${t3Note}" "$work/rest" > /dev/null || true
   '';
 
+  # Links this Mac's T3 to the one whose address and code come on standard input. T3
+  # sends the code only when that Mac answers, so an unused link stays good.
+  linkTo = ''
+    link_to() {
+      said=$("$t3" environment link --from - --access full-access) ||
+        [[ $said == *": code refused: "* ]]
+    }
+  '';
+
   # Raycast's own weekly backups (its backend/index.mjs, 2.18.1), below the home
   # directory. Each one holds every setting, hotkey and extension. backup.key
   # opens them, so nobody types a password.
   backups = "Library/Application Support/.com.raycast.macos.backups/rayconfig";
+
+  # On the Studio: use the link that the travel Mac has saved (offerLink below), so
+  # that agents here can work there. Nothing tells the Studio about a new one, so
+  # this runs with every share-with-new-macs, and an agent can run it at once.
+  linkTravelMac = shell.writeShellApplication {
+    name = "link-travel-mac";
+    runtimeInputs = [ pkgs.coreutils ];
+    text = ''
+      ${common}
+      t3="$HOME/.local/bin/t3"
+      ${linkTo}
+      saved=$(note list "${t3BackNote}")
+      if [[ -z $saved ]]; then exit 0; fi
+      note get "$vault" "${t3BackNote}" "$work/back"
+      if ! grep -q '^https:' "$work/back"; then
+        cat "$work/back"
+        exit 0
+      fi
+      if link_to < "$work/back"; then
+        echo "The saved link was used or refused. t3 environment list shows if one works." > "$work/rest"
+        note save "$vault" "${t3BackNote}" "$work/rest" > /dev/null
+        echo "$said"
+      else
+        echo "$said" >&2
+      fi
+    '';
+  };
 in
 {
-  inherit backups;
+  inherit backups linkTravelMac;
 
   # On the Studio: save four fresh T3 links and the newest backup.
   share = shell.writeShellApplication {
@@ -84,6 +121,8 @@ in
         [[ -s $backups/backup.key ]] && {
         basename "$newest" && echo "$(< "$backups/backup.key")" && base64 "$newest"
       } > "$work/raycast" && note save "$vault" "${raycastNote}" "$work/raycast" || status=1
+
+      ${linkTravelMac}/bin/link-travel-mac || status=1
 
       exit "$status"
     '';
@@ -142,6 +181,7 @@ in
     ];
     text = ''
       ${common}
+      ${linkTo}
       # The app writes both when it starts its server, and a server that is off has
       # no file. The t3 in ~/.local/bin is missing on a Mac where T3 had settings
       # before its first start.
@@ -158,12 +198,62 @@ in
       # T3 wants the address and the code of https://ADDRESS/pair#token=CODE. They go
       # through a pipe, because every program can read another one's arguments. While
       # the Studio is away T3 does not send the code, so that link stays on the list.
-      if said=$(jq -Rr 'sub("^.*[?]pairingUrl="; "") | @urid | sub("/pair#token="; " ")' <<< "$link" |
-        "$t3" environment link --from - --access full-access) ||
-        [[ $said == *": code refused: "* ]]; then
+      jq -Rr 'sub("^.*[?]pairingUrl="; "") | @urid | sub("/pair#token="; " ")' <<< "$link" > "$work/studio"
+      if link_to < "$work/studio"; then
         ${dropLink}
       fi
       echo "$said"
+    '';
+  };
+
+  # On the travel Mac: save a link to this Mac for the Studio. T3 gives this Mac an
+  # address that the Studio can reach once its owner has signed in to T3 Connect, and
+  # writes it to server-runtime.json, which starts this.
+  offerLink = shell.writeShellApplication {
+    name = "offer-link";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.jq
+    ];
+    text = ''
+      ${common}
+      t3="$HOME/.t3/bin/t3"
+      server="$HOME/.t3/userdata/server-runtime.json"
+      # launchd can miss a change that comes while this runs (launchd.plist(5)), and T3
+      # has the address only a few seconds after it first writes this file.
+      address() { host=$(jq -er '.connectTunnel.hostname // empty' "$server" 2> /dev/null); }
+      for _ in {1..30}; do
+        if address; then break; fi
+        sleep 1
+      done
+      if [[ ! -e $server ]]; then exit 0; fi
+      # A Mac that is linked to this one has a session here with such a name.
+      if "$t3" auth session list --json | jq -e 'any(.subject == "mcp-client"
+        and (.client.label // "" | startswith("T3 Code · ")) and .expiresAt > (now | todate))' > /dev/null; then
+        exit 0
+      fi
+      saved=$(note list "${t3BackNote}")
+      if [[ -n $saved ]]; then
+        note get "$vault" "${t3BackNote}" "$work/old"
+      fi
+      if [[ -z $host ]]; then
+        # A saved link works again as soon as T3 has the same address again.
+        if grep -qs '^https:' "$work/old"; then exit 0; fi
+        # The Studio has no other way to find out why there is no link.
+        "$t3" connect status --json |
+          jq -r '"No address. T3 Connect there: linked \(.linked), revoked \(.revoked), " +
+            "answers \(.reachability.status)"' > "$work/back"
+        # That question made T3 check its address, so it may have one now.
+        sleep 3
+        address || true
+      fi
+      if [[ -n $host ]]; then
+        if grep -qsF "https://$host " "$work/old"; then exit 0; fi
+        "$t3" auth pairing create --ttl 30d --label Studio --base-url "https://$host/" --json |
+          jq -er '.pairUrl | sub("/pair#token="; " ")' > "$work/back"
+      fi
+      if cmp -s "$work/old" "$work/back"; then exit 0; fi
+      note save "$vault" "${t3BackNote}" "$work/back" > /dev/null
     '';
   };
 

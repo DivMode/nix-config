@@ -161,6 +161,19 @@ in
     };
   };
 
+  # Runs at login, and when T3's server starts or stops or gets its address.
+  launchd.agents.offer-link = lib.mkIf (!isStudio && startT3Code) {
+    enable = true;
+    config = {
+      ProgramArguments = [ "${newMac.offerLink}/bin/offer-link" ];
+      RunAtLoad = true;
+      WatchPaths = [ "${local.homeDirectory}/.t3/userdata/server-runtime.json" ];
+      ProcessType = "Background";
+      StandardErrorPath = "${local.homeDirectory}/Library/Logs/offer-link.log";
+    };
+  };
+  home.packages = lib.optional isStudio newMac.linkTravelMac;
+
   # Runs at login, and each time Raycast saves its weekly backup there.
   launchd.agents.share-with-new-macs = lib.mkIf isStudio {
     enable = true;

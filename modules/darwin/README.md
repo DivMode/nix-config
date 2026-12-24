@@ -164,9 +164,10 @@ as a file, and the extensions are Chrome external-extension files in
 boot.
 
 Chrome—not Nix—creates the native `~/Applications/Chrome Apps.localized/Gmail.app`
-shim after each profile first processes the policy, and the Dock pins it right
-after Chrome. After signing in to Google, quit and reopen Chrome
-once.
+app when it first starts with the policy. A new Mac starts Chrome once by itself for
+that. Until the owner signs in to Google it is a stand-in, which Chrome replaces when
+it next starts. `../home/chrome-app-icons.nix` keeps whichever app is there at that
+path, with the dark icon, and corrects the Dock.
 
 The Studio's generated policy file carries only keys that are mandatory-only upstream,
 and the receipt guard and reconciler daemon around it exist only for those.
@@ -207,8 +208,8 @@ display **Managed by your organization**. Nix owns only the public install URL
 and window behavior. Chrome still owns profile selection, sign-in, cookies,
 history, Gmail sessions, and the derived app shim. On a new Mac, open or restart
 Chrome after the first switch, verify `WebAppInstallForceList` in
-`chrome://policy`, on the Studio enable Loom and 1Password when Chrome offers
-them, and reload the Dock after Gmail.app appears. Activation there refuses to
+`chrome://policy`, and on the Studio enable Loom and 1Password when Chrome offers
+them. Activation there refuses to
 overwrite a Chrome policy file it did not create or that changed outside
 nix-config.
 

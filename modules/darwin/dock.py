@@ -3,6 +3,7 @@ something, or when a pinned application appeared during this activation.
 
 Usage: dock.py DESIRED_JSON [--app-appeared]
        dock.py --refresh-stale
+       dock.py --refresh-app PATH [--icon-changed]
 
 DESIRED_JSON is {"settings": {key: value}, "apps": [path],
 "others": [{"path", "arrangement", "displayas", "showas"}]}. Runs as the Dock's
@@ -21,11 +22,20 @@ stored. A folder tile whose bookmark no longer resolves to its own path is
 therefore stale, and is rewritten without one, so the Dock resolves the path
 again. --refresh-stale does only that; network-shares.nix runs it after
 remounting a share.
+
+An application's tile goes stale as well. The Dock keeps drawing the icon it knows,
+even after a restart, when another application has taken the same path (the tile
+stores `bundle-identifier`), as Chrome's Gmail does after the sign-in, or when only
+the icon changed. A tile written afresh shows the right one (2026-12-23, macOS
+27.3.1). --refresh-app does that for the application at PATH, when its tile belongs
+to another one, was a question mark because there was none, or with --icon-changed.
+../home/chrome-app-icons.nix runs it.
 """
 
 import ctypes
 import ctypes.util
 import json
+import os
 import plistlib
 import subprocess
 import sys
@@ -151,16 +161,29 @@ def refresh_stale(domain):
         subprocess.run(["/usr/bin/killall", "Dock"], check=False)
 
 
-def main():
-    exported = subprocess.run(["/usr/bin/defaults", "export", DOMAIN, "-"], capture_output=True)
-    domain = plistlib.loads(exported.stdout) if exported.returncode == 0 else {}
+def refresh_app(domain, path, icon_changed):
+    """Write the application's tile afresh when it belongs to another one, or its icon
+    changed. Like apply(), returns whether the Dock has to restart."""
+    with open(os.path.join(path, "Contents/Info.plist"), "rb") as f:
+        identifier = plistlib.load(f)["CFBundleIdentifier"]
+    stale = [
+        tile
+        for tile in domain.get("persistent-apps", [])
+        if path_of(tile) == path
+        and (icon_changed or tile["tile-data"].get("bundle-identifier") != identifier)
+    ]
+    for tile in stale:
+        tile.clear()
+        tile.update(app_tile(path))
+        # Not left to the Dock, so that another run right after this one finds it.
+        tile["tile-data"]["bundle-identifier"] = identifier
+    if stale:
+        import_domain(domain)
+        print(f"Dock tile showed another application or icon ({path}); restarting the Dock", file=sys.stderr)
+    return bool(stale)
 
-    if sys.argv[1:] == ["--refresh-stale"]:
-        refresh_stale(domain)
-        return
 
-    desired_path = sys.argv[1]
-    app_appeared = "--app-appeared" in sys.argv[2:]
+def apply(domain, desired_path, app_appeared):
     with open(desired_path) as f:
         desired = json.load(f)
 
@@ -185,8 +208,21 @@ def main():
         # A pinned app installed by this activation's Homebrew step shows as a
         # question mark until the Dock re-resolves its tiles.
         print("A pinned application was just installed; restarting the Dock", file=sys.stderr)
+    return changed or app_appeared
 
-    if changed or app_appeared:
+
+def main():
+    exported = subprocess.run(["/usr/bin/defaults", "export", DOMAIN, "-"], capture_output=True)
+    domain = plistlib.loads(exported.stdout) if exported.returncode == 0 else {}
+
+    if sys.argv[1:] == ["--refresh-stale"]:
+        refresh_stale(domain)
+        return
+    if sys.argv[1] == "--refresh-app":
+        restart = refresh_app(domain, sys.argv[2], "--icon-changed" in sys.argv[3:])
+    else:
+        restart = apply(domain, sys.argv[1], "--app-appeared" in sys.argv[2:])
+    if restart:
         subprocess.run(["/usr/bin/killall", "Dock"], check=False)
 
 

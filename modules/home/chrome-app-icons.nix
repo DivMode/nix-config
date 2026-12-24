@@ -56,8 +56,9 @@ let
     tidy() {
       local app profile changed=()
       for app in *.app; do
-        if [[ $(about "$app" CrAppModeShortcutName) != Gmail ]]; then continue; fi
         profile=$(about "$app" CrAppModeUserDataDir)
+        # Without a profile Chrome is still writing it.
+        if [[ $(about "$app" CrAppModeShortcutName) != Gmail || -z $profile ]]; then continue; fi
         if [[ $profile != ${lib.escapeShellArg "${home}/Library/Application Support/Google/Chrome/"}* ]]; then
           /bin/rm -rf -- "$app"
         elif [[ ! -e Gmail.app ]]; then
@@ -71,18 +72,19 @@ let
       fi
       if [[ -n ''${changed[*]} || ! -e Gmail.app/Icon$'\r' ]]; then
         /usr/bin/osascript -l JavaScript ${setIcon} ${icon} "$PWD/Gmail.app" || return 1
-        /bin/mkdir -p "$state"
-        echo "$wanted" > "$state/Gmail"
       fi
-      ${pkgs.python3}/bin/python3 -I ${../darwin/dock.py} --refresh-app "$PWD/Gmail.app" "''${changed[@]}"
+      ${pkgs.python3}/bin/python3 -I ${../darwin/dock.py} --refresh-app "$PWD/Gmail.app" "''${changed[@]}" || return 1
+      /bin/mkdir -p "$state" && echo "$wanted" > "$state/Gmail"
     }
 
     # Chrome changes things for a few seconds, also in the middle of a step here, and
     # launchd forgets a change that comes while this runs (seen on a test Mac, macOS
-    # 27.3.1). So go on until the folder is quiet.
+    # 27.3.1). So go on until the folder is quiet, and try a failed step a few times.
     seen=
-    status=0
-    while now=$(/usr/bin/stat -f %Fm .) && [[ $now != "$seen" ]]; do
+    status=1
+    tries=5
+    while now=$(/usr/bin/stat -f %Fm .); do
+      if [[ $now == "$seen" ]] && ((status == 0 || --tries == 0)); then break; fi
       seen=$now
       /bin/sleep 2
       status=0

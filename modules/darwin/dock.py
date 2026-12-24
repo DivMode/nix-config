@@ -173,6 +173,7 @@ def refresh_app(domain, path, icon_changed):
     ]
     for tile in stale:
         tile.update(app_tile(path))
+        tile["tile-data"]["bundle-identifier"] = identifier
     if stale:
         import_domain(domain)
         print(f"Dock tile belonged to another application ({path}); restarting the Dock", file=sys.stderr)

@@ -100,8 +100,8 @@ let
   open = openWith "";
   startApps = shell.writeShellScript "start-login-apps" (
     lib.optionalString (!isStudio && startT3Code) ''
-      # T3 makes a new identity when it starts without one, so this gets two minutes. It is
-      # done at once when T3 has one or none is saved.
+      # T3 makes a new identity when it starts without one, so this gets at least two
+      # minutes. It is done at once when T3 has one or none is saved.
       for _ in 1 2 3 4 5 6 7 8; do
         if ${newMac.restoreT3}/bin/restore-t3-identity; then break; fi
         sleep 15

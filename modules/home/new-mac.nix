@@ -78,6 +78,7 @@ let
       "relay-issuer"
       "relay-environment-credential"
       "endpoint-runtime-config"
+      "publish-agent-activity"
       "linked-user-id"
     ]
     ++ [ "environment-id" ]
@@ -101,6 +102,8 @@ let
       # Not linked yet, or the account refused the link.
       if [[ ! -e secrets/cloud-linked-user-id.bin || -e secrets/cloud-link-revoked.bin ]]; then exit 0; fi
       for file in ${identityFiles}; do
+        # Only there if its owner has chosen about notifications on other devices.
+        if [[ $file == */cloud-publish-agent-activity.bin && ! -e $file ]]; then continue; fi
         data=$(base64 -w 0 "$file")
         echo "$file $data"
       done > "$work/now"
@@ -116,7 +119,10 @@ let
   # this runs with every share-with-new-macs, and an agent can run it at once.
   linkTravelMac = shell.writeShellApplication {
     name = "link-travel-mac";
-    runtimeInputs = [ pkgs.coreutils ];
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.jq
+    ];
     text = ''
       ${common}
       t3="$HOME/.local/bin/t3"
@@ -128,6 +134,13 @@ let
         cat "$work/back"
         exit 0
       fi
+      # The travel Mac offers a link only while it has none from here. After a reset it
+      # has the same ID, and T3 would keep the old link, which no longer works.
+      read -r address _ < "$work/back"
+      for id in $("$t3" environment list --json |
+        jq -r --arg url "$address" '.[] | select(.urls | index($url)) | .environmentId'); do
+        "$t3" environment unlink "$id" > /dev/null
+      done
       if link_to < "$work/back"; then
         echo "The saved link was used or refused. t3 environment list shows if one works." > "$work/rest"
         note save "$vault" "${t3BackNote}" "$work/rest" > /dev/null
@@ -187,6 +200,9 @@ in
       saved=$(note list "$identity")
       if [[ -z $saved ]]; then exit 0; fi
       note get "$vault" "$identity" "$work/saved"
+      # The T3 from before the reset made the code in this note.
+      echo "The travel Mac was reset." > "$work/back"
+      note save "$vault" "${t3BackNote}" "$work/back" > /dev/null || true
       mkdir -p "$t3data/secrets"
       while read -r file data; do
         base64 -d <<< "$data" > "$work/file"

@@ -39,22 +39,19 @@ screen. Some choices still require the person at the Mac. See the
 
 ## Choices that can still appear
 
-Apple can ask questions before the Mac receives settings. Use these choices
-if the screens appear.
+The settings skip every screen that Apple lets them skip. These can still
+appear.
 
 | Screen | Choice |
 | --- | --- |
 | Country, language, keyboard and dictation | United States, English (US), U.S. keyboard and English (US) dictation |
-| Transfer data | Set up as new, without transferring data |
-| Accessibility and appearance | Skip accessibility and use Dark. Command-F5 toggles VoiceOver if it keeps speaking |
+| Transfer data | Set up as new, without transferring data. Apple leaves this one out after some resets |
+| Accessibility | Skip it. Command-F5 toggles VoiceOver if it keeps speaking |
 | Mac login | Create the first administrator with the same short account name as on the Studio |
-| Age range | Adult. Since macOS 26.4 Apple [skips it](https://support.apple.com/124963) on a Mac that enrolls through Apple Business, so only a Mac that is not enrolled should ask |
 | Location Services | Tick **Enable Location Services on this Mac**, then click **Continue**. The Mac then sets its time zone by itself. Without the tick Apple asks for the [time zone](../operations/mdm.md#travel-setup-choices) next: click **Continue** there, and setup turns both on later |
-| Apple Account | Skip it here. For tracking, sign in after setup in **System Settings** and check **Find My Mac** under iCloud |
-| Analytics, Siri and Apple Intelligence | Leave sharing off and skip Siri and Apple Intelligence |
-| Screen Time | Choose **Set Up Later**. It is not needed |
-| FileVault | Turn it on. If the screen is skipped, Apple's configuration should turn it on. Apple does not say when |
-| Terms and Mac updates | Agree, and turn on automatic updates |
+
+If Apple shows any other screen, the settings came too late for it. Skip it, or
+choose **Set Up Later**, and leave sharing off.
 
 ## After login
 
@@ -81,6 +78,9 @@ one after the other, the next as soon as you have answered the last:
 1. System Settings. Turn on the switch beside **Shottr**.
 2. FluidVoice. Click **Set up** beside **Microphone**, then **Allow**.
 3. Raycast. Click **Restore**.
+
+To find the Mac if it is lost, sign in to your Apple Account in **System
+Settings** and check **Find My Mac** under iCloud.
 
 - **No window** or **Waiting for Apple** — check [delivery for this Mac](../operations/apple-business.md#check-delivery-after-login)
   before changing anything. Avoid erasing the Mac or starting another installer.

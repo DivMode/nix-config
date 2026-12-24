@@ -64,9 +64,10 @@ effect on the mini.
    that the Studio's agents can work on the mini. It runs with the job that renews the
    links above, which can take a week. Any agent on the Studio can run
    `link-travel-mac` to have it at once. Without a link it says what the mini reported.
-   If one side has forgotten the link and the other has not, run `t3 environment
-   unlink` on the Studio, end its session on the mini in **Settings → Sharing &
-   access**, and reopen T3 there.
+   If one side has forgotten the link and the other has not, run
+   `t3 environment unlink ID` on the Studio with the ID from `t3 environment list`,
+   end its session on the mini in **Settings → Sharing & access**, and reopen T3
+   there.
    Then sign in to Claude on the same page. Only the mini's own agents need that.
 4. Leave the Studio logged in. Move the mini off the home LAN, for example
    to a phone hotspot. Reopen T3 Code and verify that the Studio reconnects.

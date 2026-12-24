@@ -81,7 +81,7 @@ let
         exit 0
       fi
       if link_to < "$work/back"; then
-        echo "Used up." > "$work/rest"
+        echo "The saved link was used or refused. t3 environment list shows if one works." > "$work/rest"
         note save "$vault" "${t3BackNote}" "$work/rest" > /dev/null
         echo "$said"
       else
@@ -221,8 +221,9 @@ in
       server="$HOME/.t3/userdata/server-runtime.json"
       # launchd can miss a change that comes while this runs (launchd.plist(5)), and T3
       # has the address only a few seconds after it first writes this file.
+      address() { host=$(jq -er '.connectTunnel.hostname // empty' "$server" 2> /dev/null); }
       for _ in {1..30}; do
-        if host=$(jq -er '.connectTunnel.hostname // empty' "$server" 2> /dev/null); then break; fi
+        if address; then break; fi
         sleep 1
       done
       if [[ ! -e $server ]]; then exit 0; fi
@@ -235,17 +236,23 @@ in
       if [[ -n $saved ]]; then
         note get "$vault" "${t3BackNote}" "$work/old"
       fi
-      if [[ -n $host ]]; then
-        if grep -qsF "https://$host " "$work/old"; then exit 0; fi
-        "$t3" auth pairing create --ttl 30d --label Studio --base-url "https://$host/" --json |
-          jq -er '.pairUrl | sub("/pair#token="; " ")' > "$work/back"
-      else
+      if [[ -z $host ]]; then
+        # A saved link works again as soon as T3 has the same address again.
+        if grep -qs '^https:' "$work/old"; then exit 0; fi
         # The Studio has no other way to find out why there is no link.
         "$t3" connect status --json |
           jq -r '"No address. T3 Connect there: linked \(.linked), revoked \(.revoked), " +
             "answers \(.reachability.status)"' > "$work/back"
-        if cmp -s "$work/old" "$work/back"; then exit 0; fi
+        # That question made T3 check its address, so it may have one now.
+        sleep 3
+        address || true
       fi
+      if [[ -n $host ]]; then
+        if grep -qsF "https://$host " "$work/old"; then exit 0; fi
+        "$t3" auth pairing create --ttl 30d --label Studio --base-url "https://$host/" --json |
+          jq -er '.pairUrl | sub("/pair#token="; " ")' > "$work/back"
+      fi
+      if cmp -s "$work/old" "$work/back"; then exit 0; fi
       note save "$vault" "${t3BackNote}" "$work/back" > /dev/null
     '';
   };

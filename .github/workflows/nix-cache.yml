@@ -13,6 +13,10 @@ name: nix-cache
 on:
   push:
     branches: [main]
+  # GitHub cancels a job that it finds no Mac for within 15 minutes (three of
+  # four attempts on 2026-12-24). This makes up for a run that was lost.
+  schedule:
+    - cron: "23 10 * * *"
 
 permissions: {}
 

@@ -23,14 +23,14 @@
 
   # The Studio is on Ethernet and had Wi-Fi off. Universal Control found the owner's
   # other device there, but every connection to it ended in RPErrorDomain -6722
-  # (2026-12-24). A Mac with a cable keeps using it: Ethernet comes first in the
-  # service order.
+  # (2026-12-24). It still sends over the cable, which comes first in its service
+  # order, but its .local name now has a Wi-Fi address too.
   system.activationScripts.postActivation.text = lib.mkAfter ''
+    # Never stop a rebuild or a first setup for this.
     wifi=$(/usr/sbin/networksetup -listallhardwareports |
-      /usr/bin/awk '/^Hardware Port: Wi-Fi$/ { getline; print $2 }')
+      /usr/bin/awk '/^Hardware Port: Wi-Fi$/ { getline; print $2; exit }') || true
     if [[ -n $wifi && $(/usr/sbin/networksetup -getairportpower "$wifi") == *": Off" ]]; then
       echo >&2 "turning on Wi-Fi..."
-      # Never stop a rebuild or a first setup for this.
       /usr/sbin/networksetup -setairportpower "$wifi" on \
         || echo >&2 "warning: turn on Wi-Fi in System Settings > Wi-Fi"
     fi

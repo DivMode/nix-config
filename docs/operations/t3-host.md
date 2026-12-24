@@ -25,6 +25,18 @@ After FileVault unlock, open Screen Sharing on another Mac on the same
 network. Connect to the Studio's address as its primary local user and
 confirm you can see and control the desktop. Repeat after a restart.
 
+On a newly set up Studio, first turn Screen Sharing off and on once in **System
+Settings → General → Sharing**. Activation starts the service, but only that switch
+lets it capture the screen and control the mouse. Before it, a viewer signs in and
+gets "Screen Sharing is not permitted" (`screensharingd` logged `postEventFlag 0
+screenCaptureFlag 0`, and 1 for both afterwards; macOS 27.0.1, 2026-12-24). For the
+best picture choose **High Performance** with one virtual display.
+
+At the desk, one keyboard and mouse work on both Macs through Universal Control
+(`modules/darwin/universal-control.nix`). Both Macs must be signed in to the same
+Apple Account, unlocked and close together. The first time, push the pointer through
+the edge of one screen toward the other. **Displays → Arrange** sets the side.
+
 The Studio also installs UniFi Endpoint. [UniFi Remote Desktop](https://community.ui.com/releases/Site-Manager-5-13-1/73b10cd2-65df-41a9-9982-d32e4d3d76ca)
 requires separate pairing with a code from **Site Manager → Clients**.
 Open **Remote Desktops** there to connect. The client key pairs the Mac.

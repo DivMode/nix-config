@@ -34,6 +34,7 @@ in
     ./sysv-shm.nix
     ./sudo.nix
     ./t3code.nix
+    ./universal-control.nix
     ./xcode.nix
   ];
 

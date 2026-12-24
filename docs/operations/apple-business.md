@@ -158,7 +158,7 @@ disables timestamping and checks for the expected untrusted signer.
 ```sh
 membrake exec --label "nix-config: unsigned package" -- nix build --no-link --print-out-paths .#travel-bootstrap
 membrake exec --label "nix-config: signature test" -- nix run .#sign-travel-bootstrap -- --self-test
-membrake exec --label "nix-config: sign package" -- nix run --impure .#sign-travel-bootstrap -- nix-config-bootstrap-1.1.6.pkg
+membrake exec --label "nix-config: sign package" -- nix run --impure .#sign-travel-bootstrap -- nix-config-bootstrap-1.1.7.pkg
 ```
 
 The builder wraps the scripts in a product archive. In the first macOS 15
@@ -195,7 +195,7 @@ or change its management service as part of a package update.
 
 | Name | URL | SHA-256 | Bundle ID |
 | --- | --- | --- | --- |
-| `nix-config bootstrap 1.1.6` | `appleBusiness.bootstrapUrl` | `appleBusiness.bootstrapSha256` | `org.nix-config.bootstrap` |
+| `nix-config bootstrap 1.1.7` | `appleBusiness.bootstrapUrl` | `appleBusiness.bootstrapSha256` | `org.nix-config.bootstrap` |
 
 This package carries its own setup window. swiftDialog, which drew it up to
 1.1.3, is no longer on the list.

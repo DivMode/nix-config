@@ -19,9 +19,10 @@ use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThr
 use objc2_app_kit::{
     NSAnimatablePropertyContainer, NSAnimationContext, NSAppearance, NSAppearanceNameDarkAqua,
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate,
-    NSApplicationPresentationOptions, NSApplicationTerminateReply, NSBackingStoreType, NSMenu,
-    NSMenuItem, NSRequestUserAttentionType, NSRunningApplication, NSScreen, NSWindow,
-    NSWindowCollectionBehavior, NSWindowStyleMask, NSWorkspace,
+    NSApplicationPresentationOptions, NSApplicationTerminateReply, NSBackingStoreType,
+    NSMainMenuWindowLevel, NSMenu, NSMenuItem, NSNormalWindowLevel, NSRequestUserAttentionType,
+    NSRunningApplication, NSScreen, NSWindow, NSWindowCollectionBehavior, NSWindowStyleMask,
+    NSWorkspace,
 };
 use objc2_foundation::{NSError, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
 use objc2_web_kit::{
@@ -252,6 +253,7 @@ impl App {
         if cover == Cover::Nothing {
             if changed {
                 app.setPresentationOptions(NSApplicationPresentationOptions::Default);
+                ui.window.setLevel(NSNormalWindowLevel);
                 Self::restyle(ui, NORMAL);
                 ui.window.setTitle(&NSString::from_str(NAME));
                 ui.window.setContentSize(normal_size(self.mtm()));
@@ -271,7 +273,18 @@ impl App {
         if covers {
             Self::restyle(ui, NSWindowStyleMask::Borderless);
         }
-        // The normal window level keeps macOS's own prompts above this one.
+        // Above the Dock, which hides on request but shows itself again when it
+        // restarts (a test Mac, 2026-12-23). Setup restarts it for its settings. A
+        // prompt of macOS takes over as the active application, and some are ordinary
+        // windows, so this one then goes below them.
+        let level = if covers || app.isActive() {
+            NSMainMenuWindowLevel
+        } else {
+            NSNormalWindowLevel
+        };
+        if ui.window.level() != level {
+            ui.window.setLevel(level);
+        }
         let screen = ui
             .window
             .screen()

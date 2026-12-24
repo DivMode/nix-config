@@ -128,7 +128,14 @@ impl Nix {
                 self.builds = Counts::default();
                 (Kind::Builds, String::new())
             }
-            105 => (Kind::Build, format!("Building {}", package(field(0)))),
+            105 => {
+                let verb = if is_download(field(0)) {
+                    "Downloading"
+                } else {
+                    "Building"
+                };
+                (Kind::Build, format!("{verb} {}", package(field(0))))
+            }
             0 if text.starts_with("evaluating") || text.starts_with("checking") => {
                 (Kind::Task, "Working out what to build".into())
             }
@@ -155,16 +162,20 @@ impl Nix {
         let Some(activity) = self.live.remove(&id) else {
             return;
         };
-        let name = activity.name.split_once(' ').map_or("", |(_, name)| name);
+        let (verb, name) = activity.name.split_once(' ').unwrap_or_default();
+        let (done_verb, do_verb) = match verb {
+            "Downloading" => ("Downloaded", "download"),
+            _ => ("Built", "build"),
+        };
         let Counts { done, expected, .. } = activity.counts;
         match activity.kind {
             // A stop does not say how it ended. The failure count does, first.
             Kind::Build if self.failed > 0 => {
                 self.failed -= 1;
-                said.push(format!("Could not build {name}"));
+                said.push(format!("Could not {do_verb} {name}"));
             }
             Kind::Build => said.push(format!(
-                "Built {name} ({})",
+                "{done_verb} {name} ({})",
                 span(now.saturating_sub(activity.began))
             )),
             Kind::Download if expected > 0 && done >= expected => {
@@ -269,6 +280,14 @@ pub fn plain(line: &str) -> Option<String> {
         return Some(capital(text.trim_end_matches(':')));
     }
     (!text.is_empty()).then_some(text)
+}
+
+/// Nix also "builds" a file it only downloads. Such a .drv names the hash that the
+/// file must have, as the fourth part of its first output:
+/// `Derive([("out","/nix/store/...","sha256","6e5a..."`. Any other leaves it empty.
+fn is_download(drv: &str) -> bool {
+    std::fs::read_to_string(drv)
+        .is_ok_and(|text| text.split('"').nth(7).is_some_and(|hash| !hash.is_empty()))
 }
 
 /// "/nix/store/<hash>-kache-0.14.0.drv" as "kache 0.14.0"

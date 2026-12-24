@@ -64,10 +64,10 @@ online and approved. Once you reach the desktop, stay logged in and online.
 One should connect automatically. A choice between personal browsing and
 organization security means the client needs a settings check. Leave the
 choice unanswered and check [delivery](../operations/apple-business.md#check-delivery-after-login).
-The window fills the screen until setup is done. The current step is open and
-shows what is happening. Click any earlier step to read what it did, and scroll
-up to read back. If something fails, or nothing changes for five minutes, the
-window says why. Setup usually carries on by itself.
+The window covers the whole screen, the Dock included, until setup is done. The
+current step is open and shows what is happening. Click any earlier step to read
+what it did, and scroll up to read back. If something fails, or nothing changes
+for five minutes, the window says why. Setup usually carries on by itself.
 
 To use the Mac before that, click **Set up in the background**. The window
 shrinks and setup goes on. Apps and settings are still missing then and keep
@@ -75,7 +75,12 @@ appearing while you work, so wait if you can. Closing the window stops nothing:
 click its icon in the Dock to bring it back.
 
 At the end the window says **Your Mac is ready** and lists what is left for you.
-Click **Start using your Mac**. Xcode can still be pending.
+Click **Start using your Mac**. Xcode can still be pending. Then three things open
+one after the other, the next as soon as you have answered the last:
+
+1. System Settings. Turn on the switch beside **Shottr**.
+2. FluidVoice. Click **Set up** beside **Microphone**, then **Allow**.
+3. Raycast. Click **Restore**.
 
 - **No window** or **Waiting for Apple** — check [delivery for this Mac](../operations/apple-business.md#check-delivery-after-login)
   before changing anything. Avoid erasing the Mac or starting another installer.

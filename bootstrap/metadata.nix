@@ -1,6 +1,6 @@
 rec {
   identifier = "org.nix-config.bootstrap";
-  version = "1.1.6";
+  version = "1.1.7";
   name = "nix-config bootstrap ${version}";
   directory = "/Library/Management/nix-config";
   # launchd starts this signed program, so the privacy profile can name it.

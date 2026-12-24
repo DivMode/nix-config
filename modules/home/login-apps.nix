@@ -73,13 +73,15 @@ let
         fi
       done
       if [ -n "$new" ]; then ${newMac.askPermissions}/bin/ask-permissions; fi
+    ''
+    + lib.concatStrings (lib.mapAttrsToList open askingApps)
+    + lib.optionalString (!isStudio) ''
       # Raycast shows its restore page once, at its first start, and closes it when
       # another window is used. So it comes last.
       if [ -e "$HOME/${newMac.backups}/pending-restore" ] && [ -d /Applications/Raycast.app ]; then
         /usr/bin/open /Applications/Raycast.app
       fi
     ''
-    + lib.concatStrings (lib.mapAttrsToList open askingApps)
     + open "com.raycast.macos" "/Applications/Raycast.app"
   );
 in

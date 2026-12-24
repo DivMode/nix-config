@@ -63,6 +63,54 @@ let
   # opens them, so nobody types a password.
   backups = "Library/Application Support/.com.raycast.macos.backups/rayconfig";
 
+  # What makes this Mac the same one to T3 after a reset: its key, its place in the
+  # owner's T3 account and its ID. A free account has three places, and it keeps
+  # counting a Mac that was erased: on 2026-12-24 two of the three were this Mac's own
+  # past, so it got no address. T3 0.1.17 reads these files at every start and asks for
+  # a new tunnel itself when the saved one is gone (CloudLink.ts and the relay's
+  # ManagedEndpointProvider.ts). The ID comes last: while it is missing, the restore can
+  # start over. A Mac's serial number outlives a reset, and keeps two Macs apart.
+  identityFiles = lib.concatStringsSep " " (
+    map (name: "secrets/cloud-${name}.bin") [
+      "link-ed25519-key-pair"
+      "mint-ed25519-public-key"
+      "relay-url"
+      "relay-issuer"
+      "relay-environment-credential"
+      "endpoint-runtime-config"
+      "linked-user-id"
+    ]
+    ++ [ "environment-id" ]
+  );
+  identity = ''
+    t3data="$HOME/.t3/userdata"
+    serial=$(/usr/sbin/ioreg -rd1 -c IOPlatformExpertDevice |
+      sed -n 's/.*"IOPlatformSerialNumber" = "\(.*\)"$/\1/p')
+    [[ -n $serial ]]
+    identity="nix-config T3 identity of $serial"
+  '';
+
+  # On the travel Mac: save them whenever they changed.
+  keepT3 = shell.writeShellApplication {
+    name = "keep-t3-identity";
+    runtimeInputs = [ pkgs.coreutils ];
+    text = ''
+      ${common}
+      ${identity}
+      cd "$t3data"
+      # Not linked yet, or the account refused the link.
+      if [[ ! -e secrets/cloud-linked-user-id.bin || -e secrets/cloud-link-revoked.bin ]]; then exit 0; fi
+      for file in ${identityFiles}; do
+        data=$(base64 -w 0 "$file")
+        echo "$file $data"
+      done > "$work/now"
+      saved=$(note list "$identity")
+      if [[ -n $saved ]]; then note get "$vault" "$identity" "$work/saved"; fi
+      if cmp -s "$work/saved" "$work/now"; then exit 0; fi
+      note save "$vault" "$identity" "$work/now" > /dev/null
+    '';
+  };
+
   # On the Studio: use the link that the travel Mac has saved (offerLink below), so
   # that agents here can work there. Nothing tells the Studio about a new one, so
   # this runs with every share-with-new-macs, and an agent can run it at once.
@@ -125,6 +173,25 @@ in
       ${linkTravelMac}/bin/link-travel-mac || status=1
 
       exit "$status"
+    '';
+  };
+
+  # On a Mac that was set up before: give T3 its old identity back before it first starts.
+  restoreT3 = shell.writeShellApplication {
+    name = "restore-t3-identity";
+    runtimeInputs = [ pkgs.coreutils ];
+    text = ''
+      ${common}
+      ${identity}
+      if [[ -e $t3data/environment-id ]]; then exit 0; fi
+      saved=$(note list "$identity")
+      if [[ -z $saved ]]; then exit 0; fi
+      note get "$vault" "$identity" "$work/saved"
+      mkdir -p "$t3data/secrets"
+      while read -r file data; do
+        base64 -d <<< "$data" > "$work/file"
+        mv "$work/file" "$t3data/$file"
+      done < "$work/saved"
     '';
   };
 
@@ -227,6 +294,7 @@ in
         sleep 1
       done
       if [[ ! -e $server ]]; then exit 0; fi
+      ${keepT3}/bin/keep-t3-identity || true
       # A Mac that is linked to this one has a session here with such a name.
       if "$t3" auth session list --json | jq -e 'any(.subject == "mcp-client"
         and (.client.label // "" | startswith("T3 Code · ")) and .expiresAt > (now | todate))' > /dev/null; then

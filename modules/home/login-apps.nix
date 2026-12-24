@@ -99,7 +99,8 @@ let
   '';
   open = openWith "";
   startApps = shell.writeShellScript "start-login-apps" (
-    lib.optionalString (!isStudio) "${serveT3}/bin/serve-t3\n"
+    lib.optionalString (!isStudio && startT3Code) "${newMac.restoreT3}/bin/restore-t3-identity\n"
+    + lib.optionalString (!isStudio) "${serveT3}/bin/serve-t3\n"
     + lib.concatStrings (lib.mapAttrsToList open apps)
     + ''
       # Chrome makes the Gmail app (./chrome-app-icons.nix) when it first starts, and

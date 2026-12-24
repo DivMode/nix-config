@@ -69,6 +69,12 @@ effect on the mini.
    end its session on the mini in **Settings → Sharing & access**, and reopen T3
    there.
    Then sign in to Claude on the same page. Only the mini's own agents need that.
+   After a reset the mini is the same one to T3: `keep-t3-identity` saved its ID, key
+   and place in the account in 1Password, and `restore-t3-identity` puts them back
+   before T3 first starts. So it has its address again without a sign-in, within
+   about 80 seconds in a test with T3 0.1.17 on 2026-12-24, and takes no second
+   place. A free account has three. A Mac that is gone for good keeps its place until
+   someone deregisters it on T3's account page.
 4. Leave the Studio logged in. Move the mini off the home LAN, for example
    to a phone hotspot. Reopen T3 Code and verify that the Studio reconnects.
    Open an existing Studio project and run `cat /etc/nix-config/host` in

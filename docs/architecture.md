@@ -61,7 +61,8 @@ reusable user choices belong in `profiles/`. Future NixOS servers should add
 - **rustup** owns Rust toolchains, targets, and components. Mise does not select
   Rust; Home Manager installs the rustup executable and proxies from nixpkgs.
 - **Applications/providers** own mutable histories, auth sessions, and databases.
-- **CLIProxyAPI / CPA Manager Plus Full** run as local native launch agents.
+- **CLIProxyAPI / CPA Manager Plus Full** run as local native launch agents, on
+  the Studio only.
   Nix pins their source releases, applies local access patches, and owns their
   loopback listeners; the applications own private credentials, provider configuration, and
   SQLite history. See [local gateway operations](operations/cli-proxy.md).

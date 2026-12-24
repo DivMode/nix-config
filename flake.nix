@@ -135,19 +135,17 @@
       flake = false;
     };
 
-    # Grafana's gcx CLI, pinned to a release tag. One input feeds two
-    # consumers: modules/home/development.nix builds the CLI binary from it
-    # (nixpkgs packages gcx, but its pinned release trails upstream), and
+    # Grafana's gcx CLI, pinned to a release tag. It serves two consumers:
+    # modules/home/development.nix downloads that release's program, and
     # modules/home/ai loads the repository's claude-plugin/ directory as a
-    # Claude Code plugin. Building both from the same pin keeps the binary and
+    # Claude Code plugin. Taking both from the same tag keeps the binary and
     # the skills that describe it at one version by construction.
     #
     # A tag pin does not advance with `nix flake update`, so
     # `./scripts/update.sh` moves it: on a full run, or `update.sh gcx`, it
-    # rewrites this tag to the latest GitHub release, re-locks, and refreshes
-    # the Go vendor hash in modules/home/gcx-pin.json when it changed. The tag
-    # is a tag rather than the default branch because gcx's version string and
-    # release notes are derived from it.
+    # rewrites this tag to the latest GitHub release, re-locks, and writes the
+    # download's hash to modules/home/gcx-pin.json. It is a tag rather than the
+    # default branch because gcx's version is derived from it.
     gcx-src = {
       url = "github:grafana/gcx/v1.12.0";
       flake = false;

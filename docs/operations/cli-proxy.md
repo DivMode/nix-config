@@ -1,6 +1,7 @@
 # Local CLIProxyAPI and CPA Manager Plus
 
-The Mac profile enables upstream CLIProxyAPI with **CPA Manager Plus Full**.
+The Mac profile enables upstream CLIProxyAPI with **CPA Manager Plus Full** on the
+Studio only.
 Both are native Darwin packages supervised by Home Manager launch agents.
 Release versions, source archive hashes, and dependency hashes live in
 `modules/home/cli-proxy-pin.json`; there are no runtime binary or panel updates.

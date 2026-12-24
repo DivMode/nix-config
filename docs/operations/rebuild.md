@@ -319,9 +319,9 @@ both.
 nixup                  # every input and every pin, then build and activate
 nixup codex            # ChatGPT/Codex: the cask definition, plus where the installed app stands
 nixup baredeck         # only the DivMode Homebrew tap
-nixup gcx              # gcx: the release tag in flake.nix and the Go vendor hash
+nixup gcx              # gcx: the release tag in flake.nix and its download's hash
 nixup kache            # kache: the release its Mac download comes from
-nixup cli-proxy        # CLIProxyAPI and CPA Manager Plus: source releases and dependency hashes
+nixup cli-proxy        # Studio only: CLIProxyAPI and CPA Manager Plus sources and dependency hashes
 nixup homebrew-cask    # any flake input, by its name in flake.nix
 nixup --dry-run        # move the versions and build, do not activate
 ```
@@ -329,9 +329,10 @@ nixup --dry-run        # move the versions and build, do not activate
 One kind of thing lives outside what `nix flake update` can move, and the
 script moves it on a full run or by name: any input pinned to a release tag in
 `flake.nix` — currently gcx and kache — whose tag is rewritten to the latest GitHub
-release and re-locked, with the Go vendor hash in `modules/home/gcx-pin.json`
-refreshed when it changed (`nixup gcx`). A bare `nixup` therefore moves
-everything this repository pins; nothing waits for a hand edit.
+release and re-locked, with the hash of gcx's download in
+`modules/home/gcx-pin.json` (`nixup gcx`). A bare `nixup` on the Studio therefore
+moves everything this repository pins; nothing waits for a hand edit. On the
+travel Mac it leaves out the CLI proxy and its Go, which that Mac doesn't build.
 
 The Claude Code CLI is not moved by this script either: it is Anthropic's
 self-updating native install behind a Nix launcher
@@ -388,6 +389,21 @@ cask to whatever version the pinned tap defines. The cask that actually depends
 on this is the one with no self-updater — currently `1password-cli` alone.
 `claude-code` was in that list until it stopped being a cask; the CLI is now
 Anthropic's self-updating native install, which no activation moves.
+
+## Finished programs
+
+A Mac downloads a program that a binary cache has, and builds the rest. The
+caches are cache.nixos.org and those in `lib/binary-caches.nix`: numtide's, and
+this repository's own at <https://divmode.github.io/nix-config>. After every
+merge to `main`, `.github/workflows/nix-cache.yml` builds `lib/programs.nix` on
+GitHub's machines and replaces that site. Add a program there when a new Mac
+would otherwise compile it, never one that reads `local.nix` or that we may not
+redistribute.
+
+GitHub's `github-pages` environment holds the only copy of the signing key. To
+replace it, pipe the output of `nix key generate-secret --key-name nix-config-2`
+into `gh secret set NIX_CACHE_KEY --env github-pages`, and put its public half
+(`nix key convert-secret-to-public`) in `lib/binary-caches.nix`.
 
 ## Safety boundaries
 

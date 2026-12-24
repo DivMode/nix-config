@@ -1,13 +1,13 @@
 # The Go toolchain for the Go programs this repository builds from source
-# (gcx, CLIProxyAPI, CPA Manager Plus), at upstream's newest release rather
-# than the one the locked nixpkgs ships.
+# (CLIProxyAPI and CPA Manager Plus, on the Studio only), at upstream's newest
+# release rather than the one the locked nixpkgs ships.
 #
 # Upstream projects raise their go.mod `go` line to a patch release on the day
-# it ships, and nixpkgs trails it: on 2026-10-21 gcx v1.7.1 required go
-# 1.26.10, released the day before, while nixos-26.05 had 1.26.8 and
-# nixpkgs-unstable 1.26.9 — so the whole system build failed. The release is
-# named in ./go-pin.json, which `scripts/update.sh` moves to go.dev's newest
-# release before anything that depends on it. It is built by nixpkgs' own
+# it ships, and nixpkgs trails it: on 2026-10-21 gcx v1.7.1, then built here
+# too, required go 1.26.10, released the day before, while nixos-26.05 had
+# 1.26.8 and nixpkgs-unstable 1.26.9 — so the whole system build failed. The
+# release is named in ./go-pin.json, which `scripts/update.sh` moves to go.dev's
+# newest release before anything that depends on it. It is built by nixpkgs' own
 # derivation for that minor line, so nixpkgs' Go patches still apply; only the
 # version and source change. Everything else from nixpkgs keeps nixpkgs' Go
 # and its binary cache.

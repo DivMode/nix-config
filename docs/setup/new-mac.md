@@ -294,8 +294,8 @@ temporary key file afterward. Verification uses OpenSSH without credentials.
   hotkeys, settings and extensions ([how](../../modules/home/launchers.md)).
   Without Apple Business, finish Raycast's welcome screens and record
   Command-Space first.
-- Say yes when T3 Code asks to add the Studio
-  ([how](../operations/t3-host.md#travel-mac-mini)).
+- In T3 Code, allow local networks, which no profile can approve, and say yes when
+  it asks to add the Studio ([how](../operations/t3-host.md#travel-mac-mini)).
 - Allow Shottr to record the screen. No profile can approve that. Once the setup
   window is closed, System Settings opens on the page: turn on the switch.
   Without Apple Business, also turn on copying after a capture and turn off

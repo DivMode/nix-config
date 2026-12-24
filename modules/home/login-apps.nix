@@ -17,7 +17,6 @@ let
       ;
   };
   startT3Code = (local.t3Code or { }).startAtLogin or false;
-  travelSettings = builtins.toJSON { localEnvironmentEnabled = false; };
   # Applications that must be running after every login, by bundle id and
   # path. Their own "Start at login" switches are SMAppService registrations,
   # which no configuration can declare, so on a new home directory they are
@@ -28,8 +27,9 @@ let
   apps = {
     "com.lujjjh.LinearMouse" = "/Applications/LinearMouse.app";
   }
-  # Both hosts can open the desktop at login. Only the Studio serves ~/.t3,
-  # through the app until t3-service-handoff.nix moves it to the service.
+  # Both hosts can open the desktop at login. The app also runs the T3 server of
+  # its Mac, except on the Studio, where t3-service-handoff.nix moved it to T3's
+  # background service.
   // lib.optionalAttrs startT3Code {
     "com.t3tools.t3code" = "/Applications/T3 Code (Beta).app";
   };
@@ -83,53 +83,11 @@ let
       fi
     ''
     + open "com.raycast.macos" "/Applications/Raycast.app"
+    # Nothing comes after it, because it waits for T3's server.
+    + lib.optionalString (!isStudio && startT3Code) "${newMac.linkStudio}/bin/link-studio\n"
   );
 in
 {
-  # T3 Code 0.1.17 (desktop main.cjs) enables the local server unless it
-  # reads a literal false. Set it before the login agent can open the app.
-  # T3 owns the rest of this file and must be able to save it again.
-  home.activation.t3RemoteOnly = lib.mkIf (!isStudio) (
-    lib.hm.dag.entryBetween [ "setupLaunchAgents" ] [ "writeBoundary" ] ''
-      (
-        if [[ -v DRY_RUN ]]; then exit 0; fi
-        umask 077
-        for dir in "$HOME/.t3" "$HOME/.t3/userdata"; do
-          if [[ -L "$dir" || ( -e "$dir" && ( ! -d "$dir" || ! -O "$dir" ) ) ]]; then
-            echo "Expected a user-owned directory at $dir" >&2
-            exit 1
-          fi
-        done
-        file="$HOME/.t3/userdata/desktop-settings.json"
-        if [[ -L "$file" || ( -e "$file" && ( ! -f "$file" || ! -O "$file" || ! -w "$file" ) ) ]]; then
-          echo "Expected a writable user-owned T3 settings file at $file" >&2
-          exit 1
-        fi
-        if [[ ! -e "$file" ]]; then
-          # Publish complete JSON only if T3 hasn't created the file first.
-          /bin/mkdir -p "$HOME/.t3/userdata"
-          next=$(/usr/bin/mktemp "$file.XXXXXX")
-          trap '/bin/rm -f "$next"' EXIT
-          printf '%s\n' '${travelSettings}' > "$next"
-          ${pkgs.coreutils}/bin/ln -T "$next" "$file"
-          exit 0
-        fi
-        ${import ../../lib/t3-settings.nix {
-          inherit pkgs;
-          transform = ''
-            --slurp --argjson remote '${travelSettings}' '
-              if length != 1 or (.[0] | type) != "object" then
-                error("Expected one JSON object in desktop-settings.json")
-              else
-                .[0] | select(contains($remote) | not) | . + $remote
-              end
-            '
-          '';
-        }}
-      )
-    ''
-  );
-
   # Runs once at login. Not KeepAlive: if an application is quit on purpose it
   # stays quit until the next login. A rebuild reloads this agent only when its
   # plist changes, and then the check above leaves running apps alone.

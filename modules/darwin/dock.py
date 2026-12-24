@@ -23,13 +23,13 @@ therefore stale, and is rewritten without one, so the Dock resolves the path
 again. --refresh-stale does only that; network-shares.nix runs it after
 remounting a share.
 
-An application's tile has such a key as well: `bundle-identifier`. The Dock keeps
-drawing the icon of the application it stored there, even after a restart, when
-another one has taken the same path. Chrome's Gmail does that after the sign-in
-(2026-12-23). --refresh-app writes that one tile afresh when it belongs to
-another application than the one at PATH now, or was a question mark because
-there was none. ../home/chrome-app-icons.nix runs it. --icon-changed restarts the
-Dock in any case.
+An application's tile goes stale as well. The Dock keeps drawing the icon it knows,
+even after a restart, when another application has taken the same path (the tile
+stores `bundle-identifier`), as Chrome's Gmail does after the sign-in, or when only
+the icon changed. A tile written afresh shows the right one (2026-12-23, macOS
+27.3.1). --refresh-app does that for the application at PATH, when its tile belongs
+to another one, was a question mark because there was none, or with --icon-changed.
+../home/chrome-app-icons.nix runs it.
 """
 
 import ctypes
@@ -162,22 +162,25 @@ def refresh_stale(domain):
 
 
 def refresh_app(domain, path, icon_changed):
-    """Write the application's tile afresh when it belongs to another one. Like
-    apply(), returns whether the Dock has to restart."""
+    """Write the application's tile afresh when it belongs to another one, or its icon
+    changed. Like apply(), returns whether the Dock has to restart."""
     with open(os.path.join(path, "Contents/Info.plist"), "rb") as f:
         identifier = plistlib.load(f)["CFBundleIdentifier"]
     stale = [
         tile
         for tile in domain.get("persistent-apps", [])
-        if path_of(tile) == path and tile["tile-data"].get("bundle-identifier") != identifier
+        if path_of(tile) == path
+        and (icon_changed or tile["tile-data"].get("bundle-identifier") != identifier)
     ]
     for tile in stale:
+        tile.clear()
         tile.update(app_tile(path))
+        # Not left to the Dock, so that another run right after this one finds it.
         tile["tile-data"]["bundle-identifier"] = identifier
     if stale:
         import_domain(domain)
-        print(f"Dock tile belonged to another application ({path}); restarting the Dock", file=sys.stderr)
-    return bool(stale) or icon_changed
+        print(f"Dock tile showed another application or icon ({path}); restarting the Dock", file=sys.stderr)
+    return bool(stale)
 
 
 def apply(domain, desired_path, app_appeared):

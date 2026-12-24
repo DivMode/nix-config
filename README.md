@@ -82,7 +82,8 @@ The manual short path is:
 1. Install Nix and clone the repository. Do not install 1Password manually.
 2. Create the ignored host input. For the first pass, replace only the Mac
    account, architecture, and home-directory placeholders; leave the
-   public Git/1Password bootstrap placeholders until Nix installs 1Password.
+   public Git/1Password placeholders and [replace them after the first
+   switch](docs/setup/new-mac.md#create-the-local-host-input).
    On the Mac mini also set `host = "travel-mac";` and leave out the
    Studio-only fields (`githubRunners`, `ciRunnerVms`,
    `releaseSockets`):

@@ -18,8 +18,8 @@ Raycast's own weekly backup instead:
 - On the Studio, `share-with-new-macs` saves the newest backup and its key in
   1Password, at login and whenever Raycast writes one.
 - On a new Mac, setup puts both where Raycast looks for them, before its first
-  start. Raycast then opens its restore page once the setup window is closed.
-  One press of **Import** finishes it, without a password.
+  start. Raycast then opens its restore page after the setup window has closed.
+  One press of **Restore** finishes it, without a password.
 
 If the page closed first, run Raycast's **Restore Automatic Backup** command. A
 Mac that already has backups of its own is left alone. The backup holds private

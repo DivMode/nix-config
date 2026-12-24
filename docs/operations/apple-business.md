@@ -158,7 +158,7 @@ disables timestamping and checks for the expected untrusted signer.
 ```sh
 membrake exec --label "nix-config: unsigned package" -- nix build --no-link --print-out-paths .#travel-bootstrap
 membrake exec --label "nix-config: signature test" -- nix run .#sign-travel-bootstrap -- --self-test
-membrake exec --label "nix-config: sign package" -- nix run --impure .#sign-travel-bootstrap -- nix-config-bootstrap-1.1.6.pkg
+membrake exec --label "nix-config: sign package" -- nix run --impure .#sign-travel-bootstrap -- nix-config-bootstrap-1.1.7.pkg
 ```
 
 The builder wraps the scripts in a product archive. In the first macOS 15
@@ -195,7 +195,7 @@ or change its management service as part of a package update.
 
 | Name | URL | SHA-256 | Bundle ID |
 | --- | --- | --- | --- |
-| `nix-config bootstrap 1.1.6` | `appleBusiness.bootstrapUrl` | `appleBusiness.bootstrapSha256` | `org.nix-config.bootstrap` |
+| `nix-config bootstrap 1.1.7` | `appleBusiness.bootstrapUrl` | `appleBusiness.bootstrapSha256` | `org.nix-config.bootstrap` |
 
 This package carries its own setup window. swiftDialog, which drew it up to
 1.1.3, is no longer on the list.
@@ -538,8 +538,8 @@ second before the login. The total is the sum of the steps. The hours a Mac
 waited for its account count for nothing (`@setup paused`).
 
 - Until setup is done, the window fills the screen and uses macOS's own kiosk
-  options, so nobody can quit it, switch apps or log out. It stays at the
-  normal window level: a macOS prompt still appears above it.
+  options, so nobody can quit it, switch apps or log out. It lies above
+  the Dock, but below any question of macOS until that is answered.
 - **Set up in the background** is there all the time and frees the Mac. Silence
   or a failure never does: a long build is as quiet as a setup that hangs. The
   reader keeps the choice in `/private/var/db/nix-config-bootstrap/taken`, so it

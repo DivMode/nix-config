@@ -75,7 +75,7 @@ in
   };
 
   # On a new Mac: put the backup where Raycast looks for it. Raycast then opens its
-  # own restore page at its next start, and one press of Import finishes it.
+  # own restore page at its next start, and one press of Restore finishes it.
   # A Mac that has backups of its own is not new, and nothing here touches it.
   restoreRaycast = shell.writeShellApplication {
     name = "restore-raycast";
@@ -124,12 +124,34 @@ in
   };
 
   # On a new Mac, once the setup window is closed: open what its owner has to
-  # allow. No profile can allow either (../../docs/operations/mdm.md). Tried on a
-  # test Mac with macOS 27.3.1, Shottr 1.10.0 and FluidVoice 1.6.15, 2026-12-23.
+  # allow, one after the other. No profile can allow either
+  # (../../docs/operations/mdm.md). Tried on a test Mac with macOS 27.3.1, Shottr
+  # 1.10.0 and FluidVoice 1.6.15, 2026-12-23.
   askPermissions = shell.writeShellApplication {
     name = "ask-permissions";
     runtimeInputs = [ pkgs.coreutils ];
     text = ''
+      # answered SERVICE APP PROGRAM: until APP's permission changes, which macOS
+      # writes to its log, or PROGRAM quits, which was showing the question. After five
+      # minutes the next question comes anyway. Sooner, it would come over the one
+      # that somebody is still answering.
+      answered() {
+        local program
+        for _ in {1..50}; do
+          if program=$(/usr/bin/pgrep -nx "$3"); then break; fi
+          sleep 0.2
+        done
+        /usr/bin/grep -q TCCDEvent < <(
+          timeout 300 /usr/bin/log stream --predicate "process == 'tccd' AND
+            eventMessage CONTAINS 'service=kTCCService$1,' AND eventMessage CONTAINS 'identifier=$2>'"
+        ) &
+        timeout 300 /usr/bin/caffeinate -w "$program" &
+        wait -n || true
+        jobs -p | /usr/bin/xargs kill 2> /dev/null || true
+        wait || true
+        sleep 1
+      }
+
       # Screen recording for Shottr, in System Settings. Shottr is on that page
       # only after it has asked, which it does when it starts.
       if [[ -d /Applications/Shottr.app ]]; then
@@ -141,11 +163,8 @@ in
           # While Shottr runs, macOS wants to quit and reopen it after the switch.
           /usr/bin/pkill -x Shottr || true
           /usr/bin/open 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'
-          sleep 5
-          # System Settings ends when its window is closed.
-          while settings=$(/usr/bin/pgrep -x 'System Settings'); do
-            /usr/bin/caffeinate -w "$settings"
-          done
+          answered ScreenCapture cc.ffitch.shottr 'System Settings'
+          /usr/bin/open -gj /Applications/Shottr.app
           break
         done
       fi
@@ -159,8 +178,8 @@ in
         # The inner quotes keep defaults from reading ( ) as a list.
         /usr/bin/defaults write com.FluidApp.app FluidVoiceSeenReleaseHighlightVersions \
           -array "\"$(about CFBundleShortVersionString) ($(about CFBundleVersion))\""
-        /usr/bin/open -g "$app"
-        sleep 3
+        /usr/bin/open "$app"
+        answered Microphone com.FluidApp.app FluidVoice
       fi
     '';
   };

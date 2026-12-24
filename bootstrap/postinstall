@@ -17,6 +17,9 @@ skip_setup() {
   if [[ ! -L $log && ( ! -e $log || ( -f $log && $(stat -f '%u:%Lp' "$log") =~ ^0:6[04]0$ ) ) ]]; then
     printf '%s\n' "$message" >>"$log" || true
   fi
+  # Every new version of this package also reaches the Macs that it has set up.
+  # Nobody there needs to be told that it had nothing to do.
+  [[ ! -e $state/done ]] || exit 0
   uid=$(/usr/bin/stat -f %u /dev/console) || exit 0
   if [[ $uid -ge 501 ]]; then
     show_setup_message "$uid" "$1" skip || true

@@ -290,18 +290,18 @@ temporary key file afterward. Verification uses OpenSSH without credentials.
   `Karabiner-Elements.app` — see the linked section for why that distinction
   matters.
 - Complete the [LinearMouse first run](../../modules/home/mouse.md).
-- Press **Import** on Raycast's restore page, which opens once the setup window
-  is closed. It brings the Studio's hotkeys, settings and extensions
-  ([how](../../modules/home/launchers.md)). Without Apple Business, finish
-  Raycast's welcome screens and record Command-Space first.
+- Press **Restore** in Raycast, which opens last. It brings the Studio's
+  hotkeys, settings and extensions ([how](../../modules/home/launchers.md)).
+  Without Apple Business, finish Raycast's welcome screens and record
+  Command-Space first.
 - Say yes when T3 Code asks to add the Studio
   ([how](../operations/t3-host.md#travel-mac-mini)).
 - Allow Shottr to record the screen. No profile can approve that. Once the setup
-  window is closed, System Settings opens on the page: turn on the switch and
-  close the window. Without Apple Business, also turn on copying after a capture
-  and turn off telemetry in Shottr's settings.
+  window is closed, System Settings opens on the page: turn on the switch.
+  Without Apple Business, also turn on copying after a capture and turn off
+  telemetry in Shottr's settings.
 - Allow FluidVoice to use the microphone. No profile can approve that either. Its
-  window opens by itself: click **Set up** beside **Microphone**, then **Allow**.
+  window opens next: click **Set up** beside **Microphone**, then **Allow**.
   Then download **Ripple** in FluidVoice's cleanup models.
 
 On a Mac enrolled in Apple Business, the **Local application permissions**

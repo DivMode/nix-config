@@ -128,7 +128,10 @@ impl Nix {
                 self.builds = Counts::default();
                 (Kind::Builds, String::new())
             }
-            105 => (Kind::Build, format!("Building {}", package(field(0)))),
+            105 => (
+                Kind::Build,
+                format!("{} {}", building(field(0)), package(field(0))),
+            ),
             0 if text.starts_with("evaluating") || text.starts_with("checking") => {
                 (Kind::Task, "Working out what to build".into())
             }
@@ -155,16 +158,20 @@ impl Nix {
         let Some(activity) = self.live.remove(&id) else {
             return;
         };
-        let name = activity.name.split_once(' ').map_or("", |(_, name)| name);
+        let (verb, name) = activity.name.split_once(' ').unwrap_or_default();
+        let (done_verb, do_verb) = match verb {
+            "Downloading" => ("Downloaded", "download"),
+            _ => ("Built", "build"),
+        };
         let Counts { done, expected, .. } = activity.counts;
         match activity.kind {
             // A stop does not say how it ended. The failure count does, first.
             Kind::Build if self.failed > 0 => {
                 self.failed -= 1;
-                said.push(format!("Could not build {name}"));
+                said.push(format!("Could not {do_verb} {name}"));
             }
             Kind::Build => said.push(format!(
-                "Built {name} ({})",
+                "{done_verb} {name} ({})",
                 span(now.saturating_sub(activity.began))
             )),
             Kind::Download if expected > 0 && done >= expected => {
@@ -256,19 +263,31 @@ pub fn plain(line: &str) -> Option<String> {
     }
     let quoted = |prefix: &str| Some(text.strip_prefix(prefix)?.split_once('\'')?.0.to_owned());
     if let Some(name) = quoted("building '") {
-        return Some(format!("Building {}", versioned(&name)));
+        let drv = line.split('\'').nth(1).unwrap_or_default();
+        return Some(format!("{} {}", building(drv), versioned(&name)));
     }
     if let Some(name) = quoted("copying path '") {
         return Some(format!("Downloading {}", versioned(&name)));
     }
     if text.starts_with("th") && text.contains(" will be ") {
-        // "these 860 derivations will be built:"
+        // "these 860 derivations will be built:", some of which are downloads
         let text = text
+            .replace(" built", " prepared")
             .replace("derivation", "package")
             .replace("path", "package");
         return Some(capital(text.trim_end_matches(':')));
     }
     (!text.is_empty()).then_some(text)
+}
+
+/// Nix also "builds" a file it only downloads. Such a .drv names the hash that the
+/// file must have, as the fourth part of its first output:
+/// `Derive([("out","/nix/store/...","sha256","6e5a..."`. Any other leaves it empty.
+fn building(drv: &str) -> &'static str {
+    match std::fs::read_to_string(drv) {
+        Ok(text) if text.split('"').nth(7).is_some_and(|hash| !hash.is_empty()) => "Downloading",
+        _ => "Building",
+    }
 }
 
 /// "/nix/store/<hash>-kache-0.14.0.drv" as "kache 0.14.0"

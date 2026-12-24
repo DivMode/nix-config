@@ -302,7 +302,8 @@ temporary key file afterward. Verification uses OpenSSH without credentials.
   telemetry in Shottr's settings.
 - Allow FluidVoice to use the microphone. No profile can approve that either. Its
   window opens next: click **Set up** beside **Microphone**, then **Allow**.
-  Then download **Ripple** in FluidVoice's cleanup models.
+  Its two models, 1.3 GB together, arrive by themselves during setup
+  ([how](../../modules/home/fluidvoice-models.nix)).
 
 On a Mac enrolled in Apple Business, the **Local application permissions**
 profile approves Karabiner's background items, driver extension and

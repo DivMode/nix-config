@@ -62,6 +62,7 @@ in
     ./development.nix
     ./downloads.nix
     ./fluidvoice.nix
+    ./fluidvoice-models.nix
     ./g502-onboard.nix
     ./herdr
     ./karabiner.nix

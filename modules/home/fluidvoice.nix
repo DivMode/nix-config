@@ -121,9 +121,8 @@ in
     # rather than a hosted dictation service. Until then this file still named
     # Parakeet TDT v2, so the next rebuild would have undone the choice.
     #
-    # The models themselves are the app's downloads. It fetches a missing speech
-    # model at the first dictation (ASRService.performEnsureAsrReady); a missing
-    # cleanup model waits for its Download button.
+    # The models themselves are the app's downloads. On a new Mac
+    # ./fluidvoice-models.nix fetches both before the app is first opened.
     SelectedSpeechModel = "fluid-parakeet-pro";
     SelectedProviderID = "fluid-1";
     FluidIntelligenceSelectedModelID = "fluid-1.1-ripple";

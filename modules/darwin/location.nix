@@ -1,6 +1,5 @@
-# Location Services and the automatic time zone, on without the setup screen.
-# Apple's setup turns both off when it skips that screen, so this must run after
-# it: docs/operations/mdm.md.
+# Location Services and the automatic time zone, on even if nobody ticked the box
+# on Apple's setup screen: docs/operations/mdm.md.
 #
 # Apple has no profile or command for either, so this writes the two values that
 # the daemons themselves keep. Tried on macOS 27.0.1 (26A434, GitHub's xcode-27

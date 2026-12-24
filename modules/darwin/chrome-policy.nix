@@ -45,7 +45,9 @@ rec {
     # and that (chrome/browser/metrics/metrics_reporting_state.cc) is
     # `pref->IsManaged()` on kMetricsReportingEnabled — true only for a forced
     # value. The dialog's other checkbox, default browser, is
-    # modules/home/browser.nix. The policy's own definition
+    # modules/home/browser.nix. Chrome 159 still showed it at a first start on a test
+    # Mac without MDM, with this value forced (2026-12-23), so
+    # modules/home/login-apps.nix also skips it. The policy's own definition
     # (policy_definitions/Miscellaneous/MetricsReportingEnabled.yaml): "When
     # this policy is Disabled, anonymous reporting is disabled and no usage or
     # crash data is sent to Google. Users won't be able to change this setting."
@@ -65,8 +67,8 @@ rec {
         # icon at all unless the policy gives one. That was the broken,
         # iconless Gmail.app on 2026-10-05. Chrome swaps in the real app only
         # at profile start, on a policy change, or when a tab lands on exactly
-        # this URL — so after signing in, quit and reopen Chrome once. Do not
-        # add Gmail by hand as well; that creates a second app.
+        # this URL. ../home/chrome-app-icons.nix then puts it where the
+        # stand-in was. Do not add Gmail by hand as well; that creates a second app.
         url = "https://mail.google.com/mail/installwebapp?usp=admin";
         default_launch_container = "window";
         # `fallback_app_name` is ignored whenever `custom_name` is set

@@ -49,13 +49,25 @@ let
   # the previous agent on 2026-08-13, which ran the binary directly. The
   # `lsappinfo` check skips apps that are already up, so a running app is not
   # even sent a reopen event that could bring its window forward.
-  open = id: path: ''
+  openWith = args: id: path: ''
     if [ -z "$(/usr/bin/lsappinfo find bundleid=${id})" ] && [ -d ${lib.escapeShellArg path} ]; then
-      /usr/bin/open -gj ${lib.escapeShellArg path}
+      /usr/bin/open -gj ${lib.escapeShellArg path} ${args}
     fi
   '';
+  open = openWith "";
   startApps = shell.writeShellScript "start-login-apps" (
     lib.concatStrings (lib.mapAttrsToList open apps)
+    + ''
+      # Chrome makes the Gmail app (./chrome-app-icons.nix) when it first starts, and
+      # until then the Dock shows a question mark. So a new Mac starts it once, without
+      # a window. The first start of Chrome 159 waited for an answer to "Welcome to
+      # Google Chrome" despite the policy against that (test Mac, 2026-12-23), so skip it.
+      if [ ! -e "$HOME/Applications/Chrome Apps.localized/Gmail.app" ]; then
+        ${openWith "--args --no-first-run --no-startup-window" "com.google.Chrome"
+          "/Applications/Google Chrome.app"
+        }
+      fi
+    ''
     + lib.optionalString (!isStudio) ''
       # For a new Mac (./new-mac.nix). T3 asks its question before Raycast opens, so
       # that it does not take the keyboard from Raycast.

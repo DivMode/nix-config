@@ -49,28 +49,37 @@ let
   # output in per-task and per-worktree target directories under `rust/`
   # (repositories and agents point CARGO_TARGET_DIR there, beside the build
   # directories of cargoConfig above) and 585 GB under `tmp/`. Delete an entry
-  # once no file inside it has been read or written for a week, so anything
-  # still in use is kept. Caches are mostly read, not written, so modification
-  # time alone is not enough; this volume records read times (atime moved on a
-  # plain read, checked 2026-10-18). The test looks at every file, not the
-  # directory's own date, which only moves when its direct children change.
+  # once nothing inside it has been read or written for a week, or for three
+  # days where the list below says so. The test looks at everything inside, not
+  # only at the directory's own date, which only moves when its direct children
+  # change. Read times help little: macOS moves them on the first read after a
+  # write and not again (tried on both volumes, 2026-12-25). A build that was
+  # only run, never rebuilt, for that long is deleted and has to be built again.
   #
   #   tmp/*            each temp entry, except the agent root below
-  #   tmp/claude-UID/*/*  one Claude Code session or task inside a project folder
+  #   tmp/claude-UID/*/*  one Claude Code session or task inside a project folder;
+  #                    after three days if it holds over 1 GB, because sessions
+  #                    leave about 30 GB a day (2026-12-25) and most of it is
+  #                    build output of a few. The same under /private/tmp, for
+  #                    sessions started without CLAUDE_CODE_TMPDIR
   #   rust/*/*         one workspace's build directory (`rust/ab/cdef...`), or one
   #                    profile of a CARGO_TARGET_DIR (`rust/target-x/debug`), so
-  #                    an active sibling is kept
+  #                    an active sibling is kept. After three days, because
+  #                    kache (below) restores what a later build needs: on
+  #                    2026-12-25 98 of 331 GB had been idle that long
   #
   # Some repositories write the worktree a build directory belongs to into its
   # `.gate-worktree`. Once that worktree is gone nothing can build there again,
-  # so the directory goes the same night instead of a week later. On 2026-12-22
+  # so the directory goes the same night instead of days later. On 2026-12-22
   # ten of them held 48 GB, all under a week old, with 5 GB of the volume free.
   pruneDays = 7;
+  pruneLargeDays = 3;
   pruneCaches = shell.writeShellApplication {
     name = "prune-caches";
     runtimeInputs = [
       pkgs.coreutils
       pkgs.findutils
+      pkgs.gnugrep
     ];
     text = ''
       root=${lib.escapeShellArg cacheDirectory}
@@ -96,27 +105,50 @@ let
           failed=$((failed + 1))
         fi
       }
+      # Directories count by their own date as well: an open session has only
+      # empty ones until it writes something. Not by read time, which this
+      # search itself moves.
+      idle() {
+        [ -e "$2" ] && [ -z "$(find "$2" \( -mtime "-$1" -o -type f -atime "-$1" \) -print -quit 2>/dev/null)" ]
+      }
       prune() {
-        local entry
+        local entry days=$1
+        shift
         for entry in "$@"; do
-          [ -e "$entry" ] || continue
-          if [ -z "$(find "$entry" -type f \( -atime -${toString pruneDays} -o -mtime -${toString pruneDays} \) -print -quit 2>/dev/null)" ]; then
+          if idle "$days" "$entry"; then remove "$entry"; fi
+        done
+      }
+      prune_sessions() {
+        local entry size
+        for entry in "$@"; do
+          idle ${toString pruneLargeDays} "$entry" || continue
+          size=$(du -sk -- "$entry" 2>/dev/null | cut -f1) || true
+          if [ "''${size:-0}" -gt 1048576 ] || idle ${toString pruneDays} "$entry"; then
             remove "$entry"
           fi
         done
       }
       shopt -s nullglob dotglob
       for entry in "$root"/tmp/*; do
-        [ "$(basename "$entry")" = "$agents" ] || prune "$entry"
+        [ "$(basename "$entry")" = "$agents" ] || prune ${toString pruneDays} "$entry"
       done
-      prune "$root/tmp/$agents"/*/*
+      prune_sessions "$root/tmp/$agents"/*/* "/private/tmp/$agents"/*/*
       for marker in "$root"/rust/*/.gate-worktree; do
         # Repositories' own cleanup and kache's may delete one meanwhile.
         worktree=$(head -n 1 "$marker" 2>/dev/null) || continue
         [ -z "$worktree" ] || [ -e "$worktree" ] || remove "$(dirname "$marker")"
       done
-      prune "$root"/rust/*/*
-      echo "$(date -u +%FT%TZ) prune-caches: deleted $deleted entries untouched for ${toString pruneDays} days or built for a deleted worktree, $failed could not be removed"
+      prune ${toString pruneLargeDays} "$root"/rust/*/*
+      # iOS simulators keep every lock-screen preview they ever drew: 38 GB in
+      # five days, 20 GB of it in one simulator (2026-12-25). The next start
+      # draws them again (tried that day). Only while the simulator is off.
+      for previews in "$HOME"/Library/Developer/CoreSimulator/Devices/*/data/Library/"Application Support"/PRBPosterExtensionDataStore; do
+        simulator=''${previews#*/Devices/}
+        if /usr/bin/xcrun simctl list devices | grep -F "''${simulator%%/*}" | grep -qF '(Shutdown)'; then
+          remove "$previews"
+        fi
+      done
+      echo "$(date -u +%FT%TZ) prune-caches: deleted $deleted entries untouched for ${toString pruneDays} days (builds and large sessions: ${toString pruneLargeDays}) or built for a deleted worktree, $failed could not be removed"
       [ "$failed" -eq 0 ]
     '';
   };
@@ -219,9 +251,9 @@ in
       # quiet, deletes target directories of deleted worktrees a day after
       # their last build and units no build used for 30 days. It finds unused
       # units by setting each fingerprint's read time just below its
-      # modification time, so a target directory last written more than a week
-      # ago, and since only read by no-op builds, looks unused to prune-caches
-      # below from that marking until its next build. If prune-caches deletes
+      # modification time, so a target directory last written more than three
+      # days ago, and since only read by no-op builds, looks unused to
+      # prune-caches below from that marking until its next build. If prune-caches deletes
       # it then, the next build restores it from kache's store, or compiles
       # whatever the store has evicted.
       RUSTC_WRAPPER = "${config.home.profileDirectory}/bin/kache";

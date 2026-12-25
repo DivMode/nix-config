@@ -462,6 +462,15 @@ let
       IMPECCABLE_NO_UPDATE_CHECK = "1";
       IMPECCABLE_NO_TELEMETRY = "1";
     }
+    # Where sessions keep their temp files, builds included. ../caches.nix sets
+    # it for login shells, but launchd starts T3 Code's server without them, and
+    # its sessions used /private/tmp on the internal volume, which nothing
+    # prunes: 146 GB in the five days since the last restart, 36 GB left
+    # (2026-12-25). Claude Code applies `env` before it picks the directory
+    # (checked with `claude -p --settings` that day).
+    // lib.optionalAttrs (config.home.sessionVariables ? CLAUDE_CODE_TMPDIR) {
+      inherit (config.home.sessionVariables) CLAUDE_CODE_TMPDIR;
+    }
     // ai.shellGuard.environment;
 
     # Claude Code keeps itself current: `claude` is Anthropic's native install

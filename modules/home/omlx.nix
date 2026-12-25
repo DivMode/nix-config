@@ -41,7 +41,14 @@ let
   # also applied live through the dashboard's Idle Timeout setting
   # (POST /admin/api/global-settings), which saves the same value.
   settingsPath = "${config.home.homeDirectory}/.omlx/settings.json";
-  modelsDir = "${config.home.homeDirectory}/.omlx/models";
+  # Models are large downloads (one is 99 GB), so they live with the other
+  # caches where local.nix names a volume for them. The privacy profile lets
+  # oMLX read it without a prompt (../darwin/mdm/privacy.nix).
+  modelsDir =
+    if local.cacheDirectory or null != null then
+      "${local.cacheDirectory}/omlx/models"
+    else
+      "${config.home.homeDirectory}/.omlx/models";
 
   # The key lives only in 1Password. Activation never reads 1Password
   # (./secrets.nix), and oMLX cannot read Connect itself, so this runs as an

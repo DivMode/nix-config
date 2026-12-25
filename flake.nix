@@ -446,9 +446,19 @@
             travel-mac =
               let
                 travel = if (local.host or "example-mac") == "travel-mac" then local else identity.forTravel local;
-                # Travel setup can inherit an armed handoff from the Studio.
-                withHandoff = nixpkgs.lib.recursiveUpdate travel { t3Code.serviceHandoff.id = "check"; };
-                inherit (mkDarwin "travel-mac" withHandoff) config;
+                # Travel setup can inherit an armed handoff from the Studio. The tunnel
+                # home is only in the Mac's own local.nix, so CI needs a stand-in.
+                checked = nixpkgs.lib.recursiveUpdate travel {
+                  t3Code.serviceHandoff.id = "check";
+                  homeVpn = {
+                    router = "home.example.com:51820";
+                    routerPublicKey = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+                    keyReference = "op://ExampleVault/ffffffffffffffffffffffffff/credential";
+                    address = "192.0.2.10";
+                    addresses = [ "198.51.100.66" ];
+                  };
+                };
+                inherit (mkDarwin "travel-mac" checked) config;
                 jobs =
                   builtins.attrNames config.launchd.daemons
                   ++ builtins.attrNames config.home-manager.users.${local.user}.launchd.agents;
@@ -471,6 +481,8 @@
               in
               if builtins.any studioJob jobs then
                 throw "travel-mac must not run the Studio's CI or release jobs"
+              else if !(builtins.elem "home-vpn" jobs && builtins.elem "home-vpn-key" jobs) then
+                throw "travel-mac must start its tunnel home"
               else if builtins.elem "t3-service-handoff" jobs then
                 throw "travel-mac must not install a T3 server"
               else if config.services.openssh.enable == true then

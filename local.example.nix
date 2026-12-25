@@ -109,6 +109,17 @@
   # onePassword.travelWarpReference = "op://ExampleVault/Travel network";
   # The Studio renders the privacy profile before the travel Mac signs its first launcher.
   # onePassword.travelLauncherReference = "op://ExampleVault/Travel launcher";
+
+  # Travel Mac only: the WireGuard tunnel to the home router
+  # (modules/darwin/home-vpn.nix). `address` is this Mac's in the tunnel and
+  # `addresses` are the only ones that go through it.
+  # homeVpn = {
+  #   router = "home.example.com:51820";
+  #   routerPublicKey = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+  #   keyReference = "op://ExampleVault/ffffffffffffffffffffffffff/credential";
+  #   address = "192.0.2.10";
+  #   addresses = [ "198.51.100.66" ];
+  # };
   # appleBusiness.bootstrapUrl = "https://example.invalid/releases/1.1.1/installer.pkg";
   # appleBusiness.bootstrapRepository = "https://example.invalid/nix-config.git";
   # appleBusiness.bootstrapSha256 = "0000000000000000000000000000000000000000000000000000000000000000";

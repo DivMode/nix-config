@@ -128,10 +128,11 @@ let
   mountMemory = shell.writeShellScript "mount-github-runner-memory" ''
     set -euo pipefail
     mounts=$(/sbin/mount)
-    if [[ $mounts == *" on ${memoryRoot} (tmpfs,"* ]]; then exit 0; fi
-    [[ ! -L ${memoryRoot} ]]
-    /bin/mkdir -p -m 0755 ${memoryRoot}
-    /sbin/mount_tmpfs -e -s ${memorySize} -o nosuid,nodev,nobrowse ${memoryRoot}
+    if [[ $mounts != *" on ${memoryRoot} (tmpfs,"* ]]; then
+      [[ ! -L ${memoryRoot} ]]
+      /bin/mkdir -p -m 0755 ${memoryRoot}
+      /sbin/mount_tmpfs -e -s ${memorySize} -o nosuid,nodev,nobrowse ${memoryRoot}
+    fi
     /usr/sbin/chown ${uid}:${gid} ${memoryRoot}
     /bin/chmod 0750 ${memoryRoot}
   '';
@@ -316,12 +317,14 @@ let
     slot=''${RUNNER_ROOT##*/}
     ${slotStorage} "$slot"
     # A slot runs one job at a time and restarts after it, so whatever an ended
-    # job left here is garbage that would keep its memory.
-    if /sbin/mount | /usr/bin/grep -q " on ${memoryRoot} (tmpfs,"; then
-      memory=${memoryRoot}/$slot
-      /bin/rm -rf "$memory"
-      /bin/mkdir -m 0700 "$memory"
+    # job left here is garbage that would keep its memory, read-only folders
+    # included. Without the mount only root can write in ${memoryRoot}.
+    memory=${memoryRoot}/$slot
+    /bin/chmod -RP u+rwX "$memory" 2>/dev/null || true
+    if /bin/rm -rf "$memory" && /bin/mkdir -m 0700 "$memory"; then
       export CI_MEMORY_TMPDIR=$memory
+    else
+      echo "GitHub runner storage: the next job runs without $memory" >&2
     fi
     exec ${getExe supervisor} slot "$1" ${startListener}
   '';

@@ -146,8 +146,8 @@ only within one volume. Process temporary files stay in the internal
 `/private/tmp`: on an image, every database lane slowed past its limit. A step
 that writes many short-lived files, such as a database test, can set `TMPDIR` to
 `$CI_MEMORY_TMPDIR`: a folder in memory, `/Volumes/RunnerSlots/memory/mac-<slot>`,
-empty at the start of each job, with 24 GB for all slots together. The variable
-is missing when that folder could not be mounted. The work path must contain no symlinks
+empty at the start of each job, with 24 GiB for all slots together. The variable
+is missing when the slot could not make that folder. The work path must contain no symlinks
 because actions/checkout passes the job token to Git through
 `includeIf.gitdir:`, which Git matches against the resolved path.
 

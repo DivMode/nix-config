@@ -251,9 +251,9 @@ in
       # quiet, deletes target directories of deleted worktrees a day after
       # their last build and units no build used for 30 days. It finds unused
       # units by setting each fingerprint's read time just below its
-      # modification time, so a target directory last written more than a week
-      # ago, and since only read by no-op builds, looks unused to prune-caches
-      # below from that marking until its next build. If prune-caches deletes
+      # modification time, so a target directory last written more than three
+      # days ago, and since only read by no-op builds, looks unused to
+      # prune-caches below from that marking until its next build. If prune-caches deletes
       # it then, the next build restores it from kache's store, or compiles
       # whatever the store has evicted.
       RUSTC_WRAPPER = "${config.home.profileDirectory}/bin/kache";

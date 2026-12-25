@@ -56,7 +56,11 @@ let
   # directory's own date, which only moves when its direct children change.
   #
   #   tmp/*            each temp entry, except the agent root below
-  #   tmp/claude-UID/*/*  one Claude Code session or task inside a project folder
+  #   tmp/claude-UID/*/*  one Claude Code session or task inside a project folder;
+  #                    after three days if it holds over 1 GB, because sessions
+  #                    leave about 30 GB a day (2026-12-25) and most of it is
+  #                    build output of a few. The same under /private/tmp, for
+  #                    sessions started without CLAUDE_CODE_TMPDIR
   #   rust/*/*         one workspace's build directory (`rust/ab/cdef...`), or one
   #                    profile of a CARGO_TARGET_DIR (`rust/target-x/debug`), so
   #                    an active sibling is kept
@@ -66,11 +70,13 @@ let
   # so the directory goes the same night instead of a week later. On 2026-12-22
   # ten of them held 48 GB, all under a week old, with 5 GB of the volume free.
   pruneDays = 7;
+  pruneLargeDays = 3;
   pruneCaches = shell.writeShellApplication {
     name = "prune-caches";
     runtimeInputs = [
       pkgs.coreutils
       pkgs.findutils
+      pkgs.gnugrep
     ];
     text = ''
       root=${lib.escapeShellArg cacheDirectory}
@@ -97,26 +103,47 @@ let
         fi
       }
       prune() {
-        local entry
+        local entry days=$1
+        shift
         for entry in "$@"; do
           [ -e "$entry" ] || continue
-          if [ -z "$(find "$entry" -type f \( -atime -${toString pruneDays} -o -mtime -${toString pruneDays} \) -print -quit 2>/dev/null)" ]; then
+          if [ -z "$(find "$entry" -type f \( -atime "-$days" -o -mtime "-$days" \) -print -quit 2>/dev/null)" ]; then
             remove "$entry"
+          fi
+        done
+      }
+      prune_sessions() {
+        local entry size
+        for entry in "$@"; do
+          size=$(du -sk -- "$entry" 2>/dev/null | cut -f1) || true
+          if [ "''${size:-0}" -gt 1048576 ]; then
+            prune ${toString pruneLargeDays} "$entry"
+          else
+            prune ${toString pruneDays} "$entry"
           fi
         done
       }
       shopt -s nullglob dotglob
       for entry in "$root"/tmp/*; do
-        [ "$(basename "$entry")" = "$agents" ] || prune "$entry"
+        [ "$(basename "$entry")" = "$agents" ] || prune ${toString pruneDays} "$entry"
       done
-      prune "$root/tmp/$agents"/*/*
+      prune_sessions "$root/tmp/$agents"/*/* "/private/tmp/$agents"/*/*
       for marker in "$root"/rust/*/.gate-worktree; do
         # Repositories' own cleanup and kache's may delete one meanwhile.
         worktree=$(head -n 1 "$marker" 2>/dev/null) || continue
         [ -z "$worktree" ] || [ -e "$worktree" ] || remove "$(dirname "$marker")"
       done
-      prune "$root"/rust/*/*
-      echo "$(date -u +%FT%TZ) prune-caches: deleted $deleted entries untouched for ${toString pruneDays} days or built for a deleted worktree, $failed could not be removed"
+      prune ${toString pruneDays} "$root"/rust/*/*
+      # iOS simulators keep every lock-screen preview they ever drew: 38 GB in
+      # five days, 20 GB of it in one simulator (2026-12-25). The next start
+      # draws them again (tried that day). Only while the simulator is off.
+      for previews in "$HOME"/Library/Developer/CoreSimulator/Devices/*/data/Library/"Application Support"/PRBPosterExtensionDataStore; do
+        simulator=''${previews#*/Devices/}
+        if /usr/bin/xcrun simctl list devices | grep -F "''${simulator%%/*}" | grep -qF '(Shutdown)'; then
+          remove "$previews"
+        fi
+      done
+      echo "$(date -u +%FT%TZ) prune-caches: deleted $deleted entries untouched for ${toString pruneDays} days (large sessions: ${toString pruneLargeDays}) or built for a deleted worktree, $failed could not be removed"
       [ "$failed" -eq 0 ]
     '';
   };

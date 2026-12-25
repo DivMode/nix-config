@@ -34,6 +34,8 @@ let
     disable-external-spotlight = "Spotlight off for external drives";
     fseventsd-guard = "File events memory guard";
     fseventsd-guard-evidence = "File events memory reports";
+    home-vpn = "Home VPN";
+    home-vpn-key = "Home VPN key";
     kache = "Kache build cache";
     nix-gc = "Nix garbage collection";
   };

@@ -19,6 +19,7 @@ in
     ./fonts.nix
     ./fseventsd-guard.nix
     ./github-ssh.nix
+    ./home-vpn.nix
     ./homebrew.nix
     ./job-names.nix
     ./karabiner.nix

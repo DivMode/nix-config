@@ -51,6 +51,13 @@ disconnecting the display.
 
 Start with [Set up a Mac](../setup/abm.md#set-up-a-mac).
 
+The mini keeps its own encrypted tunnel to the home router
+(`modules/darwin/home-vpn.nix`, `homeVpn` in `local.nix`), so nothing has to be
+switched on when it leaves. It reaches the Studio's screen and its disk unlock at the
+Studio's tunnel address even when the server that carries WARP is down.
+`sudo wg show` says when the router last answered. No answer for more than three
+minutes means that this network drops WireGuard, or that home is offline.
+
 The mini (`travel-mac`) runs agents of its own and uses the Studio's as well. T3
 Code's picker chooses the Mac for each thread. Its own server runs inside the app
 and stops when T3 Code quits. The Studio is reached at the public address that T3

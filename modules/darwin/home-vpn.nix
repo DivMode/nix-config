@@ -92,6 +92,7 @@ let
       ${lib.concatMapStrings (ip: ''
         /sbin/route -q -n add -inet ${lib.escapeShellArg "${ip}/32"} -interface "$tun" >/dev/null
       '') vpn.addresses}
+      unknown=
       # The router answers at least every three minutes. When it doesn't, look its
       # name up again: the home address may have changed, or the network just came up.
       while kill -0 "$daemon" 2>/dev/null; do
@@ -102,6 +103,10 @@ let
           if wg set "$tun" private-key "$key" peer "$peer" \
             endpoint ${lib.escapeShellArg vpn.router} persistent-keepalive 0 2>/dev/null; then
             wg set "$tun" peer "$peer" persistent-keepalive 25
+            unknown=
+          elif [[ -z $unknown ]]; then
+            echo "$(date -u +%FT%TZ) cannot look up the router's name; trying again every 20 seconds" >&2
+            unknown=1
           fi
         fi
         sleep 20 &

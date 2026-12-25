@@ -142,9 +142,12 @@ slots. Until then, launchd retries the runners on its own.
 `/Volumes/RunnerSlots/mac-<slot>` is the slot's `HOME`, its `RUNNER_ROOT` and
 the physical work folder its JIT config names, with the runner's `_temp` and
 `_tool` directories. Bun clones its cache from `HOME` into `node_modules`
-only within one volume. Process temporary files, including each test
-PostgreSQL data directory, stay in the internal `/private/tmp`: on an image,
-every database lane slowed past its limit. The path must contain no symlinks
+only within one volume. Process temporary files stay in the internal
+`/private/tmp`: on an image, every database lane slowed past its limit. A step
+that writes many short-lived files, such as a database test, can set `TMPDIR` to
+`$CI_MEMORY_TMPDIR`: a folder in memory, `/Volumes/RunnerSlots/memory/mac-<slot>`,
+empty at the start of each job, with 24 GiB for all slots together. The variable
+is missing when the slot could not make that folder. The work path must contain no symlinks
 because actions/checkout passes the job token to Git through
 `includeIf.gitdir:`, which Git matches against the resolved path.
 

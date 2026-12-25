@@ -44,6 +44,15 @@ let
   # Physical: the JIT work folder must contain no symlink (`/var` is one);
   # see `work_folder` in ci-runner-supervisor/src/mac.rs.
   workRoot = "/Volumes/RunnerSlots";
+  # Test databases and simulated Durable Objects live only as long as their job.
+  # On the internal disk one API lane wrote 8.6 GB, and during gates the lanes
+  # stood still together for 1 to 5 s, at the moments when small writes to that
+  # disk took up to 1.6 s. Tests failed at their time limits. In memory the same
+  # lane wrote nothing, held 1.9 GB at most and took 80 s instead of 100 s
+  # (2026-12-25). A tmpfs only takes memory for the files it holds. The size is
+  # the limit for all slots together.
+  memoryRoot = "${workRoot}/memory";
+  memorySize = "24g";
   slots = lib.genAttrs (map toString (lib.range 1 capacity)) (
     index:
     let
@@ -114,6 +123,20 @@ let
     done
   '';
 
+  # Root only, under a lock: the storage job and the activation can run at
+  # the same time, and a second mount would hide the files of the first.
+  mountMemory = shell.writeShellScript "mount-github-runner-memory" ''
+    set -euo pipefail
+    mounts=$(/sbin/mount)
+    if [[ $mounts != *" on ${memoryRoot} (tmpfs,"* ]]; then
+      [[ ! -L ${memoryRoot} ]]
+      /bin/mkdir -p -m 0755 ${memoryRoot}
+      /sbin/mount_tmpfs -e -s ${memorySize} -o nosuid,nodev,nobrowse ${memoryRoot}
+    fi
+    /usr/sbin/chown ${uid}:${gid} ${memoryRoot}
+    /bin/chmod 0750 ${memoryRoot}
+  '';
+
   # Root only. A user mount with owners made Disk Arbitration request
   # interactive authorization (storagekitd, 2026-12-20). Attach just the
   # device, then use the system mount helper directly, outside any login.
@@ -173,6 +196,10 @@ let
     fi
     [[ -d ${workRoot} && $(/usr/bin/stat -f %u:%g:%Lp ${workRoot}) == 0:0:755 ]] ||
       refuse "${workRoot} must be a root-owned directory with mode 0755"
+    # Jobs run without the folder in memory too, so its failure must not keep
+    # the slots from starting.
+    /usr/bin/lockf -k /var/run/github-runner-memory.lock ${mountMemory} ||
+      echo "GitHub runner storage: no folder in memory at ${memoryRoot}" >&2
     # One slot's failure must not leave the later slots unmounted. Bash
     # ignores errexit in a subshell tested by || or if, so test its status.
     failed=0
@@ -287,7 +314,18 @@ let
   '';
   startSlot = shell.writeShellScript "start-github-runner-slot" ''
     set -eu
-    ${slotStorage} "''${RUNNER_ROOT##*/}"
+    slot=''${RUNNER_ROOT##*/}
+    ${slotStorage} "$slot"
+    # A slot runs one job at a time and restarts after it, so whatever an ended
+    # job left here is garbage that would keep its memory, read-only folders
+    # included. Without the mount only root can write in ${memoryRoot}.
+    memory=${memoryRoot}/$slot
+    /bin/chmod -RP u+rwX "$memory" 2>/dev/null || true
+    if /bin/rm -rf "$memory" && /bin/mkdir -m 0700 "$memory"; then
+      export CI_MEMORY_TMPDIR=$memory
+    else
+      echo "GitHub runner storage: the next job runs without $memory" >&2
+    fi
     exec ${getExe supervisor} slot "$1" ${startListener}
   '';
   startSupervisor = shell.writeShellScript "start-github-runner-supervisor" ''
@@ -385,7 +423,9 @@ lib.mkIf (cfg != null) {
           RUNNER_ROOT = slot.root;
           # No TMPDIR: jobs keep the internal /private/tmp. Test PostgreSQL
           # data under TMPDIR on the image took 3.6-4.2 s to set up instead of
-          # 1.5-2.3 s, and every database lane timed out (2026-12-20).
+          # 1.5-2.3 s, and every database lane timed out (2026-12-20). A job
+          # step that writes a lot of short-lived data sets TMPDIR to
+          # CI_MEMORY_TMPDIR (startSlot) itself. Large builds would fill it.
           RUNNER_TEMP = "${slot.root}/_temp";
           RUNNER_TOOL_CACHE = "${slot.root}/_tool";
           AGENT_TOOLSDIRECTORY = RUNNER_TOOL_CACHE;

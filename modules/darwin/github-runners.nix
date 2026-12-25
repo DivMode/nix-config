@@ -123,6 +123,19 @@ let
     done
   '';
 
+  # Root only, under a lock: the storage job and the activation can run at
+  # the same time, and a second mount would hide the files of the first.
+  mountMemory = shell.writeShellScript "mount-github-runner-memory" ''
+    set -euo pipefail
+    mounts=$(/sbin/mount)
+    if [[ $mounts == *" on ${memoryRoot} (tmpfs,"* ]]; then exit 0; fi
+    [[ ! -L ${memoryRoot} ]]
+    /bin/mkdir -p -m 0755 ${memoryRoot}
+    /sbin/mount_tmpfs -e -s ${memorySize} -o nosuid,nodev,nobrowse ${memoryRoot}
+    /usr/sbin/chown ${uid}:${gid} ${memoryRoot}
+    /bin/chmod 0750 ${memoryRoot}
+  '';
+
   # Root only. A user mount with owners made Disk Arbitration request
   # interactive authorization (storagekitd, 2026-12-20). Attach just the
   # device, then use the system mount helper directly, outside any login.
@@ -182,19 +195,10 @@ let
     fi
     [[ -d ${workRoot} && $(/usr/bin/stat -f %u:%g:%Lp ${workRoot}) == 0:0:755 ]] ||
       refuse "${workRoot} must be a root-owned directory with mode 0755"
-    # Jobs fall back to the internal disk without it, so a failure is no reason
-    # to keep the slots from starting.
-    if [[ "$mounts" != *" on ${memoryRoot} (tmpfs,"* ]]; then
-      if [[ -L ${memoryRoot} ]]; then
-        echo "GitHub runner storage: symlink at ${memoryRoot}" >&2
-      elif /bin/mkdir -p -m 0755 ${memoryRoot} &&
-        /sbin/mount_tmpfs -e -s ${memorySize} -o nosuid,nodev,nobrowse ${memoryRoot}; then
-        /usr/sbin/chown ${uid}:${gid} ${memoryRoot}
-        /bin/chmod 0750 ${memoryRoot}
-      else
-        echo "GitHub runner storage: no memory folder at ${memoryRoot}" >&2
-      fi
-    fi
+    # Jobs run without the folder in memory too, so its failure must not keep
+    # the slots from starting.
+    /usr/bin/lockf -k /var/run/github-runner-memory.lock ${mountMemory} ||
+      echo "GitHub runner storage: no folder in memory at ${memoryRoot}" >&2
     # One slot's failure must not leave the later slots unmounted. Bash
     # ignores errexit in a subshell tested by || or if, so test its status.
     failed=0

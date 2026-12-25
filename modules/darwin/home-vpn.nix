@@ -23,7 +23,10 @@ let
   # the daemon waits for the file.
   writeKey = shell.writeShellApplication {
     name = "home-vpn-key";
-    runtimeInputs = [ pkgs.coreutils ];
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.diffutils
+    ];
     text = ''
       file=${lib.escapeShellArg keyFile}
       key="$(${pkgs.python3}/bin/python3 ${../../scripts}/onepassword-connect-read.py \
@@ -36,8 +39,9 @@ let
       mkdir -p "$(dirname "$file")"
       umask 077
       next="$(mktemp "$file.XXXXXX")"
+      trap 'rm -f "$next"' EXIT
       printf '%s\n' "$key" > "$next"
-      mv "$next" "$file"
+      cmp -s "$next" "$file" || mv "$next" "$file"
     '';
   };
 
@@ -63,34 +67,48 @@ let
       rm -f "$WG_TUN_NAME_FILE"
       wireguard-go --foreground utun &
       daemon=$!
-      trap 'kill "$daemon" 2>/dev/null || true' EXIT
+      nap=
+      trap '
+        kill "$daemon" ''${nap:+"$nap"} 2>/dev/null || true
+        wait "$daemon" 2>/dev/null || true
+        rm -f "$WG_TUN_NAME_FILE"
+      ' EXIT
       trap 'exit 0' TERM INT
+      tries=30
       until [[ -s $WG_TUN_NAME_FILE ]] && wg show "$(<"$WG_TUN_NAME_FILE")" >/dev/null 2>&1; do
-        kill -0 "$daemon"
+        if ! kill -0 "$daemon" 2>/dev/null || ((--tries == 0)); then
+          echo "wireguard-go did not start" >&2
+          exit 1
+        fi
         sleep 1
       done
       tun=$(<"$WG_TUN_NAME_FILE")
 
-      wg set "$tun" private-key "$key" peer "$peer" \
+      wg set "$tun" peer "$peer" \
         allowed-ips ${lib.escapeShellArg (lib.concatMapStringsSep "," (ip: "${ip}/32") vpn.addresses)}
       # 1280 fits through every network that carries IPv6.
-      /sbin/ifconfig "$tun" inet ${vpn.address}/32 ${vpn.address} mtu 1280 up
+      /sbin/ifconfig "$tun" inet ${lib.escapeShellArg "${vpn.address}/32"} \
+        ${lib.escapeShellArg vpn.address} mtu 1280 up
       ${lib.concatMapStrings (ip: ''
-        /sbin/route -q -n add -inet ${ip}/32 -interface "$tun" >/dev/null
+        /sbin/route -q -n add -inet ${lib.escapeShellArg "${ip}/32"} -interface "$tun" >/dev/null
       '') vpn.addresses}
       # The router answers at least every three minutes. When it doesn't, look its
       # name up again: the home address may have changed, or the network just came up.
       while kill -0 "$daemon" 2>/dev/null; do
         last=$(wg show "$tun" latest-handshakes | cut -f2)
         if (($(date +%s) - last > 180)); then
-          # Switching the keepalive off and on makes it call the router at once.
-          wg set "$tun" peer "$peer" persistent-keepalive 0
-          wg set "$tun" peer "$peer" endpoint ${lib.escapeShellArg vpn.router} \
-            persistent-keepalive 25 2>/dev/null || true
+          # Switching the keepalive off and on makes it call the router at once. An
+          # unknown name changes nothing, so the last address stays in use.
+          if wg set "$tun" private-key "$key" peer "$peer" \
+            endpoint ${lib.escapeShellArg vpn.router} persistent-keepalive 0 2>/dev/null; then
+            wg set "$tun" peer "$peer" persistent-keepalive 25
+          fi
         fi
         sleep 20 &
-        wait $!
+        nap=$!
+        wait "$nap"
       done
+      echo "wireguard-go ended" >&2
       exit 1
     '';
   };

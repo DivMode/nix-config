@@ -160,6 +160,7 @@ if ! LOCAL_PATH="$local_file" REPO_PATH="$guard_repository" CANONICAL_REPO_PATH=
         (local.onePassword.vault or "")
         (local.onePassword.connectHost or "")
         (local.onePassword.connectServer or "")
+        (builtins.head (builtins.split ":" (local.homeVpn.router or "")))
       ]
       ++ (local.privateTerms or [ ]);
 

@@ -40,6 +40,13 @@ let
   releaseSocketLogs = lib.mapAttrsToList (_: agent: agent.config.StandardErrorPath) (
     lib.filterAttrs (name: agent: lib.hasPrefix "release-socket-" name && agent.enable) agents
   );
+
+  # The travel Mac's tunnel home (./home-vpn.nix). Its key job logs a line for each
+  # failed try, one a minute while 1Password cannot be reached.
+  homeVpnKeyLogs = lib.optional (agents ? home-vpn-key) agents.home-vpn-key.config.StandardErrorPath;
+  homeVpnLogs = lib.optional (
+    config.launchd.daemons ? home-vpn
+  ) config.launchd.daemons.home-vpn.serviceConfig.StandardErrorPath;
 in
 {
   # Rotated by macOS's own newsyslog, which launchd already runs hourly for
@@ -55,13 +62,14 @@ in
   # until it restarts, and compressing would delete that copy and lose those
   # lines.
   environment.etc."newsyslog.d/nix-config.conf".text =
-    lib.concatMapStrings (log: "${log}  ${local.user}:staff  644  3  1024  *  N\n")
-      (
-        [
-          herdrLauncherLog
-          baredeckLog
-        ]
-        ++ ciRunnerLogs
-        ++ releaseSocketLogs
-      );
+    lib.concatMapStrings (log: "${log}  ${local.user}:staff  644  3  1024  *  N\n") (
+      [
+        herdrLauncherLog
+        baredeckLog
+      ]
+      ++ ciRunnerLogs
+      ++ releaseSocketLogs
+      ++ homeVpnKeyLogs
+    )
+    + lib.concatMapStrings (log: "${log}  root:wheel  644  3  1024  *  N\n") homeVpnLogs;
 }

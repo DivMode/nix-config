@@ -1228,6 +1228,10 @@ HOOK_CASES = [
      {"tool_name": "Edit", "cwd": "/nonexistent",
       "tool_input": {"file_path": guard.HOME + "/Library/Mobile Documents/c/Documents/a.yaml",
                      "old_string": "interval: 120", "new_string": "interval: 60"}}, [], "ALLOW"),
+    ("a Write of an iCloud Drive document",
+     {"tool_name": "Write", "cwd": "/nonexistent",
+      "tool_input": {"file_path": guard.HOME + "/Library/Mobile Documents/c/Documents/a.yaml",
+                     "content": "interval: 60\n"}}, [], "ALLOW"),
     ("a Codex patch to an iCloud Drive document",
      {"tool_name": "apply_patch", "cwd": "/nonexistent",
       "tool_input": {"command": "*** Begin Patch\n*** Update File: " + guard.HOME
@@ -1665,8 +1669,23 @@ def main():
             print(f"FAIL  the delivered refusal for `{command[:40]}` lost its instructions: {reason!r}",
                   file=sys.stderr)
 
+    # A refused shell write into iCloud Drive must reach the agent whole,
+    # naming the edit tools, however long the command (2026-12-26).
+    icloud_cases = 0
+    for command in [
+        'cp a "$HOME/Library/Mobile Documents/iCloud~ws~stash~icloud/Documents/x.yaml"',
+        "cat a > ~/Library/Mobile\\ Documents/com~apple~CloudDocs/" + "x" * 300 + ".md",
+    ]:
+        icloud_cases += 1
+        delivered = json.loads(guard.denial(guard.command_verdict(command)))
+        reason = delivered["hookSpecificOutput"]["permissionDecisionReason"]
+        if not reason.endswith(guard.ICLOUD_DOCUMENTS_REFUSAL):
+            failures += 1
+            print(f"FAIL  the delivered refusal for `{command[:40]}` lost its instructions: {reason!r}",
+                  file=sys.stderr)
+
     total = (len(CASES) + len(SCRIPT_CASES) + repository_cases + len(EDIT_CASES) + len(HOOK_CASES)
-             + privileged_cases + 8)
+             + privileged_cases + icloud_cases + 8)
     if failures:
         print(
             f"\n{failures} of {total} nix-only-guard tests failed.\n"

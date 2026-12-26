@@ -66,6 +66,10 @@ let
     set -e
     . ${config.system.build.setEnvironment}
     . ${home.home.sessionVariablesPackage}/etc/profile.d/hm-session-vars.sh
+    ${lib.optionalString (local.cacheDirectory or null != null) ''
+      # One release's temp files filled the internal volume (../home/caches.nix).
+      export TMPDIR=${escapeShellArg "${local.cacheDirectory}/tmp"}
+    ''}
     export PATH="$PATH:/opt/homebrew/bin:${home.xdg.dataHome}/mise/shims"
     exec ${lib.getExe package} serve "$@"
   '';

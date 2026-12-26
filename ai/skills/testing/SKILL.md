@@ -28,7 +28,9 @@ Read its documentation for the feature you need before you write anything.
 
 - **Browser or DOM:** Vitest Browser Mode with its Playwright provider. No
   `chromium.launch()`, no separate Playwright runner, no dev server started from
-  a test.
+  a test. Upload a fixture as a `File` built in the test, from a `?raw` import or
+  a `fetch` of a `?url` one, never by its path: Chromium would open the checkout
+  on the external volume itself, where macOS can hold the read for hours.
 - **No module mocks** (`vi.mock`, `vi.doMock`, `jest.mock`,
   `jest.unstable_mockModule`): they replace the imports production uses. Replace
   what you do not own at its interface: MSW for HTTP and WebSockets, a small typed

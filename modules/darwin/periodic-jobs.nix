@@ -26,6 +26,8 @@ let
       "An SMB mount drops silently on sleep, server reboot or Wi-Fi loss.";
     "user agent org.nix-community.home.prune-caches" =
       "Nightly build-cache pruning bounds disk use. Nothing else triggers it.";
+    "user agent org.nix-community.home.volume-watch" =
+      "macOS reports nothing when files on the external drive stop opening.";
   };
   # Check approval first so evaluating the assertion need not build an
   # approved job's source just to discover that it has a schedule.

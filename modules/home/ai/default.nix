@@ -474,6 +474,11 @@ let
     # prunes: 146 GB in the five days since the last restart, 36 GB left
     # (2026-12-25). Claude Code applies `env` before it picks the directory
     # (checked with `claude -p --settings` that day).
+    #
+    # Not on the Studio, whose launcher sets it (`agentScratch` in ../caches.nix).
+    # A running session takes over a value that changes here, which would move
+    # its temp files, and keeps one that is removed (both tried in 2.1.339,
+    # 2026-12-26).
     // lib.optionalAttrs (config.home.sessionVariables ? CLAUDE_CODE_TMPDIR) {
       inherit (config.home.sessionVariables) CLAUDE_CODE_TMPDIR;
     }
@@ -893,6 +898,8 @@ in
     # from the live file, because a merge cannot tell "Nix stopped declaring
     # this" from "the client wrote this". Hooks and statusLine are explicitly
     # removed: ../../darwin/agent-hooks.nix now owns both in managed settings.
+    # So is the Studio's CLAUDE_CODE_TMPDIR, declared until 2026-12-26: a value
+    # in this file wins over the launcher's.
     home.activation.installClaudeSettings = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
       claudeDirectory="$HOME/.claude"
       settingsFile="$claudeDirectory/settings.json"
@@ -915,7 +922,9 @@ in
               .cleanupPeriodDays as $days |
               . * $declared[0] |
               .cleanupPeriodDays = ([.cleanupPeriodDays, ($days | numbers | select(. == floor))] | max) |
-              del(.hooks, .statusLine)
+              del(.hooks, .statusLine${
+                lib.optionalString (config.nixConfig.agentScratch != null) ", .env.CLAUDE_CODE_TMPDIR"
+              })
             '
       )"
 

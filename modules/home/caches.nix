@@ -20,6 +20,45 @@ let
   enabled = cacheDirectory != null;
   cacheDir = name: "${cacheDirectory}/${name}";
 
+  # Temp files of agent sessions and shells, on the Studio's internal volume.
+  # Every read of the external one can wait for macOS's permission service: on
+  # 2026-12-26 opens under /Volumes stalled for 84 minutes. Sessions and shells
+  # kept their temp files there too, so a command that needed nothing else from
+  # that volume stood still with them. The travel Mac keeps one directory, `tmp`
+  # in its cache directory.
+  #
+  # A directory of its own, marked as ours when activation creates it, because
+  # prune-caches deletes what is idle in it. A short path, because a Unix
+  # socket's may have 104 bytes at most.
+  isolated = enabled && (local.host or "example-mac") == "example-mac";
+  scratch = "${local.homeDirectory}/.agent-scratch";
+  scratchMarker = "${scratch}/.nix-config";
+  externalScratch = cacheDir "tmp";
+
+  # The launcher of `claude` (./development.nix) reads this at every start. A
+  # session keeps what it started with, so a rebuild never moves the files of
+  # one that is running.
+  #
+  # Session files hold whole builds: on 2026-12-25 they had left the internal
+  # volume, which also holds macOS's swap, 36 GB. While it is short of room they
+  # go to the external volume, if ../darwin/volume-watch.nix, which only reads
+  # its own report here, says that one answers. Temp files of shells and browsers
+  # never do. TMPDIR is set for the programs Claude starts without a shell that
+  # reads the session variables below.
+  scratchFloorGiB = 64;
+  scratchFloorKiB = toString (scratchFloorGiB * 1024 * 1024);
+  agentScratch = ''
+    if [[ -z "''${CLAUDE_CODE_TMPDIR-}" && ! -L ${lib.escapeShellArg scratch} && -f ${lib.escapeShellArg scratchMarker} ]]; then
+      export AGENT_TMPDIR=${lib.escapeShellArg scratch}
+      export TMPDIR="$AGENT_TMPDIR" CLAUDE_CODE_TMPDIR="$AGENT_TMPDIR"
+      free=$(/bin/df -k "$AGENT_TMPDIR" | /usr/bin/awk 'NR == 2 { print $4 }') || free=
+      if [[ -n "$free" && "$free" -lt ${scratchFloorKiB} ]] && /run/current-system/sw/bin/volume-watch status > /dev/null 2>&1; then
+        CLAUDE_CODE_TMPDIR=${lib.escapeShellArg externalScratch}
+        echo "claude: under ${toString scratchFloorGiB} GiB free on the internal volume, so this session's files go to $CLAUDE_CODE_TMPDIR" >&2
+      fi
+    fi
+  '';
+
   # Cargo's settings for every build, linked to CARGO_HOME/config.toml below.
   # Each workspace compiles in a directory of its own under `rust/`: Cargo
   # replaces the braces with a hash of the workspace's path, as `ab/cdef...`,
@@ -61,7 +100,9 @@ let
   #                    after three days if it holds over 1 GB, because sessions
   #                    leave about 30 GB a day (2026-12-25) and most of it is
   #                    build output of a few. The same under /private/tmp, for
-  #                    sessions started without CLAUDE_CODE_TMPDIR
+  #                    sessions started without CLAUDE_CODE_TMPDIR. In `scratch`
+  #                    above after one day: the internal volume has less room.
+  #                    Never while the session runs
   #   rust/*/*         one workspace's build directory (`rust/ab/cdef...`), or one
   #                    profile of a CARGO_TARGET_DIR (`rust/target-x/debug`), so
   #                    an active sibling is kept. After three days, because
@@ -74,18 +115,24 @@ let
   # ten of them held 48 GB, all under a week old, with 5 GB of the volume free.
   pruneDays = 7;
   pruneLargeDays = 3;
+  pruneLargeScratchDays = 1;
   pruneCaches = shell.writeShellApplication {
     name = "prune-caches";
     runtimeInputs = [
       pkgs.coreutils
       pkgs.findutils
       pkgs.gnugrep
+      pkgs.jq
     ];
     text = ''
       root=${lib.escapeShellArg cacheDirectory}
       agents="claude-$(id -u)"
       deleted=0
       failed=0
+      # Set while in `scratch`: there, what cannot be examined is kept. The older
+      # directories hold unreadable leftovers of tests, which remove() handles.
+      strict=
+      unknown=0
       # One entry that cannot be removed must not end the run. Tools leave
       # read-only directories behind (a tmp/ scene store from 2026-10-28 was
       # mode 0555), where `rm -rf` cannot unlink the files; the failure then
@@ -109,7 +156,13 @@ let
       # empty ones until it writes something. Not by read time, which this
       # search itself moves.
       idle() {
-        [ -e "$2" ] && [ -z "$(find "$2" \( -mtime "-$1" -o -type f -atime "-$1" \) -print -quit 2>/dev/null)" ]
+        local recent
+        [ -e "$2" ] || return 1
+        if ! recent=$(find "$2" \( -mtime "-$1" -o -type f -atime "-$1" \) -print -quit 2>/dev/null) && [ -n "$strict" ]; then
+          unknown=$((unknown + 1))
+          return 1
+        fi
+        [ -z "$recent" ]
       }
       prune() {
         local entry days=$1
@@ -118,21 +171,55 @@ let
           if idle "$days" "$entry"; then remove "$entry"; fi
         done
       }
+      # Claude Code names a session's directory by its ID, and keeps a record of
+      # each running one with its process.
+      live=" "
+      for record in "$HOME"/.claude/sessions/*.json; do
+        read -r pid session < <(jq -r '"\(.pid) \(.sessionId)"' "$record" 2>/dev/null) || continue
+        if kill -0 "$pid" 2>/dev/null; then live+="$session "; fi
+      done
       prune_sessions() {
-        local entry size
+        local entry size days=$1
+        shift
         for entry in "$@"; do
-          idle ${toString pruneLargeDays} "$entry" || continue
+          [[ "$live" != *" $(basename "$entry") "* ]] || continue
+          idle "$days" "$entry" || continue
           size=$(du -sk -- "$entry" 2>/dev/null | cut -f1) || true
           if [ "''${size:-0}" -gt 1048576 ] || idle ${toString pruneDays} "$entry"; then
             remove "$entry"
           fi
         done
       }
+      # A link at either level could lead out of the temp directory. One further
+      # down is only unlinked.
+      prune_projects() {
+        local project
+        [ ! -L "$2" ] || return 0
+        for project in "$2"/*; do
+          [ -L "$project" ] || prune_sessions "$1" "$project"/*
+        done
+      }
+      prune_tmp() {
+        local entry
+        for entry in "$2"/*; do
+          case $(basename "$entry") in
+            "$agents" | ${baseNameOf scratchMarker}) ;;
+            *) prune ${toString pruneDays} "$entry" ;;
+          esac
+        done
+        prune_projects "$1" "$2/$agents"
+      }
       shopt -s nullglob dotglob
-      for entry in "$root"/tmp/*; do
-        [ "$(basename "$entry")" = "$agents" ] || prune ${toString pruneDays} "$entry"
-      done
-      prune_sessions "$root/tmp/$agents"/*/* "/private/tmp/$agents"/*/*
+      # The internal volume first, so that it is done if the external one stalls.
+      ${lib.optionalString isolated ''
+        if [ ! -L ${lib.escapeShellArg scratch} ] && [ ! -L ${lib.escapeShellArg scratchMarker} ] && [ -f ${lib.escapeShellArg scratchMarker} ]; then
+          strict=1
+          prune_tmp ${toString pruneLargeScratchDays} ${lib.escapeShellArg scratch}
+          strict=
+        fi
+      ''}
+      prune_projects ${toString pruneLargeDays} "/private/tmp/$agents"
+      prune_tmp ${toString pruneLargeDays} "$root/tmp"
       for marker in "$root"/rust/*/.gate-worktree; do
         # Repositories' own cleanup and kache's may delete one meanwhile.
         worktree=$(head -n 1 "$marker" 2>/dev/null) || continue
@@ -148,12 +235,19 @@ let
           remove "$previews"
         fi
       done
-      echo "$(date -u +%FT%TZ) prune-caches: deleted $deleted entries untouched for ${toString pruneDays} days (builds and large sessions: ${toString pruneLargeDays}) or built for a deleted worktree, $failed could not be removed"
+      echo "$(date -u +%FT%TZ) prune-caches: deleted $deleted entries untouched for ${toString pruneDays} days (builds and large sessions: ${toString pruneLargeDays}) or built for a deleted worktree, $failed could not be removed, $unknown could not be examined"
       [ "$failed" -eq 0 ]
     '';
   };
 in
 {
+  options.nixConfig.agentScratch = lib.mkOption {
+    type = lib.types.nullOr lib.types.lines;
+    readOnly = true;
+    default = if isolated then agentScratch else null;
+    description = "Shell lines that give a new agent session its temp directories. Null leaves them as they are.";
+  };
+
   # Package managers and browser-automation tools default their caches to the
   # home directory and nothing tells them otherwise. Measured 2026-09-02 on the
   # internal volume: Bun's install cache 7.1 GB, NuGet 7.0 GB, ~/.cache 6.9 GB
@@ -216,7 +310,19 @@ in
       # So the internal volume does not always prevent the dialog: on 2026-12-22
       # build 1255, installed there, raised one that stood from 12:25:09 to
       # 13:00:34, and a release waited behind it (../darwin/release-socket.nix).
-      PUPPETEER_CACHE_DIR = cacheDir "puppeteer";
+      #
+      # On the Studio a browser no longer needs the external volume at all. On
+      # 2026-12-26 Playwright's Chromium 1260 ran under a sandbox that killed any
+      # of its processes that touched /Volumes. From a checkout there, with an
+      # internal TMPDIR, it drew WebGL, traced, recorded video and downloaded, and
+      # a Vitest Browser Mode test passed. With the external TMPDIR, where
+      # Playwright puts the profile, neither started. A test that uploads a
+      # fixture by its path still makes Chromium open the checkout
+      # (../../ai/skills/testing/SKILL.md). Whether a browser began that day's
+      # stall is not known.
+      #
+      # Puppeteer runs Chromium too, so on the Studio its browsers also stay at
+      # their internal default, ~/.cache/puppeteer.
       UV_CACHE_DIR = cacheDir "uv";
       HOMEBREW_CACHE = cacheDir "homebrew";
       CARGO_HOME = cacheDir "cargo";
@@ -271,9 +377,17 @@ in
       # differently. Claude Code does not follow TMPDIR either: it
       # reads CLAUDE_CODE_TMPDIR and otherwise uses /tmp (`JS()` in its 2.1.289
       # bundle), and it refuses a temp root that is a symlink or owned by another
-      # uid, so both point at the same real 0700 directory created below.
-      TMPDIR = cacheDir "tmp";
-      CLAUDE_CODE_TMPDIR = cacheDir "tmp";
+      # uid. So on the travel Mac both point at the same real 0700 directory
+      # created below, and on the Studio `agentScratch` above sets Claude's. A
+      # Studio session from before that has only CLAUDE_CODE_TMPDIR, the external
+      # directory, and its shells stay there with it. Releases also stay there
+      # (../darwin/release-socket.nix).
+      TMPDIR =
+        if isolated then "\${AGENT_TMPDIR:-\${CLAUDE_CODE_TMPDIR:-${scratch}}}" else externalScratch;
+    }
+    // lib.optionalAttrs (!isolated) {
+      PUPPETEER_CACHE_DIR = cacheDir "puppeteer";
+      CLAUDE_CODE_TMPDIR = externalScratch;
     };
 
     home.sessionPath = [ (cacheDir "cargo/bin") ];
@@ -323,7 +437,8 @@ in
           "run"
         ];
         EnvironmentVariables = {
-          inherit (config.home.sessionVariables) CARGO_HOME RUSTUP_HOME TMPDIR;
+          inherit (config.home.sessionVariables) CARGO_HOME RUSTUP_HOME;
+          TMPDIR = externalScratch;
         };
         RunAtLoad = true;
         KeepAlive.SuccessfulExit = false;
@@ -365,6 +480,13 @@ in
         exit 1
       fi
 
+      ${lib.optionalString isolated ''
+        scratch=${lib.escapeShellArg scratch}
+        if [[ -L "$scratch" || ( -e "$scratch" && ! -f ${lib.escapeShellArg scratchMarker} ) ]]; then
+          echo "Refusing to use $scratch for temp files, which nix-config did not create. Move it away and activate again." >&2
+          exit 1
+        fi
+      ''}
       # Home Manager links files only under the home directory, so the link and
       # this check are made here. Only a link made below is ours to replace.
       cargoConfig=${lib.escapeShellArg (cacheDir "cargo/config.toml")}
@@ -375,9 +497,10 @@ in
     '';
 
     # `run` preserves Home Manager's dry-run behavior.
-    # Before the launch agents: kache's starts at once and needs these.
+    # Before the launch agents: kache's starts at once and needs these. And
+    # before the links: with them, new shells get the TMPDIR above.
     home.activation.ensureCacheDirectories =
-      lib.hm.dag.entryBetween [ "setupLaunchAgents" ] [ "writeBoundary" ]
+      lib.hm.dag.entryBetween [ "linkGeneration" "setupLaunchAgents" ] [ "writeBoundary" ]
         ''
           run mkdir -p ${
             lib.escapeShellArgs [
@@ -393,7 +516,11 @@ in
               "${local.homeDirectory}/Library/Logs/kache"
             ]
           }
-          run mkdir -p -m 700 ${lib.escapeShellArg (cacheDir "tmp")}
+          run mkdir -p -m 700 ${lib.escapeShellArg externalScratch}
+          ${lib.optionalString isolated ''
+            run mkdir -p -m 700 ${lib.escapeShellArg scratch}
+            run touch ${lib.escapeShellArg scratchMarker}
+          ''}
           run ln -sfn ${cargoConfig} ${lib.escapeShellArg (cacheDir "cargo/config.toml")}
         '';
   };

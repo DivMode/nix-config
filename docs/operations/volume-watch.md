@@ -90,3 +90,9 @@ pace, three times at most. The log, with one line for each change, is
 
 The watch opens a file and reads 72 bytes. It does not notice a drive that is only
 slow, or one whose cached files still open while the rest does not.
+
+It also misses a stall of the login session's permission service if
+`nix-agent-launcher` has Full Disk Access: macOS asks the system's service about that
+one first, and it kept answering while a dialog held up the other on 2026-12-22. The
+MDM profile grants it, and the Studio is not enrolled (checked 2026-12-26). Before
+you enroll it, give the watch a launcher without that grant.

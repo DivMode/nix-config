@@ -67,8 +67,9 @@ that volume ([how to end that](volume-watch.md)). `agentScratch` in
 - With less than 64 GiB free on the internal volume, a new session's own files go
   to the external one, and `claude` says so. Shells and browsers stay internal, and
   so does everything while [the watch](volume-watch.md) reports trouble.
-- To choose by hand, start `claude` with `CLAUDE_CODE_TMPDIR` set. Its shells use
-  the same directory.
+- To choose by hand, start `claude` with `CLAUDE_CODE_TMPDIR` and `TMPDIR` set to
+  the same directory. With only the first, its shells keep the `TMPDIR` of the
+  terminal it was started from.
 - `prune-caches` clears `~/.agent-scratch` every night: a session with over 1 GB
   once it is idle for a day, everything else after a week. It skips sessions that
   still run, links, and what it cannot read.

@@ -497,9 +497,10 @@ in
     '';
 
     # `run` preserves Home Manager's dry-run behavior.
-    # Before the launch agents: kache's starts at once and needs these.
+    # Before the launch agents: kache's starts at once and needs these. And
+    # before the links: with them, new shells get the TMPDIR above.
     home.activation.ensureCacheDirectories =
-      lib.hm.dag.entryBetween [ "setupLaunchAgents" ] [ "writeBoundary" ]
+      lib.hm.dag.entryBetween [ "linkGeneration" "setupLaunchAgents" ] [ "writeBoundary" ]
         ''
           run mkdir -p ${
             lib.escapeShellArgs [

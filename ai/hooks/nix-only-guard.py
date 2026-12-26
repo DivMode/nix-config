@@ -46,20 +46,26 @@ PROTECTED_PATH_RE = re.compile(
 # 2026-12-26 a `cp` backup of a Stash profile in its iCloud folder was refused
 # and the agent asked the owner to edit the profile by hand, and the owner
 # ruled that agents edit these files themselves. A word naming a literal path
-# inside a container (`~/Library/Mobile Documents/<container>/<entry>...`) is
-# left out of the ~/Library check. The container folders and their parent
-# stay protected, and so does any such word holding `..`, a variable, a
-# substitution or a glob, which could reach past it.
+# inside a container (`~/Library/Mobile Documents/<container>/<entry>...`),
+# alone or as a redirection target, may be written. Only plain filename
+# characters count as literal: a word holding a variable, substitution, glob,
+# zsh modifier such as `(:h)`, redirection or `..` could reach past the
+# container, so it stays refused, as do the containers and their parent. A
+# command naming such a document is then judged more strictly, not less:
+# every other word that names ~/Library or ~/.config anywhere in it, after
+# quote removal, refuses a write (review of #607).
 ICLOUD_DOCUMENT_RE = re.compile(
     r"(?:[0-9&]?>{1,2}\|?)?(?:~|\$HOME|\$\{HOME\}|" + re.escape(HOME) + r")/"
-    r"Library/Mobile Documents/(.*)", re.S)
+    r"Library/Mobile Documents/([\w ~.,@%+=:'/-]*)")
+PROTECTED_WORD_RE = re.compile(
+    r"(?:~|\$HOME|\$\{HOME\}|" + re.escape(HOME) + r")/(?:Library|\.config)(?:/|\b)")
 
 
 def icloud_document(word):
     """True when `word`, a redirection target included, names a literal path
     below a container folder of iCloud Drive."""
     match = ICLOUD_DOCUMENT_RE.fullmatch(word)
-    if not match or re.search(r"[$`*?\[{]", match.group(1)):
+    if not match:
         return False
     parts = match.group(1).split("/")
     if ".." in parts:
@@ -67,17 +73,21 @@ def icloud_document(word):
     return len([p for p in parts if p not in ("", ".")]) >= 2
 
 
-def outside_icloud_documents(raw):
-    """The command with every word that names an iCloud Drive document
-    removed, for the ~/Library rules. Unchanged when it cannot be split."""
+def words_beside_icloud_documents(raw):
+    """The command's other words, after quote removal, when one of its words
+    names an iCloud Drive document; None when none does or it cannot be
+    split, and the ~/Library rules then judge the command as typed. A
+    segment ending in `>` lost its target to split_segments (which reads the
+    `|` of `>|` as a pipe), so it gets no exemption."""
+    if raw.rstrip().endswith(">"):
+        return None
     try:
         words = shlex.split(raw)
     except ValueError:
-        return raw
+        return None
     if not any(icloud_document(w) for w in words):
-        return raw
-    # Joined unquoted, so a remaining `>` still sits next to its target.
-    return " ".join(w for w in words if not icloud_document(w))
+        return None
+    return [w for w in words if not icloud_document(w)]
 
 # Programs that write to whatever path they are given.
 PATH_WRITERS = {"rm", "mv", "cp", "install", "mkdir", "touch", "tee", "ln",
@@ -1938,10 +1948,14 @@ def check(segment, typed=True, heavy=True, others=True):
         return blocked("`mdutil`")
 
     # Writes aimed at user application state.
-    state = outside_icloud_documents(raw)
-    if prog in PATH_WRITERS and PROTECTED_PATH_RE.search(state):
+    beside = words_beside_icloud_documents(raw)
+    if beside is not None:
+        if (prog in PATH_WRITERS or ">" in raw) and any(PROTECTED_WORD_RE.search(w) for w in beside):
+            return blocked(f"`{prog}` or a redirection into ~/Library or ~/.config")
+        return None
+    if prog in PATH_WRITERS and PROTECTED_PATH_RE.search(raw):
         return blocked(f"`{prog}` into ~/Library or ~/.config")
-    if re.search(r">>?\s*(?:~|\$HOME|\$\{HOME\}|" + re.escape(HOME) + r")/(?:Library|\.config)/", state):
+    if re.search(r">>?\s*(?:~|\$HOME|\$\{HOME\}|" + re.escape(HOME) + r")/(?:Library|\.config)/", raw):
         return blocked("shell redirection into ~/Library or ~/.config")
 
     return None

@@ -537,8 +537,8 @@
                 studio = import ./local.example.nix;
                 home = exampleStudio.config.home-manager.users.${studio.user};
               in
-              # As a session variable it would also be in Claude's settings.json,
-              # which wins over the launcher (modules/home/ai/default.nix).
+              # As a session variable it would reach every shell, where TMPDIR
+              # follows it and the launcher keeps a value that is already set.
               assert nixpkgs.lib.assertMsg (
                 !home.home.sessionVariables ? CLAUDE_CODE_TMPDIR
               ) "The Studio must not declare CLAUDE_CODE_TMPDIR: only the claude launcher sets it.";

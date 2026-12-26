@@ -96,7 +96,11 @@ if [[ -n "${BAREDECK_TESTED_REV:-}" && "$switchSource" != "$BAREDECK_SOURCE" ]];
   exit 1
 fi
 echo "==> Building $host"
-nix build --no-link --impure "path:$switchSource#darwinConfigurations.${host}.system"
+# With the check that keeps agents' temp files off the external volume: nothing
+# else is sure to run it, and a stall of that volume stops every agent.
+nix build --no-link --impure \
+  "path:$switchSource#darwinConfigurations.${host}.system" \
+  "path:$switchSource#checks.aarch64-darwin.agent-scratch"
 
 echo "==> Activating $host"
 # Both sudo hops must retain the same mode used to evaluate the generation.

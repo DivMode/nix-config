@@ -82,6 +82,9 @@ Check a new session from one of its shells. Both paths must be internal:
 echo "$CLAUDE_CODE_TMPDIR $TMPDIR"
 ```
 
+`rebuild.sh` builds the `agent-scratch` check with the system, so a change that
+puts either directory back on the external volume is refused before activation.
+
 To undo it, revert the change and rebuild. That puts `CLAUDE_CODE_TMPDIR` back in
 `~/.claude/settings.json`, which running sessions take over at once: from then on
 they write to the external volume. `~/.agent-scratch` stays, and nothing clears it

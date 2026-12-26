@@ -79,6 +79,7 @@ let
         fi
       fi
       export PATH="$PATH:$HOME/.local/bin"
+      ${lib.optionalString (config.nixConfig.agentScratch != null) config.nixConfig.agentScratch}
       exec "$native" "$@"
     '';
   };

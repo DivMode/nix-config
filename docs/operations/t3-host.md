@@ -47,6 +47,43 @@ Remote Desktop show the screen and **Device Control and Data Access** lets
 it control the mouse and keyboard. Verify both from another device before
 disconnecting the display.
 
+## Temp files on the Studio
+
+The checkouts, build output and package caches are on the external volume. Temp
+files are not, so that a session's own work does not wait when macOS holds back
+that volume ([how to end that](volume-watch.md)). `agentScratch` in
+[`caches.nix`](../../modules/home/caches.nix) decides:
+
+| | Directory |
+| --- | --- |
+| T3's server and its own browser | macOS's per-user temp directory and `~/.t3` |
+| Claude Code sessions (`CLAUDE_CODE_TMPDIR`) | `~/.agent-scratch` |
+| Shells of agents and terminals (`TMPDIR`), so also test browsers' profiles | `~/.agent-scratch` |
+| Browsers of Playwright and Puppeteer | `~/Library/Caches/ms-playwright`, `~/.cache/puppeteer` |
+| Releases and the compiler cache | `tmp` in the external cache directory |
+
+- A session keeps the directories it started with. One from before this change
+  stays on the external volume until T3 starts its agent process again.
+- With less than 64 GiB free on the internal volume, a new session's own files go
+  to the external one, and `claude` says so. Shells and browsers stay internal.
+- To choose by hand, start `claude` with `CLAUDE_CODE_TMPDIR` set. Its shells use
+  the same directory.
+- `prune-caches` clears `~/.agent-scratch` every night: a session with over 1 GB
+  once it is idle for a day, everything else after a week.
+- The agent still works in a checkout on the external volume, so its reads of
+  the checkout wait during a stall.
+
+Check a new session from one of its shells. Both paths must be internal:
+
+```sh
+echo "$CLAUDE_CODE_TMPDIR $TMPDIR"
+```
+
+To undo it, revert the change and rebuild. That puts `CLAUDE_CODE_TMPDIR` back in
+`~/.claude/settings.json`, which running sessions take over at once: from then on
+they write to the external volume. `~/.agent-scratch` stays, and nothing clears it
+any more. Delete it when no session uses it.
+
 ## Travel Mac mini
 
 Start with [Set up a Mac](../setup/abm.md#set-up-a-mac).

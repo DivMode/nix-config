@@ -366,79 +366,6 @@ CASES = [
      "membrake exec --label 'repo: tests' -- just verify", "ALLOW"),
     ("membrake status", "membrake status", "ALLOW"),
 
-    # ---- iCloud Drive documents are the owner's files (2026-12-26): a
-    # literal path inside a container may be written; the containers, their
-    # parent and everything else under ~/Library stay protected. ----
-    ("a copy into an iCloud document",
-     "cp a \"$HOME/Library/Mobile Documents/iCloud~ws~stash~icloud/Documents/reddit-clean 6.yaml\"",
-     "ALLOW"),
-    ("a move with an escaped space into iCloud Drive",
-     "mv a ~/Library/Mobile\\ Documents/com~apple~CloudDocs/notes/a.md", "ALLOW"),
-    ("a redirection into an iCloud document",
-     "cat a > '" + guard.HOME + "/Library/Mobile Documents/com~apple~CloudDocs/a.md'", "ALLOW"),
-    ("a folder made inside an iCloud container",
-     "mkdir -p \"${HOME}/Library/Mobile Documents/com~apple~CloudDocs/new\"", "ALLOW"),
-    ("tee into an iCloud document under membrake exec",
-     "membrake exec --label x -- tee \"$HOME/Library/Mobile Documents/c/Documents/a\"", "ALLOW"),
-    ("an unquoted space splits off ~/Library/Mobile",
-     "rm ~/Library/Mobile Documents/c/Documents/a", "DENY"),
-    ("an iCloud container removed whole",
-     "rm -rf \"$HOME/Library/Mobile Documents/com~apple~CloudDocs/\"", "DENY"),
-    ("iCloud Drive's own folder removed", "rm -rf \"$HOME/Library/Mobile Documents\"", "DENY"),
-    ("a parent step out of an iCloud container",
-     "cp a \"$HOME/Library/Mobile Documents/c/../../Preferences/x.plist\"", "DENY"),
-    ("a dot step to a container root", "rm -r \"$HOME/Library/Mobile Documents/./c\"", "DENY"),
-    ("a glob across iCloud containers", "rm -rf \"$HOME/Library/Mobile Documents/\"*/*", "DENY"),
-    ("a variable inside an iCloud path",
-     "cp a \"$HOME/Library/Mobile Documents/c/$X\"", "DENY"),
-    ("a lookalike of iCloud Drive's folder",
-     "cp a \"$HOME/Library/Mobile DocumentsX/c/d\"", "DENY"),
-    ("an iCloud write beside another ~/Library write",
-     "cp a \"$HOME/Library/Mobile Documents/c/d\" ~/Library/Preferences/x", "DENY"),
-    ("an iCloud read with a redirection into ~/Library",
-     "cat \"$HOME/Library/Mobile Documents/c/d\" > ~/Library/Preferences/x", "DENY"),
-    ("an unquoted redirection into iCloud Drive",
-     "cat a > ~/Library/Mobile\\ Documents/com~apple~CloudDocs/a.md", "ALLOW"),
-    ("an unquoted append fused to its iCloud target",
-     "cat a >>~/Library/Mobile\\ Documents/com~apple~CloudDocs/a.md", "ALLOW"),
-    # Bypasses found in review of #607: words fused with a redirection or a
-    # parenthesis, zsh modifiers, and quotes that hid a protected path.
-    ("an iCloud redirection fused to a ~/Library one",
-     "cat /tmp/e 2>\"$HOME/Library/Mobile Documents/c/d\">~/Library/LaunchAgents/x.plist", "DENY"),
-    ("an iCloud word fused to a ~/.config redirection",
-     "printf x \"$HOME/Library/Mobile Documents/c/d\">~/.config/x", "DENY"),
-    ("a container removed with output discarded",
-     "rm -rf \"$HOME/Library/Mobile Documents/com~apple~CloudDocs\">/dev/null", "DENY"),
-    ("iCloud Drive removed with input redirected",
-     "rm -rf \"$HOME/Library/Mobile Documents/\"</dev/null", "DENY"),
-    ("a parent step hidden by a redirection",
-     "cp /tmp/e \"$HOME/Library/Mobile Documents/..\">/dev/null", "DENY"),
-    ("a parent step hidden in a subshell",
-     "(echo x; cp /tmp/e \"$HOME/Library/Mobile Documents/c/..\")", "DENY"),
-    ("a zsh head modifier deleting a container",
-     "rm -rf ~/Library/Mobile\\ Documents/com~apple~CloudDocs/Documents(:h)", "DENY"),
-    ("a zsh substitution modifier reaching ~/.config",
-     "cp /tmp/e ~/Library/Mobile\\ Documents/c/Documents(:h:h:h:s/Library/.config/)", "DENY"),
-    ("an attached target directory in ~/Library beside an iCloud word",
-     "mv -t\"$HOME/Library/Preferences\" \"$HOME/Library/Mobile Documents/c/d\"", "DENY"),
-    ("a clobber redirection into ~/Library beside an iCloud word",
-     "rm \"$HOME/Library/Mobile Documents/c/d\" >|\"$HOME/Library/Preferences/x\"", "DENY"),
-    ("an iCloud path in a comment beside a ~/Library write",
-     "mv -t\"$HOME/Library/Preferences\" /tmp/e # \"$HOME/Library/Mobile Documents/c/d\"", "DENY"),
-    # Second review of #607: a carriage return splits words for shlex but not
-    # for the shell, and relative steps climb out of a container.
-    ("a carriage return hiding a parent step",
-     "cp /tmp/e \"$HOME/Library/Mobile Documents/c/a\"\r/../../../Preferences/x.plist", "DENY"),
-    ("a carriage return hiding a container removal",
-     "rm -rf \"$HOME/Library/Mobile Documents/com~apple~CloudDocs/a\"\r/../../com~apple~CloudDocs",
-     "DENY"),
-    ("a working directory in iCloud Drive and a relative climb out",
-     "env -C \"$HOME/Library/Mobile Documents/c/d\" cp /tmp/e ../../../Preferences/x.plist", "DENY"),
-    ("a relative link planted in iCloud Drive",
-     "ln -s ../../Preferences \"$HOME/Library/Mobile Documents/c/link\"", "DENY"),
-    ("an absolute link planted in iCloud Drive",
-     "ln -s /tmp/elsewhere \"$HOME/Library/Mobile Documents/c/link\"", "DENY"),
-
     # ---- Heavy commands run through the memory queue. Each family is denied
     # bare and allowed under membrake exec or cpu-lock run. ----
     ("tsc bare", "tsc --noEmit -p .", "DENY"),
@@ -944,8 +871,6 @@ CASES = [
 SCRIPT_FILES = {
     "probe.sh": ("#!/bin/bash\nset -u\nSRC=/src\nDST=\"$HOME/Library/Caches/tcc-probe-1248\"\n"
                  "mkdir -p \"$DST\"\ncp -R \"$SRC/.\" \"$DST/\"\n"),
-    "icloud.sh": ("#!/bin/bash\nset -u\nDST=\"$HOME/Library/Mobile Documents/c/Documents/a.yaml\"\n"
-                  "cp a.yaml \"$DST.bak\"\ncat new.yaml > \"$DST\"\n"),
     "plain.sh": "mkdir -p ~/Library/Caches/x\n",
     "outer.sh": "#!/bin/bash\necho start\nbash inner.sh\n",
     "inner.sh": "rm -r ~/Library/Caches/x\n",
@@ -998,7 +923,6 @@ SCRIPT_FILES = {
 }
 SCRIPT_CASES = [
     ("the incident: a probe script whose writes go through $DST", "bash {d}/probe.sh", "DENY"),
-    ("a script that backs up and replaces an iCloud document", "bash {d}/icloud.sh", "ALLOW"),
     ("a script under zsh -li", "zsh -li {d}/plain.sh", "DENY"),
     ("a sourced script", "source {d}/plain.sh", "DENY"),
     ("a dot-sourced script", ". {d}/plain.sh", "DENY"),
@@ -1297,6 +1221,18 @@ HOOK_CASES = [
      ["--client", "codex"], "ALLOW"),
     ("a machine change under Codex", {"tool_name": "Bash", "tool_input": {"command": "brew install some-cask"}},
      ["--client", "codex"], "DENY"),
+    # The refusal of shell writes into ~/Library sends agents to the file
+    # edit tools for the owner's iCloud Drive documents (2026-12-26), so
+    # those tools must keep reaching them.
+    ("an Edit of an iCloud Drive document",
+     {"tool_name": "Edit", "cwd": "/nonexistent",
+      "tool_input": {"file_path": guard.HOME + "/Library/Mobile Documents/c/Documents/a.yaml",
+                     "old_string": "interval: 120", "new_string": "interval: 60"}}, [], "ALLOW"),
+    ("a Codex patch to an iCloud Drive document",
+     {"tool_name": "apply_patch", "cwd": "/nonexistent",
+      "tool_input": {"command": "*** Begin Patch\n*** Update File: " + guard.HOME
+                     + "/Library/Mobile Documents/c/Documents/a.yaml\n@@\n-interval: 120\n+interval: 60\n"
+                     "*** End Patch\n"}}, ["--client", "codex"], "ALLOW"),
     ("a Write that signals a group",
      {"tool_name": "Write", "cwd": "/nonexistent",
       "tool_input": {"file_path": "x.sh", "content": f"{GROUP_SIGNAL}\n"}}, [], "DENY"),

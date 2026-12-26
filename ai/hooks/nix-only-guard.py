@@ -42,62 +42,17 @@ PROTECTED_PATH_RE = re.compile(
     r"(?:Library|\.config)(?:/|\b)"
 )
 
-# iCloud Drive documents are the owner's files, not machine state: on
-# 2026-12-26 a `cp` backup of a Stash profile in its iCloud folder was refused
-# and the agent asked the owner to edit the profile by hand, and the owner
-# ruled that agents edit these files themselves. A word naming a literal path
-# inside a container (`~/Library/Mobile Documents/<container>/<entry>...`),
-# alone or as a redirection target, may be written. Only plain filename
-# characters count as literal: a word holding a variable, substitution, glob,
-# zsh modifier such as `(:h)`, redirection or `..` could reach past the
-# container, so it stays refused, as do the containers and their parent. A
-# command naming such a document is then judged more strictly, not less:
-# every other word that names ~/Library or ~/.config anywhere in it, after
-# quote removal, refuses a write (review of #607).
-ICLOUD_DOCUMENT_RE = re.compile(
-    r"(?:[0-9&]?>{1,2}\|?)?(?:~|\$HOME|\$\{HOME\}|" + re.escape(HOME) + r")/"
-    r"Library/Mobile Documents/([\w ~.,@%+=:'/-]*)")
-PROTECTED_WORD_RE = re.compile(
-    r"(?:~|\$HOME|\$\{HOME\}|" + re.escape(HOME) + r")/(?:Library|\.config)(?:/|\b)")
-
-
-def icloud_document(word):
-    """True when `word`, a redirection target included, names a literal path
-    below a container folder of iCloud Drive."""
-    match = ICLOUD_DOCUMENT_RE.fullmatch(word)
-    if not match:
-        return False
-    parts = match.group(1).split("/")
-    if ".." in parts:
-        return False
-    return len([p for p in parts if p not in ("", ".")]) >= 2
-
-
-def words_beside_icloud_documents(raw):
-    """The command's other words, after quote removal, when one of its words
-    names an iCloud Drive document; None when none does or it cannot be
-    split, and the ~/Library rules then judge the command as typed.
-
-    No exemption, so the iCloud path is refused like the rest of ~/Library:
-    - a segment ending in `>`, whose target split_segments cut off (it
-      reads the `|` of `>|` and the `&` of `2>&1` as separators);
-    - a carriage return, which shlex splits words on and the shell does not,
-      so `"<document>"<CR>/../..` would read as two harmless words;
-    - another word with a `..` step, which could climb out of a container
-      from a directory or link inside it (`env -C <document> cp x ../..`,
-      `ln -s ../../Preferences <document>`)."""
-    if "\r" in raw or raw.rstrip().endswith(">"):
-        return None
-    try:
-        words = shlex.split(raw)
-    except ValueError:
-        return None
-    if not any(icloud_document(w) for w in words):
-        return None
-    beside = [w for w in words if not icloud_document(w)]
-    if any(".." in re.split(r"[/=]", w) for w in beside):
-        return None
-    return beside
+# On 2026-12-26 this refusal of a `cp` backup into a Stash profile's iCloud
+# folder led an agent to ask the owner to edit the profile by hand, and the
+# owner ruled that agents edit the owner's files themselves. An exemption for shell
+# writes into iCloud Drive needed three review rounds of bypasses (#607), so
+# shell writes stay refused and the refusal names the way that works: the file
+# edit tools, which this guard does not limit by path.
+ICLOUD_DOCUMENTS_HINT = (
+    "\n\nThe owner's iCloud Drive documents (~/Library/Mobile Documents/<container>/...) "
+    "are the owner's own files, not machine state: change them yourself with the file edit tools "
+    "(Edit or Write, apply_patch in Codex), and read a backup copy out with `cat`. "
+    "Never ask the owner to edit a file.")
 
 # Programs that write to whatever path they are given.
 PATH_WRITERS = {"rm", "mv", "cp", "install", "mkdir", "touch", "tee", "ln",
@@ -1958,17 +1913,10 @@ def check(segment, typed=True, heavy=True, others=True):
         return blocked("`mdutil`")
 
     # Writes aimed at user application state.
-    # A link made inside iCloud Drive could lead later writes anywhere, so
-    # `ln` gets no exemption.
-    beside = None if prog == "ln" else words_beside_icloud_documents(raw)
-    if beside is not None:
-        if (prog in PATH_WRITERS or ">" in raw) and any(PROTECTED_WORD_RE.search(w) for w in beside):
-            return blocked(f"`{prog}` or a redirection into ~/Library or ~/.config")
-        return None
     if prog in PATH_WRITERS and PROTECTED_PATH_RE.search(raw):
-        return blocked(f"`{prog}` into ~/Library or ~/.config")
+        return blocked(f"`{prog}` into ~/Library or ~/.config") + ICLOUD_DOCUMENTS_HINT
     if re.search(r">>?\s*(?:~|\$HOME|\$\{HOME\}|" + re.escape(HOME) + r")/(?:Library|\.config)/", raw):
-        return blocked("shell redirection into ~/Library or ~/.config")
+        return blocked("shell redirection into ~/Library or ~/.config") + ICLOUD_DOCUMENTS_HINT
 
     return None
 

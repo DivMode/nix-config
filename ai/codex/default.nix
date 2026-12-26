@@ -26,6 +26,15 @@ let
     model = "gpt-6.3-astra";
     model_reasoning_effort = "medium";
 
+    # A byte cap can discard prompts well before six months. Codex's
+    # enforce_history_limit returns without trimming for zero, so this
+    # also clears any existing cap. Session files are stored separately.
+    # https://github.com/openai/codex/blob/main/codex-rs/message-history/src/lib.rs
+    history = {
+      persistence = "save-all";
+      max_bytes = 0;
+    };
+
     approval_policy = "never";
     approvals_reviewer = "auto_review";
     sandbox_mode = "danger-full-access";

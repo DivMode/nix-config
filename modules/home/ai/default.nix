@@ -428,6 +428,12 @@ let
   # Values changed at runtime are reverted at the next activation. Keys the
   # client writes that Nix does not declare are kept; see installClaudeSettings.
   claudeSettings = {
+    # Six calendar months can span 184 days. Keep a margin over that and
+    # preserve longer local periods below. A managed policy would also put
+    # otherwise exempt Desktop and Cowork sessions on this timer.
+    # https://code.claude.com/docs/en/claude-directory#cleaned-up-automatically
+    cleanupPeriodDays = 190;
+
     skipDangerousModePermissionPrompt = true;
     theme = "dark";
     tui = "fullscreen";
@@ -667,11 +673,6 @@ in
     # turn. The `agy-update` agent therefore runs Google's own `agy update`
     # at login and every six hours, whatever runs agy.
     #
-    # `settings` stays unset on purpose: agy rewrites
-    # ~/.gemini/antigravity-cli/settings.json itself (model picker, trusted
-    # workspaces, /config), so a store symlink there would break the client.
-    # Sign-in lives in the login keychain, application-owned.
-    #
     # The launcher also hands agy what Claude Code's and Codex's own settings
     # hand their commands: the signal guard (ai.shellGuard.environment) and
     # no Touch ID from `op`. agy has no setting for its commands' environment,
@@ -681,6 +682,11 @@ in
     # guard's `BASH_FUNC_kill%%` names are not names bash can export.
     programs.antigravity-cli = {
       enable = true;
+      # agy rewrites settings.json, including trusted workspaces. Merge just
+      # the prompt history limit. The default trims to 2,000 on exit and
+      # -1 keeps every entry (https://antigravity.google/docs/cli/reference/).
+      mutableSettings = true;
+      settings.historySize = -1;
       package =
         let
           environment = {
@@ -905,7 +911,12 @@ in
       claudeCurrent="$(${lib.getExe pkgs.jq} --sort-keys '.' "$settingsFile" 2>/dev/null || echo '{}')"
       claudeMerged="$(
         printf '%s' "$claudeCurrent" \
-          | ${lib.getExe pkgs.jq} --sort-keys --slurpfile declared ${claudeSettingsJson} '. * $declared[0] | del(.hooks, .statusLine)'
+          | ${lib.getExe pkgs.jq} --sort-keys --slurpfile declared ${claudeSettingsJson} '
+              .cleanupPeriodDays as $days |
+              . * $declared[0] |
+              .cleanupPeriodDays = ([.cleanupPeriodDays, ($days | numbers | select(. == floor))] | max) |
+              del(.hooks, .statusLine)
+            '
       )"
 
       # Only rewrite on a real difference, so an unrelated activation does not

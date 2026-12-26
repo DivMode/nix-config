@@ -334,6 +334,27 @@ guard's `pkill` and `killall` are called with no argument, and only once
 stubs of those programs are confirmed first on PATH. Keep it that way. Run the test through the check: there it
 runs as a build user, and the hook refuses a hand-run of an edited copy.
 
+## Local history
+
+Both Mac profiles keep at least six months of local agent history.
+
+- [Claude Code](https://code.claude.com/docs/en/settings-reference#cleanupperioddays)
+  keeps transcripts for at least 190 days. Activation preserves a longer
+  user setting. A project can override the user setting, so keep shorter
+  cleanup periods out of project settings.
+- [Codex](https://developers.openai.com/codex/config-advanced/#history-persistence)
+  saves prompt history without a byte limit. Its session transcripts and
+  archived sessions are separate from the prompt list.
+- [Antigravity CLI](https://antigravity.google/docs/cli/reference/) keeps all
+  prompt entries. Home Manager merges `historySize` into the writable
+  settings file. Saved conversations, including T3's ACP sessions, have
+  separate storage.
+- T3 Code keeps usage history without a time limit. Activation also turns
+  off any saved opt-in to deleting old tool calls when the policy changes.
+
+The applications still own their data. These settings cannot recover deleted
+sessions or back them up. See the [state boundary](../docs/state-boundary.md).
+
 ## Claude Code
 
 Its Home Manager module, `programs.claude-code`, owns the instruction file and
@@ -448,7 +469,7 @@ Codex's application state in place.
 ### `~/.codex/config.toml` has a narrowly managed preference layer
 
 The [official Codex configuration reference](https://developers.openai.com/codex/config-reference/)
-defines the model, approval, sandbox, and app-default keys this machine keeps
+defines the model, history, approval, sandbox, and app-default keys this machine keeps
 across every project. An excerpt:
 
 ```toml
@@ -457,6 +478,10 @@ model_reasoning_effort = "medium"
 approval_policy = "never"
 approvals_reviewer = "auto_review"
 sandbox_mode = "danger-full-access"
+
+[history]
+persistence = "save-all"
+max_bytes = 0
 
 [apps._default]
 approvals_reviewer = "auto_review"

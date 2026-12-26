@@ -99,6 +99,12 @@ let
         locked = true;
       };
       settings.idleCompaction = unlocked "onReturn";
+      # The usage cache otherwise drops entries after 92 days (`t3 policy
+      # settings` on 0.1.17 and 0.1.18). This is separate from thread text.
+      settings.usageHistoryRetentionDays = {
+        value = "unlimited";
+        locked = true;
+      };
       settings.snoozeLimitedThreads = unlocked true;
       settings.autoResumeLimitedThreads = unlocked true;
       settings.sidebarAutoSettleKeepPullRequests = unlocked true;
@@ -156,7 +162,9 @@ let
   # T3 v0.1.15's serverSettings.ts watches settings.json and gives saved
   # choices precedence over unlocked defaults. Carry a saved copy of the old
   # default model or favorite forward, whole, only when the policy changes.
-  # Leave custom choices alone.
+  # Apply retention to the running server too, without restarting its agents.
+  # deleteOldToolCalls defaults to false in 0.1.18. Reset an opt-in here
+  # since 0.1.17 rejects that key in machine policy.
   migrateDefault = shell.writeShellApplication {
     name = "migrate-t3code-default";
     text = ''
@@ -172,6 +180,8 @@ let
               if $previous != null and .[$key] == $previous
               then .[$key] = $new[0].settings[$key].value else . end
             ) |
+            .usageHistoryRetentionDays = $new[0].settings.usageHistoryRetentionDays.value |
+            if .deleteOldToolCalls == true then .deleteOldToolCalls = false else . end |
             select(. != $saved)
           '
         '';

@@ -1,13 +1,12 @@
 # Builds lib/programs.nix and publishes it as this repository's own binary cache
 # (https://divmode.github.io/nix-config, a GitHub Pages site), so that a new Mac
-# downloads those programs instead of compiling them. Each run replaces the whole
-# site, so it holds what main needs now and never grows. A Mac that is ahead of
-# it, or cannot reach it, builds the program itself.
+# downloads those programs instead of compiling them. Linux checks the cache
+# first. If the check fails, a Mac builds the programs and replaces the whole
+# site. A Mac that is ahead of the cache or cannot reach it builds locally.
 #
-# Nothing private can get in. This runs on GitHub's machines from the public
-# commit, where there is no local.nix, and without --impure Nix could not read
-# one: it evaluates the flake with local.example.nix. The signing key belongs to
-# the github-pages environment, which only main may use.
+# Both jobs evaluate the public commit with local.example.nix. Neither can
+# read local.nix. Only the Mac job uses the github-pages environment, which
+# holds the signing key and is restricted to main.
 name: nix-cache
 
 on:
@@ -24,7 +23,42 @@ concurrency:
   group: nix-cache
 
 jobs:
+  # The first 12 merges with this workflow produced the same programs path.
+  check:
+    runs-on: ubuntu-24.04
+    # A failed check can still be followed by a successful publication.
+    continue-on-error: true
+    permissions:
+      contents: read
+    outputs:
+      published: ${{ steps.site.outputs.published }}
+    steps:
+      # Step timeouts fail the check. A job timeout can cancel it instead.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+        timeout-minutes: 5
+      - name: Verify the Mac programs on GitHub Pages
+        id: site
+        timeout-minutes: 10
+        run: |
+          url=$(nix eval --raw --file lib/binary-caches.nix own.url)
+          key=$(nix eval --raw --file lib/binary-caches.nix own.key)
+          # This path names every Mac output. Evaluation needs no Darwin build.
+          programs=$(nix eval --raw --no-allow-import-from-derivation .#packages.aarch64-darwin.programs.outPath)
+          # Check the contents and signature of every referenced path, too.
+          if nix store verify --refresh --store "$url" --recursive \
+            --sigs-needed 1 --option trusted-public-keys "$key" "$programs"; then
+            echo published=true >> "$GITHUB_OUTPUT"
+            echo "The signed cache is current. Skipping the Mac build."
+          fi
+
   publish:
+    needs: check
+    # A missing output (including a failed check) requests a Mac.
+    if: ${{ !cancelled() && needs.check.outputs.published != 'true' }}
     runs-on: macos-26
     permissions:
       contents: read

@@ -425,6 +425,19 @@ CASES = [
      "rm \"$HOME/Library/Mobile Documents/c/d\" >|\"$HOME/Library/Preferences/x\"", "DENY"),
     ("an iCloud path in a comment beside a ~/Library write",
      "mv -t\"$HOME/Library/Preferences\" /tmp/e # \"$HOME/Library/Mobile Documents/c/d\"", "DENY"),
+    # Second review of #607: a carriage return splits words for shlex but not
+    # for the shell, and relative steps climb out of a container.
+    ("a carriage return hiding a parent step",
+     "cp /tmp/e \"$HOME/Library/Mobile Documents/c/a\"\r/../../../Preferences/x.plist", "DENY"),
+    ("a carriage return hiding a container removal",
+     "rm -rf \"$HOME/Library/Mobile Documents/com~apple~CloudDocs/a\"\r/../../com~apple~CloudDocs",
+     "DENY"),
+    ("a working directory in iCloud Drive and a relative climb out",
+     "env -C \"$HOME/Library/Mobile Documents/c/d\" cp /tmp/e ../../../Preferences/x.plist", "DENY"),
+    ("a relative link planted in iCloud Drive",
+     "ln -s ../../Preferences \"$HOME/Library/Mobile Documents/c/link\"", "DENY"),
+    ("an absolute link planted in iCloud Drive",
+     "ln -s /tmp/elsewhere \"$HOME/Library/Mobile Documents/c/link\"", "DENY"),
 
     # ---- Heavy commands run through the memory queue. Each family is denied
     # bare and allowed under membrake exec or cpu-lock run. ----

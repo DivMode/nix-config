@@ -76,10 +76,17 @@ def icloud_document(word):
 def words_beside_icloud_documents(raw):
     """The command's other words, after quote removal, when one of its words
     names an iCloud Drive document; None when none does or it cannot be
-    split, and the ~/Library rules then judge the command as typed. A
-    segment ending in `>` lost its target to split_segments (which reads the
-    `|` of `>|` as a pipe), so it gets no exemption."""
-    if raw.rstrip().endswith(">"):
+    split, and the ~/Library rules then judge the command as typed.
+
+    No exemption, so the iCloud path is refused like the rest of ~/Library:
+    - a segment ending in `>`, whose target split_segments cut off (it
+      reads the `|` of `>|` and the `&` of `2>&1` as separators);
+    - a carriage return, which shlex splits words on and the shell does not,
+      so `"<document>"<CR>/../..` would read as two harmless words;
+    - another word with a `..` step, which could climb out of a container
+      from a directory or link inside it (`env -C <document> cp x ../..`,
+      `ln -s ../../Preferences <document>`)."""
+    if "\r" in raw or raw.rstrip().endswith(">"):
         return None
     try:
         words = shlex.split(raw)
@@ -87,7 +94,10 @@ def words_beside_icloud_documents(raw):
         return None
     if not any(icloud_document(w) for w in words):
         return None
-    return [w for w in words if not icloud_document(w)]
+    beside = [w for w in words if not icloud_document(w)]
+    if any(".." in re.split(r"[/=]", w) for w in beside):
+        return None
+    return beside
 
 # Programs that write to whatever path they are given.
 PATH_WRITERS = {"rm", "mv", "cp", "install", "mkdir", "touch", "tee", "ln",
@@ -1948,7 +1958,9 @@ def check(segment, typed=True, heavy=True, others=True):
         return blocked("`mdutil`")
 
     # Writes aimed at user application state.
-    beside = words_beside_icloud_documents(raw)
+    # A link made inside iCloud Drive could lead later writes anywhere, so
+    # `ln` gets no exemption.
+    beside = None if prog == "ln" else words_beside_icloud_documents(raw)
     if beside is not None:
         if (prog in PATH_WRITERS or ">" in raw) and any(PROTECTED_WORD_RE.search(w) for w in beside):
             return blocked(f"`{prog}` or a redirection into ~/Library or ~/.config")

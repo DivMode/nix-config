@@ -36,6 +36,7 @@ in
     ./sudo.nix
     ./t3code.nix
     ./universal-control.nix
+    ./volume-watch.nix
     ./xcode.nix
   ];
 

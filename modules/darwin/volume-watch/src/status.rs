@@ -13,16 +13,19 @@ pub enum State {
     Denied,
     Missing,
     Failed,
+    /// Not tried, because macOS could not be asked whether that is allowed.
+    Unchecked,
     /// The internal disk's file did not open either.
     MacSlow,
 }
 
-const NAMES: [(State, &str); 6] = [
+const NAMES: [(State, &str); 7] = [
     (State::Healthy, "healthy"),
     (State::Stalled, "stalled"),
     (State::Denied, "denied"),
     (State::Missing, "missing"),
     (State::Failed, "failed"),
+    (State::Unchecked, "unchecked"),
     (State::MacSlow, "mac-slow"),
 ];
 
@@ -52,6 +55,8 @@ pub struct Status {
     /// Whether this trouble was announced, and when the last one was.
     pub alerted: bool,
     pub alerted_at: u64,
+    /// How often announcing this trouble failed.
+    pub failed: u64,
     /// The last trouble that ended: what, from, until.
     pub last: Option<(State, u64, u64)>,
 }
@@ -61,6 +66,9 @@ pub enum Alert {
     Trouble,
     Recovered,
 }
+
+/// How often announcing the same trouble is tried when that fails.
+const TRIES: u64 = 3;
 
 /// In seconds.
 #[derive(Clone, Copy)]
@@ -90,6 +98,7 @@ impl Status {
             took_ms: 0,
             alerted: false,
             alerted_at: 0,
+            failed: 0,
             last: None,
         });
         next.state = state;
@@ -99,6 +108,7 @@ impl Status {
         if trouble != was_trouble {
             next.since = if trouble { began } else { now };
             next.alerted = false;
+            next.failed = 0;
         }
         let mut alert = None;
         if let Some(previous) = previous.filter(|_| was_trouble && !trouble) {
@@ -106,6 +116,7 @@ impl Status {
             alert = previous.alerted.then_some(Alert::Recovered);
         } else if trouble
             && !next.alerted
+            && next.failed < TRIES
             && now.saturating_sub(next.since) >= rules.alert_after
             && now >= next.alerted_at.saturating_add(rules.cooldown)
         {
@@ -114,6 +125,13 @@ impl Status {
             alert = Some(Alert::Trouble);
         }
         (next, alert)
+    }
+
+    /// Nobody saw the announcement of this trouble. The next try waits for the
+    /// cooldown like any other, and its end is not announced without one.
+    pub fn alert_failed(&mut self) {
+        self.alerted = false;
+        self.failed += 1;
     }
 
     /// Nothing for a file that is missing or that this version cannot read.
@@ -140,13 +158,14 @@ impl Status {
             took_ms: number("took_ms")?,
             alerted: number("alerted")? == 1,
             alerted_at: number("alerted_at")?,
+            failed: number("failed")?,
             last,
         })
     }
 
     pub fn save(&self, directory: &Path) -> io::Result<()> {
         let mut text = format!(
-            "state={}\nvolume={}\nsince={}\nchecked={}\ntook_ms={}\nalerted={}\nalerted_at={}\n",
+            "state={}\nvolume={}\nsince={}\nchecked={}\ntook_ms={}\nalerted={}\nalerted_at={}\nfailed={}\n",
             self.state.name(),
             self.volume,
             self.since,
@@ -154,6 +173,7 @@ impl Status {
             self.took_ms,
             u8::from(self.alerted),
             self.alerted_at,
+            self.failed,
         );
         if let Some((state, from, until)) = self.last {
             text += &format!("last={} {from} {until}\n", state.name());
@@ -243,5 +263,25 @@ mod tests {
                 (2000, Alert::Recovered)
             ]
         );
+    }
+
+    #[test]
+    fn an_alert_that_fails_is_tried_again_after_the_cooldown_and_not_forever() {
+        let next = |status: Option<&Status>, state, now| {
+            Status::next(status, "/v", state, (1000, now), RULES)
+        };
+        let (mut status, _) = next(None, State::Stalled, 1010);
+        let mut tried = Vec::new();
+        for now in (1010..10_000).step_by(10) {
+            let (new, alert) = next(Some(&status), State::Stalled, now);
+            status = new;
+            if alert.is_some() {
+                tried.push(now);
+                status.alert_failed();
+            }
+        }
+        assert_eq!(tried, [1050, 1950, 2850]);
+        // Its end would be news about something nobody was told.
+        assert_eq!(next(Some(&status), State::Healthy, 10_000).1, None);
     }
 }

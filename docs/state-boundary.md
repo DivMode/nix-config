@@ -14,14 +14,14 @@ was never stored in a declarative or provider-backed system.
 - Home Manager's declared Zsh, prompt, terminal-font configuration, Git
   settings, and global mise fallback
 - Public AI instructions, agents, skills, and MCP endpoint metadata
-- The generic Codex approval, sandbox, and app defaults merged into its live
-  user configuration
+- The [local history settings](../ai/README.md#local-history) for the coding
+  agents, plus Codex approval, sandbox, and app defaults
 - Secret identifiers, `op://` references, and environment mappings, but never
   secret values
 
 ## Mutable state outside Nix
 
-- Codex and Claude chat history or transcripts
+- Agent conversations, prompt history, and usage records
 - Authentication and OAuth sessions
 - macOS Keychain contents
 - Browser profiles and history
@@ -53,7 +53,7 @@ renaming, or deletion.
 
 `~/.codex/config.toml` remains application-owned mutable state and a normal
 writable file. Home Manager uses a comment-preserving, atomic merge adapter to
-reassert only the default model and effort, the managed shell environment,
+reassert only the default model and effort, prompt history, the managed shell environment,
 and the generic approval, sandbox, and app defaults; every unknown
 key and table remains Codex-owned. The exact managed input and MCP metadata are
 generated separately under `~/.config/nix-config/ai/` for inspection.

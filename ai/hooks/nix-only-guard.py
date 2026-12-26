@@ -42,6 +42,43 @@ PROTECTED_PATH_RE = re.compile(
     r"(?:Library|\.config)(?:/|\b)"
 )
 
+# iCloud Drive documents are the owner's files, not machine state: on
+# 2026-12-26 a `cp` backup of a Stash profile in its iCloud folder was refused
+# and the agent asked the owner to edit the profile by hand, and the owner
+# ruled that agents edit these files themselves. A word naming a literal path
+# inside a container (`~/Library/Mobile Documents/<container>/<entry>...`) is
+# left out of the ~/Library check. The container folders and their parent
+# stay protected, and so does any such word holding `..`, a variable, a
+# substitution or a glob, which could reach past it.
+ICLOUD_DOCUMENT_RE = re.compile(
+    r"(?:[0-9&]?>{1,2}\|?)?(?:~|\$HOME|\$\{HOME\}|" + re.escape(HOME) + r")/"
+    r"Library/Mobile Documents/(.*)", re.S)
+
+
+def icloud_document(word):
+    """True when `word`, a redirection target included, names a literal path
+    below a container folder of iCloud Drive."""
+    match = ICLOUD_DOCUMENT_RE.fullmatch(word)
+    if not match or re.search(r"[$`*?\[{]", match.group(1)):
+        return False
+    parts = match.group(1).split("/")
+    if ".." in parts:
+        return False
+    return len([p for p in parts if p not in ("", ".")]) >= 2
+
+
+def outside_icloud_documents(raw):
+    """The command with every word that names an iCloud Drive document
+    removed, for the ~/Library rules. Unchanged when it cannot be split."""
+    try:
+        words = shlex.split(raw)
+    except ValueError:
+        return raw
+    if not any(icloud_document(w) for w in words):
+        return raw
+    # Joined unquoted, so a remaining `>` still sits next to its target.
+    return " ".join(w for w in words if not icloud_document(w))
+
 # Programs that write to whatever path they are given.
 PATH_WRITERS = {"rm", "mv", "cp", "install", "mkdir", "touch", "tee", "ln",
                 "chmod", "chown", "rsync", "truncate", "unlink", "rmdir"}
@@ -1901,9 +1938,10 @@ def check(segment, typed=True, heavy=True, others=True):
         return blocked("`mdutil`")
 
     # Writes aimed at user application state.
-    if prog in PATH_WRITERS and PROTECTED_PATH_RE.search(raw):
+    state = outside_icloud_documents(raw)
+    if prog in PATH_WRITERS and PROTECTED_PATH_RE.search(state):
         return blocked(f"`{prog}` into ~/Library or ~/.config")
-    if re.search(r">>?\s*(?:~|\$HOME|\$\{HOME\}|" + re.escape(HOME) + r")/(?:Library|\.config)/", raw):
+    if re.search(r">>?\s*(?:~|\$HOME|\$\{HOME\}|" + re.escape(HOME) + r")/(?:Library|\.config)/", state):
         return blocked("shell redirection into ~/Library or ~/.config")
 
     return None

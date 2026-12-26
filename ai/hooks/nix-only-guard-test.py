@@ -366,6 +366,38 @@ CASES = [
      "membrake exec --label 'repo: tests' -- just verify", "ALLOW"),
     ("membrake status", "membrake status", "ALLOW"),
 
+    # ---- iCloud Drive documents are the owner's files (2026-12-26): a
+    # literal path inside a container may be written; the containers, their
+    # parent and everything else under ~/Library stay protected. ----
+    ("a copy into an iCloud document",
+     "cp a \"$HOME/Library/Mobile Documents/iCloud~ws~stash~icloud/Documents/reddit-clean 6.yaml\"",
+     "ALLOW"),
+    ("a move with an escaped space into iCloud Drive",
+     "mv a ~/Library/Mobile\\ Documents/com~apple~CloudDocs/notes/a.md", "ALLOW"),
+    ("a redirection into an iCloud document",
+     "cat a > '" + guard.HOME + "/Library/Mobile Documents/com~apple~CloudDocs/a.md'", "ALLOW"),
+    ("a folder made inside an iCloud container",
+     "mkdir -p \"${HOME}/Library/Mobile Documents/com~apple~CloudDocs/new\"", "ALLOW"),
+    ("tee into an iCloud document under membrake exec",
+     "membrake exec --label x -- tee \"$HOME/Library/Mobile Documents/c/Documents/a\"", "ALLOW"),
+    ("an unquoted space splits off ~/Library/Mobile",
+     "rm ~/Library/Mobile Documents/c/Documents/a", "DENY"),
+    ("an iCloud container removed whole",
+     "rm -rf \"$HOME/Library/Mobile Documents/com~apple~CloudDocs/\"", "DENY"),
+    ("iCloud Drive's own folder removed", "rm -rf \"$HOME/Library/Mobile Documents\"", "DENY"),
+    ("a parent step out of an iCloud container",
+     "cp a \"$HOME/Library/Mobile Documents/c/../../Preferences/x.plist\"", "DENY"),
+    ("a dot step to a container root", "rm -r \"$HOME/Library/Mobile Documents/./c\"", "DENY"),
+    ("a glob across iCloud containers", "rm -rf \"$HOME/Library/Mobile Documents/\"*/*", "DENY"),
+    ("a variable inside an iCloud path",
+     "cp a \"$HOME/Library/Mobile Documents/c/$X\"", "DENY"),
+    ("a lookalike of iCloud Drive's folder",
+     "cp a \"$HOME/Library/Mobile DocumentsX/c/d\"", "DENY"),
+    ("an iCloud write beside another ~/Library write",
+     "cp a \"$HOME/Library/Mobile Documents/c/d\" ~/Library/Preferences/x", "DENY"),
+    ("an iCloud read with a redirection into ~/Library",
+     "cat \"$HOME/Library/Mobile Documents/c/d\" > ~/Library/Preferences/x", "DENY"),
+
     # ---- Heavy commands run through the memory queue. Each family is denied
     # bare and allowed under membrake exec or cpu-lock run. ----
     ("tsc bare", "tsc --noEmit -p .", "DENY"),
@@ -871,6 +903,8 @@ CASES = [
 SCRIPT_FILES = {
     "probe.sh": ("#!/bin/bash\nset -u\nSRC=/src\nDST=\"$HOME/Library/Caches/tcc-probe-1248\"\n"
                  "mkdir -p \"$DST\"\ncp -R \"$SRC/.\" \"$DST/\"\n"),
+    "icloud.sh": ("#!/bin/bash\nset -u\nDST=\"$HOME/Library/Mobile Documents/c/Documents/a.yaml\"\n"
+                  "cp a.yaml \"$DST.bak\"\ncat new.yaml > \"$DST\"\n"),
     "plain.sh": "mkdir -p ~/Library/Caches/x\n",
     "outer.sh": "#!/bin/bash\necho start\nbash inner.sh\n",
     "inner.sh": "rm -r ~/Library/Caches/x\n",
@@ -923,6 +957,7 @@ SCRIPT_FILES = {
 }
 SCRIPT_CASES = [
     ("the incident: a probe script whose writes go through $DST", "bash {d}/probe.sh", "DENY"),
+    ("a script that backs up and replaces an iCloud document", "bash {d}/icloud.sh", "ALLOW"),
     ("a script under zsh -li", "zsh -li {d}/plain.sh", "DENY"),
     ("a sourced script", "source {d}/plain.sh", "DENY"),
     ("a dot-sourced script", ". {d}/plain.sh", "DENY"),

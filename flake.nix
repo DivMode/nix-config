@@ -547,29 +547,32 @@
                 }
                 ''
                   home=$PWD/home external=$PWD/external
-                  mkdir -p "$home/.agent-scratch" "$external/tmp"
+                  mkdir -p "$home/.agent-scratch"
                   for part in launcher vars; do
                     file=$part"Path"
                     sed -e "s#${studio.homeDirectory}#$home#g; s#${studio.cacheDirectory}#$external#g" \
-                      -e "s#/bin/df#${df}#g; s#/usr/bin/awk#awk#g" "''${!file}" > "$part"
+                      -e "s#/bin/df#${df}#g; s#/usr/bin/awk#awk#g; s#/run/current-system/sw/bin/volume-watch#\$WATCH#g" "''${!file}" > "$part"
                   done
                   check() {
                     local want=$1 got
                     shift
-                    got=$(env -u TMPDIR -u CLAUDE_CODE_TMPDIR -u AGENT_TMPDIR "$@" bash -euc \
-                      '. ./launcher 2> warning; . ./vars; echo "''${CLAUDE_CODE_TMPDIR-unset} $TMPDIR"')
+                    got=$(env -u CLAUDE_CODE_TMPDIR -u AGENT_TMPDIR TMPDIR=/old WATCH=true "$@" bash -euc \
+                      '. ./launcher 2> warning; echo "''${CLAUDE_CODE_TMPDIR-unset} $TMPDIR"; . ./vars; echo "$TMPDIR"' | tr '\n' ' ')
                     [[ "$got" == "$want" ]] || { echo "$*: got $got, want $want" >&2; exit 1; }
                   }
                   scratch=$home/.agent-scratch
+                  # Each: CLAUDE_CODE_TMPDIR, TMPDIR of Claude Code, TMPDIR of its shells.
                   # Before activation has made the directory, Claude Code keeps its default.
-                  check "unset $scratch" FREE=900000000
+                  check "unset /old $scratch " FREE=900000000
                   touch "$scratch/.nix-config"
-                  check "$scratch $scratch" FREE=900000000
-                  # Short of room: only the session's own files move, with a warning.
-                  check "$external/tmp $scratch" FREE=1000
+                  check "$scratch $scratch $scratch " FREE=900000000
+                  # Short of room: only the session's own files move, with a warning,
+                  # and only to a volume that answers.
+                  check "$external/tmp $scratch $scratch " FREE=1000
                   grep -q 'GiB free' warning
+                  check "$scratch $scratch $scratch " FREE=1000 WATCH=false
                   # A session from before this directory keeps the external one.
-                  check "$external/tmp $external/tmp" FREE=900000000 CLAUDE_CODE_TMPDIR="$external/tmp"
+                  check "$external/tmp /old $external/tmp " FREE=900000000 CLAUDE_CODE_TMPDIR="$external/tmp"
                   touch "$out"
                 '';
             # modules/darwin/periodic-jobs.nix refuses scheduled launchd jobs

@@ -41,16 +41,18 @@ let
   #
   # Session files hold whole builds: on 2026-12-25 they had left the internal
   # volume, which also holds macOS's swap, 36 GB. While it is short of room they
-  # go to the external volume. Temp files of shells and browsers never do.
+  # go to the external volume, if ../darwin/volume-watch.nix, which only reads
+  # its own report here, says that one answers. Temp files of shells and browsers
+  # never do. TMPDIR is set for the programs Claude starts without a shell that
+  # reads the session variables below.
   scratchFloorGiB = 64;
+  scratchFloorKiB = toString (scratchFloorGiB * 1024 * 1024);
   agentScratch = ''
-    if [[ -z "''${CLAUDE_CODE_TMPDIR-}" && -f ${lib.escapeShellArg scratchMarker} ]]; then
+    if [[ -z "''${CLAUDE_CODE_TMPDIR-}" && ! -L ${lib.escapeShellArg scratch} && -f ${lib.escapeShellArg scratchMarker} ]]; then
       export AGENT_TMPDIR=${lib.escapeShellArg scratch}
-      export CLAUDE_CODE_TMPDIR="$AGENT_TMPDIR"
+      export TMPDIR="$AGENT_TMPDIR" CLAUDE_CODE_TMPDIR="$AGENT_TMPDIR"
       free=$(/bin/df -k "$AGENT_TMPDIR" | /usr/bin/awk 'NR == 2 { print $4 }') || free=
-      if [[ -n "$free" && "$free" -lt ${
-        toString (scratchFloorGiB * 1024 * 1024)
-      } && -d ${lib.escapeShellArg externalScratch} ]]; then
+      if [[ -n "$free" && "$free" -lt ${scratchFloorKiB} ]] && /run/current-system/sw/bin/volume-watch status > /dev/null 2>&1; then
         CLAUDE_CODE_TMPDIR=${lib.escapeShellArg externalScratch}
         echo "claude: under ${toString scratchFloorGiB} GiB free on the internal volume, so this session's files go to $CLAUDE_CODE_TMPDIR" >&2
       fi
@@ -99,7 +101,8 @@ let
   #                    leave about 30 GB a day (2026-12-25) and most of it is
   #                    build output of a few. The same under /private/tmp, for
   #                    sessions started without CLAUDE_CODE_TMPDIR. In `scratch`
-  #                    above after one day: the internal volume has less room
+  #                    above after one day: the internal volume has less room.
+  #                    Never while the session runs
   #   rust/*/*         one workspace's build directory (`rust/ab/cdef...`), or one
   #                    profile of a CARGO_TARGET_DIR (`rust/target-x/debug`), so
   #                    an active sibling is kept. After three days, because
@@ -119,12 +122,17 @@ let
       pkgs.coreutils
       pkgs.findutils
       pkgs.gnugrep
+      pkgs.jq
     ];
     text = ''
       root=${lib.escapeShellArg cacheDirectory}
       agents="claude-$(id -u)"
       deleted=0
       failed=0
+      # Set while in `scratch`: there, what cannot be examined is kept. The older
+      # directories hold unreadable leftovers of tests, which remove() handles.
+      strict=
+      unknown=0
       # One entry that cannot be removed must not end the run. Tools leave
       # read-only directories behind (a tmp/ scene store from 2026-10-28 was
       # mode 0555), where `rm -rf` cannot unlink the files; the failure then
@@ -148,7 +156,13 @@ let
       # empty ones until it writes something. Not by read time, which this
       # search itself moves.
       idle() {
-        [ -e "$2" ] && [ -z "$(find "$2" \( -mtime "-$1" -o -type f -atime "-$1" \) -print -quit 2>/dev/null)" ]
+        local recent
+        [ -e "$2" ] || return 1
+        if ! recent=$(find "$2" \( -mtime "-$1" -o -type f -atime "-$1" \) -print -quit 2>/dev/null) && [ -n "$strict" ]; then
+          unknown=$((unknown + 1))
+          return 1
+        fi
+        [ -z "$recent" ]
       }
       prune() {
         local entry days=$1
@@ -157,15 +171,32 @@ let
           if idle "$days" "$entry"; then remove "$entry"; fi
         done
       }
+      # Claude Code names a session's directory by its ID, and keeps a record of
+      # each running one with its process.
+      live=" "
+      for record in "$HOME"/.claude/sessions/*.json; do
+        read -r pid session < <(jq -r '"\(.pid) \(.sessionId)"' "$record" 2>/dev/null) || continue
+        if kill -0 "$pid" 2>/dev/null; then live+="$session "; fi
+      done
       prune_sessions() {
         local entry size days=$1
         shift
         for entry in "$@"; do
+          [[ "$live" != *" $(basename "$entry") "* ]] || continue
           idle "$days" "$entry" || continue
           size=$(du -sk -- "$entry" 2>/dev/null | cut -f1) || true
           if [ "''${size:-0}" -gt 1048576 ] || idle ${toString pruneDays} "$entry"; then
             remove "$entry"
           fi
+        done
+      }
+      # A link at either level could lead out of the temp directory. One further
+      # down is only unlinked.
+      prune_projects() {
+        local project
+        [ ! -L "$2" ] || return 0
+        for project in "$2"/*; do
+          [ -L "$project" ] || prune_sessions "$1" "$project"/*
         done
       }
       prune_tmp() {
@@ -176,16 +207,18 @@ let
             *) prune ${toString pruneDays} "$entry" ;;
           esac
         done
-        prune_sessions "$1" "$2/$agents"/*/*
+        prune_projects "$1" "$2/$agents"
       }
       shopt -s nullglob dotglob
       # The internal volume first, so that it is done if the external one stalls.
       ${lib.optionalString isolated ''
-        if [ -f ${lib.escapeShellArg scratchMarker} ]; then
+        if [ ! -L ${lib.escapeShellArg scratch} ] && [ ! -L ${lib.escapeShellArg scratchMarker} ] && [ -f ${lib.escapeShellArg scratchMarker} ]; then
+          strict=1
           prune_tmp ${toString pruneLargeScratchDays} ${lib.escapeShellArg scratch}
+          strict=
         fi
       ''}
-      prune_sessions ${toString pruneLargeDays} "/private/tmp/$agents"/*/*
+      prune_projects ${toString pruneLargeDays} "/private/tmp/$agents"
       prune_tmp ${toString pruneLargeDays} "$root/tmp"
       for marker in "$root"/rust/*/.gate-worktree; do
         # Repositories' own cleanup and kache's may delete one meanwhile.
@@ -202,7 +235,7 @@ let
           remove "$previews"
         fi
       done
-      echo "$(date -u +%FT%TZ) prune-caches: deleted $deleted entries untouched for ${toString pruneDays} days (builds and large sessions: ${toString pruneLargeDays}) or built for a deleted worktree, $failed could not be removed"
+      echo "$(date -u +%FT%TZ) prune-caches: deleted $deleted entries untouched for ${toString pruneDays} days (builds and large sessions: ${toString pruneLargeDays}) or built for a deleted worktree, $failed could not be removed, $unknown could not be examined"
       [ "$failed" -eq 0 ]
     '';
   };

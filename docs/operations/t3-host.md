@@ -65,11 +65,13 @@ that volume ([how to end that](volume-watch.md)). `agentScratch` in
 - A session keeps the directories it started with. One from before this change
   stays on the external volume until T3 starts its agent process again.
 - With less than 64 GiB free on the internal volume, a new session's own files go
-  to the external one, and `claude` says so. Shells and browsers stay internal.
+  to the external one, and `claude` says so. Shells and browsers stay internal, and
+  so does everything while [the watch](volume-watch.md) reports trouble.
 - To choose by hand, start `claude` with `CLAUDE_CODE_TMPDIR` set. Its shells use
   the same directory.
 - `prune-caches` clears `~/.agent-scratch` every night: a session with over 1 GB
-  once it is idle for a day, everything else after a week.
+  once it is idle for a day, everything else after a week. It skips sessions that
+  still run, links, and what it cannot read.
 - The agent still works in a checkout on the external volume, so its reads of
   the checkout wait during a stall.
 

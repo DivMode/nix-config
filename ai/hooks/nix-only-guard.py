@@ -42,6 +42,19 @@ PROTECTED_PATH_RE = re.compile(
     r"(?:Library|\.config)(?:/|\b)"
 )
 
+# On 2026-12-26 this refusal of a `cp` backup into a Stash profile's iCloud
+# folder led an agent to ask the owner to edit the profile by hand, and the
+# owner ruled that agents edit the owner's files themselves. An exemption for
+# shell writes into iCloud Drive needed three review rounds of bypasses
+# (#607), so shell writes stay refused and the refusal names the way that
+# works: the file edit tools, which this guard does not limit by path. Only a
+# command that names iCloud Drive gets it, in place of the Nix advice, so
+# every refusal stays under DENIAL_LIMIT whole.
+ICLOUD_DRIVE_RE = re.compile(r"Library/Mobile(?:\\ | )Documents")
+ICLOUD_DOCUMENTS_REFUSAL = (
+    "iCloud Drive documents are the owner's files: change them yourself with Edit or Write "
+    "(apply_patch in Codex), and copy a backup out with `cat`. Never ask the owner to edit a file.")
+
 # Programs that write to whatever path they are given.
 PATH_WRITERS = {"rm", "mv", "cp", "install", "mkdir", "touch", "tee", "ln",
                 "chmod", "chown", "rsync", "truncate", "unlink", "rmdir"}
@@ -1858,6 +1871,8 @@ def check(segment, typed=True, heavy=True, others=True):
         return RAW_GITHUB_WRITE
 
     def blocked(what):
+        if ICLOUD_DRIVE_RE.search(raw) and "~/Library" in what:
+            return f"Blocked: `{raw.strip()}`\n\n{ICLOUD_DOCUMENTS_REFUSAL}"
         return (f"Blocked: `{raw.strip()}`\n\n{what} changes the machine outside Nix. "
                 f"Declare it in the nix-config repo and apply with `darwin-rebuild switch`.")
 

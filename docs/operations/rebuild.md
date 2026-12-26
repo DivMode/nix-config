@@ -397,11 +397,14 @@ Anthropic's self-updating native install, which no activation moves.
 
 A Mac downloads a program that a binary cache has, and builds the rest. The
 caches are cache.nixos.org and those in `lib/binary-caches.nix`: numtide's, and
-this repository's own at <https://divmode.github.io/nix-config>. After every
-merge to `main`, `.github/workflows/nix-cache.yml` builds `lib/programs.nix` on
-GitHub's machines and replaces that site. Add a program there when a new Mac
-would otherwise compile it, never one that reads `local.nix` or that we may not
-redistribute.
+this repository's own at <https://divmode.github.io/nix-config>. After each
+push to `main` and once a day, `.github/workflows/nix-cache.yml` runs on Linux
+to verify the contents and signatures of every output of `lib/programs.nix`
+and its dependencies. If anything is missing or verification fails, a GitHub
+Mac builds the programs and replaces the site.
+
+Add a program to `lib/programs.nix` when a new Mac would otherwise compile it.
+Only include programs we may redistribute and that never read `local.nix`.
 
 GitHub's `github-pages` environment holds the only copy of the signing key. To
 replace it, run this and put the public half that it prints in

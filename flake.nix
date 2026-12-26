@@ -525,6 +525,7 @@
             # Which temp directories a session and its shells get on the Studio
             # (modules/home/caches.nix). A wrong answer moves the files of running
             # sessions, or puts browser profiles back on the external volume.
+            # scripts/rebuild.sh builds this one before it activates.
             agent-scratch =
               let
                 pkgs = nixpkgs.legacyPackages.${system};
@@ -536,6 +537,11 @@
                 studio = import ./local.example.nix;
                 home = exampleStudio.config.home-manager.users.${studio.user};
               in
+              # As a session variable it would reach every shell, where TMPDIR
+              # follows it and the launcher keeps a value that is already set.
+              assert nixpkgs.lib.assertMsg (
+                !home.home.sessionVariables ? CLAUDE_CODE_TMPDIR
+              ) "The Studio must not declare CLAUDE_CODE_TMPDIR: only the claude launcher sets it.";
               pkgs.runCommand "agent-scratch"
                 {
                   launcher = home.nixConfig.agentScratch;

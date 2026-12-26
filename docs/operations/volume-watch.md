@@ -65,11 +65,14 @@ keep that for when the steps above did not help.
 | 1 | Trouble. The text says which kind, since when, and what to do. |
 | 2 | The watch itself has not reported for three minutes, or never has. |
 
-- **Has stopped answering:** the file does not open, and one on the internal disk
-  does.
-- **May not read the drive:** macOS has not allowed `nix-agent-launcher` to use
-  external drives. The watch looks that up first and then does not try, so it
-  never raises the question itself.
+- **Gets no answer:** either macOS has not said whether the check may open the file,
+  or opening it does not finish. The file on the internal disk opened.
+- **Was not allowed to read the drive:** macOS said no to `nix-agent-launcher`. The
+  watch looks that up first and then opens nothing, so it never raises the question
+  itself. This says nothing about other programs. Find out why before you change a
+  permission.
+- **Cannot check the drive:** the lookup itself is not available, so the watch opened
+  nothing. That is a fault of the watch, not of the drive or a permission.
 - **Is not there**, **gives errors:** the drive is not mounted, its marker file is
   gone, or reading failed.
 - **This Mac is slow to open any file:** the internal disk's file did not open in
@@ -81,7 +84,8 @@ check and does nothing if one is running.
 A check that hangs is left waiting for up to ten minutes and no second one starts
 beside it, because macOS still works through the requests of programs that are
 gone. New trouble within 15 minutes of the last alert is not announced until those
-have passed. The log, with one line for each change, is
+have passed. An alert that cannot be shown is logged and tried again at the same
+pace, three times at most. The log, with one line for each change, is
 `~/Library/Logs/volume-watch.log`.
 
 The watch opens a file and reads 72 bytes. It does not notice a drive that is only

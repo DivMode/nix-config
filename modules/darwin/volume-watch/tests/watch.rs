@@ -34,12 +34,12 @@ impl Fixture {
         ));
         fs::create_dir_all(root.join("state")).unwrap();
         // Stands in for osascript, whose last argument here is the title.
-        // Like a real dialog, one about trouble stays open.
+        // Like a real dialog, it stays open.
         let dialog = root.join("dialog");
         fs::write(
             &dialog,
             "#!/bin/sh\nfor title; do :; done\necho \"$$ $title\" >> \"$0.log\"\n\
-             case $title in *working*) ;; *) exec sleep 60 ;; esac\n",
+             exec sleep 60\n",
         )
         .unwrap();
         fs::set_permissions(&dialog, Permissions::from_mode(0o755)).unwrap();
@@ -103,6 +103,27 @@ impl Fixture {
             .collect()
     }
 
+    /// A stand-in for macOS's permission check, with this answer.
+    fn tcc(&self, answer: &str) -> PathBuf {
+        let number = NEXT.fetch_add(1, Ordering::SeqCst);
+        let source = self.root.join(format!("tcc-{number}.c"));
+        let library = self.root.join(format!("tcc-{number}.dylib"));
+        fs::write(
+            &source,
+            format!(
+                "#include <unistd.h>\n\
+                 int TCCAccessPreflight(const void *service, const void *options) {{ {answer} }}\n"
+            ),
+        )
+        .unwrap();
+        let built = Command::new("cc")
+            .args(["-dynamiclib", "-o"])
+            .args([&library, &source])
+            .status();
+        assert!(built.unwrap().success());
+        library
+    }
+
     fn release(&self) {
         drop(OpenOptions::new().write(true).open(&self.file).unwrap());
     }
@@ -125,6 +146,11 @@ impl Drop for Fixture {
 fn pipe(path: &Path) {
     let path = CString::new(path.as_os_str().as_bytes()).unwrap();
     assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
+}
+
+fn open(dialog: i32) -> bool {
+    let gone = unsafe { libc::kill(dialog, 0) };
+    gone == 0
 }
 
 fn until(what: &str, done: impl Fn() -> bool) {
@@ -177,12 +203,88 @@ fn a_hang_is_reported_while_it_lasts_and_ends_by_itself() {
     assert_eq!(fixture.state(), "healthy");
     until("announced the end", || fixture.dialogs().len() == 2);
     let dialogs = fixture.dialogs();
-    assert!(dialogs[0].1.contains("stopped answering"), "{dialogs:?}");
+    assert!(dialogs[0].1.contains("gets no answer"), "{dialogs:?}");
     assert!(dialogs[1].1.contains("working"), "{dialogs:?}");
-    until("closed the first dialog", || {
-        let gone = unsafe { libc::kill(dialogs[0].0, 0) };
-        gone != 0
-    });
+    until("closed the first dialog", || !open(dialogs[0].0));
+    assert!(open(dialogs[1].0));
+
+    // New trouble, too soon for an alert of its own. The drive must not be
+    // called working meanwhile.
+    fs::remove_file(&fixture.file).unwrap();
+    fixture.check_now();
+    assert_eq!(fixture.state(), "missing");
+    until("closed the second dialog", || !open(dialogs[1].0));
+    assert_eq!(fixture.dialogs().len(), 2);
+}
+
+#[test]
+fn an_alert_that_is_no_longer_true_is_not_shown() {
+    let fixture = Fixture::new();
+    fs::write(&fixture.file, "marker\n").unwrap();
+    fixture.check_now();
+    for (kind, since) in [("trouble", "1000"), ("recovered", "1000")] {
+        let mut alert = fixture.command("alert");
+        alert.args([kind, since]);
+        alert.arg("--dialog").arg(fixture.root.join("dialog"));
+        assert!(alert.status().unwrap().success());
+    }
+    assert_eq!(fixture.dialogs(), []);
+}
+
+#[test]
+fn an_alert_that_cannot_be_shown_is_logged_and_not_repeated_at_once() {
+    for (script, error) in [
+        (None, "No such file"),
+        (Some("echo broken >&2; exit 1"), "broken"),
+    ] {
+        let fixture = Fixture::new();
+        let dialog = fixture.root.join("dialog");
+        let calls = fixture.root.join("dialog.log");
+        match script {
+            None => fs::remove_file(&dialog).unwrap(),
+            Some(script) => {
+                let script = format!("#!/bin/sh\necho call >> \"$0.log\"\n{script}\n");
+                fs::write(&dialog, script).unwrap();
+            }
+        }
+        fixture.check_now();
+        until("noticed the failure", || {
+            fixture.root.join("state/alert-failed").exists()
+        });
+        let log = String::from_utf8(fixture.check_now().stderr).unwrap();
+        assert!(log.contains("not shown") && log.contains(error), "{log}");
+        // The next try waits for the cooldown, and so says nothing more.
+        assert_eq!(fixture.check_now().stderr, b"");
+        assert_eq!(fixture.state(), "missing");
+        let calls = fs::read_to_string(calls).unwrap_or_default();
+        assert_eq!(calls.lines().count(), usize::from(script.is_some()));
+    }
+}
+
+/// The program asks macOS before it opens anything on the drive. Here the file
+/// is a pipe, so a check that opened it all the same would hang.
+#[test]
+fn nothing_is_opened_unless_macos_already_allows_it() {
+    let fixture = Fixture::new();
+    pipe(&fixture.file);
+    let check = |library: &Path, give_up: &str| {
+        let mut run = fixture.command("run");
+        run.arg("--file").arg(&fixture.file);
+        run.arg("--dialog").arg(fixture.root.join("dialog"));
+        run.args(["--hang-after", "0.2", "--give-up", give_up]);
+        run.arg("--tcc").arg(library).stderr(Stdio::piped());
+        finish(run.spawn().unwrap());
+        fixture.state()
+    };
+    assert_eq!(check(&fixture.root.join("none"), "60"), "unchecked");
+    assert_eq!(check(&fixture.tcc("return 1;"), "60"), "denied");
+    assert_eq!(check(&fixture.tcc("return 2;"), "60"), "denied");
+    // macOS does not answer the question itself.
+    assert_eq!(check(&fixture.tcc("for (;;) sleep(1);"), "0.5"), "stalled");
+
+    fs::remove_file(&fixture.file).unwrap();
+    fs::write(&fixture.file, "marker\n").unwrap();
+    assert_eq!(check(&fixture.tcc("return 0;"), "60"), "healthy");
 }
 
 #[test]

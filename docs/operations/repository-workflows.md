@@ -26,9 +26,10 @@ trackers. The backlog count stays unknown until the audit. A full health
 run can use many agent turns. All nine share two workflow agent slots.
 There are no schedules or event triggers.
 
-In `audit` mode Opus investigates, a fresh Neon thread challenges each
-batch of candidates and Opus groups confirmed issues by root cause. On
-quota failures the next choice is Astra, then the remaining provider.
+GPT-6.3 Astra at Ultra investigates each batch, groups confirmed issues
+by root cause and handles approved implementation. A fresh Neon thread
+challenges each batch of candidates. If Neon hits its quota, a separate
+Astra Ultra thread reviews that batch. No step falls back to Opus.
 Inspect gaps, uncertain claims and supporting evidence in the run result.
 Coverage is agent-reported. Plan mode and read-only instructions guide
 full-access agents without providing OS isolation.

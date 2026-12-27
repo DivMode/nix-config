@@ -165,6 +165,10 @@
   # Connect, at every login (modules/home/login-apps.nix). The travel Mac needs
   # true: only then does it get linked to the Studio. Omit for false.
   t3Code.startAtLogin = false;
+  # Studio only. Supplying all four non-secret instructions enables Workflows
+  # and installs the manual audit. Like all generated files these are public
+  # to local users in the Nix store. Keep actual instructions out of Git.
+  # repositoryAudit = { rules = "..."; read = "..."; review = "..."; group = "..."; };
 
   # One-shot move of ~/.t3 from the desktop app's server to T3's background
   # service (modules/home/t3-service-handoff.nix, docs/operations/t3-host.md).

@@ -34,6 +34,35 @@ let
   '';
 in
 {
+  home.file.repositoryAudit = lib.mkIf (local ? repositoryAudit) (
+    let
+      content = (
+        builtins.replaceStrings
+          [ "@config@" ]
+          [
+            (builtins.toJSON {
+              root = builtins.dirOf local.projects.nixconfig;
+              inherit (local.repositoryAudit)
+                rules
+                read
+                review
+                group
+                ;
+            })
+          ]
+          (builtins.readFile ./repository-audit.ts)
+      );
+    in
+    {
+      source = pkgs.writeText "repository-audit.ts" content;
+      # Node 26 caches symlink resolution across T3's query-string reloads.
+      # Give changed content a new path while keeping the workflow name stable.
+      target = ".t3/workflows/repository-audit-${
+        builtins.substring 0 12 (builtins.hashString "sha256" content)
+      }.ts";
+    }
+  );
+
   assertions = [
     {
       assertion =

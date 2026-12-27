@@ -49,8 +49,15 @@ let
     inherit value;
     locked = false;
   };
+  # T3 0.1.17 resumes suspended runs when enabled. Preserve a saved
+  # opt-out, including when migrating the live server below.
+  workflows = lib.optionalAttrs (local ? repositoryAudit) {
+    settings.workflowsEnabled = unlocked true;
+  };
+  policyJSON = base: builtins.toJSON (lib.recursiveUpdate base workflows);
   policy = pkgs.writeText "t3code-policy.json" (
-    builtins.toJSON {
+    # Keep host-only settings out of the shared defaults.
+    policyJSON {
       schemaVersion = 1;
       organization = "nix-config";
       settings."providerInstances.claudeAgent" = managedInstance "claudeAgent";
@@ -181,6 +188,8 @@ let
               then .[$key] = $new[0].settings[$key].value else . end
             ) |
             .usageHistoryRetentionDays = $new[0].settings.usageHistoryRetentionDays.value |
+            if $new[0].settings.workflowsEnabled.value == true and .workflowsEnabled == null
+            then .workflowsEnabled = true else . end |
             if .deleteOldToolCalls == true then .deleteOldToolCalls = false else . end |
             select(. != $saved)
           '

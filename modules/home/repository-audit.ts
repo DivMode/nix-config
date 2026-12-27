@@ -20,13 +20,12 @@ const astra = (value: string) => ({ instanceId: "codex", model: "gpt-6.3-astra",
 
 const runAgent = Effect.fn(function* (name: string, options: any) {
   const models = options.model === neon ? [neon, astra("high"), opus] : [opus, astra("xhigh"), neon];
-  for (const model of models.slice(0, -1)) {
+  for (const model of models) {
     const result = yield* T3.agent.try(`${name}-${model.instanceId}`, { ...options, model });
     if (result.outcome === "done") return result;
-    if (!/quota|usage limit|rate limit|out of credits/i.test(result.reason))
-      return yield* T3.stop(result.reason);
+    if (model === models.at(-1) || !/quota|usage limit|rate limit|out of credits/i.test(result.reason))
+      return result;
   }
-  return yield* T3.agent(name, { ...options, model: models.at(-1) });
 });
 
 function complete(ids: number[], count: number) {
@@ -73,20 +72,24 @@ T3.workflow("repository-audit", {
     [rules, commit, task, JSON.stringify(data.map((value, index) => ({ index, value })))].join("\n");
 
   const results = yield* Effect.all(batches.map((paths, n) => Effect.gen(function* () {
-    const { value } = yield* runAgent(`read-${n}`, {
+    const reader = yield* runAgent(`read-${n}`, {
       ...options, model: opus, brief: brief(read, paths),
       returns: Schema.Struct({ checked: indices, gaps: Schema.Array(gap), findings: strings }),
     });
+    const missing = (reason: string) => ({ gaps: paths.map(path => ({ path, reason })), reviewed: [] });
+    if (reader.outcome === "failed") return missing(reader.reason);
+    const { value } = reader;
     if (!complete([...value.checked, ...value.gaps.map(g => g.index)], paths.length))
-      return yield* T3.stop(`Invalid coverage in batch ${n}`);
+      return missing(`Invalid coverage in batch ${n}`);
     const gaps = value.gaps.map(g => ({ path: paths[g.index], reason: g.reason }));
     if (!value.findings.length) return { gaps, reviewed: [] };
     const check = yield* runAgent(`review-${n}`, {
       ...options, model: neon, brief: brief(review, value.findings),
       returns: Schema.Struct({ verdicts: Schema.Array(verdict) }),
     });
-    if (!complete(check.value.verdicts.map(v => v.index), value.findings.length))
-      return yield* T3.stop(`Missing or duplicate verdict in batch ${n}`);
+    if (check.outcome === "failed" || !complete(check.value.verdicts.map(v => v.index), value.findings.length))
+      return { gaps, reviewed: value.findings.map(finding => ({ finding, status: "uncertain",
+        evidence: check.outcome === "failed" ? check.reason : `Invalid verdicts in batch ${n}` })) };
     return { gaps, reviewed: check.value.verdicts.map(v => ({ ...v, finding: value.findings[v.index] })) };
   })), { concurrency: 2 });
 
@@ -97,11 +100,15 @@ T3.workflow("repository-audit", {
     uncertain: reviewed.filter(v => v.status === "uncertain"),
     rejected: reviewed.filter(v => v.status === "rejected").length };
   if (!confirmed.length) return { ...report, findings: [] };
-  const { value: { groups } } = yield* runAgent("deduplicate", {
+  const grouped = yield* runAgent("deduplicate", {
     ...options, model: opus, brief: brief(group, confirmed.map(({ finding, evidence }) => ({ finding, evidence }))),
     returns: Schema.Struct({ groups: Schema.Array(Schema.Struct({ sources: indices, summary: Schema.String })) }),
   });
+  if (grouped.outcome === "failed") return { ...report, groupingError: grouped.reason, ungrouped: confirmed };
+  const { groups } = grouped.value;
   if (groups.some(v => !v.sources.length) || !complete(groups.flatMap(v => v.sources), confirmed.length))
-    return yield* T3.stop("Incomplete or duplicate report coverage.");
-  return { ...report, findings: groups.map(v => v.summary) };
+    return { ...report, groupingError: "Invalid source mapping", ungrouped: confirmed };
+  return { ...report, findings: groups.map(g => ({
+    summary: g.summary, sources: g.sources.map(i => confirmed[i]),
+  })) };
 }));

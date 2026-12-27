@@ -149,8 +149,11 @@ alphabetical default. The tile shows a question mark whenever that path is an
 unmounted share. It also shows one after a share is remounted: the bookmark the
 Dock stored for the old volume stops resolving, and the Dock trusts it over the
 path. `dock.py` treats a bookmark that no longer resolves to its own path as
-stale and drops it, both on activation and, via `dock.py --refresh-stale`, on
-every `mount-network-shares` pass.
+stale and drops it via `dock.py --refresh-stale` on each
+`mount-network-shares` pass, with a 20-second timeout. Activation compares
+the declared settings and tile paths only. A sample during a stalled rebuild
+on 2026-12-27 showed bookmark resolution waiting in SMBClient's
+`get_share_mount_info` despite the no-mount flag.
 
 `chrome-policy.nix` is the single Chrome policy. It declares Google's real Gmail
 PWA through Chrome's supported `WebAppInstallForceList` platform policy, and the

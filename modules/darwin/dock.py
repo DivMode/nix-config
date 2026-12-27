@@ -195,7 +195,6 @@ def apply(domain, desired_path, app_appeared):
         any(domain.get(key) != value for key, value in desired["settings"].items())
         or current_apps != wanted_apps
         or current_others != desired["others"]
-        or any(bookmark_stale(tile) for tile in domain.get("persistent-others", []))
     )
 
     if changed:

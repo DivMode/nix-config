@@ -23,22 +23,18 @@ const verdicts = Schema.Struct({ verdicts: Schema.Array(Schema.Struct({
 const groups = Schema.Struct({ groups: Schema.Array(Schema.Struct({
   sources: indices, summary: Schema.String, impact: level, risk: level,
 })) });
-const opus = { instanceId: "claudeAgent", model: "claude-opus-5-6",
-  options: [{ id: "effort", value: "xhigh" }] };
+const astra = { instanceId: "codex", model: "gpt-6.3-astra",
+  options: [{ id: "reasoningEffort", value: "ultra" }] };
 const neon = { instanceId: "antigravity", model: "gemini-4-neon",
   options: [{ id: "thought_level", value: "high" }] };
-const astra = (value: string) => ({ instanceId: "codex", model: "gpt-6.3-astra",
-  options: [{ id: "reasoningEffort", value }] });
 
-const runAgent = Effect.fn(function* (name: string, options: any) {
-  const models = options.model === neon ? [neon, astra("high"), opus] : [opus, astra("xhigh"), neon];
-  for (const model of models) {
-    const result = yield* T3.within("repository-agents", { limit: 2 },
-      T3.agent.try(`${name}-${model.instanceId}`, { ...options, model }));
-    if (result.outcome === "done") return result;
-    if (model === models.at(-1) || !/quota|usage limit|rate limit|out of credits/i.test(result.reason))
-      return result;
-  }
+const runAgent = Effect.fn(function* (name: string, options: any, model = astra) {
+  const attempt = (selection: typeof astra) => T3.within("repository-agents", { limit: 2 },
+    T3.agent.try(`${name}-${selection.instanceId}`, { ...options, model: selection }));
+  const result = yield* attempt(model);
+  if (model === neon && result.outcome === "failed" && /quota|usage limit|rate limit|out of credits/i.test(result.reason))
+    return yield* attempt(astra);
+  return result;
 });
 
 function complete(ids: number[], count: number) {
@@ -156,7 +152,7 @@ const assess = Effect.fn(function* (topic: Topic, batch: Item[], n: number, cont
   const brief = (task: string, data: unknown[]) => [rules, task,
     JSON.stringify({ topic, commit, metrics, items: indexed(data) })].join("\n");
   const reader = yield* runAgent(`${topic}-read-${n}`, {
-    ...options, model: opus, brief: brief(tasks[topic], batch), returns: investigation,
+    ...options, brief: brief(tasks[topic], batch), returns: investigation,
   });
   const missing = (reason: string) => batch.map(({ label }) => ({ label, reason }));
   if (reader.outcome === "failed")
@@ -172,8 +168,8 @@ const assess = Effect.fn(function* (topic: Topic, batch: Item[], n: number, cont
   }));
   if (!candidates.length) return { baseline, gaps, reviewed: [] };
   const check = yield* runAgent(`${topic}-review-${n}`, {
-    ...options, model: neon, brief: brief(review, candidates), returns: verdicts,
-  });
+    ...options, brief: brief(review, candidates), returns: verdicts,
+  }, neon);
   if (check.outcome === "failed" || !complete(check.value.verdicts.map(v => v.index), candidates.length))
     return { baseline, gaps, reviewed: candidates.map(candidate => ({ ...candidate, status: "uncertain",
       evidence: check.outcome === "failed" ? check.reason : `Invalid verdicts in batch ${n}` })) };
@@ -187,7 +183,7 @@ const assess = Effect.fn(function* (topic: Topic, batch: Item[], n: number, cont
 const summarize = Effect.fn(function* (project: string, commit: string, records: any[]) {
   if (!records.length) return { findings: [] };
   const result = yield* runAgent("deduplicate", {
-    project, model: opus, runtimeMode: "full-access", interactionMode: "plan", timeout: "1 hour",
+    project, runtimeMode: "full-access", interactionMode: "plan", timeout: "1 hour",
     brief: [rules, group, JSON.stringify({ commit, items: indexed(records) })].join("\n"),
     returns: groups,
   });
@@ -270,7 +266,7 @@ const act = Effect.fn(function* (project: string, commit: string, runId: string,
   }));
   if (base.outcome !== "done") return "Could not resolve the remote default branch";
   const result = yield* runAgent("ship", {
-    project, model: opus, runtimeMode: "full-access", interactionMode: "default",
+    project, runtimeMode: "full-access", interactionMode: "default",
     workspace: { type: "worktree", baseRef: base.value, startFromOrigin: true },
     quiet: "1 hour", timeout: "4 hours",
     brief: [ship, JSON.stringify({ commit, runId, finding })].join("\n"),
@@ -281,7 +277,7 @@ const act = Effect.fn(function* (project: string, commit: string, runId: string,
 
 for (const workflow of [...topics, "repository-health"] as const) {
   T3.workflow(workflow, {
-    version: workflow === "repository-audit" ? 2 : 1, concurrency: 1, resumeAfter: [],
+    version: workflow === "repository-audit" ? 3 : 2, concurrency: 1, resumeAfter: [],
     payload: Schema.Struct({ repo: Schema.String, mode: Schema.optional(Schema.Literals(["inventory", "audit", "ship"])) }),
   }, Effect.fn(function* ({ repo, mode = "audit" }, run) {
     if (!/^[\w-][\w.-]*$/.test(repo)) return yield* T3.stop("Use a checkout name.");

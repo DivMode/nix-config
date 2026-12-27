@@ -76,12 +76,12 @@ T3.workflow("repository-audit", {
       ...options, model: opus, brief: brief(read, paths),
       returns: Schema.Struct({ checked: indices, gaps: Schema.Array(gap), findings: strings }),
     });
-    const missing = (reason: string) => ({ gaps: paths.map(path => ({ path, reason })), reviewed: [] });
-    if (reader.outcome === "failed") return missing(reader.reason);
+    const missing = (reason: string) => paths.map(path => ({ path, reason }));
+    if (reader.outcome === "failed") return { gaps: missing(reader.reason), reviewed: [] };
     const { value } = reader;
-    if (!complete([...value.checked, ...value.gaps.map(g => g.index)], paths.length))
-      return missing(`Invalid coverage in batch ${n}`);
-    const gaps = value.gaps.map(g => ({ path: paths[g.index], reason: g.reason }));
+    const gaps = complete([...value.checked, ...value.gaps.map(g => g.index)], paths.length)
+      ? value.gaps.map(g => ({ path: paths[g.index], reason: g.reason }))
+      : missing(`Invalid coverage in batch ${n}`);
     if (!value.findings.length) return { gaps, reviewed: [] };
     const check = yield* runAgent(`review-${n}`, {
       ...options, model: neon, brief: brief(review, value.findings),

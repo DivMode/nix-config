@@ -3,6 +3,7 @@ let
     "githubRunners"
     "ciRunnerVms"
     "releaseSockets"
+    "repositoryAudit"
   ];
   check =
     host: local:

@@ -34,6 +34,26 @@ let
   '';
 in
 {
+  home.file.".t3/workflows/repository-audit.ts" = lib.mkIf (local ? repositoryAudit) {
+    # Node resolves the Home Manager link before choosing its TS loader.
+    source = pkgs.writeText "repository-audit.ts" (
+      builtins.replaceStrings
+        [ "@config@" ]
+        [
+          (builtins.toJSON {
+            root = builtins.dirOf local.projects.nixconfig;
+            inherit (local.repositoryAudit)
+              rules
+              read
+              review
+              group
+              ;
+          })
+        ]
+        (builtins.readFile ./repository-audit.ts)
+    );
+  };
+
   assertions = [
     {
       assertion =

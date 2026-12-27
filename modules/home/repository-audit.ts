@@ -163,11 +163,12 @@ const assess = Effect.fn(function* (topic: Topic, batch: Item[], n: number, cont
     return { baseline: "", gaps: missing(reader.reason), reviewed: [] };
   const { value } = reader;
   const { baseline } = value;
-  const gaps = complete([...value.checked, ...value.gaps.map(g => g.index)], batch.length)
+  const valid = complete([...value.checked, ...value.gaps.map(g => g.index)], batch.length);
+  const gaps = valid
     ? value.gaps.map(g => ({ label: batch[g.index].label, reason: g.reason }))
     : missing(`Invalid coverage in batch ${n}`);
   const candidates = value.findings.map(({ index, finding }) => ({
-    topic, item: Number.isInteger(index) ? batch[index] ?? null : null, finding,
+    topic, item: valid && value.checked.includes(index) ? batch[index] : null, finding,
   }));
   if (!candidates.length) return { baseline, gaps, reviewed: [] };
   const check = yield* runAgent(`${topic}-review-${n}`, {
@@ -177,7 +178,9 @@ const assess = Effect.fn(function* (topic: Topic, batch: Item[], n: number, cont
     return { baseline, gaps, reviewed: candidates.map(candidate => ({ ...candidate, status: "uncertain",
       evidence: check.outcome === "failed" ? check.reason : `Invalid verdicts in batch ${n}` })) };
   return { baseline, gaps, reviewed: check.value.verdicts.map(({ index, status, evidence }) => ({
-    ...candidates[index], status, evidence,
+    ...candidates[index],
+    status: candidates[index].item ? status : "uncertain",
+    evidence: candidates[index].item ? evidence : `Unverified source coverage. ${evidence}`,
   })) };
 });
 
@@ -219,24 +222,50 @@ const act = Effect.fn(function* (project: string, commit: string, runId: string,
     const item = sources[0].item;
     if (!item?.kind || sources.some(s => s.topic !== "backlog-triage" || s.item?.label !== item.label))
       return "No single tracker item";
+    const ref = { project, url: item.label };
+    let choices = ["Close"];
+    if (item.kind === "issue") {
+      const states = yield* T3.step.try("close-options", { returns: strings },
+        Effect.map(T3.issues.read(ref), issue => issue.states.filter(s => s.category === "closed").map(s => s.name)));
+      if (states.outcome !== "done" || !states.value.length) return "No available closed states";
+      choices = states.value;
+    }
     const confirm = yield* T3.ask("close", {
-      title: `Close ${item.label}? ${finding.summary}`, choices: ["Keep", "Close"], timeout: "24 hours",
+      title: `Close ${item.label}? ${finding.summary}`, choices: ["Keep", ...choices], timeout: "24 hours",
     });
-    if (Option.isNone(confirm) || !confirm.value.answeredBySession || confirm.value.choice !== "Close")
+    if (Option.isNone(confirm) || !confirm.value.answeredBySession || confirm.value.choice === "Keep")
       return "Kept open";
     const result = yield* T3.step.try("close-item", { returns: Schema.String }, Effect.gen(function* () {
-      const current = yield* listOpen(project, item.kind);
-      if (!current.some(row => row.label === item.label && row.updatedAt === item.updatedAt))
-        return "Skipped because activity changed or could not be checked";
-      const ref = { project, url: item.label };
-      yield* (item.kind === "issue" ? T3.issues.setState(ref, "closed") : T3.pullRequests.act(ref, "close"));
+      const changed = "Skipped because activity changed or could not be checked";
+      if (item.kind === "issue") {
+        const current = yield* T3.issues.read(ref);
+        if (current.url !== item.label || current.state.category !== "open" ||
+            current.updatedAt !== item.updatedAt || !current.writable) return changed;
+        const closed = current.states.find(s => s.category === "closed" && s.name === confirm.value.choice);
+        if (!closed) return "Closed state no longer available";
+        yield* T3.issues.setState(ref, closed.name);
+      } else {
+        // WorkflowForge.read requests fresh detail with allowStale=false.
+        const current = yield* T3.pullRequests.read(ref);
+        if (current.url !== item.label || current.state !== "open" ||
+            current.updatedAt !== item.updatedAt || current.isDraft) return changed;
+        yield* T3.pullRequests.act(ref, "close");
+      }
       return `Closed ${item.label}`;
     }));
     return result.outcome === "done" ? result.value : result.reason;
   }
+  const base = yield* T3.step.try("default-branch", { returns: Schema.String }, Effect.tryPromise(async () => {
+    const { stdout } = await execute("/usr/bin/git", ["ls-remote", "--symref", "origin", "HEAD"],
+      { cwd: project, timeout: 30000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+    const branch = /^ref: refs\/heads\/(\S+)\tHEAD$/m.exec(stdout)?.[1];
+    if (!branch) throw new Error("No default branch on origin");
+    return `origin/${branch}`;
+  }));
+  if (base.outcome !== "done") return "Could not resolve the remote default branch";
   const result = yield* runAgent("ship", {
     project, model: opus, runtimeMode: "full-access", interactionMode: "default",
-    workspace: { type: "worktree", startFromOrigin: true },
+    workspace: { type: "worktree", baseRef: base.value, startFromOrigin: true },
     quiet: "1 hour", timeout: "4 hours",
     brief: [ship, JSON.stringify({ commit, runId, finding })].join("\n"),
     returns: Schema.Struct({ status: Schema.Literals(["merged", "blocked"]), evidence: Schema.String }),

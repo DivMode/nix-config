@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { promisify } from "node:util";
 
-const { root, rules, tasks, review, group, ship } = @config@;
+const { root, gh, rules, tasks, review, group, ship } = @config@;
 const execute = promisify(execFile);
 const strings = Schema.Array(Schema.String);
 const indices = Schema.Array(Schema.Number);
@@ -201,6 +201,24 @@ const summarize = Effect.fn(function* (project: string, commit: string, records:
   return { findings };
 });
 
+// T3 0.1.17's issue and PR services cache even detail reads. Verify activity
+// directly with GitHub without a response cache, inside the closing step so
+// that a replay must recheck too. Unrecognized hosts and read errors fail shut.
+async function unchanged(item: Item) {
+  const match = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/(issues|pull)\/(\d+)$/.exec(item.label);
+  if (!match || (match[3] === "pull") !== (item.kind === "pr")) return false;
+  const endpoint = item.kind === "pr" ? "pulls" : "issues";
+  const { stdout } = await execute(gh, [
+    "api", "--hostname", "github.com", "--method", "GET", "-H", "Cache-Control: no-cache",
+    `repos/${match[1]}/${match[2]}/${endpoint}/${match[4]}`,
+    "--jq", "{url:.html_url,state,updated:.updated_at,draft}",
+  ], { timeout: 15000 });
+  const current = JSON.parse(stdout);
+  return current.url === item.label && current.state === "open" &&
+    (item.kind !== "pr" || current.draft === false) &&
+    Date.parse(current.updated) === Date.parse(item.updatedAt ?? "");
+}
+
 // An audit never reaches this path. Even in ship mode only the selected
 // recommendation can proceed. Expired or withdrawn questions grant nothing.
 const act = Effect.fn(function* (project: string, commit: string, runId: string, findings: any[]) {
@@ -236,21 +254,9 @@ const act = Effect.fn(function* (project: string, commit: string, runId: string,
     if (Option.isNone(confirm) || !confirm.value.answeredBySession || confirm.value.choice === "Keep")
       return "Kept open";
     const result = yield* T3.step.try("close-item", { returns: Schema.String }, Effect.gen(function* () {
-      const changed = "Skipped because activity changed or could not be checked";
-      if (item.kind === "issue") {
-        const current = yield* T3.issues.read(ref);
-        if (current.url !== item.label || current.state.category !== "open" ||
-            current.updatedAt !== item.updatedAt || !current.writable) return changed;
-        const closed = current.states.find(s => s.category === "closed" && s.name === confirm.value.choice);
-        if (!closed) return "Closed state no longer available";
-        yield* T3.issues.setState(ref, closed.name);
-      } else {
-        // WorkflowForge.read requests fresh detail with allowStale=false.
-        const current = yield* T3.pullRequests.read(ref);
-        if (current.url !== item.label || current.state !== "open" ||
-            current.updatedAt !== item.updatedAt || current.isDraft) return changed;
-        yield* T3.pullRequests.act(ref, "close");
-      }
+      if (!(yield* Effect.tryPromise(() => unchanged(item))))
+        return "Skipped because activity changed or could not be checked";
+      yield* (item.kind === "issue" ? T3.issues.setState(ref, confirm.value.choice) : T3.pullRequests.act(ref, "close"));
       return `Closed ${item.label}`;
     }));
     return result.outcome === "done" ? result.value : result.reason;

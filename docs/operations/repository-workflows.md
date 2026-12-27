@@ -45,7 +45,8 @@ potentially incomplete.
 Start with `"mode":"ship"` to add a choice in **Needs you** after the same
 review. Select one change for the normal worktree, verification, independent
 review and merge process, or choose **Report only**. Tracker closures require
-a second confirmation of the specific URL and an unchanged activity time.
+a second confirmation of the specific URL and an unchanged activity time
+from GitHub. Other hosts and failed reads leave the item open.
 Only answers from the app count. Withdrawing or leaving a question unanswered
 for 24 hours grants no action. The workflow grants no permission to spend,
 use paid keys or build custom test infrastructure.

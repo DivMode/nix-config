@@ -42,6 +42,7 @@ in
           [
             (builtins.toJSON {
               root = builtins.dirOf local.projects.nixconfig;
+              gh = lib.getExe pkgs.gh;
               inherit (local.repositoryAudit)
                 rules
                 review

@@ -149,8 +149,11 @@ alphabetical default. The tile shows a question mark whenever that path is an
 unmounted share. It also shows one after a share is remounted: the bookmark the
 Dock stored for the old volume stops resolving, and the Dock trusts it over the
 path. `dock.py` treats a bookmark that no longer resolves to its own path as
-stale and drops it, both on activation and, via `dock.py --refresh-stale`, on
-every `mount-network-shares` pass.
+stale and drops it via `dock.py --refresh-stale` on each
+`mount-network-shares` pass, with a 20-second timeout. Activation compares
+the declared settings and tile paths only. A sample during a stalled rebuild
+on 2026-12-27 showed bookmark resolution waiting in SMBClient's
+`get_share_mount_info` despite the no-mount flag.
 
 `chrome-policy.nix` is the single Chrome policy. It declares Google's real Gmail
 PWA through Chrome's supported `WebAppInstallForceList` platform policy, and the
@@ -255,14 +258,9 @@ succeeded); the Connect signer needs that for commits.
 
 The Studio's optional `repositoryAudit` in local.nix enables Workflows by
 default. Check for other definitions and suspended runs before opting in.
-T3 resumes them when enabled. A saved off switch wins. Run the manual
-`repository-audit` with `{"repo":"nix-config","mode":"inventory"}` to count
-tracked files and batches at local HEAD without agents. Use `"mode":"audit"`
-for two concurrent batches at most, each with an Opus reader and a Neon
-reviewer for any findings. Opus groups confirmed findings. Quota failures
-fall back to Astra, then the remaining provider. Coverage is
-agent-reported and gaps are explicit. Plan mode and read-only instructions
-guide full-access agents without providing OS isolation. No triggers.
+T3 resumes them when enabled. A saved off switch wins. The nine
+[repository workflows](../../docs/operations/repository-workflows.md)
+run manually on a single project at a time per request.
 
 `spotlight.nix` installs a launch daemon that runs at load and whenever a volume
 mounts. It asks `diskutil` whether each mounted volume is internal and reconciles

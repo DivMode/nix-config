@@ -44,9 +44,10 @@ in
               root = builtins.dirOf local.projects.nixconfig;
               inherit (local.repositoryAudit)
                 rules
-                read
                 review
                 group
+                ship
+                tasks
                 ;
             })
           ]

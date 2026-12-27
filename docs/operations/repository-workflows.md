@@ -1,0 +1,58 @@
+# Repository workflows
+
+On the Studio, open **Workflows** in T3 Code and start one of the following
+with a registered checkout name, for example `{"repo":"nix-config"}`.
+The default is a read-only audit of the local committed HEAD. Check the
+reported commit before acting on an old checkout. Uncommitted edits and
+other worktrees are outside the snapshot.
+
+| Workflow | What it checks |
+| --- | --- |
+| `compute-usage` | Build contention, agent tool latency, retries and wasted work |
+| `runtime-performance` | Startup, rendering, memory, network, storage and background work |
+| `agent-evals` | Recurring failures and reproducible regression cases for existing runners |
+| `repository-audit` | Every tracked file, including tests, for bugs and unnecessary code |
+| `app-costs` | Database, API, job, storage and traffic costs |
+| `backlog-triage` | Open issues and PRs, protecting items updated within seven days |
+| `test-quality` | Test files matched by name, regressions, flaky checks and redundant coverage |
+| `ci-performance` | Pipeline definitions, queues, critical paths and runner time |
+| `repository-health` | All eight assessments at one commit, with a single ranked report |
+
+## Start small
+
+Use `{"repo":"nix-config","mode":"inventory"}` to preview the number of
+investigation batches without launching agents or querying history or
+trackers. The backlog count stays unknown until the audit. A full health
+run can use many agent turns. All nine share two workflow agent slots.
+There are no schedules or event triggers.
+
+In `audit` mode Opus investigates, a fresh Neon thread challenges each
+batch of candidates and Opus groups confirmed issues by root cause. On
+quota failures the next choice is Astra, then the remaining provider.
+Inspect gaps, uncertain claims and supporting evidence in the run result.
+Coverage is agent-reported. Plan mode and read-only instructions guide
+full-access agents without providing OS isolation.
+
+Compute and evals use local T3 tool timing and failure aggregates for up to
+100 completed runs in the last 30 days. Summed durations can overlap. They
+do not measure CPU use. No command text, tool arguments or transcripts
+are copied from the database. Missing metrics are flagged. T3 0.1.17
+exposes only a first page per tracker. A full page of 100 is flagged as
+potentially incomplete.
+
+## Act on a finding
+
+Start with `"mode":"ship"` to add a choice in **Needs you** after the same
+review. Select one change for the normal worktree, verification, independent
+review and merge process, or choose **Report only**. Tracker closures require
+a second confirmation of the specific URL and an unchanged activity time.
+Only answers from the app count. Withdrawing or leaving a question unanswered
+for 24 hours grants no action. The workflow grants no permission to spend,
+use paid keys or build custom test infrastructure.
+
+Home Manager installs the definitions from
+[`repository-audit.ts`](../../modules/home/repository-audit.ts) with the
+Studio's non-secret instructions from `repositoryAudit` in local.nix.
+See [the example layout](../../local.example.nix). Before changing a live
+definition, check for unfinished runs, keep any version they use and bump
+the changed workflow version. Rebuild to install it.

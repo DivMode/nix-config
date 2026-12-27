@@ -255,14 +255,9 @@ succeeded); the Connect signer needs that for commits.
 
 The Studio's optional `repositoryAudit` in local.nix enables Workflows by
 default. Check for other definitions and suspended runs before opting in.
-T3 resumes them when enabled. A saved off switch wins. Run the manual
-`repository-audit` with `{"repo":"nix-config","mode":"inventory"}` to count
-tracked files and batches at local HEAD without agents. Use `"mode":"audit"`
-for two concurrent batches at most, each with an Opus reader and a Neon
-reviewer for any findings. Opus groups confirmed findings. Quota failures
-fall back to Astra, then the remaining provider. Coverage is
-agent-reported and gaps are explicit. Plan mode and read-only instructions
-guide full-access agents without providing OS isolation. No triggers.
+T3 resumes them when enabled. A saved off switch wins. The nine
+[repository workflows](../../docs/operations/repository-workflows.md)
+run manually on a single project at a time per request.
 
 `spotlight.nix` installs a launch daemon that runs at load and whenever a volume
 mounts. It asks `diskutil` whether each mounted volume is internal and reconciles

@@ -5,7 +5,7 @@ profile to each [enrolled Mac](../setup/abm.md#set-up-a-mac) through its built-i
 management. Review the [privacy policy](../../modules/darwin/mdm/privacy.nix)
 before enrollment.
 
-Both profiles give the apps they cover the same 19 services,
+Both profiles give the shared apps the same 19 services,
 including Full Disk Access, Accessibility and access to personal data. Those
 are all the services Apple lets a profile allow without naming a second app.
 The signed launch agent parent and the T3 launcher get them too, and on the
@@ -25,11 +25,12 @@ identifies them: Herdr Server, Playwright's headless browser, the Gmail app
 Chrome creates and the setup window are signed ad hoc. Gmail's notifications
 are still enabled.
 
-On the mini, DisplayLink Manager drives the Dell dock's HDMI output over USB.
-The app list records its signature, but neither profile grants it access.
-Enable Screen Recording for DisplayLink Manager once. macOS may ask for
-administrator authentication. Choose **Quit & Reopen**. The mini opens
-the app at login. For the first unlock after a restart, use the mini's HDMI port
+Only the mini installs DisplayLink Manager and opens it at login. The travel
+profile manages its notifications and signed background items. Its only
+privacy rule lets a standard user turn on Screen Recording without an
+administrator password. [Apple does not allow a profile to turn it on](https://github.com/apple/device-management/blob/release/mdm/profiles/com.apple.TCC.configuration-profile-policy.yaml#L222-L230).
+Enable Screen Recording for DisplayLink Manager once and choose **Quit &
+Reopen**. For the first unlock after a restart, use the mini's HDMI port
 if the dock stays blank. [DisplayLink cannot run at the FileVault unlock
 screen](https://support.displaylink.com/knowledgebase/articles/2026656-displaylink-displays-don-t-work-before-sign-in).
 

@@ -53,11 +53,12 @@ rec {
     # crash data is sent to Google. Users won't be able to change this setting."
     MetricsReportingEnabled = false;
 
-    # 1Password is the only password manager, so Chrome must not offer its own.
-    # Off, this stops Chrome saving new passwords and passkeys; ones it already
-    # holds still fill (policy_definitions/PasswordManager/
-    # PasswordManagerEnabled.yaml and PasswordManagerPasskeysEnabled.yaml, which
-    # says it needs no value of its own then).
+    # The owner's password manager is 1Password, so Chrome's own is off. Chrome then
+    # saves no new passwords or passkeys in it; ones it already holds still work
+    # (policy_definitions/PasswordManager/PasswordManagerEnabled.yaml, and
+    # PasswordManagerPasskeysEnabled.yaml, which then needs no value of its own).
+    # Mandatory, although Chrome also takes it as a recommendation: a value set
+    # in Chrome's own settings would outrank that (see ./chrome.nix).
     PasswordManagerEnabled = false;
 
     # Without this Chrome may send a new passkey straight to iCloud Keychain

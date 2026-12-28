@@ -13,11 +13,12 @@ in
   # `shouldAutoFillPasswordsFromApplePasswords` from them. If a macOS update makes a
   # switch come back, read the domain again after turning it off by hand.
   #
-  # No profile sets them: `allowPasswordAutoFill` can only forbid AutoFill, also
-  # 1Password's (support.1password.com/macos-autofill), and Apple's published keys
-  # (github.com/apple/device-management, same day) have none for one provider.
+  # Not a profile's job: `allowPasswordAutoFill` can only forbid AutoFill, also
+  # 1Password's (support.1password.com/macos-autofill), and none of Apple's published
+  # keys (github.com/apple/device-management, same day) names one provider.
   targets.darwin.defaults."com.apple.Safari" = {
-    # AutoFill as a whole. While it is off, 1Password fills nothing either.
+    # AutoFill as a whole. While it is off, macOS lets no app fill, 1Password
+    # included. Its Chrome extension doesn't need it.
     AutoFillPasswords = true;
     # "Passwords", Apple's own.
     AutoFillFromiCloudKeychain = false;

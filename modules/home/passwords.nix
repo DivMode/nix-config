@@ -2,7 +2,8 @@
 # "AutoFill from" Apple's Passwords off and 1Password on, "Delete After Use" on, and
 # "Set Up Codes In" 1Password.
 # ../darwin/chrome-policy.nix turns off Chrome's own password manager. AutoFill
-# needs the owner signed in to 1Password.
+# needs the owner signed in to 1Password. The checklist on a new Mac shows if each one
+# took (../../bootstrap/progress/src/bin/setup-checklist/checks.rs).
 { lib, ... }:
 let
   extension = "com.1password.1password.autofill-extension";

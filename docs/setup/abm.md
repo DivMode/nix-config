@@ -110,9 +110,15 @@ Don't create the account. Leave the Mac on that screen and tell an agent.
 2. No window after two minutes? On your iPhone, open **business.apple.com**, tap
    **Devices**, **Inventory**, then the Mac. If it says **Pending Approval**, [check it
    and approve it](#approve-the-mac).
-3. Wait for **Your Mac is ready**. Click **Start using your Mac**.
-4. Three things open, one after the other:
-   1. **System Settings:** turn on the switch beside **Shottr**.
+3. Wait for **Your Mac is ready**. Click **Start using your Mac**. A small window with
+   the list of what is left stays open. Click **Open** beside an item: the right place
+   opens, and the window goes beside it and shows what to click. Each item gets a green
+   tick by itself when it is done, and the window closes after the last one. An item
+   that says **This Mac can't check it** is only a reminder. You can close the window at
+   any time. Steps 4 to 9 are the same list.
+4. Three things open by themselves, one after the other:
+   1. **System Settings:** turn on the switch beside **Shottr**. If Shottr's welcome
+      window opens, just close it.
    2. **FluidVoice:** click **Set up** beside **Microphone**, then **Allow**.
    3. **Raycast:** click **Restore**. If the page is gone, open Raycast and run
       **Restore Automatic Backup**.
@@ -124,6 +130,8 @@ Don't create the account. Leave the Mac on that screen and tell an agent.
    on the Studio, click **Continue**, then sign in to Claude.
 7. Open **System Settings** and sign in to your own Apple Account. Check that
    **Find My Mac** is on under iCloud, so that you can find the Mac if it is lost.
+8. Open **Chrome**, click the round picture at the top right and sign in.
+9. Open **ChatGPT** and sign in. Codex then works too.
 
 To use the Mac before setup is done, click **Set up in the background**. Some apps
 and settings will still be missing. Closing the window stops nothing: click its icon
@@ -225,6 +233,10 @@ seeing **Enroll**, and the way back was to erase the Mac.
   row. **Wrong login** means that setup stopped before it changed the account: check
   the short name against the expected login privately. Xcode can still be pending when
   the Mac is ready.
+- The list in the small window is the one in Part 4, so change both together. It comes
+  back after a restart until everything is done or somebody closes it. To open it
+  again, run `touch ~/Library/Application\ Support/setup-checklist`.
+  [What each tick stands for](../operations/apple-business.md#the-list-beside-the-apps).
 - The last apps open when the one before is answered, or after five minutes. T3 needs
   the local network answer so that agents can sign commits.
 - The reset on 2026-12-23 needed no approval on Apple's website, the one before it did.

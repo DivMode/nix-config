@@ -41,6 +41,8 @@ let
     "cc.ffitch.shottr" = "/Applications/Shottr.app";
   };
 
+  checklist = "${local.homeDirectory}/Library/Application Support/setup-checklist";
+
   # The travel Mac runs T3's server inside the app, so that agents can work there.
   # That is T3's default, so only an "off" in its settings has to go, and this
   # repository wrote one until 2026-12-23. T3 reads the file when it starts and
@@ -99,7 +101,13 @@ let
   '';
   open = openWith "";
   startApps = shell.writeShellScript "start-login-apps" (
-    lib.optionalString (!isStudio && startT3Code) ''
+    lib.optionalString (!isStudio) ''
+      # Whether this is a new Mac. What comes before the questions below can take
+      # minutes, and its owner may close the setup window in that time.
+      new=
+      if /usr/bin/pgrep -x setup-window >/dev/null; then new=1; fi
+    ''
+    + lib.optionalString (!isStudio && startT3Code) ''
       # T3 makes a new identity when it starts without one, so this gets at least two
       # minutes. It is done at once when T3 has one or none is saved.
       for _ in 1 2 3 4 5 6 7 8; do
@@ -126,7 +134,6 @@ let
       ${lib.optionalString startT3Code "${newMac.linkT3}/bin/link-t3"}
       ${newMac.restoreRaycast}/bin/restore-raycast
       # The setup window covers everything else, so wait until it is closed.
-      new=
       while window=$(/usr/bin/pgrep -x setup-window); do
         new=1
         /usr/bin/caffeinate -w "$window"
@@ -136,7 +143,11 @@ let
           sleep 5
         fi
       done
-      if [ -n "$new" ]; then ${newMac.askPermissions}/bin/ask-permissions; fi
+      if [ -n "$new" ]; then
+        # First, so that the list sees and shows each answer.
+        /usr/bin/touch ${lib.escapeShellArg checklist}
+        ${newMac.askPermissions}/bin/ask-permissions
+      fi
     ''
     + lib.concatStrings (lib.mapAttrsToList open askingApps)
     + lib.optionalString (!isStudio) ''
@@ -166,6 +177,25 @@ in
     // lib.optionalAttrs (!isStudio) {
       # The steps for a new Mac say here why one of them stopped.
       StandardErrorPath = "${local.homeDirectory}/Library/Logs/start-login-apps.log";
+    };
+  };
+
+  # What is left to do on a new Mac, with a tick for each thing that is done. A job of
+  # its own, so that it stays open while the one above goes on, and so that
+  # ../darwin/agent-launcher.nix gives it the file access its checks need. It runs
+  # while its file is there, and deletes it at the end. So it is back after a restart,
+  # and creating the file opens it again.
+  launchd.agents.setup-checklist = lib.mkIf (!isStudio) {
+    enable = true;
+    config = {
+      ProgramArguments = [
+        "${pkgs.callPackage ../../bootstrap/progress/package.nix { }}/bin/setup-checklist"
+        checklist
+      ];
+      RunAtLoad = true;
+      WatchPaths = [ checklist ];
+      ProcessType = "Interactive";
+      StandardErrorPath = "${local.homeDirectory}/Library/Logs/setup-checklist.log";
     };
   };
 

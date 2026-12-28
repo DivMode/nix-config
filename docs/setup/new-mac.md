@@ -236,8 +236,9 @@ install-only marker from the setup environment, and run the routine switch in th
 
 ### Connect access
 
-Nothing uses the 1Password desktop application, its SSH agent, the `op` CLI, or
-a service account. Every read goes through the Connect server, and its token's
+No script or agent uses the 1Password desktop application, its SSH agent, the `op`
+CLI, or a service account. The application is only for filling the owner's passwords
+and passkeys. Every other read goes through the Connect server, and its token's
 vault scope decides what this Mac can reach. Give the Connect token read access
 to the vault holding the Git signing key and the vault holding the AWS profiles,
 and **read and write** access to the infrastructure vault: it holds the network-share
@@ -299,6 +300,10 @@ temporary key file afterward. Verification uses OpenSSH without credentials.
   Command-Space first.
 - In T3 Code, allow local networks, which no profile can approve, and say yes when
   it asks to add the Studio ([how](../operations/t3-host.md#travel-mac-mini)).
+- Sign in to the 1Password app. It then fills passwords and passkeys in macOS, and
+  the rebuild has turned Apple's own Passwords off for that. Without Apple Business,
+  turn **Passwords** off yourself in System Settings > General > AutoFill &
+  Passwords.
 - Allow Shottr to record the screen. No profile can approve that. Once the setup
   window is closed, System Settings opens on the page: turn on the switch.
   Without Apple Business, also turn on copying after a capture and turn off

@@ -136,7 +136,11 @@ let
           sleep 5
         fi
       done
-      if [ -n "$new" ]; then ${newMac.askPermissions}/bin/ask-permissions; fi
+      if [ -n "$new" ]; then
+        # First, so that it sees and shows each answer.
+        /bin/launchctl kickstart "gui/$UID/org.nix-community.home.setup-checklist" || true
+        ${newMac.askPermissions}/bin/ask-permissions
+      fi
     ''
     + lib.concatStrings (lib.mapAttrsToList open askingApps)
     + lib.optionalString (!isStudio) ''
@@ -166,6 +170,21 @@ in
     // lib.optionalAttrs (!isStudio) {
       # The steps for a new Mac say here why one of them stopped.
       StandardErrorPath = "${local.homeDirectory}/Library/Logs/start-login-apps.log";
+    };
+  };
+
+  # What is left to do on a new Mac, with a tick for each thing that is done. A job of
+  # its own, so that it stays open while the one above goes on, and so that
+  # ../darwin/agent-launcher.nix gives it the file access its checks need. To see it
+  # again: launchctl kickstart gui/$UID/org.nix-community.home.setup-checklist
+  launchd.agents.setup-checklist = lib.mkIf (!isStudio) {
+    enable = true;
+    config = {
+      ProgramArguments = [
+        "${pkgs.callPackage ../../bootstrap/progress/package.nix { }}/bin/setup-checklist"
+      ];
+      ProcessType = "Interactive";
+      StandardErrorPath = "${local.homeDirectory}/Library/Logs/setup-checklist.log";
     };
   };
 

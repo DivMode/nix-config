@@ -4,7 +4,9 @@
      change needs no new package. Do not move it: released packages ask for it
      by this path. The app falls back to the copy built into it when this one is
      cut short, breaks, or carries another setup-view number. That number is the
-     version of the message `update` gets (Progress::view in ../../progress.rs). -->
+     version of the message `update` gets (Progress::view in ../../progress.rs).
+     The checklist beside the apps (../setup-checklist) is the same list from the
+     same file, but built into its program. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -172,34 +174,113 @@ li.open { display: flex; flex-direction: column; flex: 1 0 auto; }
 
 /* The end. The ring that turned beside the last step closes and fills. */
 body[data-view=ready] > :not(#ready, .spoken), body:not([data-view=ready]) > #ready { display: none; }
+body[data-view=beside] > :not(#beside, .spoken), body:not([data-view=beside]) > #beside { display: none; }
+.seal { fill: none; stroke: var(--green); stroke-linecap: round; stroke-linejoin: round; }
+.seal .ring { stroke-width: 1.4; }
+.seal .fill { fill: var(--green); stroke: none; }
+.seal .tick { stroke: #fff; stroke-width: 1.5; }
 #ready { flex: 1; min-height: 0; overflow-y: auto; display: grid; align-content: safe center; justify-items: center; }
-#ready > svg { width: 112px; height: 112px; fill: none; stroke: var(--green); stroke-linecap: round; stroke-linejoin: round; }
-#ready .ring { stroke-width: 1.4; }
-#ready .fill { fill: var(--green); stroke: none; }
-#ready .tick { stroke: #fff; stroke-width: 1.5; }
-#ready h1 { margin-top: 24px; font-size: 40px; letter-spacing: -.02em; }
+#ready > .seal { width: 96px; height: 96px; }
+#ready h1 { margin-top: 20px; font-size: 40px; letter-spacing: -.02em; }
 #took { margin-top: 4px; font-size: 17px; color: var(--soft); }
-#left { margin-top: 36px; font-size: 15px; }
-#left h2 { font-size: inherit; font-weight: 400; color: var(--soft); }
-#left dt { margin-top: 12px; font-weight: 600; }
-#left dd { margin: 0; color: var(--soft); }
-#start { margin-top: 40px; padding: 11px 34px; border-radius: 12px; font-size: 17px; }
+#later { width: min(100%, 860px); margin-top: 32px; padding: 20px 14px 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); }
+#later h2 { padding: 0 10px; font-size: 17px; }
+#later h2 + p { padding: 0 10px; margin-bottom: 10px; color: var(--soft); }
+#start { margin-top: 28px; padding: 11px 34px; border-radius: 12px; font-size: 17px; }
 #start:focus-visible { outline-color: color-mix(in srgb, var(--blue) 35%, transparent); }
-#details { margin-top: 14px; padding: 4px 8px; border: 0; background: none; color: var(--soft); font: inherit; }
+#details { margin-top: 10px; padding: 4px 8px; border: 0; background: none; color: var(--soft); font: inherit; }
 #details:hover { color: var(--text); }
-@media (max-height: 760px) {
-  #ready > svg { width: 64px; height: 64px; }
-  #ready h1 { margin-top: 14px; font-size: 30px; }
-  #left { margin-top: 24px; }
-  #start { margin-top: 26px; }
+@media (max-height: 820px) {
+  #ready > .seal { width: 56px; height: 56px; }
+  #ready h1 { margin-top: 10px; font-size: 30px; }
+  #later { margin-top: 14px; padding: 12px 14px 6px; }
+  #start { margin-top: 14px; }
+  #details { margin-top: 6px; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  #ready .ring { stroke-dasharray: 1; animation: draw .7s ease-out both; }
-  #ready .fill { transform-origin: center; animation: grow .35s .55s cubic-bezier(.2, 1.3, .4, 1) both; }
-  #ready .tick { stroke-dasharray: 1; animation: draw .3s .8s ease-out both; }
+  .seal .ring { stroke-dasharray: 1; animation: draw .7s ease-out both; }
+  .seal .fill { transform-origin: center; animation: grow .35s .55s cubic-bezier(.2, 1.3, .4, 1) both; }
+  .seal .tick { stroke-dasharray: 1; animation: draw .3s .8s ease-out both; }
 }
 @keyframes draw { from { stroke-dashoffset: 1; } }
 @keyframes grow { from { transform: scale(0); } }
+
+/* What is left for the person: two columns on the whole screen, and one in the
+   small window that stays beside the apps. */
+#left { display: block; min-height: 0; }
+#ready #left { display: grid; grid-template-rows: repeat(var(--half), auto); grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0 14px; }
+.item { border: 0; border-radius: 10px; transition: background .3s; }
+.ask {
+  display: grid;
+  grid-template-columns: 20px 1fr;
+  gap: 0 11px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.mark { width: 20px; height: 20px; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.mark .ring { stroke: var(--thumb); stroke-width: 1.5; }
+.mark .fill { fill: var(--green); transform-origin: center; transform: scale(0); }
+.mark .tick, .mark .dash, .mark .bang { stroke: #fff; stroke-width: 2; opacity: 0; }
+.name { font-weight: 600; line-height: 20px; }
+.how, .unsure { grid-column: 2; color: var(--soft); font-size: 13px; }
+.item:not([data-state=unknown]) .unsure { display: none; }
+[data-state=done] > .ask .fill, [data-state=off] > .ask .fill { transform: none; }
+[data-state=done] > .ask .ring, [data-state=off] > .ask .ring { opacity: 0; }
+[data-state=done] > .ask .tick, [data-state=off] > .ask .bang { opacity: 1; }
+[data-state=off] > .ask .fill { fill: var(--amber); }
+[data-state=unknown] > .ask .ring { stroke-dasharray: .055 .045; }
+[data-state=unknown] > .ask .dash { opacity: 1; stroke: var(--thumb); }
+[data-state=done] > .ask .name { color: var(--soft); font-weight: 400; }
+
+/* The small window. Its height follows the list (height, below). */
+html:has([data-view=beside]) { display: block; height: auto; }
+body[data-view=beside] { display: block; width: auto; height: auto; padding: 0; font-size: 13px; }
+/* The upper part is the window's own bar, with its Close button. */
+#beside { padding: 34px 10px 12px; }
+.top { display: grid; grid-template-columns: 38px 1fr; align-items: center; gap: 0 12px; padding: 0 8px 12px; }
+#beside h1 { font-size: 18px; }
+#count { color: var(--soft); }
+.dial { width: 38px; height: 38px; }
+.dial .track { stroke: var(--track); stroke-width: 2; }
+.dial .ring { stroke-width: 2; stroke-dasharray: 1; stroke-dashoffset: calc(1 - var(--done)); }
+#beside[data-none] .dial .ring { visibility: hidden; }
+.dial .fill, .dial .tick { visibility: hidden; }
+.dial .ring, .dial .fill, .dial .tick { animation: none; }
+#beside .ask { padding: 6px 8px; }
+#beside .how, #beside .unsure { font-size: 12px; }
+#beside .how { display: grid; grid-template-rows: 0fr; opacity: 0; }
+#beside .how > span { min-height: 0; overflow: hidden; }
+#beside .open .how { grid-template-rows: 1fr; opacity: 1; }
+#beside button.ask:not(:disabled):hover { background: var(--hover); }
+#beside .next { background: color-mix(in srgb, var(--blue) 14%, transparent); }
+#beside .next .mark .ring { stroke: var(--blue); stroke-width: 2.2; }
+#placed { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 6px; color: var(--soft); }
+#placed summary { display: flex; align-items: center; gap: 11px; padding: 5px 8px; border-radius: 8px; list-style: none; }
+#placed .mark { width: 16px; height: 16px; margin: 0 2px; }
+#sum { flex: 1; }
+#placed summary::after { content: ""; width: 7px; height: 7px; margin: -4px 4px 0; border: solid var(--soft); border-width: 1.5px 1.5px 0 0; transform: rotate(135deg); }
+#placed[open] summary::after { margin-top: 4px; transform: rotate(-45deg); }
+#placed summary:hover { background: var(--hover); }
+#placed .ask { padding: 3px 8px; }
+#settings { padding: 0; list-style: none; }
+#enough { display: block; margin: 12px auto 2px; }
+#beside[data-end=all] .dial .fill, #beside[data-end=all] .dial .tick { visibility: visible; }
+@media (prefers-reduced-motion: no-preference) {
+  .mark .ring, .mark .fill, .mark .tick { transition: transform .35s cubic-bezier(.2, 1.3, .4, 1), opacity .2s .15s; }
+  #beside .how { transition: grid-template-rows .25s ease-out, opacity .25s; }
+  .dial .ring { transition: stroke-dashoffset .6s ease-out; }
+  .item.fresh { animation: glow 1.6s ease-out; }
+  .fresh .mark .tick { stroke-dasharray: 1; animation: draw .3s .2s ease-out both; }
+  #beside[data-end=all] .dial .fill { animation: grow .35s .5s cubic-bezier(.2, 1.3, .4, 1) both; }
+  #beside[data-end=all] .dial .tick { stroke-dasharray: 1; animation: draw .3s .75s ease-out both; }
+}
+@keyframes glow { from { background: color-mix(in srgb, var(--green) 32%, transparent); } }
 </style>
 </head>
 <body>
@@ -215,34 +296,56 @@ body[data-view=ready] > :not(#ready, .spoken), body:not([data-view=ready]) > #re
   <button id="close" class="pill" tabindex="0" hidden>Close</button>
 </div>
 <section id="ready">
-  <svg viewBox="0 0 20 20" aria-hidden="true">
+  <svg class="seal" viewBox="0 0 20 20" aria-hidden="true">
     <circle class="fill" cx="10" cy="10" r="9.3"/>
     <circle class="ring" cx="10" cy="10" r="9.3" pathLength="1" transform="rotate(-90 10 10)"/>
     <path class="tick" d="M6 10.4l2.8 2.8 5.3-5.8" pathLength="1"/>
   </svg>
   <h1>Your Mac is ready</h1>
   <p id="took"></p>
-  <div id="left">
+  <div id="later">
     <h2>Left for you</h2>
-    <dl>
-      <dt>Turn on Shottr</dt>
-      <dd>System Settings opens on the right page. Turn on the switch.</dd>
-      <dt>Allow the microphone in FluidVoice</dt>
-      <dd>It opens next. Click Set up beside Microphone, then Allow.</dd>
-      <dt>Click Restore in Raycast</dt>
-      <dd>It opens last and brings back your settings.</dd>
-      <dt>Sign in to 1Password</dt>
-      <dd>Open it before you sign in anywhere else. It fills your passwords and passkeys, also in Chrome. Apple's Passwords is already off.</dd>
-      <dt>Click Allow, then Confirm in T3 Code</dt>
-      <dd>It is open behind the others. Sign in there with the same T3 account as on the Studio, click Continue, then sign in to Claude.</dd>
-      <dt>Sign in to your Apple Account and your other apps</dt>
-      <dd>System Settings for Find My Mac, then Chrome, Claude and ChatGPT.</dd>
-    </dl>
+    <p>This list stays open beside your apps, and each item gets its tick by itself.</p>
+    <ol id="left"></ol>
   </div>
   <button id="start" class="pill" tabindex="0"></button>
   <button id="details" tabindex="0">Show what was done</button>
 </section>
+<section id="beside">
+  <div class="top">
+    <svg class="seal dial" viewBox="0 0 20 20" aria-hidden="true">
+      <circle class="track" cx="10" cy="10" r="9"/>
+      <circle class="fill" cx="10" cy="10" r="9"/>
+      <circle class="ring" cx="10" cy="10" r="9" pathLength="1" transform="rotate(-90 10 10)"/>
+      <path class="tick" d="M6 10.4l2.8 2.8 5.3-5.8" pathLength="1"/>
+    </svg>
+    <div><h1 id="heading">Left for you</h1><p id="count"></p></div>
+  </div>
+  <!-- #left moves here. -->
+  <details id="placed">
+    <summary class="ask"><span id="sum"></span></summary>
+    <ul id="settings"></ul>
+  </details>
+  <button id="enough" class="pill" tabindex="0" hidden>Close</button>
+</section>
 <p id="spoken" class="spoken" role="status"></p>
+
+<template id="item">
+  <li class="item">
+    <button class="ask" tabindex="0">
+      <svg class="mark" viewBox="0 0 20 20" aria-hidden="true">
+        <circle class="ring" cx="10" cy="10" r="9" pathLength="1"/>
+        <circle class="fill" cx="10" cy="10" r="9.6"/>
+        <path class="tick" d="M6 10.4l2.8 2.8 5.3-5.8" pathLength="1"/>
+        <path class="dash" d="M7 10h6"/>
+        <path class="bang" d="M10 5.4v5.4M10 14.3v.1"/>
+      </svg>
+      <span class="name"></span>
+      <span class="unsure">This Mac can't check it</span>
+      <span class="how"><span></span></span>
+    </button>
+  </li>
+</template>
 
 <template id="row">
   <li>
@@ -469,6 +572,147 @@ function paint(row, view, words, jobs) {
   row.row.disabled = view.state !== "working" && !row.lines.firstChild;
 }
 
+// What only a person can do on a new Mac, in the order in which it opens
+// (modules/home/new-mac.nix). docs/setup/abm.md, Part 4, has the same list. The
+// program of the small window looks how far each is (../setup-checklist/checks.rs).
+// It answers "done", "unknown" when the Mac does not say, or which text helps now.
+const LEFT = {
+  shottr: ["Turn on Shottr", {
+    todo: "System Settings opens on the right page. Turn on the switch beside Shottr.",
+    done: "If Shottr's welcome window opens, just close it.",
+  }],
+  microphone: ["Allow the microphone in FluidVoice", {
+    todo: "It opens next. Click Set up beside Microphone, then Allow.",
+    refused: "It was not allowed. Turn on FluidVoice in System Settings, Privacy & Security, Microphone.",
+  }],
+  raycast: ["Click Restore in Raycast", {
+    todo: "It opens last and brings back your settings. If the page is gone, open Raycast and run Restore Automatic Backup.",
+  }],
+  onepassword: ["Sign in to 1Password", {
+    todo: "Before you sign in anywhere else. It fills your passwords and passkeys, also in Chrome.",
+  }],
+  t3: ["Connect T3 Code to the Studio", {
+    todo: "It is open behind the others. Click Allow, then Confirm. Sign in with the same T3 account as on the Studio, then click Continue.",
+    account: "Sign in with the same T3 account as on the Studio, then click Continue.",
+    confirm: "Click Allow, then Confirm to add the Studio.",
+  }],
+  claude: ["Sign in to Claude", { todo: "T3 Code asks for it after your T3 account." }],
+  account: ["Sign in to your Apple Account", {
+    todo: "In System Settings. Check that Find My Mac is on under iCloud.",
+    findmy: "You are signed in. Now turn on Find My Mac in System Settings under iCloud.",
+  }],
+  chrome: ["Sign in to Chrome", { todo: "Click the round picture at the top right of its window." }],
+  chatgpt: ["Sign in to ChatGPT", { todo: "Open it and sign in. Codex then works too." }],
+};
+// What setup itself turned on or off (modules/home/passwords.nix), and what to do
+// if it did not take. Its program answers "done", "off" or "unknown".
+const PLACED = {
+  autofill: ["AutoFill is on", "Turn on AutoFill Passwords and Passkeys"],
+  passwords: ["Apple's Passwords is off", "Turn off Passwords"],
+  provider: ["1Password fills your passwords", "Turn on 1Password"],
+  cleanup: ["Used codes get deleted", "Turn on Delete After Use"],
+  codes: ["1Password sets up your codes", "Choose 1Password under Set Up Codes In"],
+};
+const PLACE = "In System Settings, General, AutoFill & Passwords.";
+
+const items = {};
+const words = {};
+let patient = true;
+let ending;
+
+function place(list, id) {
+  const li = $("item").content.firstElementChild.cloneNode(true);
+  const item = { li, ask: li.querySelector(".ask"), name: li.querySelector(".name"), how: li.querySelector(".how > span") };
+  item.ask.disabled = true;
+  item.ask.onclick = () => { item.chosen = !li.classList.contains("open"); tell(); };
+  li.dataset.state = "todo";
+  list.append(li);
+  return items[id] = item;
+}
+
+for (const [id, [name, texts]] of Object.entries(LEFT)) {
+  const item = place($("left"), id);
+  set(item.name, name);
+  set(item.how, texts.todo);
+}
+$("left").style.setProperty("--half", Math.ceil(Object.keys(LEFT).length / 2));
+
+function mark(id, state, open) {
+  const { li, ask } = items[id];
+  if (state === "done" && li.dataset.state !== "done") $("spoken").textContent = items[id].name.textContent + ": done";
+  // Only what they did just now glows, not what was done before the list opened.
+  if (state === "done" && items[id].seen) li.classList.add("fresh");
+  items[id].seen ||= words[id] !== undefined && state !== "done";
+  li.dataset.state = state;
+  li.classList.toggle("open", open);
+  if (ask.disabled) ask.removeAttribute("aria-expanded");
+  else ask.setAttribute("aria-expanded", open);
+}
+
+// The small window's program calls it with each new answer. A tick stays.
+function tell(id, word) {
+  if (id && words[id] !== "done") words[id] = word;
+  const wordOf = (id) => words[id] ?? (patient ? undefined : "unknown");
+  const settled = (id) => wordOf(id) === "done" || wordOf(id) === "unknown";
+  const left = Object.keys(LEFT);
+  const placed = Object.keys(PLACED);
+  const next = left.find((id) => wordOf(id) && !settled(id));
+
+  for (const id of left) {
+    const [, texts] = LEFT[id];
+    const [item, word] = [items[id], wordOf(id)];
+    if (word === "done") item.chosen = undefined;
+    set(item.how, texts[word] ?? (word === "done" ? "" : texts.todo));
+    item.ask.disabled = word === "done";
+    item.li.classList.toggle("next", id === next);
+    const open = word === "done" ? Boolean(texts.done) : item.chosen ?? id === next;
+    mark(id, settled(id) ? word : "todo", open);
+  }
+  for (const id of placed) {
+    const word = wordOf(id);
+    set(items[id].name, PLACED[id][word === "off" || word === "unknown" ? 1 : 0]);
+    set(items[id].how, PLACE);
+    mark(id, word ?? "todo", word === "off");
+  }
+
+  const count = (ids, word) => ids.filter((id) => wordOf(id) === word).length;
+  const off = count(placed, "off");
+  const unsure = count(placed, "unknown");
+  set($("sum"), off ? `${off} of ${placed.length} settings did not take`
+    : unsure ? `${unsure} of ${placed.length} settings to check yourself`
+    : count(placed, "done") === placed.length ? `${placed.length} settings are already in place`
+    : "Checking your settings");
+  $("placed").dataset.state = off ? "off" : unsure ? "unknown" : count(placed, "done") === placed.length ? "done" : "todo";
+  // Opened for them once. After that it stays as they leave it.
+  if (off && !$("placed").nudged) $("placed").open = $("placed").nudged = true;
+
+  const done = count(left, "done");
+  const all = [...left, ...placed];
+  const end = all.every((id) => wordOf(id) === "done") ? "all" : all.every(settled) ? "told" : "";
+  $("beside").dataset.end = end;
+  $("beside").toggleAttribute("data-none", !done);
+  $("beside").style.setProperty("--done", done / left.length);
+  set($("heading"), end === "all" ? "All done" : end === "told" ? "Only reminders left" : "Left for you");
+  set($("count"), end === "all" ? "This list closes by itself."
+    : end === "told" ? "This Mac can't check these. Close the list when you are done."
+    : `${done} of ${left.length} done` + (off ? `, and ${off} ${off > 1 ? "settings" : "setting"} to fix below` : ""));
+  $("enough").hidden = end !== "told";
+  if (end === "all") ending ??= setTimeout(() => send("close"), 6000);
+}
+
+// The small window is a program of its own (../setup-checklist), and asks for this
+// view of the same list.
+function beside() {
+  document.body.dataset.view = "beside";
+  $("beside").insertBefore($("left"), $("placed"));
+  $("sum").before($("item").content.querySelector(".mark").cloneNode(true));
+  for (const id of Object.keys(PLACED)) place($("settings"), id);
+  tell();
+  // A check that never answers must not look like something they still have to do.
+  setTimeout(() => { patient = false; tell(); }, 30000);
+  new ResizeObserver(() => send("height " + Math.ceil($("beside").getBoundingClientRect().height))).observe($("beside"));
+}
+
 // Start with what is left to do. What was done is one click away.
 function finish(view) {
   const first = !document.body.dataset.view;
@@ -550,7 +794,7 @@ function lost() {
 }
 
 $("release").onclick = () => send("release");
-$("close").onclick = $("start").onclick = () => send("close");
+$("close").onclick = $("start").onclick = $("enough").onclick = () => send("close");
 $("details").onclick = () => { document.body.dataset.view = "details"; $("close").focus(); };
 // The standard menu offers Reload, which would empty the page.
 document.oncontextmenu = (event) => event.preventDefault();

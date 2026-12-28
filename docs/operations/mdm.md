@@ -23,7 +23,9 @@ cask without an entry there fails the build, and `null` marks a cask that
 installs no app. Four programs get no permissions because nothing stable
 identifies them: Herdr Server, Playwright's headless browser, the Gmail app
 Chrome creates and the setup window are signed ad hoc. Gmail's notifications
-are still enabled.
+are still enabled. The [list beside the
+apps](apple-business.md#the-list-beside-the-apps) reads what it needs through the
+agent launcher.
 
 Leave DisplayLink Manager off the mini. The [Dell D6000S](https://dl.dell.com/manuals/all-products/esuprt_electronics_accessories/esuprt_electronics_accessories_pc_tablet/dell-universal-dock-d6000s_user%27s-guide_en-us.pdf#page=4)
 uses DisplayPort Alt Mode for HDMI over USB-C without the driver. With the

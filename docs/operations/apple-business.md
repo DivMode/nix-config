@@ -575,6 +575,38 @@ That number is the version of the reader's message. A message with something new
 for the page, or a change of the lines made from the log, of the steps or of the
 lock, needs a new package.
 
+### The list beside the apps
+
+**Start using your Mac** also opens a small window at the left edge with what is
+left, before the first app asks for something. It ticks each item by itself, stays
+above the apps without taking the keyboard, and closes after the last tick or with
+its Close button. It is a [program of its
+own](../../bootstrap/progress/src/bin/setup-checklist/main.rs), which the
+configuration starts as the job `setup-checklist`. The setup window is signed ad
+hoc and may read none of the places below. The job may, through the [agent
+launcher](../../modules/darwin/agent-launcher.nix), and a change to it needs no new
+package.
+
+A tick needs a sign that exists only once the thing is done
+([checks.rs](../../bootstrap/progress/src/bin/setup-checklist/checks.rs)):
+
+| Item | Sign |
+| --- | --- |
+| Shottr | Screen recording in macOS's list of permissions |
+| FluidVoice | The answer about the microphone in macOS's log, since the list with it is closed even to root |
+| Raycast | Its log says that it imported the backup, with no part failed |
+| 1Password | It has an account. Nothing in it is read |
+| T3 Code | It saved the connection to the Studio, and an account was linked in this setup |
+| Claude, ChatGPT | Their own command says that they are signed in |
+| Apple Account | macOS's own notes that an account is signed in and that Find My Mac is on |
+| Chrome | A profile with a Google account |
+| Settings | What [passwords.nix](../../modules/home/passwords.nix) sets, read back |
+
+Most of these are undocumented, so an update can take one away. A check that fails,
+hangs or finds neither answer turns its item into a plain reminder, **This Mac can't
+check it**, and holds up nothing else. Then look for the new sign on a Mac where the
+thing is done.
+
 ## Loss or theft
 
 Act immediately from the remote agent. Never [release a device](https://support.apple.com/guide/business/release-devices-axmec4d28461/web)

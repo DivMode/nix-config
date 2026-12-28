@@ -288,6 +288,9 @@ temporary key file afterward. Verification uses OpenSSH without credentials.
 
 ### Manual checklist
 
+After an automatic setup, a small window shows what is left of this and
+[ticks each item by itself](../operations/apple-business.md#the-list-beside-the-apps).
+
 - Complete the [Karabiner first run](../../modules/home/karabiner.md#first-run),
   then run `scripts/check-karabiner.sh` and confirm every line reports `ok`.
   Grant Accessibility to **Karabiner-Core-Service**, not to
@@ -305,7 +308,8 @@ temporary key file afterward. Verification uses OpenSSH without credentials.
   go to System Settings > General > AutoFill & Passwords yourself: turn **AutoFill
   Passwords and Passkeys** on, **Passwords** off and **Delete After Use** on.
 - Allow Shottr to record the screen. No profile can approve that. Once the setup
-  window is closed, System Settings opens on the page: turn on the switch.
+  window is closed, System Settings opens on the page: turn on the switch. Shottr's
+  welcome window can simply be closed.
   Without Apple Business, also turn on copying after a capture and turn off
   telemetry in Shottr's settings.
 - Allow FluidVoice to use the microphone. No profile can approve that either. Its
@@ -313,6 +317,8 @@ temporary key file afterward. Verification uses OpenSSH without credentials.
   Its two models, 1.3 GB together, arrive by themselves during setup
   ([how](../../modules/home/fluidvoice-models.nix)). If one is missing, log in
   again, or click **Download** or **Activate** beside it.
+- Sign in to Claude, which T3 Code asks for, to your Apple Account with **Find My
+  Mac** on, to Chrome and to ChatGPT.
 
 On a Mac enrolled in Apple Business, the **Local application permissions**
 profile approves Karabiner's background items, driver extension and

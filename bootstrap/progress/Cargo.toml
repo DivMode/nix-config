@@ -7,7 +7,7 @@ publish = false
 [dependencies]
 serde_json = "1"
 
-# The window only. The reader links none of these.
+# The two windows only. The reader links none of these.
 block2 = "0.6"
 dispatch2 = { version = "0.3", default-features = false, features = ["alloc", "objc2"] }
 objc2 = "0.6"
@@ -16,9 +16,13 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
   "NSAnimationContext",
   "NSAppearance",
   "NSApplication",
+  "NSButton",
+  "NSColor",
+  "NSControl",
   "NSGraphics",
   "NSMenu",
   "NSMenuItem",
+  "NSPanel",
   "NSResponder",
   "NSRunningApplication",
   "NSScreen",
@@ -30,11 +34,13 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
 ] }
 objc2-foundation = { version = "0.3", default-features = false, features = [
   "NSArray",
+  "NSBundle",
   "NSDate",
   "NSDictionary",
   "NSEnumerator",
   "NSError",
   "NSGeometry",
+  "NSNotification",
   "NSObject",
   "NSString",
   "NSURL",

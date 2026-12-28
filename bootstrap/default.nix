@@ -9,14 +9,7 @@ let
     ;
   interval = 30;
   agentLauncher = pkgs.callPackage ../modules/darwin/agent-launcher/package.nix { };
-  progress = pkgs.rustPlatform.buildRustPackage {
-    pname = "bootstrap-progress";
-    version = "0.1.0";
-    src = ./progress;
-    cargoLock.lockFile = ./progress/Cargo.lock;
-    # Runs before Nix exists. Drop the SDK's unused store libiconv.
-    env.RUSTFLAGS = "-C link-arg=-Wl,-dead_strip_dylibs";
-  };
+  progress = pkgs.callPackage ./progress/package.nix { };
   # The setup window (progress/src/bin/setup-window), as an app so that it has
   # a name and an icon in the Dock.
   window = "Setup Your Mac.app";

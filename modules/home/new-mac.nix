@@ -75,7 +75,9 @@ let
   # past, so it got no address. T3 0.1.17 reads these files at every start and asks for
   # a new tunnel itself when the saved one is gone (CloudLink.ts and the relay's
   # ManagedEndpointProvider.ts). The ID comes last: while it is missing, the restore can
-  # start over. A Mac's serial number outlives a reset, and keeps two Macs apart.
+  # start over. The checklist (../../bootstrap/progress/src/bin/setup-checklist/checks.rs)
+  # also tells by it that the account is one from before a reset. A Mac's serial number
+  # outlives a reset, and keeps two Macs apart.
   identityFiles = lib.concatStringsSep " " (
     map (name: "secrets/cloud-${name}.bin") [
       "link-ed25519-key-pair"

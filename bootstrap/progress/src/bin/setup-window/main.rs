@@ -569,7 +569,7 @@ fn menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
 /// setup-window [--background] [PAGE]
 fn main() {
     // The classes are found by name, which the linker cannot see. Without this
-    // one symbol, -dead_strip_dylibs (../../../../default.nix) drops WebKit.
+    // one symbol, -dead_strip_dylibs (../../../package.nix) drops WebKit.
     // SAFETY: a constant string of the framework.
     std::hint::black_box(unsafe { WKErrorDomain });
     let mtm = MainThreadMarker::new().expect("main runs on the main thread");

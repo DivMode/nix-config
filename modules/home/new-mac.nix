@@ -33,7 +33,13 @@ let
   '';
   raycastNote = "nix-config Raycast settings";
   t3Note = "nix-config T3 links";
-  t3BackNote = "nix-config T3 link to the travel Mac";
+  # The mini and the laptop are both travel-mac, so each has a note of its own. In a
+  # shared one, the later offer would replace a link that the Studio has not used yet.
+  t3BackNotes = {
+    mini = "nix-config T3 link to the travel Mac";
+    laptop = "nix-config T3 link to the travel laptop";
+  };
+  t3BackNote = if local.laptop or false then t3BackNotes.laptop else t3BackNotes.mini;
 
   # Reads the first link into $link. It works once, so it then has to go off the list.
   firstLink = ''
@@ -114,24 +120,24 @@ let
     '';
   };
 
-  # On the Studio: use the link that the travel Mac has saved (offerLink below), so
-  # that agents here can work there. Nothing tells the Studio about a new one, so
-  # this runs with every share-with-new-macs, and an agent can run it at once.
-  linkTravelMac = shell.writeShellApplication {
-    name = "link-travel-mac";
+  # On the Studio: use the link that a travel Mac has saved in the note with this
+  # title (offerLink below), so that agents here can work there.
+  useOffer = shell.writeShellApplication {
+    name = "use-offered-link";
     runtimeInputs = [
       pkgs.coreutils
       pkgs.jq
     ];
     text = ''
+      title=$1
       ${common}
       t3="$HOME/.local/bin/t3"
       ${linkTo}
-      saved=$(note list "${t3BackNote}")
+      saved=$(note list "$title")
       if [[ -z $saved ]]; then exit 0; fi
-      note get "$vault" "${t3BackNote}" "$work/back"
+      note get "$vault" "$title" "$work/back"
       if ! grep -q '^https:' "$work/back"; then
-        cat "$work/back"
+        echo "$title: $(< "$work/back")"
         exit 0
       fi
       # The travel Mac offers a link only when it has none from here. After a reset it
@@ -144,11 +150,25 @@ let
       for id in $old; do "$t3" environment unlink "$id" > /dev/null; done
       if link_to < "$work/back"; then
         echo "The saved link was used or refused. t3 environment list shows if one works." > "$work/rest"
-        note save "$vault" "${t3BackNote}" "$work/rest" > /dev/null
-        echo "$said"
+        note save "$vault" "$title" "$work/rest" > /dev/null
+        echo "$title: $said"
       else
-        echo "$said" >&2
+        echo "$title: $said" >&2
       fi
+    '';
+  };
+
+  # On the Studio: use what the mini and the laptop have saved. Nothing tells the
+  # Studio about a new link, so this runs with every share-with-new-macs, and an agent
+  # can run it at once. A problem with one Mac does not stop the other.
+  linkTravelMac = shell.writeShellApplication {
+    name = "link-travel-mac";
+    text = ''
+      status=0
+      for title in ${lib.escapeShellArgs (lib.attrValues t3BackNotes)}; do
+        ${useOffer}/bin/use-offered-link "$title" || status=1
+      done
+      exit "$status"
     '';
   };
 in
@@ -290,7 +310,7 @@ in
     '';
   };
 
-  # On the travel Mac: save a link to this Mac for the Studio. T3 gives this Mac an
+  # On a travel Mac: save a link to this Mac for the Studio. T3 gives this Mac an
   # address that the Studio can reach once its owner has signed in to T3 Connect, and
   # writes it to server-runtime.json, which starts this.
   offerLink = shell.writeShellApplication {

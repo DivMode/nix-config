@@ -38,9 +38,21 @@ rec {
       };
     };
   forTravelSetup =
-    studio: reference:
+    studio: reference: laptop:
     let
-      travel = forTravel studio;
+      # A laptop starts from the Studio's common settings. Never copy a
+      # desktop's tunnel identity or power overrides onto it.
+      travel =
+        if laptop then
+          builtins.removeAttrs (forTravel studio) [
+            "homeVpn"
+            "power"
+          ]
+          // {
+            laptop = true;
+          }
+        else
+          forTravel studio;
     in
     if
       builtins.match "op://[a-z0-9]{26}/[a-z0-9]{26}/access-token" reference == null

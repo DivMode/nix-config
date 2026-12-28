@@ -1,8 +1,10 @@
 {
   # Copy this file to the ignored local.nix and replace every placeholder.
   # Omit host for example-mac. For the travel Mac, uncomment this line and omit
-  # githubRunners, ciRunnerVms and releaseSockets entirely.
+  # githubRunners, ciRunnerVms, releaseSockets and repositoryAudit entirely.
   # host = "travel-mac";
+  # Also uncomment this on a MacBook. Setup sets it automatically.
+  # laptop = true;
   user = "replace-me";
   system = "aarch64-darwin";
   homeDirectory = "/Users/replace-me";
@@ -110,7 +112,7 @@
   # The Studio renders the privacy profile before the travel Mac signs its first launcher.
   # onePassword.travelLauncherReference = "op://ExampleVault/Travel launcher";
 
-  # Travel Mac only: the WireGuard tunnel to the home router
+  # Mini only: the WireGuard tunnel to the home router
   # (modules/darwin/home-vpn.nix). `address` is this Mac's in the tunnel and
   # `addresses` are the only ones that go through it.
   # homeVpn = {

@@ -233,6 +233,7 @@ fi
 # shellcheck source=scripts/host.sh
 . "$REPO_ROOT/scripts/host.sh"
 host=$(nix_config_host "${2:-}")
+machine=$(nix_config_machine "$host")
 ENV_FILE="$REPO_ROOT/.setup-mac.env"
 LOCAL_FILE="$REPO_ROOT/local.nix"
 NIX_BIN=$(command -v nix || true)
@@ -391,10 +392,10 @@ send_log() {
   local vault text
   text=$(mktemp) || return 1
   {
-    vault=$(connect_note list "$(nix_config_note_title "$host")" | cut -f 1) &&
+    vault=$(connect_note list "$(nix_config_note_title "$machine")" | cut -f 1) &&
       grep -avE '^(@nix \{"action":"(start|stop|result)"|@setup at |Reading )' /var/log/nix-config-bootstrap.log |
       tail -c 100000 | { iconv -c -f UTF-8 -t UTF-8 || true; } > "$text" &&
-      connect_note save "$vault" "nix-config setup log ($host)" "$text"
+      connect_note save "$vault" "nix-config setup log ($machine)" "$text"
   } >/dev/null 2>&1 || true
   rm -f "$text"
 }

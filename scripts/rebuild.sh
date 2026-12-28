@@ -28,6 +28,7 @@ fi
 # shellcheck source=scripts/host.sh
 . "$repository/scripts/host.sh"
 host=$(nix_config_host "${1:-}")
+machine=$(nix_config_machine "$host")
 
 # local.nix is ignored, so a linked worktree has none of its own: use the main
 # checkout's, the same machine's same file (as check-private-names.sh does).
@@ -47,6 +48,15 @@ else
   export NIX_CONFIG_LOCAL="$local_file"
 fi
 preserve=NIX_CONFIG_LOCAL,NIX_CONFIG_REVISION
+if [[ $host == travel-mac ]]; then
+  configured=$(nix eval --impure --raw --expr '
+    let local = import (builtins.toPath (builtins.getEnv "NIX_CONFIG_LOCAL"));
+    in if local.laptop or false then "travel-macbook" else "travel-mac"')
+  if [[ $configured != "$machine" ]]; then
+    echo "error: local.nix belongs to a different kind of travel Mac. Check the laptop setting." >&2
+    exit 1
+  fi
+fi
 if [[ ${NIX_CONFIG_UNATTENDED:-} == 1 ]]; then
   unset SUDO_ASKPASS
   sudo_mode=-n
@@ -132,7 +142,7 @@ else
 fi
 
 # ── Keep the 1Password copy of local.nix current, through Connect ───────────
-title=$(nix_config_note_title "$host")
+title=$(nix_config_note_title "$machine")
 vault=$(nix eval --impure --raw --expr \
   '(import (builtins.toPath (builtins.getEnv "NIX_CONFIG_LOCAL"))).onePassword.vault or ""')
 if [[ -z "$vault" ]]; then

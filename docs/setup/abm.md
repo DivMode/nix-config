@@ -6,7 +6,12 @@ travel-mac** and select the Mac itself. Leave **People** empty. Your normal
 Mac login still works. Selecting **All Users** could send the travel setup
 to another Mac, including the Studio.
 
-The goal is one combined setting for the mini, no manual installers or
+The Mac mini and MacBook use the same Blueprint. Setup identifies the model
+and keeps separate backups. The MacBook uses normal macOS sleep settings
+and Cloudflare One. Only the mini has the extra tunnel to the home router.
+Set up one at a time so each gets fresh pairing links to the Studio.
+
+The goal is one combined setting per Mac, no manual installers or
 Cloudflare sign-in, and automatic approval of every supported permission for
 the configured apps. Keep VoiceOver off, all analytics sharing off and
 Siri and Apple Intelligence off, including after updates. Skip every unnecessary
@@ -15,7 +20,9 @@ screen. Some choices still require the person at the Mac. See the
 
 ## Add a new travel Mac
 
-1. Use a Mac with Apple silicon. Connect Ethernet if available. Choose
+1. Use an Apple silicon Mac mini or MacBook. Keep a MacBook plugged in with
+   its lid open. Wi-Fi works. Leave external drives named `Data` disconnected
+   because setup creates that volume on the internal disk. Choose
    **English** and stop at **Select Your Country or Region**. The pairing
    picture appears here when the iPhone is nearby. There is nothing to
    scan on the language screen.

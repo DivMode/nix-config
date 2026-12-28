@@ -70,6 +70,8 @@ from the runner. There is no release timer.
 After activation, the script saves `local.nix` through Connect in the vault
 named by `onePassword.vault`. The Studio keeps the Secure Note
 `nix-config local.nix`. The mini writes `nix-config local.nix (travel-mac)`.
+The MacBook writes `nix-config local.nix (travel-macbook)`. Both travel Macs
+build `travel-mac`. The rebuild checks the model against `laptop` before activation.
 The flake rejects a file for a different host. A file without `host`
 belongs to `example-mac`.
 

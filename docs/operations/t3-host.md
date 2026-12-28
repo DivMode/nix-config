@@ -142,6 +142,19 @@ effect on the mini.
    a new T3 terminal. The Studio prints `example-mac` and the mini prints
    `travel-mac`. No inbound port, LAN sharing or Tailscale Serve is needed.
 
+## MacBook
+
+Use the same setup steps as the mini. The two Macs share the `travel-mac`
+configuration and keep separate T3 identities and pairing links. On the
+Studio, `link-travel-mac` checks for both offers. To send work from the
+MacBook to the mini, add the mini in T3 Code's **Environments** and choose
+it for the thread. Leave the mini logged in with T3 Code running.
+
+The MacBook uses the Studio's T3 Connect address and Cloudflare One. It
+doesn't need the mini's WireGuard tunnel. macOS controls sleep on the
+MacBook, so start work that should continue with the lid closed on the
+mini or the Studio.
+
 ## What is declared
 
 Two `local.nix` switches, both off unless a host sets them:

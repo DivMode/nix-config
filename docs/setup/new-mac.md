@@ -39,7 +39,8 @@ macOS owns the computer name. The wizard needs no 1Password desktop
 application, CLI or service account.
 
 Each Mac backs up its own `local.nix` after activation. The Studio keeps
-`nix-config local.nix` and the travel Mac uses `nix-config local.nix (travel-mac)`.
+`nix-config local.nix`, the mini uses `nix-config local.nix (travel-mac)`
+and the MacBook uses `nix-config local.nix (travel-macbook)`.
 A missing `host` field means `example-mac` for existing Studio files.
 
 ## Travel Mac
@@ -73,7 +74,7 @@ cut](../operations/t3-host.md#recovery-after-an-outage). It denies all SSH
 logins after boot.
 
 If the travel Mac's note is missing, setup reads the Studio note once, removes
-`githubRunners`, `ciRunnerVms` and `releaseSockets`, and sets
+`githubRunners`, `ciRunnerVms`, `releaseSockets` and `repositoryAudit`, and sets
 `host = "travel-mac";`. It sets the travel Mac's `onePassword.connectReference`
 from the enrollment profile or the exported reference. It reimports the
 private file, checks that every other value survived and saves the travel Mac's
@@ -81,7 +82,8 @@ note through Connect. Later setups
 restore that note unchanged. A host mismatch or any of those Studio-only
 fields on the travel Mac stops evaluation.
 
-The travel Mac inherits `power.startOnPowerConnect = true` on first setup.
+The MacBook also drops the desktop's `power` and `homeVpn` settings and
+sets `laptop = true;`. The mini inherits `power.startOnPowerConnect = true` on first setup.
 [Activation](../../modules/darwin/power.nix) enables
 [automatic startup when power returns](https://support.apple.com/125517),
 including after a power failure. If `pmset -g cap` lacks
@@ -110,8 +112,9 @@ cp local.example.nix local.nix
 ```
 
 For a manual first switch, fill these Mac fields. On the travel Mac, also
-set `host = "travel-mac";` and `power.startOnPowerConnect = true;`, and
-remove the Studio-only fields listed above.
+set `host = "travel-mac";` and remove the Studio-only fields listed above.
+On the mini set `power.startOnPowerConnect = true;`. On the MacBook set
+`laptop = true;` and omit `homeVpn` and `power`.
 
 - `user`: short macOS account name;
 - `system`: `aarch64-darwin`;

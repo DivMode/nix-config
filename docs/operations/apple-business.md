@@ -268,7 +268,9 @@ operation here writes the default or releases a Mac.
 
 ### Supported hardware
 
-Use any Apple silicon Mac. Apple [confirmed at WWDC25](https://developer.apple.com/videos/play/wwdc2025/102/)
+The travel list supports one Apple silicon Mac mini and one Apple silicon MacBook.
+Setup stops on an unknown model so it cannot claim the mini's backup.
+Apple [confirmed at WWDC25](https://developer.apple.com/videos/play/wwdc2025/102/)
 that macOS Tahoe 26 was the final Intel release. [macOS 27](https://support.apple.com/127255)
 requires Apple silicon, and so does the pinned Nixpkgs 26.11, which
 [dropped Intel Macs](https://nixos.org/blog/announcements/2026/nixos-2611/).
@@ -514,8 +516,10 @@ and again after each Xcode update. It repeats every few minutes until nothing is
 missing. Its log is `/var/log/nix-config-xcode.log`.
 
 Nothing can reach the Mac before setup is done. So once it can use 1Password,
-setup saves the end of its log there as **nix-config setup log (travel-mac)**:
-when it starts to build, before the final rebuild, and when a try ends or fails.
+setup saves the end of its log there as **nix-config setup log (travel-mac)**
+on the mini or **nix-config setup log (travel-macbook)** on the laptop.
+It does this when it starts to build, before the final rebuild, and when a
+try ends or fails.
 Read it on the Studio, in the vault that holds the travel Mac's `local.nix`:
 
 ```sh

@@ -302,8 +302,8 @@ temporary key file afterward. Verification uses OpenSSH without credentials.
   it asks to add the Studio ([how](../operations/t3-host.md#travel-mac-mini)).
 - Sign in to the 1Password app. It then fills passwords and passkeys in macOS, and
   the rebuild has turned Apple's own Passwords off for that. Without Apple Business,
-  turn **Passwords** off yourself in System Settings > General > AutoFill &
-  Passwords.
+  go to System Settings > General > AutoFill & Passwords yourself: turn **AutoFill
+  Passwords and Passkeys** on and **Passwords** off.
 - Allow Shottr to record the screen. No profile can approve that. Once the setup
   window is closed, System Settings opens on the page: turn on the switch.
   Without Apple Business, also turn on copying after a capture and turn off

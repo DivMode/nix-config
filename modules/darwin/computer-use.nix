@@ -21,6 +21,8 @@ let
       # Root runs it, so it has to be OpenAI's: the team of ChatGPT in ./mdm/apps.nix.
       /usr/bin/codesign --verify --deep --strict=symlinks \
         --test-requirement='=anchor apple generic and certificate leaf[subject.OU] = "2DC432GLL2"' "$installer"
+      # The tool also says "not-installed" when it cannot read this rule.
+      /usr/bin/security authorizationdb read system.login.screensaver > /dev/null 2>&1
       if [[ $("$tool" status "$resources") == "OK: not-installed" ]]; then
         echo >&2 "turning on ChatGPT's Locked use..."
         "$tool" install "$resources" >&2

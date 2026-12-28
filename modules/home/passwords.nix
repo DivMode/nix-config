@@ -44,10 +44,14 @@ in
   # preference. `pluginkit` also succeeds for an extension it doesn't know, so
   # name the extension's place when it is missing, and check for its `+`.
   home.activation.checkAutoFillProviders = lib.hm.dag.entryAfter [ "setDarwinDefaults" ] ''
-    autoFill="$(/usr/bin/defaults read com.apple.Safari AutoFillPasswords 2>/dev/null || true)"
-    autoFillFromApple="$(/usr/bin/defaults read com.apple.Safari AutoFillFromiCloudKeychain 2>/dev/null || true)"
-    if [[ $autoFill != 1 || $autoFillFromApple != 0 ]]; then
-      echo "note: macOS keeps this rebuild out of Safari's settings; in System Settings > General > AutoFill & Passwords, turn AutoFill on and Passwords off, once" >&2
+    switches="$(
+      /usr/bin/defaults read com.apple.Safari AutoFillPasswords 2>/dev/null || true
+      /usr/bin/defaults read com.apple.Safari AutoFillFromiCloudKeychain 2>/dev/null || true
+      /usr/bin/defaults read com.apple.onetimepasscodes DeleteVerificationCodes 2>/dev/null || true
+      /usr/bin/defaults read com.apple.MobileSMS DeleteVerificationCodes 2>/dev/null || true
+    )"
+    if [[ $switches != $'1\n0\n1\n1' ]]; then
+      echo "note: macOS keeps this rebuild out of the settings of Safari or Messages; in System Settings > General > AutoFill & Passwords, turn AutoFill on, Passwords off and Delete After Use on, once" >&2
     fi
 
     onePasswordAutoFill="/Applications/1Password.app/Contents/PlugIns/1Password Autofill Extension.appex"

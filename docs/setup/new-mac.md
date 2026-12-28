@@ -303,7 +303,7 @@ temporary key file afterward. Verification uses OpenSSH without credentials.
 - Sign in to the 1Password app. It then fills passwords and passkeys in macOS, and
   the rebuild has turned Apple's own Passwords off for that. Without Apple Business,
   go to System Settings > General > AutoFill & Passwords yourself: turn **AutoFill
-  Passwords and Passkeys** on and **Passwords** off.
+  Passwords and Passkeys** on, **Passwords** off and **Delete After Use** on.
 - Allow Shottr to record the screen. No profile can approve that. Once the setup
   window is closed, System Settings opens on the page: turn on the switch.
   Without Apple Business, also turn on copying after a capture and turn off

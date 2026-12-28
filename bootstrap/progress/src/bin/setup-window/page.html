@@ -685,6 +685,8 @@ function place(list, id) {
     if (LEFT[id]) guide(id);
     send("open " + id);
   };
+  // Once, and not each time the list comes back.
+  li.onanimationend = (event) => { if (event.animationName === "glow") li.classList.remove("fresh"); };
   li.dataset.state = "todo";
   list.append(li);
   return items[id] = item;
@@ -703,9 +705,11 @@ const settled = (id) => wordOf(id) === "done" || wordOf(id) === "unknown";
 
 function mark(id, state) {
   const { li } = items[id];
-  if (state === "done" && li.dataset.state !== "done") $("spoken").textContent = items[id].name.textContent + ": done";
-  // Only what they did just now glows, not what was done before the list opened.
-  if (state === "done" && items[id].seen) li.classList.add("fresh");
+  if (state === "done" && li.dataset.state !== "done") {
+    $("spoken").textContent = items[id].name.textContent + ": done";
+    // Only what they did just now glows, not what was done before the list opened.
+    li.classList.toggle("fresh", Boolean(items[id].seen));
+  }
   items[id].seen ||= words[id] !== undefined && state !== "done";
   li.dataset.state = state;
 }

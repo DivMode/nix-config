@@ -4,17 +4,30 @@ use objc2::msg_send;
 use objc2::rc::Retained;
 use objc2_app_kit::NSRunningApplication;
 use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSPoint, NSRect, NSSize, NSString};
+use std::path::PathBuf;
+use std::process::Command;
 
 /// Between the window and the app beside it, and the edges of the screen.
 pub const GAP: f64 = 12.0;
 
 const SETTINGS: &str = "com.apple.systempreferences";
 
+/// Reveal the real app for dragging into Screen Recording, even before it has asked.
+pub fn show_computer_use() {
+    let Some(home) = std::env::var_os("HOME") else {
+        return;
+    };
+    let link = PathBuf::from(home).join("Applications/ChatGPT Computer Use.app");
+    if let Ok(bundle) = link.canonicalize() {
+        let _ = Command::new("/usr/bin/open").arg("-R").arg(bundle).status();
+    }
+}
+
 /// The app of an item, and what `open` needs to show the right part of it. The word is
 /// the last answer of its check.
 pub fn place(id: &str, word: Option<&str>) -> Option<(&'static str, &'static str)> {
     Some(match id {
-        "shottr" => (
+        "shottr" | "computer" => (
             SETTINGS,
             "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
         ),

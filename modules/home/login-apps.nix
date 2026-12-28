@@ -163,6 +163,12 @@ let
   );
 in
 {
+  # ChatGPT installs its running helper under ~/.codex, out of sight in Finder.
+  # The app it ships has the same designated requirement (codesign -dr -, Dec 2026)
+  # and is there even before the first login. Leave both copies to its updater.
+  home.file."Applications/ChatGPT Computer Use.app".source =
+    config.lib.file.mkOutOfStoreSymlink "/Applications/ChatGPT.app/Contents/Resources/cua_node/lib/node_modules/@oai/sky/Codex Computer Use.app";
+
   # Runs once at login. Not KeepAlive: if an application is quit on purpose it
   # stays quit until the next login. A rebuild reloads this agent only when its
   # plist changes, and then the check above leaves running apps alone, except a T3

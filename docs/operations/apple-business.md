@@ -596,6 +596,7 @@ A tick needs a sign that exists only once the thing is done
 | Item | Sign |
 | --- | --- |
 | Shottr | Screen recording in macOS's list of permissions |
+| Computer Use | Screen recording for `com.openai.sky.CUAService`. Open reveals the signed helper via the link in `~/Applications` and opens Screen Recording. macOS requires a person to grant it. |
 | FluidVoice | The answer about the microphone in macOS's log, since the list with it is closed even to root |
 | Raycast | Its log says that it imported the backup, with a count for every part and no error |
 | 1Password | It has an account. Nothing in it is read |

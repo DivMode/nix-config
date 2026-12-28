@@ -8,10 +8,10 @@ to [erase it and start again](#if-the-mac-has-been-reset).
 
 | Part | Where | What you do | Finished when |
 | --- | --- | --- | --- |
-| [1](#part-1-add-the-mac-with-your-iphone) | Mac and iPhone | Add the Mac | The iPhone says **Mac Added** |
-| [2](#part-2-put-the-mac-on-the-list) | iPhone only | Put the Mac on the list | The list shows the new Mac |
+| [1](#part-1-add-the-mac-with-your-iphone) | Mac and iPhone | Add the Mac | The iPhone says **Mac Added** and you have shut the Mac down |
+| [2](#part-2-put-the-mac-on-the-list) | iPhone only | Assign the Mac and put it on the list | The iPhone shows **Built-in device management** and the Mac on the list |
 | [3](#part-3-turn-the-mac-on-and-click-enroll) | Mac only | Click **Enroll**, then create your account | You see the desktop |
-| [4](#part-4-wait-then-answer-the-last-questions) | Mac only | Wait | The Mac says **Your Mac is ready** |
+| [4](#part-4-wait-then-answer-the-last-questions) | Mac, sometimes the iPhone | Wait, then answer the last questions | You have signed in to T3 Code, Claude and your Apple Account |
 
 ## Before you start
 
@@ -41,29 +41,34 @@ to [erase it and start again](#if-the-mac-has-been-reset).
 
 ## Part 2: Put the Mac on the list
 
-Do all of this on your iPhone. The website never says **Enroll**. That button is on
-the Mac, in Part 3.
+Do all of this on your iPhone. Don't touch the Mac. The website never says
+**Enroll**. That button is on the Mac, in Part 3.
 
 1. Open **business.apple.com** in the browser and sign in with your work Apple
    account. The menu is at the top left.
-2. Tap **Devices**, then **Inventory**, then the new Mac.
-3. Does it say **Built-in device management**? Go to step 4. If it says **Devices
-   Added by Apple Configurator 2**, tap **Assign Device Management**, **Built-in
-   device management**, **Continue**, then **Confirm**. Open the Mac again and check
-   that it now says **Built-in device management**.
-4. Tap **Devices**, then **Blueprints**, then **nix-config travel-mac**. This is the
+2. Tap **Devices**, then **Inventory**, then the new Mac. **Not sure which one is
+   new? Stop and tell an agent.**
+3. Look at its device management on that page:
+   - **Built-in device management:** go to step 5.
+   - **Devices Added by Apple Configurator 2:** do step 4.
+   - **Anything else:** stop and tell an agent.
+4. Tap **Assign Device Management**, **Built-in device management**, **Continue**, then
+   **Confirm**. Wait until it finishes and tap **Done**. Open the new Mac in
+   **Inventory** again. It must now say **Built-in device management**.
+5. Tap **Devices**, then **Blueprints**, then **nix-config travel-mac**. This is the
    list of Macs that get your settings and apps.
-5. Tap **Devices**, then **Add devices**. Select the new Mac.
-6. Tap **Add**, then **Save new changes**. Leave **People** empty and never choose
-   **All Users**.
-7. Open the list again and check that the new Mac is on it.
+6. Tap **Devices**, then **Add devices**. Select only the new Mac and tap **Add**.
+7. **Before you save, check that People is empty.** Never choose **All Users**. If you
+   see a box about approving without manual review, leave it as it is.
+8. Tap **Save new changes**.
+9. Open the list again and check that the new Mac is on it.
 
-**Stop. Go to Part 3 only when both of these are true:**
+**Stop. Go to Part 3 only when your iPhone shows both of these:**
 
-- The Mac says **Built-in device management**.
-- The list shows the Mac.
+- In **Inventory**, the new Mac has **Built-in device management**.
+- In **nix-config travel-mac**, the new Mac is under **Devices**.
 
-If one isn't true, leave the Mac alone and tell an agent what you see.
+If one is missing, leave the Mac alone and tell an agent what you see.
 
 ## Part 3: Turn the Mac on and click Enroll
 
@@ -81,7 +86,7 @@ After **Enroll**, Apple can show these screens:
 | Language, keyboard or dictation | English (US) and the U.S. keyboard |
 | Transfer your data | Choose **Set up as new** |
 | Accessibility | Skip it. If the Mac keeps talking, press Command-F5 |
-| Create a Mac account | Use exactly the same account name as on the Studio |
+| Create a Mac account | In **Account name**, type the short name from the Studio: the name of its home folder. A different name stops setup. **Full name** doesn't matter |
 | Location Services | Tick **Enable Location Services on this Mac**, then click **Continue** |
 | Time zone | Click **Continue** |
 | Terms | Agree |
@@ -93,8 +98,8 @@ After **Enroll**, Apple can show these screens:
 1. Stay logged in and online. **Setup Your Mac** opens by itself and covers the
    screen.
 2. No window after two minutes? On your iPhone, open **business.apple.com**, tap
-   **Devices**, **Inventory**, then the Mac. If it says **Pending Approval**, tap
-   **Approve**.
+   **Devices**, **Inventory**, then the Mac. If it says **Pending Approval**, [check it
+   and approve it](#approve-the-mac).
 3. Wait for **Your Mac is ready**. Click **Start using your Mac**.
 4. Three things open, one after the other:
    1. **System Settings:** turn on the switch beside **Shottr**.
@@ -122,6 +127,21 @@ in the Dock to bring it back.
 | **Wrong login** | The account name isn't the one from the Studio. Tell an agent |
 | Cloudflare asks you to choose personal browsing or organization security | Don't choose. Tell an agent |
 | **Intel processor** | This Mac can't be used. Setup needs Apple silicon |
+
+### Approve the Mac
+
+Do this only if the iPhone shows **Pending Approval** for the new Mac. [Apple asks you
+to check three things first](https://support.apple.com/guide/business/axma9a72e8a5/web):
+
+1. **iPhone:** the enrollment time is when you clicked **Enroll**.
+2. **iPhone:** the macOS version is the one on the new Mac.
+3. **Mac:** open **Keychain Access**, then **System**, then **Certificates**. Open the
+   entry with a long random name that is issued by **Apple MDM RSA CA 1 - G1**. Scroll
+   down to **SHA-256**. It must be the same as the certificate fingerprint on the
+   iPhone.
+
+All three match? Tap **Approve** on the iPhone. **If one doesn't match or you can't
+find it, don't approve. Tell an agent.**
 
 ## If the Mac has been reset
 

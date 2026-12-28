@@ -17,8 +17,8 @@ in
   # 1Password's (support.1password.com/macos-autofill), and none of Apple's published
   # keys (github.com/apple/device-management, same day) names one provider.
   targets.darwin.defaults."com.apple.Safari" = {
-    # AutoFill as a whole. While it is off, macOS lets no app fill, 1Password
-    # included. Its Chrome extension doesn't need it.
+    # AutoFill as a whole. While it is off, no provider can fill through macOS
+    # AutoFill. 1Password's Chrome extension and Universal Autofill don't need it.
     AutoFillPasswords = true;
     # "Passwords", Apple's own.
     AutoFillFromiCloudKeychain = false;

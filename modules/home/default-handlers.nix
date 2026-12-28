@@ -1,7 +1,7 @@
 # Default document handlers: which application opens a file type when it is
 # double-clicked, and which one opens a URL scheme. ./archives.nix, ./media.nix
-# and ./terminal.nix declare `nixConfig.defaultHandlers`, ./browser.nix
-# declares `nixConfig.defaultURLHandlers`; this module applies all of them.
+# and ./terminal.nix declare `nixConfig.defaultHandlers`, ./browser.nix and
+# ./passwords.nix `nixConfig.defaultURLHandlers`; this module applies all of them.
 #
 # Not with `duti -s`. On macOS 27 that call (LSSetDefaultRoleHandlerForContentType)
 # does not change a type another application already holds: it queues a

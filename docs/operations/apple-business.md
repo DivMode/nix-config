@@ -607,8 +607,8 @@ A tick needs a sign that exists only once the thing is done
 
 Most of these are undocumented, so an update can take one away. A check that fails,
 hangs or finds neither answer turns its item into a plain reminder, **This Mac can't
-check it**, and holds up nothing else. Then look for the new sign on a Mac where the
-thing is done.
+check it**, and holds up nothing else. `~/Library/Logs/setup-checklist.log` has every
+answer of the checks. Look for the new sign on a Mac where the thing is done.
 
 ## Loss or theft
 

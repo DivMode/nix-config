@@ -1,6 +1,7 @@
-//! What is left to do on a new Mac, in a small window beside the apps. The login job
-//! opens it once the setup window is gone (modules/home/login-apps.nix), and it ends
-//! when everything is done or when the person closes it.
+//! What is left to do on a new Mac, in a small window beside the apps. It is open
+//! while a file is there, which the login job makes once the setup window is gone
+//! (modules/home/login-apps.nix). So it comes back after a restart, until everything is
+//! done or the person closes it.
 //!
 //! It shows ../setup-window/page.html in its small view, and tells it how far each
 //! item is (checks.rs). A click on an item opens the place where it is done, and the
@@ -35,6 +36,7 @@ use objc2_web_kit::{
 use places::GAP;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::process::Command;
 use std::ptr::NonNull;
 use std::sync::Arc;
@@ -260,6 +262,8 @@ impl App {
         let app = Arc::new(MainThreadBound::new(self.retain(), self.mtm()));
         let watch = app.clone();
         checks::start(move |id, word| {
+            // For an agent who looks into a tick that does not come.
+            eprintln!("{id}: {word}");
             on_main(&app, move |app| {
                 app.ivars().told.borrow_mut().insert(id, word);
                 app.tell(id, word);
@@ -429,12 +433,25 @@ fn load(page: &WKWebView) {
     unsafe { page.loadHTMLString_baseURL(&NSString::from_str(PAGE), None) };
 }
 
+/// The file that keeps it open.
+fn wanted() -> Option<PathBuf> {
+    std::env::args_os().nth(1).map(PathBuf::from)
+}
+
+/// For good, unlike the end of the session.
 fn end() -> ! {
     checks::stop();
+    if let Some(file) = wanted() {
+        let _ = std::fs::remove_file(file);
+    }
     std::process::exit(0);
 }
 
+/// setup-checklist FILE
 fn main() {
+    if !wanted().is_some_and(|file| file.exists()) {
+        return;
+    }
     // The classes are found by name, which the linker cannot see. Without this
     // one symbol, -dead_strip_dylibs (../../../package.nix) drops WebKit.
     // SAFETY: a constant string of the framework.

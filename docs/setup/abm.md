@@ -233,8 +233,9 @@ seeing **Enroll**, and the way back was to erase the Mac.
   row. **Wrong login** means that setup stopped before it changed the account: check
   the short name against the expected login privately. Xcode can still be pending when
   the Mac is ready.
-- The list in the small window is the one in Part 4, so change both together. To open it
-  again, run `launchctl kickstart gui/$UID/org.nix-community.home.setup-checklist`.
+- The list in the small window is the one in Part 4, so change both together. It comes
+  back after a restart until everything is done or somebody closes it. To open it
+  again, run `touch ~/Library/Application\ Support/setup-checklist`.
   [What each tick stands for](../operations/apple-business.md#the-list-beside-the-apps).
 - The last apps open when the one before is answered, or after five minutes. T3 needs
   the local network answer so that agents can sign commits.

@@ -41,6 +41,8 @@ let
     "cc.ffitch.shottr" = "/Applications/Shottr.app";
   };
 
+  checklist = "${local.homeDirectory}/Library/Application Support/setup-checklist";
+
   # The travel Mac runs T3's server inside the app, so that agents can work there.
   # That is T3's default, so only an "off" in its settings has to go, and this
   # repository wrote one until 2026-12-23. T3 reads the file when it starts and
@@ -137,8 +139,8 @@ let
         fi
       done
       if [ -n "$new" ]; then
-        # First, so that it sees and shows each answer.
-        /bin/launchctl kickstart "gui/$UID/org.nix-community.home.setup-checklist" || true
+        # First, so that the list sees and shows each answer.
+        /usr/bin/touch ${lib.escapeShellArg checklist}
         ${newMac.askPermissions}/bin/ask-permissions
       fi
     ''
@@ -175,14 +177,18 @@ in
 
   # What is left to do on a new Mac, with a tick for each thing that is done. A job of
   # its own, so that it stays open while the one above goes on, and so that
-  # ../darwin/agent-launcher.nix gives it the file access its checks need. To see it
-  # again: launchctl kickstart gui/$UID/org.nix-community.home.setup-checklist
+  # ../darwin/agent-launcher.nix gives it the file access its checks need. It runs
+  # while its file is there, and deletes it at the end. So it is back after a restart,
+  # and creating the file opens it again.
   launchd.agents.setup-checklist = lib.mkIf (!isStudio) {
     enable = true;
     config = {
       ProgramArguments = [
         "${pkgs.callPackage ../../bootstrap/progress/package.nix { }}/bin/setup-checklist"
+        checklist
       ];
+      RunAtLoad = true;
+      WatchPaths = [ checklist ];
       ProcessType = "Interactive";
       StandardErrorPath = "${local.homeDirectory}/Library/Logs/setup-checklist.log";
     };

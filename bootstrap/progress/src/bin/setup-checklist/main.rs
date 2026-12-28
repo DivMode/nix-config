@@ -441,10 +441,10 @@ fn wanted() -> Option<PathBuf> {
 
 /// For good, unlike the end of the session.
 fn end() -> ! {
-    checks::stop();
     if let Some(file) = wanted() {
         let _ = std::fs::remove_file(file);
     }
+    checks::stop();
     std::process::exit(0);
 }
 

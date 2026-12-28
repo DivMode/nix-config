@@ -11,6 +11,7 @@ use objc2_app_kit::{NSRunningApplication, NSWorkspace};
 use objc2_foundation::{NSBundle, NSString, NSURL};
 use serde_json::Value;
 use std::collections::HashMap;
+use std::ffi::{c_char, c_int, CStr};
 use std::fs;
 use std::io::{BufRead, BufReader, ErrorKind, Read};
 use std::path::{Path, PathBuf};
@@ -123,6 +124,8 @@ struct Microphone {
     asked: HashMap<String, Question>,
     /// 0 is no, 1 not decided and 2 yes.
     answer: Option<u8>,
+    /// When the log last said something. ALIVE is in it all the time.
+    heard: Option<Instant>,
 }
 
 #[derive(Default)]
@@ -133,8 +136,17 @@ struct Question {
     shown: bool,
 }
 
+/// What this program writes to the log itself. If not even that comes back, the log is
+/// no longer heard.
+const ALIVE: &CStr = c"setup-checklist listens";
+
+extern "C" {
+    fn syslog(priority: c_int, format: *const c_char, ...);
+}
+
 impl Microphone {
     fn read(&mut self, line: &str) {
+        self.heard = Some(Instant::now());
         let field = |name: &str| {
             let (_, rest) = line.split_once(name)?;
             Some(rest.split(',').next()?.trim())
@@ -169,13 +181,16 @@ impl Microphone {
 
 /// Hears each answer as macOS gives it, and first what it said before the list opened.
 fn listen(microphone: &Mutex<Microphone>) {
-    const ANSWERS: &str = "process == 'tccd' AND (eventMessage BEGINSWITH 'AUTHREQ_CTX' \
-        OR eventMessage BEGINSWITH 'AUTHREQ_SUBJECT' OR eventMessage BEGINSWITH 'AUTHREQ_RESULT')";
+    let answers = format!(
+        "eventMessage == '{}' OR process == 'tccd' AND (eventMessage BEGINSWITH 'AUTHREQ_CTX' \
+        OR eventMessage BEGINSWITH 'AUTHREQ_SUBJECT' OR eventMessage BEGINSWITH 'AUTHREQ_RESULT')",
+        ALIVE.to_string_lossy()
+    );
     let log = |arguments: &[&str]| {
         let mut command = Command::new("/usr/bin/log");
         command
             .args(arguments)
-            .args(["--style", "compact", "--predicate", ANSWERS]);
+            .args(["--style", "compact", "--predicate", &answers]);
         command
     };
     std::thread::scope(|scope| {
@@ -213,6 +228,17 @@ fn listen(microphone: &Mutex<Microphone>) {
                     }
                 }
                 stop();
+                let ended = STREAM.lock().ok().and_then(|mut stream| stream.take());
+                if let Some(mut child) = ended {
+                    let _ = child.wait();
+                }
+                // Until it runs again an answer can get lost, so the last one may be old.
+                if !done() {
+                    microphone
+                        .lock()
+                        .map(|mut now| *now = Microphone::default())
+                        .ok();
+                }
             }
             std::thread::sleep(Duration::from_secs(2));
         }
@@ -221,18 +247,26 @@ fn listen(microphone: &Mutex<Microphone>) {
 
 static STREAM: Mutex<Option<Child>> = Mutex::new(None);
 
-/// The one command that never ends by itself.
+/// The one command that never ends by itself. This does not wait for its end, because
+/// the window calls it when it closes.
 pub fn stop() {
-    if let Some(mut child) = STREAM.lock().ok().and_then(|mut stream| stream.take()) {
+    if let Some(child) = STREAM
+        .lock()
+        .ok()
+        .as_mut()
+        .and_then(|stream| stream.as_mut())
+    {
         let _ = child.kill();
-        let _ = child.wait();
     }
 }
 
 fn microphone_word(microphone: &Mutex<Microphone>) -> Word {
+    // SAFETY: a C string without a format in it. 5 is a notice.
+    unsafe { syslog(5, ALIVE.as_ptr()) };
     let microphone = microphone.lock().ok()?;
     match microphone.answer {
         Some(2) => Some("done"),
+        _ if microphone.heard?.elapsed() > SILENT => None,
         _ if microphone.asking() => Some("asking"),
         Some(0) => Some("refused"),
         Some(_) => Some("todo"),
@@ -252,26 +286,36 @@ fn raycast() -> Word {
     if !backups.join("backup.key").exists() {
         return None;
     }
+    let mut word = Some("todo");
     for file in list(&home.join("Library/Logs/com.raycast.macos"))? {
         let name = file.file_name()?.to_string_lossy();
-        if name.starts_with("raycast-x-")
-            && imported(&String::from_utf8_lossy(&fs::read(&file).ok()?))
-        {
-            return Some("done");
+        if name.starts_with("raycast-x-") {
+            match imported(&String::from_utf8_lossy(&fs::read(&file).ok()?)) {
+                Some(true) => return Some("done"),
+                Some(false) => {}
+                None => word = None,
+            }
         }
     }
-    Some("todo")
+    word
 }
 
-/// Its summary has one entry for each kind of setting, and an error in the place of
-/// one that failed.
-fn imported(log: &str) -> bool {
-    log.split("[exporter] Imported settings data {")
-        .skip(1)
-        .any(|rest| {
-            rest.split_once("\n}")
-                .is_some_and(|(summary, _)| !summary.contains("error:"))
-        })
+/// Its summary has a count for each kind of setting, and an error in the place of one
+/// that failed. `None` is a summary that looks different.
+fn imported(log: &str) -> Option<bool> {
+    let mut found = Some(false);
+    for rest in log.split("[exporter] Imported settings data {").skip(1) {
+        let (summary, _) = rest.split_once("\n}")?;
+        let mut words = summary.split(|c: char| c.is_whitespace() || "{},".contains(c));
+        let counted =
+            |word: &str| word.is_empty() || word.ends_with(':') || word.parse::<u64>().is_ok();
+        if summary.contains(" settings: ") && words.all(counted) {
+            return Some(true);
+        } else if !summary.contains("error:") {
+            found = None;
+        }
+    }
+    found
 }
 
 /// How many accounts 1Password has, and nothing from inside them.
@@ -294,7 +338,7 @@ fn onepassword() -> Word {
 /// only shows in its window.
 fn t3() -> Word {
     let data = home()?.join(".t3/userdata");
-    let connected = there(&data.join("connection-catalog.json"))?;
+    let connected = there(&data.join("connection-catalog.json"))? && reached_studio()?;
     let changed = |name: &str| fs::metadata(data.join(name)).and_then(|file| file.modified());
     let linked = match changed("secrets/cloud-linked-user-id.bin") {
         Ok(_) if there(&data.join("secrets/cloud-link-revoked.bin"))? => false,
@@ -309,6 +353,19 @@ fn t3() -> Word {
         (false, true) => "confirm",
         (false, false) => "todo",
     })
+}
+
+/// The catalog is encrypted, and another Mac could be the one in it. But T3's window
+/// notes, up to a minute later, which servers it has talked to.
+fn reached_studio() -> Option<bool> {
+    // From the link that T3 asks about (firstLink in modules/home/new-mac.nix).
+    let studio = fs::read_to_string(home()?.join(".local/state/nix-config/t3-studio")).ok()?;
+    let window = home()?.join("Library/Application Support/t3code-v2/Network Persistent State");
+    let state: Value = serde_json::from_slice(&fs::read(window).ok()?).ok()?;
+    let mut servers = state["net"]["http_server_properties"]["servers"]
+        .as_array()?
+        .iter();
+    Some(servers.any(|server| server["server"] == studio.trim()))
 }
 
 /// The program itself: the `claude` in PATH installs Claude when it is missing.
@@ -550,10 +607,19 @@ mod tests {
         let log = |settings: &str| {
             format!("[info 07:31:27.899] macos-node [exporter] Imported settings data {{\n  summary: {{\n    notes: 1,\n    settings: {settings},\n  }}\n}}\n[error 07:31:28.100] error: later\n")
         };
-        assert!(imported(&log("73")));
-        assert!(!imported(&log("{\n      error: \"broken\"\n    }")));
-        assert!(!imported(
-            "[info 07:31:20.000] macos-node [exporter] Exported settings data {\n}\n"
-        ));
+        assert_eq!(imported(&log("73")), Some(true));
+        assert_eq!(
+            imported(&log("{\n      error: \"broken\"\n    }")),
+            Some(false)
+        );
+        assert_eq!(imported(&log("'failed'")), None);
+        assert_eq!(
+            imported("[info 07:31:27.899] macos-node [exporter] Imported settings data {\n}\n"),
+            None
+        );
+        assert_eq!(
+            imported("[info 07:31:20.000] macos-node [exporter] Exported settings data {\n}\n"),
+            Some(false)
+        );
     }
 }

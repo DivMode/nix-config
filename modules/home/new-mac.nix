@@ -41,7 +41,9 @@ let
   };
   t3BackNote = if local.laptop or false then t3BackNotes.laptop else t3BackNotes.mini;
 
-  # Reads the first link into $link. It works once, so it then has to go off the list.
+  # Reads the first link into $link, and the address in it into $address. It works once,
+  # so it then has to go off the list. The checklist knows the Studio by the address
+  # (reached_studio in ../../bootstrap/progress/src/bin/setup-checklist/checks.rs).
   firstLink = ''
     note get "$vault" "${t3Note}" "$work/t3"
     link=$(sed -n 1p "$work/t3")
@@ -49,6 +51,12 @@ let
       echo "No T3 link is left in 1Password." >&2
       exit 1
     fi
+    # T3 wants the address and the code of https://ADDRESS/pair#token=CODE. They go
+    # through a pipe, because every program can read another one's arguments.
+    jq -Rr 'sub("^.*[?]pairingUrl="; "") | @urid | sub("/pair#token="; " ")' <<< "$link" > "$work/studio"
+    read -r address _ < "$work/studio"
+    mkdir -p "$HOME/.local/state/nix-config"
+    echo "$address" > "$HOME/.local/state/nix-config/t3-studio"
   '';
   dropLink = ''
     { sed 1d "$work/t3"; echo "Used up."; } > "$work/rest"
@@ -271,7 +279,10 @@ in
   # saves a connection, so until then the next login asks again.
   linkT3 = shell.writeShellApplication {
     name = "link-t3";
-    runtimeInputs = [ pkgs.coreutils ];
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.jq
+    ];
     text = ''
       ${common}
       app="/Applications/T3 Code (Beta).app"
@@ -305,11 +316,7 @@ in
       done
       if [[ ! -x $t3 || ! -e $server ]]; then exit 0; fi
       ${firstLink}
-      # T3 wants the address and the code of https://ADDRESS/pair#token=CODE. They go
-      # through a pipe, because every program can read another one's arguments. While
-      # the Studio is away T3 does not send the code, so that link stays on the list.
-      jq -Rr 'sub("^.*[?]pairingUrl="; "") | @urid | sub("/pair#token="; " ")' <<< "$link" > "$work/studio"
-      read -r address _ < "$work/studio"
+      # While the Studio is away T3 does not send the code, so that link stays on the list.
       links=$("$t3" environment list --json)
       if jq -e --arg url "$address" 'any(.status != "expired" and (.urls | index($url)))' <<< "$links" > /dev/null; then
         exit 0

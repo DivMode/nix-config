@@ -637,7 +637,7 @@ const LEFT = {
       ["Click *Confirm* to add the Studio", "account"],
       ["Sign in with the same T3 account as on the Studio, then click *Continue*", "confirm"],
     ],
-    after: "If macOS asks about local networks, click *Allow*. This Mac can't check that.",
+    after: "If macOS asks about local networks, click *Allow*.",
   },
   claude: {
     name: "Sign in to Claude", app: "T3 Code",
@@ -746,7 +746,7 @@ function lead() {
     li.className = past[index] ? "past" : index === past.indexOf(false) ? "now" : "";
     return li;
   }));
-  starred($("hint"), word === "unknown" ? `${UNSURE}, so it gets no tick. ${task.note ?? ""}` : task.after ?? task.note ?? "");
+  starred($("hint"), word === "unknown" ? `${UNSURE}, so it gets no tick. ${task.after ?? task.note ?? ""}` : task.after ?? task.note ?? "");
   set($("again"), "Open " + task.app);
   $("guide").dataset.state = word;
   // Long enough to see the tick, and then the list with the next item.
@@ -762,7 +762,8 @@ function tell(id, word) {
 
   for (const id of left) {
     const [item, word] = [items[id], wordOf(id)];
-    starred(item.how, word === "unknown" ? UNSURE : word === "done" ? LEFT[id].after ?? "" : "");
+    const after = LEFT[id].after ?? "";
+    starred(item.how, word === "unknown" ? `${UNSURE}. ${after}` : word === "done" ? after : "");
     item.ask.disabled = word === "done";
     item.li.classList.toggle("next", id === next);
     mark(id, settled(id) ? word : "todo");

@@ -3,14 +3,16 @@
 //! when everything is done or when the person closes it.
 //!
 //! It shows ../setup-window/page.html in its small view, and tells it how far each
-//! item is (checks.rs). It is a program of its own because the checks need a
+//! item is (checks.rs). A click on an item opens the place where it is done, and the
+//! window goes beside it with the steps (places.rs). It is a program of its own because the checks need a
 //! permission that the setup window does not have, and because a change here then
 //! reaches a new Mac with the configuration, without a new bootstrap package.
 //!
-//! It can hold nothing up: it never takes the keyboard, it covers a strip at the
-//! left edge, and it ends by itself if the page does not come up.
+//! It can hold nothing up: it never takes the keyboard, and it ends by itself if the
+//! page does not come up.
 
 mod checks;
+mod places;
 
 use block2::RcBlock;
 use dispatch2::{DispatchQueue, MainThreadBound};
@@ -19,7 +21,7 @@ use objc2::runtime::ProtocolObject;
 use objc2::{define_class, msg_send, DefinedClass, MainThreadMarker, MainThreadOnly, Message};
 use objc2_app_kit::{
     NSAnimatablePropertyContainer, NSAnimationContext, NSAppearance, NSAppearanceNameDarkAqua,
-    NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSColor,
+    NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSColor, NSEvent,
     NSFloatingWindowLevel, NSPanel, NSScreen, NSWindowButton, NSWindowCollectionBehavior,
     NSWindowDelegate, NSWindowStyleMask, NSWindowTitleVisibility,
 };
@@ -30,20 +32,34 @@ use objc2_web_kit::{
     WKErrorDomain, WKNavigationDelegate, WKScriptMessage, WKScriptMessageHandler,
     WKUserContentController, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore,
 };
+use places::GAP;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::BTreeMap;
+use std::process::Command;
 use std::ptr::NonNull;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const PAGE: &str = include_str!("../setup-window/page.html");
 const WIDTH: f64 = 320.0;
-/// Between the window and the edges of the screen.
-const GAP: f64 = 12.0;
+const MOVE: Duration = Duration::from_millis(250);
+/// The login job opens these by itself, one when the one before is done
+/// (askPermissions in modules/home/new-mac.nix). Their steps then come by themselves.
+const OPENING: [&str; 3] = ["shottr", "microphone", "raycast"];
+
+/// Where the program has put the window.
+#[derive(Clone, Copy)]
+struct Goal {
+    /// The upper left corner that it asked for.
+    corner: NSPoint,
+    /// What came of it, on the screen as a whole.
+    frame: NSRect,
+    since: Instant,
+}
 
 struct Window {
     panel: Retained<NSPanel>,
-    page: Retained<WKWebView>,
+    page: Retained<Page>,
 }
 
 #[derive(Default)]
@@ -54,6 +70,16 @@ struct State {
     checking: Cell<bool>,
     shown: Cell<bool>,
     lost: Cell<u32>,
+    /// The item whose steps it shows.
+    guided: RefCell<Option<String>>,
+    /// The first item that is not done.
+    next: RefCell<String>,
+    /// Which steps have come by themselves. Who goes back to the list stays there.
+    offered: RefCell<Vec<&'static str>>,
+    height: Cell<f64>,
+    goal: Cell<Option<Goal>>,
+    /// The person has put the window somewhere else.
+    moved: Cell<bool>,
 }
 
 define_class!(
@@ -93,6 +119,22 @@ define_class!(
                 end();
             }
             load(page);
+        }
+    }
+);
+
+define_class!(
+    // SAFETY: WKWebView can be subclassed, and this has no Drop.
+    #[unsafe(super(WKWebView))]
+    #[thread_kind = MainThreadOnly]
+    struct Page;
+
+    impl Page {
+        /// Otherwise the first click in a window that is not active does nothing else
+        /// than to choose the window.
+        #[unsafe(method(acceptsFirstMouse:))]
+        fn first_click(&self, _: Option<&NSEvent>) -> bool {
+            true
         }
     }
 );
@@ -157,8 +199,11 @@ impl App {
                     ProtocolObject::from_ref(&*app),
                     &NSString::from_str("setup"),
                 );
-            let page =
-                WKWebView::initWithFrame_configuration(WKWebView::alloc(mtm), frame, &settings);
+            let page: Retained<Page> = msg_send![
+                super(Page::alloc(mtm).set_ivars(())),
+                initWithFrame: frame,
+                configuration: &*settings,
+            ];
             page.setNavigationDelegate(Some(ProtocolObject::from_ref(&*app)));
             page
         };
@@ -174,6 +219,7 @@ impl App {
     fn act(&self, message: &str) {
         match message {
             "ready" => {
+                *self.ivars().guided.borrow_mut() = None;
                 self.run("beside()");
                 for (id, word) in self.ivars().told.borrow().iter() {
                     self.tell(id, word);
@@ -183,26 +229,120 @@ impl App {
                 }
             }
             "close" => self.leave(),
-            _ => {
-                if let Some(Ok(height)) = message.strip_prefix("height ").map(str::parse) {
-                    self.fit(height);
+            "list" => *self.ivars().guided.borrow_mut() = None,
+            _ => match message.split_once(' ') {
+                Some(("height", height)) => {
+                    if let Ok(height) = height.parse() {
+                        self.ivars().height.set(height);
+                        self.fit(self.corner());
+                    }
                 }
-            }
+                Some(("next", id)) => *self.ivars().next.borrow_mut() = id.into(),
+                Some(("guide", id)) => {
+                    *self.ivars().guided.borrow_mut() = Some(id.into());
+                    self.ivars().moved.set(false);
+                    self.follow();
+                }
+                Some(("open", id)) => {
+                    if let Some((_, place)) = self.place(id) {
+                        let place = place.to_owned();
+                        std::thread::spawn(move || {
+                            Command::new("/usr/bin/open").arg(place).status()
+                        });
+                    }
+                }
+                _ => {}
+            },
         }
     }
 
     fn check(&self) {
         let app = Arc::new(MainThreadBound::new(self.retain(), self.mtm()));
+        let watch = app.clone();
         checks::start(move |id, word| {
-            let app = app.clone();
-            DispatchQueue::main().exec_async(move || {
-                if let Some(mtm) = MainThreadMarker::new() {
-                    let app = app.get(mtm);
-                    app.ivars().told.borrow_mut().insert(id, word);
-                    app.tell(id, word);
-                }
+            on_main(&app, move |app| {
+                app.ivars().told.borrow_mut().insert(id, word);
+                app.tell(id, word);
             });
         });
+        std::thread::spawn(move || loop {
+            std::thread::sleep(Duration::from_millis(400));
+            on_main(&watch, App::follow);
+        });
+    }
+
+    fn place(&self, id: &str) -> Option<(&'static str, &'static str)> {
+        places::place(id, self.ivars().told.borrow().get(id).copied())
+    }
+
+    /// The window of the app where an item is done.
+    fn app_of(&self, id: &str) -> Option<NSRect> {
+        let first = NSScreen::screens(self.mtm())
+            .firstObject()?
+            .frame()
+            .size
+            .height;
+        places::window(self.place(id)?.0, first)
+    }
+
+    /// Keeps the steps beside their app, also when that one opens late or moves.
+    fn follow(&self) {
+        let state = self.ivars();
+        if !state.shown.get() {
+            return;
+        }
+        let Some(id) = state.guided.borrow().clone() else {
+            let next = OPENING.iter().find(|id| **id == *state.next.borrow());
+            if let Some(id) = next.filter(|id| !state.offered.borrow().contains(id)) {
+                if self.app_of(id).is_some() {
+                    state.offered.borrow_mut().push(id);
+                    self.run(&format!("guide({id:?})"));
+                }
+            }
+            return;
+        };
+        let now = self.corner();
+        // Nobody wants a window back that they have just put away.
+        if state.moved.get() {
+            return;
+        }
+        let Some(app) = self.app_of(&id) else {
+            return;
+        };
+        let middle = NSPoint::new(
+            app.origin.x + app.size.width / 2.0,
+            app.origin.y + app.size.height / 2.0,
+        );
+        let Some(screen) = self.screen_at(middle) else {
+            return;
+        };
+        let corner = places::beside(app, screen.visibleFrame(), WIDTH);
+        if now != Some(corner) {
+            self.fit(Some(corner));
+        }
+    }
+
+    fn screen_at(&self, point: NSPoint) -> Option<Retained<NSScreen>> {
+        NSScreen::screens(self.mtm()).iter().find(|screen| {
+            let (from, size) = (screen.frame().origin, screen.frame().size);
+            (from.x..from.x + size.width).contains(&point.x)
+                && (from.y..=from.y + size.height).contains(&point.y)
+        })
+    }
+
+    /// The upper left corner, where the program or the person has put it.
+    fn corner(&self) -> Option<NSPoint> {
+        let goal = self.ivars().goal.get()?;
+        let now = self.ivars().ui.get()?.panel.frame();
+        // macOS rounds to whole points, and an own move takes its time.
+        let away = |now: f64, goal: f64| (now - goal).abs() > 2.0;
+        if goal.since.elapsed() < MOVE * 2
+            || !(away(now.origin.x, goal.frame.origin.x) || away(now.origin.y, goal.frame.origin.y))
+        {
+            return Some(goal.corner);
+        }
+        self.ivars().moved.set(true);
+        Some(NSPoint::new(now.origin.x, now.origin.y + now.size.height))
     }
 
     /// Both are plain words of this program.
@@ -220,34 +360,41 @@ impl App {
         }
     }
 
-    /// As tall as the list, with the upper edge where it was: first in the middle of
-    /// the left edge, where it covers the least of the apps that open in the middle.
-    fn fit(&self, height: f64) {
-        let Some(ui) = self.ivars().ui.get() else {
+    /// As tall as the page, with its upper left corner there. It first comes in the
+    /// middle of the left edge.
+    fn fit(&self, corner: Option<NSPoint>) {
+        let state = self.ivars();
+        let Some(ui) = state.ui.get() else {
             return;
         };
-        let screen = ui
-            .panel
-            .screen()
+        let screen = corner
+            .and_then(|corner| self.screen_at(corner))
             .or_else(|| NSScreen::mainScreen(self.mtm()));
         let Some(room) = screen.map(|screen| screen.visibleFrame()) else {
             return;
         };
-        let height = height.clamp(100.0, room.size.height - 2.0 * GAP);
-        let first = !self.ivars().shown.replace(true);
-        let now = ui.panel.frame();
-        let (left, top) = if first {
-            (
-                room.origin.x + GAP,
-                room.origin.y + (room.size.height + height) / 2.0,
-            )
+        let height = state.height.get().min(room.size.height - 2.0 * GAP);
+        let corner = corner.unwrap_or(NSPoint::new(
+            room.origin.x + GAP,
+            room.origin.y + (room.size.height + height) / 2.0,
+        ));
+        let bottom = (corner.y - height).max(room.origin.y + GAP);
+        let frame = NSRect::new(NSPoint::new(corner.x, bottom), NSSize::new(WIDTH, height));
+        state.goal.set(Some(Goal {
+            corner,
+            frame,
+            since: Instant::now(),
+        }));
+        if state.shown.replace(true) {
+            let panel = ui.panel.clone();
+            let slide = RcBlock::new(move |context: NonNull<NSAnimationContext>| {
+                // SAFETY: AppKit calls the block with a valid context.
+                unsafe { context.as_ref() }.setDuration(MOVE.as_secs_f64());
+                panel.animator().setFrame_display(frame, true);
+            });
+            NSAnimationContext::runAnimationGroup_completionHandler(&slide, None);
         } else {
-            (now.origin.x, now.origin.y + now.size.height)
-        };
-        let bottom = (top - height).max(room.origin.y + GAP);
-        let frame = NSRect::new(NSPoint::new(left, bottom), NSSize::new(WIDTH, height));
-        ui.panel.setFrame_display(frame, true);
-        if first {
+            ui.panel.setFrame_display(frame, true);
             // Without becoming active, so the keyboard stays with the app in front.
             ui.panel.orderFrontRegardless();
         }
@@ -266,6 +413,15 @@ impl App {
         let gone = RcBlock::new(|| end());
         NSAnimationContext::runAnimationGroup_completionHandler(&fade, Some(&gone));
     }
+}
+
+fn on_main(app: &Arc<MainThreadBound<Retained<App>>>, act: impl FnOnce(&App) + Send + 'static) {
+    let app = app.clone();
+    DispatchQueue::main().exec_async(move || {
+        if let Some(mtm) = MainThreadMarker::new() {
+            act(app.get(mtm));
+        }
+    });
 }
 
 fn load(page: &WKWebView) {
@@ -296,10 +452,8 @@ fn main() {
     let seen = Arc::new(MainThreadBound::new(list.clone(), mtm));
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(30));
-        DispatchQueue::main().exec_async(move || {
-            let shown =
-                MainThreadMarker::new().is_some_and(|mtm| seen.get(mtm).ivars().shown.get());
-            if !shown {
+        on_main(&seen, |app| {
+            if !app.ivars().shown.get() {
                 end();
             }
         });

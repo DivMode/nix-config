@@ -310,8 +310,8 @@ After an automatic setup, a small window shows what is left of this and
 - Allow Shottr to record the screen. No profile can approve that. Once the setup
   window is closed, System Settings opens on the page: turn on the switch. Shottr's
   welcome window can simply be closed.
-  Without Apple Business, also turn on copying after a capture and turn off
-  telemetry in Shottr's settings.
+  Without Apple Business, also turn on copying after a capture, and turn off showing
+  it and telemetry in Shottr's settings.
 - Allow FluidVoice to use the microphone. No profile can approve that either. Its
   window opens next: click **Set up** beside **Microphone**, then **Allow**.
   Its two models, 1.3 GB together, arrive by themselves during setup

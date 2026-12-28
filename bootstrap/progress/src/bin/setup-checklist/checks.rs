@@ -97,11 +97,18 @@ fn shottr() -> Word {
 /// gives an app, also each time the app starts and asks how things stand.
 #[derive(Default)]
 struct Microphone {
-    /// The open questions by their number: whether it is about the microphone, and
-    /// from FluidVoice.
-    asked: HashMap<String, (bool, bool)>,
+    /// The open questions by their number.
+    asked: HashMap<String, Question>,
     /// 0 is no, 1 not decided and 2 yes.
     answer: Option<u8>,
+}
+
+#[derive(Default)]
+struct Question {
+    microphone: bool,
+    fluidvoice: bool,
+    /// macOS asks the person, and does not only look up what they said before.
+    shown: bool,
 }
 
 impl Microphone {
@@ -114,17 +121,27 @@ impl Microphone {
             return;
         };
         if line.contains("AUTHREQ_CTX:") {
-            let microphone = field(" service=") == Some("kTCCServiceMicrophone");
-            self.asked.insert(number.into(), (microphone, false));
+            let question = Question {
+                microphone: field(" service=") == Some("kTCCServiceMicrophone"),
+                shown: field(" preflight=") == Some("no"),
+                ..Question::default()
+            };
+            self.asked.insert(number.into(), question);
         } else if line.contains("AUTHREQ_SUBJECT:") {
             if let Some(question) = self.asked.get_mut(number) {
-                question.1 = field(" subject=") == Some(FLUIDVOICE);
+                question.fluidvoice = field(" subject=") == Some(FLUIDVOICE);
             }
-        } else if line.contains("AUTHREQ_RESULT:")
-            && self.asked.remove(number) == Some((true, true))
-        {
-            self.answer = field(" authValue=").and_then(|value| value.parse().ok());
+        } else if line.contains("AUTHREQ_RESULT:") {
+            let question = self.asked.remove(number);
+            if question.is_some_and(|question| question.microphone && question.fluidvoice) {
+                self.answer = field(" authValue=").and_then(|value| value.parse().ok());
+            }
         }
+    }
+
+    fn asking(&self) -> bool {
+        let mut questions = self.asked.values();
+        questions.any(|question| question.microphone && question.fluidvoice && question.shown)
     }
 }
 
@@ -191,8 +208,10 @@ pub fn stop() {
 }
 
 fn microphone_word(microphone: &Mutex<Microphone>) -> Word {
-    match microphone.lock().ok()?.answer {
+    let microphone = microphone.lock().ok()?;
+    match microphone.answer {
         Some(2) => Some("done"),
+        _ if microphone.asking() => Some("asking"),
         Some(0) => Some("refused"),
         Some(_) => Some("todo"),
         // It asks as soon as it starts. If it runs and nothing was heard, macOS has

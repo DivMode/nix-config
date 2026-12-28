@@ -111,10 +111,12 @@ Don't create the account. Leave the Mac on that screen and tell an agent.
    **Devices**, **Inventory**, then the Mac. If it says **Pending Approval**, [check it
    and approve it](#approve-the-mac).
 3. Wait for **Your Mac is ready**. Click **Start using your Mac**. A small window with
-   the list of what is left stays open at the left. Each item gets a green tick by
-   itself when it is done, and the window closes after the last one. An item that says
-   **This Mac can't check it** is only a reminder. You can close the window at any time.
-4. Three things open, one after the other:
+   the list of what is left stays open. Click **Open** beside an item: the right place
+   opens, and the window goes beside it and shows what to click. Each item gets a green
+   tick by itself when it is done, and the window closes after the last one. An item
+   that says **This Mac can't check it** is only a reminder. You can close the window at
+   any time. Steps 4 to 9 are the same list.
+4. Three things open by themselves, one after the other:
    1. **System Settings:** turn on the switch beside **Shottr**. If Shottr's welcome
       window opens, just close it.
    2. **FluidVoice:** click **Set up** beside **Microphone**, then **Allow**.

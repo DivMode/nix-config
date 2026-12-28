@@ -577,10 +577,13 @@ lock, needs a new package.
 
 ### The list beside the apps
 
-**Start using your Mac** also opens a small window at the left edge with what is
-left, before the first app asks for something. It ticks each item by itself, stays
-above the apps without taking the keyboard, and closes after the last tick or with
-its Close button. It is a [program of its
+**Start using your Mac** also opens a small window with what is left, before the
+first app asks for something. **Open** beside an item opens the place where it is
+done. The window then goes beside that app, follows it, and shows the steps until the
+Mac confirms that the item is done. ChatGPT's computer use asks for its permissions
+in the same way. For the first three, which open by themselves, the steps come by
+themselves too. It stays above the apps without taking the keyboard, and closes
+after the last tick or with its Close button. It is a [program of its
 own](../../bootstrap/progress/src/bin/setup-checklist/main.rs), which the
 configuration starts as the job `setup-checklist`. The setup window is signed ad
 hoc and may read none of the places below. The job may, through the [agent

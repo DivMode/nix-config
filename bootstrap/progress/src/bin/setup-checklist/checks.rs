@@ -40,8 +40,8 @@ pub fn start(tell: impl Fn(&'static str, &'static str) + Clone + Send + 'static)
     let heard = microphone.clone();
     std::thread::spawn(move || listen(&heard));
 
-    let checks: [(&str, Check); 14] = [
-        ("shottr", Box::new(shottr)),
+    let checks: [(&str, Check); 15] = [
+        ("shottr", Box::new(|| recording("cc.ffitch.shottr"))),
         ("microphone", Box::new(move || microphone_word(&microphone))),
         ("raycast", Box::new(raycast)),
         ("onepassword", Box::new(onepassword)),
@@ -50,6 +50,10 @@ pub fn start(tell: impl Fn(&'static str, &'static str) + Clone + Send + 'static)
         ("account", Box::new(account)),
         ("chrome", Box::new(chrome)),
         ("chatgpt", Box::new(chatgpt)),
+        (
+            "computer",
+            Box::new(|| recording("com.openai.sky.CUAService")),
+        ),
         // What modules/home/passwords.nix sets.
         (
             "autofill",
@@ -107,11 +111,13 @@ fn follow(words: &mpsc::Receiver<Word>, tell: impl Fn(&'static str)) {
 
 /// macOS's own list of permissions. Reading it takes Full Disk Access, which the
 /// program that starts this one has (modules/darwin/agent-launcher.nix).
-fn shottr() -> Word {
+fn recording(client: &str) -> Word {
     let allowed = sqlite(
         Path::new("/Library/Application Support/com.apple.TCC/TCC.db"),
-        "select auth_value from access where service = 'kTCCServiceScreenCapture' \
-         and client = 'cc.ffitch.shottr'",
+        &format!(
+            "select auth_value from access where service = 'kTCCServiceScreenCapture' \
+             and client = '{client}'"
+        ),
     )?;
     Some(if allowed == "2" { "done" } else { "todo" })
 }

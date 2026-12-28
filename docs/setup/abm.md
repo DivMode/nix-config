@@ -115,7 +115,7 @@ Don't create the account. Leave the Mac on that screen and tell an agent.
    opens, and the window goes beside it and shows what to click. Each item gets a green
    tick by itself when it is done, and the window closes after the last one. An item
    that says **This Mac can't check it** is only a reminder. You can close the window at
-   any time. Steps 4 to 9 are the same list.
+   any time. Steps 4 to 10 are the same list.
 4. Three things open by themselves, one after the other:
    1. **System Settings:** turn on the switch beside **Shottr**. If Shottr's welcome
       window opens, just close it.
@@ -132,6 +132,9 @@ Don't create the account. Leave the Mac on that screen and tell an agent.
    **Find My Mac** is on under iCloud, so that you can find the Mac if it is lost.
 8. Open **Chrome**, click the round picture at the top right and sign in.
 9. Open **ChatGPT** and sign in. Codex then works too.
+10. Click **Open** beside **Allow Computer Use**. Turn on **ChatGPT Computer Use**
+    (also called **Codex Computer Use**) in Screen Recording. If the helper is missing,
+    drag the app selected in Finder into the list. The main ChatGPT switch is separate.
 
 To use the Mac before setup is done, click **Set up in the background**. Some apps
 and settings will still be missing. Closing the window stops nothing: click its icon

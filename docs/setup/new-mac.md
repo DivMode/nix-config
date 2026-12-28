@@ -320,6 +320,11 @@ After an automatic setup, a small window shows what is left of this and
   again, or click **Download** or **Activate** beside it.
 - Sign in to Claude, which T3 Code asks for, to your Apple Account with **Find My
   Mac** on, to Chrome and to ChatGPT.
+- Allow **ChatGPT Computer Use** (also called **Codex Computer Use**) to record the
+  screen. The main ChatGPT switch is separate. **Open** beside **Allow Computer Use**
+  selects the helper in Finder and opens Screen Recording. If you have no checklist,
+  add `~/Applications/ChatGPT Computer Use.app` in **System Settings → Privacy &
+  Security → Screen & System Audio Recording**.
 
 On a Mac enrolled in Apple Business, the **Local application permissions**
 profile approves Karabiner's background items, driver extension and

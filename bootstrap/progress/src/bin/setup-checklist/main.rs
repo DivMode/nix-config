@@ -249,8 +249,11 @@ impl App {
                 }
                 Some(("open", id)) => {
                     if let Some((_, place)) = self.place(id) {
-                        let place = place.to_owned();
+                        let computer = id == "computer";
                         std::thread::spawn(move || {
+                            if computer {
+                                places::show_computer_use();
+                            }
                             Command::new("/usr/bin/open").arg(place).status()
                         });
                     }

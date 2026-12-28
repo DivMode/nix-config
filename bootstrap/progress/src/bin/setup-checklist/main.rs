@@ -248,10 +248,10 @@ impl App {
                     self.follow();
                 }
                 Some(("open", id)) => {
-                    if let Some((_, place)) = self.place(id) {
-                        let computer = id == "computer";
+                    if let Some((app, place)) = self.place(id) {
+                        let helper = id == "computer" && app == places::SETTINGS;
                         std::thread::spawn(move || {
-                            if computer {
+                            if helper {
                                 places::show_computer_use();
                             }
                             Command::new("/usr/bin/open").arg(place).status()
@@ -310,8 +310,9 @@ impl App {
             return;
         };
         let now = self.corner();
-        // Nobody wants a window back that they have just put away.
-        if state.moved.get() {
+        // Nobody wants a window back that they have just put away, or one that goes
+        // elsewhere to show its last tick.
+        if state.moved.get() || state.told.borrow().get(&*id) == Some(&"done") {
             return;
         }
         let Some(app) = self.app_of(&id) else {

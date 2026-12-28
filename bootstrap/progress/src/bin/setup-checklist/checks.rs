@@ -50,10 +50,7 @@ pub fn start(tell: impl Fn(&'static str, &'static str) + Clone + Send + 'static)
         ("account", Box::new(account)),
         ("chrome", Box::new(chrome)),
         ("chatgpt", Box::new(chatgpt)),
-        (
-            "computer",
-            Box::new(|| recording("com.openai.sky.CUAService")),
-        ),
+        ("computer", Box::new(computer)),
         // What modules/home/passwords.nix sets.
         (
             "autofill",
@@ -120,6 +117,41 @@ fn recording(client: &str) -> Word {
         ),
     )?;
     Some(if allowed == "2" { "done" } else { "todo" })
+}
+
+/// ChatGPT may see the screen, and its settings "Any App" and "Locked use" are on. It
+/// turns on the first by itself, and modules/darwin/computer-use.nix the second. ChatGPT
+/// asks this installer too how that one stands.
+fn computer() -> Word {
+    let seeing = recording("com.openai.sky.CUAService")?;
+    if seeing != "done" {
+        return Some(seeing);
+    }
+    let codex = home()?.join(".codex");
+    let settings = codex.join("config.toml");
+    if !there(&settings)? || !plugin_on(&fs::read_to_string(settings).ok()?, "computer-use") {
+        return Some("settings");
+    }
+    let installer = codex.join(
+        "computer-use/Codex Computer Use.app/Contents/SharedSupport/Codex Computer Use Installer.app/Contents/Resources",
+    );
+    let tool = installer.join("CodexComputerUseAuthorizationPluginInstallerTool");
+    let said = output(Command::new(tool).arg("status").arg(&installer))?;
+    match said.stdout.trim_ascii() {
+        b"OK: installed" => Some("done"),
+        b"OK: not-installed" => Some("settings"),
+        _ => None,
+    }
+}
+
+/// Codex's configuration has a table for each plug-in of ChatGPT.
+fn plugin_on(settings: &str, name: &str) -> bool {
+    let table = format!("plugins.\"{name}@openai-bundled\"]");
+    settings
+        .split("\n[")
+        .filter_map(|rest| rest.strip_prefix(&table))
+        .flat_map(str::lines)
+        .any(|line| line.replace(' ', "").split('#').next() == Some("enabled=true"))
 }
 
 /// The list with the microphone is closed even to root. But macOS logs each answer it
@@ -558,7 +590,7 @@ fn drain(mut pipe: impl Read + Send + 'static) -> mpsc::Receiver<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{follow, imported, Microphone};
+    use super::{follow, imported, plugin_on, Microphone};
     use std::sync::mpsc;
 
     /// Lines of macOS 27.3.1, as `log` prints them.
@@ -606,6 +638,16 @@ mod tests {
         let (tell, told) = mpsc::channel();
         follow(&words, |word| tell.send(word).unwrap());
         assert_eq!(told.try_iter().collect::<Vec<_>>(), ["todo", "unknown"]);
+    }
+
+    #[test]
+    fn a_plugin_is_on_only_in_its_own_table() {
+        let settings = |ours: &str, other: &str| {
+            format!("model = \"x\"\n\n[plugins.\"computer-use@openai-bundled\"]\nenabled = {ours}\n\n[plugins.\"unified-computer-use@openai-bundled\"]\nenabled = {other}\n")
+        };
+        assert!(plugin_on(&settings("true # on", "false"), "computer-use"));
+        assert!(!plugin_on(&settings("false", "true"), "computer-use"));
+        assert!(!plugin_on("", "computer-use"));
     }
 
     #[test]

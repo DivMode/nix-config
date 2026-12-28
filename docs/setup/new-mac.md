@@ -302,7 +302,8 @@ After an automatic setup, a small window shows what is left of this and
   Without Apple Business, finish Raycast's welcome screens and record
   Command-Space first.
 - In T3 Code, allow local networks, which no profile can approve, and say yes when
-  it asks to add the Studio ([how](../operations/t3-host.md#travel-mac-mini)).
+  it asks to add the Studio ([how](../operations/t3-host.md#travel-mac-mini)). Sign in
+  with the same T3 account as on the Studio and click **Continue**.
 - Sign in to the 1Password app. It then fills passwords and passkeys in macOS, and
   the rebuild has turned Apple's own Passwords off for that. Without Apple Business,
   go to System Settings > General > AutoFill & Passwords yourself: turn **AutoFill

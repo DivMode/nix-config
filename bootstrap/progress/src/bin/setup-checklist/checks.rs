@@ -12,7 +12,7 @@ use objc2_foundation::{NSBundle, NSString, NSURL};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::fs;
-use std::io::{BufRead, BufReader, ErrorKind};
+use std::io::{BufRead, BufReader, ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::{mpsc, Arc, Mutex};
@@ -26,6 +26,9 @@ type Check = Box<dyn Fn() -> Word + Send>;
 const LIMIT: Duration = Duration::from_secs(10);
 /// This many tries without an answer, one after the other, are "unknown".
 const TRIES: u32 = 5;
+/// So is a check without news for this long: its longest pause and two commands that
+/// reach their limit take less.
+const SILENT: Duration = Duration::from_secs(45);
 
 const FLUIDVOICE: &str = "com.FluidApp.app";
 
@@ -61,24 +64,43 @@ pub fn start(tell: impl Fn(&'static str, &'static str) + Clone + Send + 'static)
     ];
     for (id, check) in checks {
         let tell = tell.clone();
-        std::thread::spawn(move || repeat(&check, |word| tell(id, word)));
+        let (send, words) = mpsc::channel();
+        std::thread::spawn(move || repeat(&check, &send));
+        std::thread::spawn(move || follow(&words, |word| tell(id, word)));
     }
 }
 
-fn repeat(check: &dyn Fn() -> Word, tell: impl Fn(&'static str)) {
+/// Asks until nobody listens any more.
+fn repeat(check: &dyn Fn() -> Word, send: &mpsc::Sender<Word>) {
     let started = Instant::now();
+    while send.send(autoreleasepool(|_| check())).is_ok() {
+        // Somebody who leaves the list open for the day is not waiting for it.
+        let busy = started.elapsed() < Duration::from_secs(30 * 60);
+        std::thread::sleep(Duration::from_secs(if busy { 2 } else { 15 }));
+    }
+}
+
+/// Tells what is new. A check that hangs or breaks, also after an answer, is one that
+/// says nothing.
+fn follow(words: &mpsc::Receiver<Word>, tell: impl Fn(&'static str)) {
     let (mut said, mut misses) = ("", 0);
     while said != "done" {
-        let word = autoreleasepool(|_| check());
-        misses = if word.is_some() { 0 } else { misses + 1 };
+        let word = words.recv_timeout(SILENT);
+        let broken = word == Err(mpsc::RecvTimeoutError::Disconnected);
+        misses = match word {
+            Ok(Some(_)) => 0,
+            Ok(None) => misses + 1,
+            Err(_) => TRIES,
+        };
+        let word = word.ok().flatten();
         let word = word.or((misses >= TRIES).then_some("unknown"));
         if let Some(word) = word.filter(|word| *word != said) {
             said = word;
             tell(word);
         }
-        // Somebody who leaves the list open for the day is not waiting for it.
-        let busy = started.elapsed() < Duration::from_secs(30 * 60);
-        std::thread::sleep(Duration::from_secs(if busy { 2 } else { 15 }));
+        if broken {
+            return;
+        }
     }
 }
 
@@ -333,18 +355,19 @@ fn chrome() -> Word {
 fn chatgpt() -> Word {
     let codex = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex";
     let said = output(Command::new(codex).args(["login", "status"]))?;
-    if said.status.success() {
-        return Some("done");
-    }
     let text = [said.stdout, said.stderr].concat();
-    String::from_utf8_lossy(&text)
-        .contains("Not logged in")
-        .then_some("todo")
+    let text = String::from_utf8_lossy(&text);
+    // It is also logged in with only an API key, and then ChatGPT is not.
+    if text.contains("Logged in using ChatGPT") {
+        Some("done")
+    } else {
+        text.contains("Not logged in").then_some("todo")
+    }
 }
 
-/// Also when it is missing: macOS then uses a default that nobody chose here.
+/// One that is missing did not take either.
 fn switch(domain: &str, key: &str, wanted: &str) -> Word {
-    Some(if setting(domain, key)?? == wanted {
+    Some(if setting(domain, key)?.as_deref() == Some(wanted) {
         "done"
     } else {
         "off"
@@ -436,23 +459,44 @@ fn output(command: &mut Command) -> Option<Output> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let child = command.spawn().ok()?;
-    let process = child.id();
-    let (send, answer) = mpsc::channel();
-    std::thread::spawn(move || send.send(child.wait_with_output()));
-    let said = answer.recv_timeout(LIMIT);
-    if said.is_err() {
-        // Nobody has waited for its end yet, so the number is still its own.
-        let _ = Command::new("/bin/kill")
-            .args(["-9", &process.to_string()])
-            .status();
-    }
-    said.ok()?.ok()
+    let started = Instant::now();
+    let mut child = command.spawn().ok()?;
+    let (stdout, stderr) = (drain(child.stdout.take()?), drain(child.stderr.take()?));
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if started.elapsed() < LIMIT => std::thread::sleep(Duration::from_millis(20)),
+            _ => {
+                let _ = child.kill();
+                std::thread::spawn(move || child.wait());
+                return None;
+            }
+        }
+    };
+    // Something that it started may still hold them open.
+    let (stdout, stderr) = (stdout.recv_timeout(LIMIT), stderr.recv_timeout(LIMIT));
+    Some(Output {
+        status,
+        stdout: stdout.ok()?,
+        stderr: stderr.ok()?,
+    })
+}
+
+fn drain(mut pipe: impl Read + Send + 'static) -> mpsc::Receiver<Vec<u8>> {
+    let (send, all) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        if pipe.read_to_end(&mut bytes).is_ok() {
+            let _ = send.send(bytes);
+        }
+    });
+    all
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{imported, Microphone};
+    use super::{follow, imported, Microphone};
+    use std::sync::mpsc;
 
     /// Lines of macOS 27.3.1, as `log` prints them.
     fn answer(app: &str, service: &str, value: u8) -> [String; 3] {
@@ -489,6 +533,16 @@ mod tests {
             hear("com.FluidApp.app", "kTCCServiceMicrophone", 2),
             Some(2)
         );
+    }
+
+    #[test]
+    fn a_check_that_breaks_after_an_answer_is_no_longer_waited_for() {
+        let (send, words) = mpsc::channel();
+        send.send(Some("todo")).unwrap();
+        drop(send);
+        let (tell, told) = mpsc::channel();
+        follow(&words, |word| tell.send(word).unwrap());
+        assert_eq!(told.try_iter().collect::<Vec<_>>(), ["todo", "unknown"]);
     }
 
     #[test]

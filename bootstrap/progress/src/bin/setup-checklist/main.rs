@@ -241,6 +241,8 @@ impl App {
                 }
                 Some(("next", id)) => *self.ivars().next.borrow_mut() = id.into(),
                 Some(("guide", id)) => {
+                    let opening = OPENING.iter().find(|opening| **opening == id);
+                    self.ivars().offered.borrow_mut().extend(opening);
                     *self.ivars().guided.borrow_mut() = Some(id.into());
                     self.ivars().moved.set(false);
                     self.follow();
@@ -299,7 +301,6 @@ impl App {
             let next = OPENING.iter().find(|id| **id == *state.next.borrow());
             if let Some(id) = next.filter(|id| !state.offered.borrow().contains(id)) {
                 if self.app_of(id).is_some() {
-                    state.offered.borrow_mut().push(id);
                     self.run(&format!("guide({id:?})"));
                 }
             }

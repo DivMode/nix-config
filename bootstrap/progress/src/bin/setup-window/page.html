@@ -269,6 +269,7 @@ body[data-view=beside] { display: block; width: auto; height: auto; padding: 0; 
 #placed[open] summary::after { margin-top: 4px; transform: rotate(-45deg); }
 #placed summary:hover { background: var(--hover); }
 #placed .ask { padding: 3px 8px; }
+#settings .ask:not(:disabled) { color: var(--text); }
 #settings { padding: 0; list-style: none; }
 #enough { display: block; margin: 12px auto 2px; }
 #beside[data-end=all] .dial .fill, #beside[data-end=all] .dial .tick { visibility: visible; }
@@ -633,10 +634,10 @@ const LEFT = {
   t3: {
     name: "Connect T3 to the Studio", app: "T3 Code",
     steps: [
-      ["Click *Allow* when macOS asks about local networks", "account"],
       ["Click *Confirm* to add the Studio", "account"],
       ["Sign in with the same T3 account as on the Studio, then click *Continue*", "confirm"],
     ],
+    after: "If macOS asks about local networks, click *Allow*. This Mac can't check that.",
   },
   claude: {
     name: "Sign in to Claude", app: "T3 Code",
@@ -680,7 +681,10 @@ function place(list, id) {
   const li = $("item").content.firstElementChild.cloneNode(true);
   const item = { li, ask: li.querySelector(".ask"), name: li.querySelector(".name"), how: li.querySelector(".how") };
   item.ask.disabled = true;
-  item.ask.onclick = () => { guide(id); send("open " + id); };
+  item.ask.onclick = () => {
+    if (LEFT[id]) guide(id);
+    send("open " + id);
+  };
   li.dataset.state = "todo";
   list.append(li);
   return items[id] = item;
@@ -758,7 +762,7 @@ function tell(id, word) {
 
   for (const id of left) {
     const [item, word] = [items[id], wordOf(id)];
-    set(item.how, word === "unknown" ? UNSURE : word === "done" ? LEFT[id].after ?? "" : "");
+    starred(item.how, word === "unknown" ? UNSURE : word === "done" ? LEFT[id].after ?? "" : "");
     item.ask.disabled = word === "done";
     item.li.classList.toggle("next", id === next);
     mark(id, settled(id) ? word : "todo");
@@ -768,6 +772,7 @@ function tell(id, word) {
     const wrong = word === "off" || word === "unknown";
     set(items[id].name, PLACED[id][wrong ? 1 : 0]);
     set(items[id].how, word === "unknown" ? `${UNSURE}. ${PLACE}` : wrong ? PLACE : "");
+    items[id].ask.disabled = !wrong;
     mark(id, word ?? "todo");
   }
   if (guided) lead();

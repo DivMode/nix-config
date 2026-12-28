@@ -32,6 +32,11 @@ pub fn place(id: &str, word: Option<&str>) -> Option<(&'static str, &'static str
         ),
         "chrome" => ("com.google.Chrome", "/Applications/Google Chrome.app"),
         "chatgpt" => ("com.openai.codex", "/Applications/ChatGPT.app"),
+        // AutoFill & Passwords is one click further. No link to it was found.
+        "autofill" | "passwords" | "provider" | "cleanup" | "codes" => (
+            SETTINGS,
+            "x-apple.systempreferences:com.apple.systempreferences.GeneralSettings",
+        ),
         _ => return None,
     })
 }

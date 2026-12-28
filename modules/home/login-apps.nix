@@ -101,7 +101,13 @@ let
   '';
   open = openWith "";
   startApps = shell.writeShellScript "start-login-apps" (
-    lib.optionalString (!isStudio && startT3Code) ''
+    lib.optionalString (!isStudio) ''
+      # Whether this is a new Mac. What comes before the questions below can take
+      # minutes, and its owner may close the setup window in that time.
+      new=
+      if /usr/bin/pgrep -x setup-window >/dev/null; then new=1; fi
+    ''
+    + lib.optionalString (!isStudio && startT3Code) ''
       # T3 makes a new identity when it starts without one, so this gets at least two
       # minutes. It is done at once when T3 has one or none is saved.
       for _ in 1 2 3 4 5 6 7 8; do
@@ -128,7 +134,6 @@ let
       ${lib.optionalString startT3Code "${newMac.linkT3}/bin/link-t3"}
       ${newMac.restoreRaycast}/bin/restore-raycast
       # The setup window covers everything else, so wait until it is closed.
-      new=
       while window=$(/usr/bin/pgrep -x setup-window); do
         new=1
         /usr/bin/caffeinate -w "$window"

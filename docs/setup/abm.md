@@ -116,10 +116,13 @@ Don't create the account. Leave the Mac on that screen and tell an agent.
    2. **FluidVoice:** click **Set up** beside **Microphone**, then **Allow**.
    3. **Raycast:** click **Restore**. If the page is gone, open Raycast and run
       **Restore Automatic Backup**.
-5. **T3 Code** is open behind them. Click **Allow** when macOS asks about local
+5. Open **1Password** and sign in, before you sign in anywhere else. It fills your
+   passwords and passkeys, also in Chrome. Setup has already turned off Apple's
+   Passwords for that.
+6. **T3 Code** is open behind them. Click **Allow** when macOS asks about local
    networks, then **Confirm** to add the Studio. Sign in with the same T3 account as
    on the Studio, click **Continue**, then sign in to Claude.
-6. Open **System Settings** and sign in to your own Apple Account. Check that
+7. Open **System Settings** and sign in to your own Apple Account. Check that
    **Find My Mac** is on under iCloud, so that you can find the Mac if it is lost.
 
 To use the Mac before setup is done, click **Set up in the background**. Some apps

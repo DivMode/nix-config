@@ -119,9 +119,9 @@ fn recording(client: &str) -> Word {
     Some(if allowed == "2" { "done" } else { "todo" })
 }
 
-/// ChatGPT may see the screen, and may also work while the Mac is locked, as one with
-/// nobody in front of it is. For that its "Locked use" adds a rule of its own to those
-/// by which macOS unlocks the screen.
+/// ChatGPT may see the screen, and its settings "Any App" and "Locked use" are on. It
+/// turns on the first by itself, a plug-in in its configuration, and
+/// modules/darwin/computer-use.nix the second, a rule for unlocking the screen.
 fn computer() -> Word {
     let seeing = recording("com.openai.sky.CUAService")?;
     if seeing != "done" {
@@ -132,13 +132,23 @@ fn computer() -> Word {
         "read",
         "system.login.screensaver",
     ]))?;
-    let rules = String::from_utf8_lossy(&unlock.stdout);
-    unlock.status.success().then(|| {
-        if rules.contains("com.openai.sky.CUAService.AuthorizationPlugin") {
-            "done"
-        } else {
-            "locked"
-        }
+    if !unlock.status.success() {
+        return None;
+    }
+    let locked_use = String::from_utf8_lossy(&unlock.stdout)
+        .contains("<string>com.openai.sky.CUAService.AuthorizationPlugin.remote</string>");
+    let settings = home()?.join(".codex/config.toml");
+    let any_app = there(&settings)? && {
+        let settings = fs::read_to_string(settings).ok()?;
+        let plugin = settings
+            .split("\n[")
+            .find_map(|table| table.strip_prefix("plugins.\"computer-use@openai-bundled\"]\n"));
+        plugin.is_some_and(|plugin| plugin.lines().any(|line| line == "enabled = true"))
+    };
+    Some(if locked_use && any_app {
+        "done"
+    } else {
+        "settings"
     })
 }
 

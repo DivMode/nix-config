@@ -119,8 +119,10 @@ need a closer look:
 Activation reads the rules from the Mac itself and changes nothing if the
 login, screen lock, FileVault, keychain or device management rules depend on
 one it changes or has changed. Apps can edit those rules: ChatGPT's computer use adds
-itself to the screen unlock. A macOS update can bring a box back until the
-next rebuild. To list the decision for every rule without changing any:
+itself to the screen unlock, and
+[computer-use.nix](../../modules/darwin/computer-use.nix) has it do so. A macOS
+update can bring a box back until the next rebuild. To list the decision for every
+rule without changing any:
 
 ```sh
 cargo run --manifest-path modules/darwin/authorization-rights/Cargo.toml -- --dry-run

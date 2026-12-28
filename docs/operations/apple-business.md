@@ -596,7 +596,7 @@ A tick needs a sign that exists only once the thing is done
 | Item | Sign |
 | --- | --- |
 | Shottr | Screen recording in macOS's list of permissions |
-| Computer Use | Screen recording for `com.openai.sky.CUAService`, and the rule that ChatGPT's **Locked use** adds to macOS's `system.login.screensaver`. Open reveals the helper via the link in `~/Applications` or the installed copy in `~/.codex/computer-use`, then opens Screen Recording. macOS requires a person to grant it. |
+| Computer Use | Screen recording for `com.openai.sky.CUAService`, ChatGPT's plug-in `computer-use` (**Any App**) in its configuration, and the rule of its **Locked use** in macOS's `system.login.screensaver`. Open reveals the helper via the link in `~/Applications` or the installed copy in `~/.codex/computer-use`, then opens Screen Recording. macOS requires a person to grant it. |
 | FluidVoice | The answer about the microphone in macOS's log, since the list with it is closed even to root |
 | Raycast | Its log says that it imported the backup, with a count for every part and no error |
 | 1Password | It has an account. Nothing in it is read |

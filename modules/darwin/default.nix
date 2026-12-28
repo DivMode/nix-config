@@ -13,6 +13,7 @@ in
     ./askpass.nix
     ./authorization-rights.nix
     ./chrome.nix
+    ./computer-use.nix
     ./dock.nix
     ./download-marks.nix
     ./firewall.nix

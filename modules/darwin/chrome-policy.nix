@@ -64,10 +64,7 @@ rec {
     # Without this Chrome may send a new passkey straight to iCloud Keychain
     # (policy_definitions/Miscellaneous/CreatePasskeysInICloudKeychain.yaml).
     # False only changes the default: Chrome can still list iCloud Keychain.
-    # Apple's side, "Passwords" in System Settings > General > AutoFill &
-    # Passwords, stays a click by hand. Don't use the profile key
-    # allowPasswordAutoFill for it: 1Password names it as one that can stop its
-    # own AutoFill too (support.1password.com/macos-autofill).
+    # ../home/passwords.nix turns off Apple's own provider in macOS.
     CreatePasskeysInICloudKeychain = false;
 
     WebAppInstallForceList = [

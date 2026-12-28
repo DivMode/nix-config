@@ -1,145 +1,202 @@
 # Set up a Mac
 
-Apple Business sends the travel Mac its settings and installers. The list
-that tells Apple what to send is called a **Blueprint**. Use **nix-config
-travel-mac** and select the Mac itself. Leave **People** empty. Your normal
-Mac login still works. Selecting **All Users** could send the travel setup
-to another Mac, including the Studio.
+Do the four parts in order. Finish one before you start the next.
 
-The Mac mini and MacBook use the same Blueprint. Setup identifies the model
-and keeps separate backups. The MacBook uses normal macOS sleep settings
-and Cloudflare One. Only the mini has the extra tunnel to the home router.
-Set up one at a time so each gets fresh pairing links to the Studio.
+**Don't create an account on the new Mac until you have clicked Enroll on it.**
+If you do, it starts without your settings and apps, and you will probably have
+to [erase it and start again](#if-the-mac-has-been-reset).
 
-The goal is one combined setting per Mac, no manual installers or
-Cloudflare sign-in, and automatic approval of every supported permission for
-the configured apps. Keep VoiceOver off, all analytics sharing off and
-Siri and Apple Intelligence off, including after updates. Skip every unnecessary
-screen. Some choices still require the person at the Mac. See the
-[limits of the settings](../operations/mdm.md#travel-setup-choices).
+| Part | Where | What you do | Finished when |
+| --- | --- | --- | --- |
+| [1](#part-1-add-the-mac-with-your-iphone) | Mac and iPhone | Add the Mac | The iPhone says **Mac Added** |
+| [2](#part-2-put-the-mac-on-the-list) | iPhone only | Put the Mac on the list | The list shows the new Mac |
+| [3](#part-3-turn-the-mac-on-and-click-enroll) | Mac only | Click **Enroll**, then create your account | You see the desktop |
+| [4](#part-4-wait-then-answer-the-last-questions) | Mac only | Wait | The Mac says **Your Mac is ready** |
 
-## Add a new travel Mac
+## Before you start
 
-1. Use an Apple silicon Mac mini or MacBook. Keep a MacBook plugged in with
-   its lid open. Wi-Fi works. Leave external drives named `Data` disconnected
-   because setup creates that volume on the internal disk. Choose
-   **English** and stop at **Select Your Country or Region**. The pairing
-   picture appears here when the iPhone is nearby. There is nothing to
-   scan on the language screen.
-2. In [Apple Configurator](https://support.apple.com/guide/business/axm200a54d59/web)
-   on the iPhone, sign in with the work account. Choose **Built-in device
-   management** under **Specific** or use **Default** if it points there.
-   Bring the iPhone close and scan the moving pattern on the Mac display.
-   Alternatively, click **Pair Manually** on the Mac, tap **Manual Pairing**
-   on the phone and enter the displayed code.
-3. **Mac Added** means Apple has the Mac in inventory. Before going past
-   setup after restart, [check the assignment](../operations/apple-business.md#check-the-mac-before-continuing-setup)
-   in Apple Business. The Mac needs **Built-in device management** and a
-   place under **Devices** on the travel list. An authorized agent can
-   handle this in the signed-in browser. No serial number or Studio sync
-   is needed from you.
-4. Restart as prompted. If offered **Shut Down**, turn it back on afterward.
-   Stay online and click **Enroll** on the **Remote Management** screen. Until
-   that click Apple's website shows nothing new for the Mac. After it,
-   Apple should show **Managed**. **Unassigned** in the **User** column is
-   fine for this setup.
+- Use a Mac mini or MacBook with Apple silicon. Set up one Mac at a time.
+- Plug the Mac in. Keep a MacBook's lid open.
+- Unplug any external drive named `Data`.
+- Connect your iPhone to Wi-Fi and install the **Apple Configurator** app.
+- Know which 1Password login is your work Apple account. Configurator can't
+  suggest it. Tap the key icon above the keyboard, search for the login, choose
+  it, then tap the button that fills it once.
 
-## Choices that can still appear
+## Part 1: Add the Mac with your iPhone
 
-The settings skip every other screen that they can. These can still appear.
+1. **iPhone:** open **Apple Configurator** and sign in with your work Apple account.
+2. **iPhone:** open **Settings** inside Configurator. Choose **Share Wi-Fi**, then
+   **Specific** and **Built-in device management**.
+3. **Mac:** turn it on. Choose **English** and click **Continue**.
+4. **Mac:** stop at **Select Your Country or Region**. Don't choose a country. If you
+   went past this screen, restart the Mac.
+5. **iPhone:** hold it close to the Mac and scan the moving picture on the Mac's
+   screen. No picture? Click **Pair Manually** on the Mac, tap **Manual Pairing** on
+   the iPhone and type in the code.
+6. **iPhone:** wait for **Mac Added**.
+7. **Mac:** click **Shut Down**. If it only offers **Restart**, don't click it yet.
 
-| Screen | Choice |
+**Stop. Leave the Mac alone and go to Part 2.** You are finished with Configurator.
+
+## Part 2: Put the Mac on the list
+
+Do all of this on your iPhone. The website never says **Enroll**. That button is on
+the Mac, in Part 3.
+
+1. Open **business.apple.com** in the browser and sign in with your work Apple
+   account. The menu is at the top left.
+2. Tap **Devices**, then **Inventory**, then the new Mac.
+3. Does it say **Built-in device management**? Go to step 4. If it says **Devices
+   Added by Apple Configurator 2**, tap **Assign Device Management**, **Built-in
+   device management**, **Continue**, then **Confirm**. Open the Mac again and check
+   that it now says **Built-in device management**.
+4. Tap **Devices**, then **Blueprints**, then **nix-config travel-mac**. This is the
+   list of Macs that get your settings and apps.
+5. Tap **Devices**, then **Add devices**. Select the new Mac.
+6. Tap **Add**, then **Save new changes**. Leave **People** empty and never choose
+   **All Users**.
+7. Open the list again and check that the new Mac is on it.
+
+**Stop. Go to Part 3 only when both of these are true:**
+
+- The Mac says **Built-in device management**.
+- The list shows the Mac.
+
+If one isn't true, leave the Mac alone and tell an agent what you see.
+
+## Part 3: Turn the Mac on and click Enroll
+
+1. Turn the Mac on. If you left it at **Restart**, click that now.
+2. Choose **English** and **United States**. Connect to Wi-Fi if it asks.
+3. Wait for the **Remote Management** screen. Click **Enroll**.
+
+**Does it ask you to create an account, and you haven't clicked Enroll? Stop.**
+Don't create the account. Leave the Mac on that screen and tell an agent.
+
+After **Enroll**, Apple can show these screens:
+
+| Screen | What to do |
 | --- | --- |
-| Country, language, keyboard and dictation | United States, English (US), U.S. keyboard and English (US) dictation |
-| Transfer data | Set up as new, without transferring data. Apple leaves this one out after some resets |
-| Accessibility | Skip it. Command-F5 toggles VoiceOver if it keeps speaking |
-| Mac login | Create the first administrator with the same short account name as on the Studio |
-| Location Services | Tick **Enable Location Services on this Mac**, then click **Continue**. The Mac then sets its time zone by itself. Without the tick Apple asks for the [time zone](../operations/mdm.md#travel-setup-choices) next: click **Continue** there, and setup turns both on later |
+| Language, keyboard or dictation | English (US) and the U.S. keyboard |
+| Transfer your data | Choose **Set up as new** |
+| Accessibility | Skip it. If the Mac keeps talking, press Command-F5 |
+| Create a Mac account | Use exactly the same account name as on the Studio |
+| Location Services | Tick **Enable Location Services on this Mac**, then click **Continue** |
+| Time zone | Click **Continue** |
+| Terms | Agree |
+| FileVault | Turn it on |
+| Anything else | Skip it or choose **Set Up Later**. Leave sharing off |
 
-If Apple shows any other screen, the settings came too late for it. Agree to the
-terms, turn FileVault on, and skip the rest or choose **Set Up Later**. Leave
-sharing off.
+## Part 4: Wait, then answer the last questions
 
-## After login
+1. Stay logged in and online. **Setup Your Mac** opens by itself and covers the
+   screen.
+2. No window after two minutes? On your iPhone, open **business.apple.com**, tap
+   **Devices**, **Inventory**, then the Mac. If it says **Pending Approval**, tap
+   **Approve**.
+3. Wait for **Your Mac is ready**. Click **Start using your Mac**.
+4. Three things open, one after the other:
+   1. **System Settings:** turn on the switch beside **Shottr**.
+   2. **FluidVoice:** click **Set up** beside **Microphone**, then **Allow**.
+   3. **Raycast:** click **Restore**. If the page is gone, open Raycast and run
+      **Restore Automatic Backup**.
+5. **T3 Code** is open behind them. Click **Allow** when macOS asks about local
+   networks, then **Confirm** to add the Studio. Sign in with the same T3 account as
+   on the Studio, click **Continue**, then sign in to Claude.
+6. Open **System Settings** and sign in to your own Apple Account. Check that
+   **Find My Mac** is on under iCloud, so that you can find the Mac if it is lost.
 
-Setup begins while you are still on Apple's screens, as soon as the Mac is
-online and approved. Once you reach the desktop, stay logged in and online.
-**Setup Your Mac** opens by itself, with the first steps already done. Cloudflare
-One should connect automatically. A choice between personal browsing and
-organization security means the client needs a settings check. Leave the
-choice unanswered and check [delivery](../operations/apple-business.md#check-delivery-after-login).
-The window covers the whole screen, the Dock included, until setup is done. The
-current step is open and shows what is happening. Click any earlier step to read
-what it did, and scroll up to read back. If something fails, or nothing changes
-for five minutes, the window says why. Setup usually carries on by itself.
+To use the Mac before setup is done, click **Set up in the background**. Some apps
+and settings will still be missing. Closing the window stops nothing: click its icon
+in the Dock to bring it back.
 
-To use the Mac before that, click **Set up in the background**. The window
-shrinks and setup goes on. Apps and settings are still missing then and keep
-appearing while you work, so wait if you can. Closing the window stops nothing:
-click its icon in the Dock to bring it back.
+## If something goes wrong
 
-At the end the window says **Your Mac is ready** and lists what is left for you.
-Click **Start using your Mac**. Xcode can still be pending. Then three things open
-one after the other, the next as soon as you have answered the last, or after five
-minutes:
-
-1. System Settings. Turn on the switch beside **Shottr**.
-2. FluidVoice. Click **Set up** beside **Microphone**, then **Allow**.
-3. Raycast. Click **Restore**. If the page is gone, open Raycast and run
-   **Restore Automatic Backup**.
-
-T3 Code is open behind them. Click **Allow** when macOS asks about local networks,
-which agents need to sign commits, and **Confirm** to add the Studio. So that agents
-can use this Mac, sign in on T3's welcome page with the same T3 account as on the
-Studio, click **Continue**, then sign in to Claude.
-
-To find the Mac if it is lost, sign in to your Apple Account in **System
-Settings** and check **Find My Mac** under iCloud.
-
-- **No window** or **Waiting for Apple** — check [delivery for this Mac](../operations/apple-business.md#check-delivery-after-login)
-  before changing anything. Avoid erasing the Mac or starting another installer.
-  To check without typing, open **Finder**, press **Command-Shift-C** and
-  open the startup disk. Look in **Library → Management → nix-config** for
-  the setup files and **Setup Your Mac**. The app is not expected in the
-  regular Applications folder.
-- **Setup can't fix this by itself** — the same step failed three times in a
-  row. Tell an agent what the window says.
-- **Wrong login** — automatic setup stopped before it changed the account.
-  Check the short account name against the expected login privately.
-- **Intel processor** — this setup requires Apple silicon.
+| What you see | What to do |
+| --- | --- |
+| You created an account but never clicked **Enroll** | Do Part 2, then [erase the Mac](#if-the-mac-has-been-reset) |
+| No setup window, or **Waiting for Apple** | Do step 2 of Part 4. Don't erase the Mac. If that doesn't help, tell an agent |
+| Setup shows an error, or nothing changes for five minutes | Read what the window says. It usually carries on by itself |
+| **Setup can't fix this by itself** | Tell an agent what the window says |
+| **Wrong login** | The account name isn't the one from the Studio. Tell an agent |
+| Cloudflare asks you to choose personal browsing or organization security | Don't choose. Tell an agent |
+| **Intel processor** | This Mac can't be used. Setup needs Apple silicon |
 
 ## If the Mac has been reset
 
-Erased in Apple Business, in **Devices → Inventory** → the Mac → **Erase**, a
-Mac [skips the transfer screen](https://support.apple.com/124963). Nobody has
-tried this here yet. First run `sudo -n /usr/bin/profiles status -type
-bootstraptoken` on the Mac: it must say that the token is escrowed. If the Mac
-[can't do a normal erase](https://github.com/apple/device-management/blob/release/mdm/commands/device.erase.yaml),
-Apple's command can remove macOS as well. When in doubt, erase it on the Mac and
-choose **Set up as new**.
+This also covers a Mac that you want to erase. Skip Part 1: Apple remembers the Mac.
 
-Verify that Apple still shows the same Mac in built-in management and on
-the travel list. If both are present, skip pairing. Then:
-
-1. Connect Ethernet, and choose the language and country.
-2. Click **Enroll** on the **Remote Management** screen. Every erased or new Mac
-   asks for this click, and Apple's website changes only after it.
-3. Create the login. On the Location Services screen, tick the box and click
-   **Continue**.
-4. The desktop appears, and **Setup Your Mac** opens by itself.
-
-The reset on 2026-12-23 needed no click on Apple's website, the one before it
-did. If no window has opened two minutes after the desktop, open **Devices → Inventory** in
-Apple Business on another device and select the Mac. If it shows **Pending
-Approval**, click **Approve**. [Nothing arrives before that](../operations/apple-business.md#check-delivery-after-login).
-
-Before testing another reset, verify a way to see and control the Mac
-before it joins Wi-Fi. A linked desktop app disappears with the installed
-system. Apple's [remote control command](https://developer.apple.com/documentation/devicemanagement/enable-remote-desktop-command)
-requires an already managed Mac. It cannot choose the first network for
-an offline Mac. An external console connected to the Mac's display and
-keyboard ports can cover that gap. Verify the actual picture and keyboard
-input before relying on one.
+1. **iPhone:** do Part 2 first. If the Mac is already on the list, only check both
+   things at the end of that part.
+2. **Mac:** open **System Settings**, **General**, **Transfer or Reset**, then **Erase
+   All Content and Settings**. This deletes everything on it. Skip this step if the
+   Mac is already erased.
+3. **Mac:** do Part 3, then Part 4.
 
 ## If a Mac is lost or stolen
+
 Tell an agent. It locks the Mac through Apple Business, takes it off the list, and switches off its network keys. You don't need to be at home or touch anything.
+
+## Notes for agents
+
+**When the owner asks anything about setting up a Mac, even about one button, find
+out which part they are in and give them the rest of that part, its stop included.**
+On 2026-12-27 the owner asked only how to sign in to Configurator. The answer left
+out Part 2 and the stop before the account. They created the account without ever
+seeing **Enroll**, and the way back was to erase the Mac.
+
+- Why **Enroll** was missing that day is not known. Nobody had checked whether the
+  Mac was in built-in management, which held up the first Mac too. [Another
+  owner](https://developer.apple.com/forums/thread/859232) reported the same on macOS
+  27.2.1 with the assignment in place. There, `sudo profiles renew -type enrollment`
+  brought the screen up on a Mac that already had an account, but they did not say
+  that enrollment then finished. The owner declined that command, so don't lead with
+  it.
+- Apple says to [shut the Mac down](https://support.apple.com/guide/business/axm200a54d59/web)
+  after adding it, and not to go on in Setup Assistant on a Mac assigned to a service.
+- Checks for Part 2 are in
+  [Apple Business](../operations/apple-business.md#check-the-mac-before-continuing-setup).
+  The owner adds a Mac to the list themselves. No serial number or Studio sync is
+  needed from them.
+- Until **Enroll** is clicked, Apple's website shows nothing new for the Mac. After it,
+  the Mac should show **Managed**. **Unassigned** in the **User** column is fine.
+- The list is a Blueprint assigned to the Mac itself. **All Users** could send the
+  travel setup to another Mac, the Studio included.
+- The mini and the MacBook share it. Setup identifies the model and keeps separate
+  backups. The MacBook uses normal macOS sleep settings and Cloudflare One. Only the
+  mini has the extra tunnel to the home router. One at a time, so that each gets fresh
+  pairing links to the Studio.
+- An external drive named `Data` is in the way because setup creates that volume on
+  the internal disk.
+- Keep VoiceOver off, all analytics sharing off and Siri and Apple Intelligence off,
+  including after updates. The settings skip every screen that they can. An extra
+  screen means that they came too late for it. See the
+  [limits of the settings](../operations/mdm.md#travel-setup-choices).
+- Setup begins while Apple's screens are still up. Cloudflare One should connect
+  automatically. If it asks for a choice, or no window opens, check
+  [delivery](../operations/apple-business.md#check-delivery-after-login) before you
+  change anything, and don't start another installer. To check on the Mac without
+  typing, open **Finder**, press **Command-Shift-C** and open the startup disk. Look in
+  **Library → Management → nix-config** for the setup files and **Setup Your Mac**,
+  which is not in the regular Applications folder.
+- **Setup can't fix this by itself** means that the same step failed three times in a
+  row. **Wrong login** means that setup stopped before it changed the account: check
+  the short name against the expected login privately. Xcode can still be pending when
+  the Mac is ready.
+- The last apps open when the one before is answered, or after five minutes. T3 needs
+  the local network answer so that agents can sign commits.
+- The reset on 2026-12-23 needed no approval on Apple's website, the one before it did.
+  [Nothing arrives before that](../operations/apple-business.md#check-delivery-after-login).
+- Erased in Apple Business, in **Devices → Inventory** → the Mac → **Erase**, a Mac
+  [skips the transfer screen](https://support.apple.com/124963). Nobody has tried this
+  here yet. First run `sudo -n /usr/bin/profiles status -type bootstraptoken` on the
+  Mac: it must say that the token is escrowed. If the Mac
+  [can't do a normal erase](https://github.com/apple/device-management/blob/release/mdm/commands/device.erase.yaml),
+  Apple's command can remove macOS as well. When in doubt, erase it on the Mac.
+- Before testing another reset, verify a way to see and control the Mac before it joins
+  Wi-Fi. A linked desktop app disappears with the installed system. Apple's [remote
+  control command](https://developer.apple.com/documentation/devicemanagement/enable-remote-desktop-command)
+  requires an already managed Mac. It cannot choose the first network for an offline
+  Mac. An external console connected to the Mac's display and keyboard ports can cover
+  that gap. Verify the actual picture and keyboard input before relying on one.

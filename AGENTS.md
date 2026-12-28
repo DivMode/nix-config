@@ -31,6 +31,13 @@ explains why it is there. Read that comment before you change the setting.
 - Privacy approvals such as Accessibility come only from the MDM profile.
 - Global agent instructions are `ai/global-AGENTS.md`. Keep them short.
 
+## Helping me set up a Mac
+
+When I ask anything about setting up a Mac, even about one button, read
+[docs/setup/abm.md](docs/setup/abm.md) before you answer. Give me the rest of the
+part I am in, with its stop, one action per line. Say what not to do before the
+step where I could do it.
+
 ## Making a change
 
 1. Work on a branch in a worktree. Format with `nix fmt`. Then check it with the

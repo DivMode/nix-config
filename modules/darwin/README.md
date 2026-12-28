@@ -172,8 +172,8 @@ that. Until the owner signs in to Google it is a stand-in, which Chrome replaces
 it next starts. `../home/chrome-app-icons.nix` keeps whichever app is there at that
 path, with the dark icon, and corrects the Dock.
 
-The Studio's generated policy file carries only keys that are mandatory-only upstream,
-and the receipt guard and reconciler daemon around it exist only for those.
+The Studio's generated policy file carries only settings that must be enforced, and
+the receipt guard and reconciler daemon around it exist only for those.
 `WebAppInstallForceList` is `RECOMMENDED_PROHIBITED`, so Chrome accepts it
 only as a forced value, and without MDM the only source of forced values is
 `/Library/Managed Preferences` — the directory macOS rebuilds at every boot. The

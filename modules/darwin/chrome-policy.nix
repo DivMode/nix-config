@@ -53,6 +53,22 @@ rec {
     # crash data is sent to Google. Users won't be able to change this setting."
     MetricsReportingEnabled = false;
 
+    # 1Password is the only password manager, so Chrome must not offer its own.
+    # Off, this stops Chrome saving new passwords and passkeys; ones it already
+    # holds still fill (policy_definitions/PasswordManager/
+    # PasswordManagerEnabled.yaml and PasswordManagerPasskeysEnabled.yaml, which
+    # says it needs no value of its own then).
+    PasswordManagerEnabled = false;
+
+    # Without this Chrome may send a new passkey straight to iCloud Keychain
+    # (policy_definitions/Miscellaneous/CreatePasskeysInICloudKeychain.yaml).
+    # False only changes the default: Chrome can still list iCloud Keychain.
+    # Apple's side, "Passwords" in System Settings > General > AutoFill &
+    # Passwords, stays a click by hand. Don't use the profile key
+    # allowPasswordAutoFill for it: 1Password names it as one that can stop its
+    # own AutoFill too (support.1password.com/macos-autofill).
+    CreatePasskeysInICloudKeychain = false;
+
     WebAppInstallForceList = [
       {
         # The URL Chromium itself maps the old Gmail Chrome App to for policy

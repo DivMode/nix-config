@@ -13,13 +13,10 @@ let
   displayName = "Local application permissions";
   apps = import ./apps.nix { inherit lib; };
   inherit (apps) client developerID;
-  # The mini uses DisplayLink only for USB video. Keep it out of the shared
-  # grants, including Full Disk Access. The travel rules below cover it.
-  inherit (apps.casks) displaylink;
   # Cloudflare One runs only on the travel Mac. Its alert style and background
   # jobs are added there below.
   shared =
-    lib.filter (app: app != null) (lib.attrValues (removeAttrs apps.casks [ "displaylink" ]))
+    lib.filter (app: app != null) (lib.attrValues apps.casks)
     ++ lib.attrValues (removeAttrs apps.others [ "warp" ]);
   installed = shared ++ [ apps.others.warp ];
   # A grant checks who signed an app's main program, not the files beside it, so
@@ -37,7 +34,7 @@ let
   # install-agent fills in the one machine-local requirement outside the Nix
   # store.
   launcherClient = client "path" launcher "@REQUIREMENT@";
-  # The launcher comes first in the common grants.
+  # Every app gets every service on both Macs. The launcher comes first.
   # Playwright's ad-hoc chrome-headless-shell stays out: it has only a cdhash
   # and a versioned, user-writable cache path.
   clients = [
@@ -61,7 +58,11 @@ let
   # Mac, 2026-12-23). With this it asks nobody: in macOS 27.0.1 its program
   # (SecurityPrivacyExtension) goes to performWithAuthentication only for an app
   # without it. Not yet seen on an enrolled Mac.
-  switchable = app: app // { Authorization = "AllowStandardUserToSetSystemService"; };
+  switches = [
+    "ScreenCapture"
+    "ListenEvent"
+  ];
+  switchable = map (app: app // { Authorization = "AllowStandardUserToSetSystemService"; }) everyApp;
   # Camera and Microphone are deny-only.
   # apple/device-management release 27.3, mdm/profiles/com.apple.TCC.configuration-profile-policy.yaml
   # marks only Accessibility, BluetoothAlways, Camera, Microphone and
@@ -122,7 +123,7 @@ pkgs.writeText "agent-privacy.plist" (
           map (BundleIdentifier: {
             inherit BundleIdentifier;
             NotificationsEnabled = true;
-          }) (lib.concatMap (app: app.notifications) (shared ++ lib.optional travel displaylink))
+          }) (lib.concatMap (app: app.notifications) shared)
           # By 2026-12-22 the travel Mac had shown its owner 53 alerts from tccd
           # ("Device Control and Data Access Added", one per app with
           # Accessibility below) and 6 about background software. Those report
@@ -155,26 +156,25 @@ pkgs.writeText "agent-privacy.plist" (
         PayloadUUID = "E1A81DF5-88D4-4532-B3F7-105699A970B4";
         PayloadIdentifier = "${identifier}.privacy.files";
         PayloadDisplayName = displayName;
-        Services = lib.genAttrs services (_: everyApp) // {
-          ListenEvent = map switchable everyApp;
-          # Apple's ScreenCapture payload lets the user consent without an
-          # admin password. It cannot turn recording on for DisplayLink.
-          ScreenCapture = map switchable (everyApp ++ lib.optionals travel displaylink.clients);
-          # tccd TCCAccessRequestIndirect, 2026-12-20 00:50:58 HST: the T3
-          # launcher was denied Apple Events to SkyComputerUseService.
-          # https://developer.apple.com/documentation/devicemanagement/privacypreferencespolicycontrol/services-data.dictionary
-          # https://developer.apple.com/documentation/devicemanagement/privacypreferencespolicycontrol/services-data.dictionary/identity
-          AppleEvents = [
-            (
-              t3
-              // {
-                AEReceiverIdentifier = computerUse.Identifier;
-                AEReceiverIdentifierType = computerUse.IdentifierType;
-                AEReceiverCodeRequirement = computerUse.CodeRequirement;
-              }
-            )
-          ];
-        };
+        Services =
+          lib.genAttrs services (_: everyApp)
+          // lib.genAttrs switches (_: switchable)
+          // {
+            # tccd TCCAccessRequestIndirect, 2026-12-20 00:50:58 HST: the T3
+            # launcher was denied Apple Events to SkyComputerUseService.
+            # https://developer.apple.com/documentation/devicemanagement/privacypreferencespolicycontrol/services-data.dictionary
+            # https://developer.apple.com/documentation/devicemanagement/privacypreferencespolicycontrol/services-data.dictionary/identity
+            AppleEvents = [
+              (
+                t3
+                // {
+                  AEReceiverIdentifier = computerUse.Identifier;
+                  AEReceiverIdentifierType = computerUse.IdentifierType;
+                  AEReceiverCodeRequirement = computerUse.CodeRequirement;
+                }
+              )
+            ];
+          };
       }
       (
         {
@@ -222,15 +222,9 @@ pkgs.writeText "agent-privacy.plist" (
           else
             rule "TeamIdentifier" app.team app.name
         ) shared
-        ++ lib.optionals travel [
-          (rule "TeamIdentifier" warp.teamIdentifier "Travel network daemon and updater")
-          (
-            (rule "BundleIdentifierPrefix" "com.displaylink." displaylink.name)
-            // {
-              TeamIdentifier = displaylink.team;
-            }
-          )
-        ];
+        ++ lib.optional travel (
+          rule "TeamIdentifier" warp.teamIdentifier "Travel network daemon and updater"
+        );
       }
       {
         PayloadType = "com.apple.system-extension-policy";

@@ -370,36 +370,22 @@ pkgs.runCommand "apple-business-check"
         then . + $travelOnly else . end)) == (.[1] | restrictions) and
       all(.[0] | restrictions[]; (keys - ($travelOnly | keys)) == keys) and
       all(.[0] | rules[]; .RuleValue != $team and .RuleValue != "com.displaylink.") and
-      (.[1] | rules) == ((.[0] | rules) + [
-        {RuleType: "TeamIdentifier", RuleValue: $team},
-        {RuleType: "BundleIdentifierPrefix", RuleValue: "com.displaylink.", TeamIdentifier: "73YQY62QM3"}
-      ] | sort)
+      (.[1] | rules) == ((.[0] | rules) + [{RuleType: "TeamIdentifier", RuleValue: $team}] | sort)
     ' studio.json travel.json
-    echo 'PASS: separate travel preferences, setup skips, no sleep and travel-only WARP and DisplayLink background rules'
+    echo 'PASS: separate preference domains in one travel profile, setup skips, no sleep and the WARP background rule only on travel'
     jq -es --arg bundle '${metadata.warp.identifier}' '
       def alerts: [.PayloadContent[] | select(.PayloadType == "com.apple.notificationsettings") | .NotificationSettings[]];
       (.[0] | alerts) as $studio | (.[1] | alerts) as $travel |
-      "com.displaylink.DisplayLinkUserAgent" as $displaylink |
-      all($studio[]; .BundleIdentifier != $bundle and .BundleIdentifier != $displaylink) and
-      ($travel | sort) == ($studio + [
-        {BundleIdentifier: $bundle, NotificationsEnabled: true, AlertType: 2},
-        {BundleIdentifier: $displaylink, NotificationsEnabled: true}
-      ] | sort)
+      all($studio[]; .BundleIdentifier != $bundle and .BundleIdentifier != "com.displaylink.DisplayLinkUserAgent") and
+      ($travel | sort) == ($studio + [{BundleIdentifier: $bundle, NotificationsEnabled: true, AlertType: 2}] | sort)
     ' studio.json travel.json
-    echo 'PASS: only travel permissions add Cloudflare One and DisplayLink alerts'
+    echo 'PASS: only travel permissions add Cloudflare One alerts'
     jq -es --arg setup '${metadata.launcher}' '
       map(.PayloadContent[1].Services | del(.AppleEvents)) as [$plain, $granted] |
       ([$plain, $granted] | map(map_values(sort))) as [$studio, $travel] |
-      "com.displaylink.DisplayLinkUserAgent" as $displaylink |
-      ($travel.ScreenCapture | map(select(.Identifier == $displaylink))) as $display |
-      all($studio[][]; .Identifier != $displaylink) and
-      all($travel | del(.ScreenCapture)[][]; .Identifier != $displaylink) and
-      ($display | length) == 1 and $display[0].IdentifierType == "bundleID" and
-      $display[0].Authorization == "AllowStandardUserToSetSystemService" and
-      ($display[0].CodeRequirement | contains("73YQY62QM3") and contains($displaylink)) and
-      $studio.ScreenCapture == $studio.ListenEvent and
-      $travel.ScreenCapture == ($travel.ListenEvent + $display | sort) and
-      all($studio, $travel; .ListenEvent == (.Accessibility | map(.Authorization = "AllowStandardUserToSetSystemService"))) and
+      all($studio[][], $travel[][]; .Identifier != "com.displaylink.DisplayLinkUserAgent") and
+      all($studio, $travel; .ScreenCapture == .ListenEvent and
+        .ScreenCapture == (.Accessibility | map(.Authorization = "AllowStandardUserToSetSystemService"))) and
       ($studio | keys) == ($travel | keys) and
       ([$travel.Camera, $travel.Microphone] | all(. == null)) and
       # The launcher comes first, under another path and requirement here.
@@ -412,7 +398,7 @@ pkgs.runCommand "apple-business-check"
       ($travel.SystemPolicyAllFiles | map(select(.Identifier == $setup) | [.IdentifierType, .CodeRequirement])) ==
         [["path", $granted.SystemPolicyAllFiles[0].CodeRequirement]]
     ' studio.json travel.json
-    echo 'PASS: only travel adds the setup launcher, Acrobat and a screen recording switch for DisplayLink'
+    echo 'PASS: both Macs grant every app the same services, and only travel adds the setup launcher and Acrobat'
     echo 'PASS: screen recording and input monitoring are left to a person, without a password'
     jq -es --arg home '${example.homeDirectory}' '
       all(.[]; .PayloadContent[1].Services.AppleEvents == [{

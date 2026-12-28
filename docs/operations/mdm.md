@@ -25,14 +25,12 @@ identifies them: Herdr Server, Playwright's headless browser, the Gmail app
 Chrome creates and the setup window are signed ad hoc. Gmail's notifications
 are still enabled.
 
-Only the mini installs DisplayLink Manager and opens it at login. The travel
-profile manages its notifications and signed background items. Its only
-privacy rule lets a standard user turn on Screen Recording without an
-administrator password. [Apple does not allow a profile to turn it on](https://github.com/apple/device-management/blob/release/mdm/profiles/com.apple.TCC.configuration-profile-policy.yaml#L222-L230).
-Enable Screen Recording for DisplayLink Manager once and choose **Quit &
-Reopen**. For the first unlock after a restart, use the mini's HDMI port
-if the dock stays blank. [DisplayLink cannot run at the FileVault unlock
-screen](https://support.displaylink.com/knowledgebase/articles/2026656-displaylink-displays-don-t-work-before-sign-in).
+Leave DisplayLink Manager off the mini. The [Dell D6000S](https://dl.dell.com/manuals/all-products/esuprt_electronics_accessories/esuprt_electronics_accessories_pc_tablet/dell-universal-dock-d6000s_user%27s-guide_en-us.pdf#page=4)
+uses DisplayPort Alt Mode for HDMI over USB-C without the driver. With the
+driver, the dock can route that same HDMI port through USB graphics, which
+[requires Screen Recording](https://support.displaylink.com/knowledgebase/articles/2024872-displaylink-manager-first-time-configuration).
+If native video fails, check the USB-C video link. The keyboard and mouse
+can work even when that link is down.
 
 Both profiles allow just one Apple Events pairing. The T3 launcher can
 send events to ChatGPT's computer-use service.

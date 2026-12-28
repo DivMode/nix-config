@@ -27,11 +27,6 @@ let
   apps = {
     "com.lujjjh.LinearMouse" = "/Applications/LinearMouse.app";
   }
-  # The mini's dock needs the app after sign-in. macOS listed its own login
-  # item as disabled after installation (sfltool dumpbtm, 2026-12-28).
-  // lib.optionalAttrs (!isStudio && !(local.laptop or false)) {
-    "com.displaylink.DisplayLinkUserAgent" = "/Applications/DisplayLink Manager.app";
-  }
   # Both hosts can open the desktop at login. The app also runs the T3 server of
   # its Mac, except on the Studio, where t3-service-handoff.nix moved it to T3's
   # background service.

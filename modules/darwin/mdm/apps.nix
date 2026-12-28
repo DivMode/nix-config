@@ -1,5 +1,5 @@
 # Every macOS app this repository installs, with the identities macOS knows it by.
-# ./privacy.nix selects identities for managed permissions, and
+# ./privacy.nix gives each identity every permission a profile can grant, and
 # ../homebrew.nix refuses to build while a declared cask has no entry here.
 #
 # To add an app, install it and read its signature:
@@ -66,12 +66,6 @@ in
   # Keyed by the name each cask is declared under. null marks a cask that
   # installs no app.
   casks = {
-    displaylink = app {
-      name = "DisplayLink Manager";
-      team = "73YQY62QM3";
-      path = "/Applications/DisplayLink Manager.app";
-      xcode = [ "com.displaylink.DisplayLinkUserAgent" ];
-    };
     google-chrome = app {
       name = "Google Chrome";
       team = "EQHXZ8M8AV";

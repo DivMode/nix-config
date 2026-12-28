@@ -15,12 +15,29 @@ const SETTINGS: &str = "com.apple.systempreferences";
 /// Reveal the real app for dragging into Screen Recording, even before it has asked.
 pub fn show_computer_use() {
     let Some(home) = std::env::var_os("HOME") else {
+        eprintln!("Computer Use: HOME is missing");
         return;
     };
-    let link = PathBuf::from(home).join("Applications/ChatGPT Computer Use.app");
-    if let Ok(bundle) = link.canonicalize() {
-        let _ = Command::new("/usr/bin/open").arg("-R").arg(bundle).status();
+    let home = PathBuf::from(home);
+    // After first launch ChatGPT has a second copy, even if an update moved
+    // the one inside ChatGPT.app that the Applications link points to.
+    for path in [
+        "Applications/ChatGPT Computer Use.app",
+        ".codex/computer-use/Codex Computer Use.app",
+    ] {
+        let Ok(bundle) = home.join(path).canonicalize() else {
+            continue;
+        };
+        if Command::new("/usr/bin/open")
+            .arg("-R")
+            .arg(bundle)
+            .status()
+            .is_ok_and(|status| status.success())
+        {
+            return;
+        }
     }
+    eprintln!("Computer Use: could not reveal either copy of the helper in Finder");
 }
 
 /// The app of an item, and what `open` needs to show the right part of it. The word is

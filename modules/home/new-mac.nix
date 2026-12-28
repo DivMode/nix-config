@@ -196,7 +196,13 @@ in
           "$HOME/.local/bin/t3" auth pairing create --ttl 30d --label "New Mac" \
             --base-url "https://$host/" --json |
             jq -er '"t3code://pair?pairingUrl=" + (.pairUrl | @uri)'
-        done > "$work/t3" && note save "$vault" "${t3Note}" "$work/t3" || status=1
+        done > "$work/t3" &&
+        # PeerLinks.link in T3 0.1.17 registers its session as "T3 Code · "
+        # followed by the sending environment's label. Keep that label after
+        # the one-time links so it survives their use and stays out of Nix.
+        "$HOME/.local/bin/t3" environment name |
+          jq -Rsc '{client: ("T3 Code · " + (rtrimstr("\n") | rtrimstr(" (the machine name)")))}' >> "$work/t3" &&
+        note save "$vault" "${t3Note}" "$work/t3" || status=1
 
       # After the links, because Raycast may still be writing when this starts.
       newest=$(find "$backups" -type f -name '*Z-????????.rayconfig' | sort | tail -n 1) &&
@@ -296,13 +302,16 @@ in
         sleep 1
       done
       if [[ ! -x $t3 || ! -e $server ]]; then exit 0; fi
-      links=$("$t3" environment list --json)
-      if jq -e 'any(.status != "expired")' <<< "$links" > /dev/null; then exit 0; fi
       ${firstLink}
       # T3 wants the address and the code of https://ADDRESS/pair#token=CODE. They go
       # through a pipe, because every program can read another one's arguments. While
       # the Studio is away T3 does not send the code, so that link stays on the list.
       jq -Rr 'sub("^.*[?]pairingUrl="; "") | @urid | sub("/pair#token="; " ")' <<< "$link" > "$work/studio"
+      read -r address _ < "$work/studio"
+      links=$("$t3" environment list --json)
+      if jq -e --arg url "$address" 'any(.status != "expired" and (.urls | index($url)))' <<< "$links" > /dev/null; then
+        exit 0
+      fi
       if link_to < "$work/studio"; then
         ${dropLink}
       fi
@@ -333,9 +342,12 @@ in
       done
       if [[ ! -e $server ]]; then exit 0; fi
       ${keepT3}/bin/keep-t3-identity || true
-      # A Mac that is linked to this one has a session here with such a name.
-      if "$t3" auth session list --json | jq -e 'any(.subject == "mcp-client"
-        and (.client.label // "" | startswith("T3 Code · ")) and .expiresAt > (now | todate))' > /dev/null; then
+      # A session from the other travel Mac says nothing about the Studio.
+      note get "$vault" "${t3Note}" "$work/t3"
+      if "$t3" auth session list --json | jq -e --rawfile links "$work/t3" '
+        ($links | split("\n") | map(fromjson?) | .[0].client) as $studio |
+        any(.subject == "mcp-client" and $studio != null and .client.label == $studio
+          and .expiresAt > (now | todate))' > /dev/null; then
         exit 0
       fi
       saved=$(note list "${t3BackNote}")

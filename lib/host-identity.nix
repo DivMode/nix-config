@@ -11,6 +11,8 @@ let
       throw "local.nix does not match ${host} (an omitted host means example-mac)"
     else if host == "travel-mac" && builtins.any (name: builtins.hasAttr name local) studioOnly then
       throw "travel-mac local.nix must omit Studio-only fields: ${builtins.concatStringsSep ", " studioOnly}"
+    else if (local.laptop or false) && (local.homeVpn or null) != null then
+      throw "The MacBook must omit homeVpn. The home tunnel belongs to the mini."
     else
       local;
 in

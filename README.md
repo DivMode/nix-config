@@ -50,7 +50,8 @@ The manual setup wizard below is for the Studio.
 
 ### New Mac
 
-For the travel Mac, follow [Set up a Mac](docs/setup/abm.md#set-up-a-mac).
+For the mini or MacBook, follow [Set up a Mac](docs/setup/abm.md#set-up-a-mac).
+Managed setup creates the internal Data volume. The steps below are for the Studio.
 
 1. In Setup Assistant, create the account with the same short name as the old
    Mac (the computer name can be anything; the configuration never uses it).
@@ -62,8 +63,7 @@ For the travel Mac, follow [Set up a Mac](docs/setup/abm.md#set-up-a-mac).
    curl -fsSL https://raw.githubusercontent.com/DivMode/nix-config/main/scripts/bootstrap.sh | bash -s -- --repository https://github.com/DivMode/nix-config.git --host example-mac
    ```
 
-   Use `--host travel-mac` on the Mac mini. A Mac with no nix-darwin system
-   yet must name its host.
+   For manual recovery of a travel Mac, see [Travel Mac](docs/setup/new-mac.md#travel-mac).
 
 4. Type your Mac password once. When asked, paste the two Connect values, both
    in 1Password (on a phone is fine; copy there, then Cmd-V on the Mac):
@@ -84,9 +84,7 @@ The manual short path is:
    account, architecture, and home-directory placeholders; leave the
    public Git/1Password placeholders and [replace them after the first
    switch](docs/setup/new-mac.md#create-the-local-host-input).
-   On the Mac mini also set `host = "travel-mac";` and leave out the
-   Studio-only fields (`githubRunners`, `ciRunnerVms`,
-   `releaseSockets`):
+   For a mini or MacBook, follow the travel settings there.
 
    ```sh
    cp local.example.nix local.nix
@@ -94,7 +92,7 @@ The manual short path is:
    ```
 
 3. Validate and build without changing the Mac (`travel-mac` instead of
-   `example-mac` on the Mac mini):
+   `example-mac` on the mini or MacBook):
 
    ```sh
    nix fmt
@@ -115,7 +113,7 @@ public Git metadata, and an SSH **public** signing key only.
 
 Commit and push changes to a branch before rebuilding. From that clean
 checkout, run the checks and activate, then [verify the result](docs/operations/rebuild.md#after-activating)
-before opening the PR. On the Mac mini, build `travel-mac`; `rebuild.sh`
+before opening the PR. On the mini or MacBook, build `travel-mac`. `rebuild.sh`
 picks the host by itself.
 
 ```sh

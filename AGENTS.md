@@ -1,7 +1,7 @@
 # nix-config
 
 The configuration of all my Macs, with nix-darwin and Home Manager:
-`example-mac` is the Mac Studio, `travel-mac` the Mac mini. This repository is
+`example-mac` is the Mac Studio, `travel-mac` the Mac mini and MacBook. This repository is
 public. `docs/` explains the design, and a comment beside each unusual setting
 explains why it is there. Read that comment before you change the setting.
 
@@ -34,7 +34,7 @@ explains why it is there. Read that comment before you change the setting.
 ## Making a change
 
 1. Work on a branch in a worktree. Format with `nix fmt`. Then check it with the
-   main checkout's `local.nix` (on the Mac mini, evaluate `travel-mac`):
+   main checkout's `local.nix` (on the mini or MacBook, evaluate `travel-mac`):
 
    ```sh
    export NIX_CONFIG_LOCAL=/Volumes/Data/Developer/nix-config/local.nix

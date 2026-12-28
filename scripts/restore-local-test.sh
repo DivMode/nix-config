@@ -12,6 +12,12 @@ MAC_USER=replace-me
 MAC_HOME=/Users/replace-me
 MAC_SYSTEM=aarch64-darwin
 host=travel-mac
+machine=$(nix_config_travel_machine "Mac mini")
+[[ $machine == travel-mac ]]
+if nix_config_travel_machine "" 2>/dev/null; then
+  echo "selected a backup for unknown hardware" >&2
+  exit 1
+fi
 LOCAL_FILE="$work_dir/local.nix"
 studio_note='nix-config local.nix'
 travel_note='nix-config local.nix (travel-mac)'
@@ -78,6 +84,39 @@ mv "$work_dir/$studio_note" "$work_dir/original"
 restore_local
 cmp "$LOCAL_FILE" "$work_dir/$travel_note"
 echo "PASS: existing travel note restored unchanged"
+
+# A MacBook on the same Blueprint must never restore or replace the mini's
+# note, which can contain the address and key reference for its home tunnel.
+(
+  cd "$REPO_ROOT"
+  mini_note=$travel_note
+  machine=$(nix_config_travel_machine "MacBook Pro")
+  travel_note='nix-config local.nix (travel-macbook)'
+  cp "$work_dir/original" "$work_dir/$studio_note"
+  cp "$work_dir/$mini_note" "$work_dir/before"
+  restore_local
+  cmp "$LOCAL_FILE" "$work_dir/$travel_note"
+  cmp "$work_dir/before" "$work_dir/$mini_note"
+  NIX_CONFIG_LOCAL="$LOCAL_FILE" "$NIX_BIN" eval --impure --expr '
+    let
+      local = import (builtins.toPath (builtins.getEnv "NIX_CONFIG_LOCAL"));
+      config = (builtins.getFlake "git+file://${toString ./.}").darwinConfigurations.travel-mac.config;
+    in
+    assert local.host == "travel-mac" && local.laptop;
+    assert !(config.launchd.daemons ? home-vpn);
+    assert config.power.sleep.computer == null;
+    true
+  ' >/dev/null
+  printf '# laptop edit\n' >>"$work_dir/$travel_note"
+  restore_local
+  cmp "$LOCAL_FILE" "$work_dir/$travel_note"
+  cp "$work_dir/$mini_note" "$work_dir/$travel_note"
+  if restore_local 2>"$work_dir/error"; then
+    echo "accepted a mini backup as a laptop configuration" >&2
+    exit 1
+  fi
+)
+echo "PASS: a MacBook keeps its own settings and rejects the mini's backup"
 
 mv "$work_dir/original" "$work_dir/$travel_note"
 if restore_local 2>"$work_dir/error"; then

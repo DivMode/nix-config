@@ -22,11 +22,34 @@ nix_config_host() {
   esac
 }
 
-# Existing Studio backups keep their original title.
+# Both use the travel-mac flake and Blueprint. Only the mini may restore its
+# existing backup: that file selects its WireGuard key and tunnel address.
+nix_config_travel_machine() {
+  case "$1" in
+    "Mac mini"*) printf '%s\n' travel-mac ;;
+    MacBook*) printf '%s\n' travel-macbook ;;
+    *) echo "error: cannot choose a travel backup without identifying a Mac mini or MacBook" >&2; return 1 ;;
+  esac
+}
+
+nix_config_machine() {
+  local model
+  case "$1" in
+    example-mac) printf '%s\n' "$1" ;;
+    travel-mac)
+      # hw.model can be just Mac<number>,<number> for both families.
+      model=$(/usr/sbin/system_profiler -json SPHardwareDataType |
+        /usr/bin/plutil -extract SPHardwareDataType.0.machine_name raw -o - -) || return 1
+      nix_config_travel_machine "$model" ;;
+    *) return 2 ;;
+  esac
+}
+
+# Existing Studio and mini backups keep their original titles.
 nix_config_note_title() {
   case "$1" in
     example-mac) printf '%s\n' 'nix-config local.nix' ;;
-    travel-mac) printf 'nix-config local.nix (%s)\n' "$1" ;;
+    travel-mac|travel-macbook) printf 'nix-config local.nix (%s)\n' "$1" ;;
     *) return 2 ;;
   esac
 }

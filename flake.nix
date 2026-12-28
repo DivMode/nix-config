@@ -439,6 +439,15 @@
               in
               assert accepts "example-mac" studio;
               assert accepts "travel-mac" travel;
+              assert accepts "travel-mac" (travel // { laptop = true; });
+              assert
+                !accepts "travel-mac" (
+                  travel
+                  // {
+                    laptop = true;
+                    homeVpn = { };
+                  }
+                );
               assert !accepts "travel-mac" (travel // { host = "example-mac"; });
               assert !accepts "travel-mac" (travel // { githubRunners = { }; });
               nixpkgs.legacyPackages.${system}.writeText "host-identity" "Host identity checks passed\n";
@@ -449,6 +458,7 @@
                 # Travel setup can inherit an armed handoff from the Studio. The tunnel
                 # home is only in the Mac's own local.nix, so CI needs a stand-in.
                 checked = nixpkgs.lib.recursiveUpdate travel {
+                  laptop = false; # Exercise the mini even when running checks on a MacBook.
                   t3Code.serviceHandoff.id = "check";
                   homeVpn = {
                     router = "home.example.com:51820";

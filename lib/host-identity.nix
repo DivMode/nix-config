@@ -11,6 +11,8 @@ let
       throw "local.nix does not match ${host} (an omitted host means example-mac)"
     else if host == "travel-mac" && builtins.any (name: builtins.hasAttr name local) studioOnly then
       throw "travel-mac local.nix must omit Studio-only fields: ${builtins.concatStringsSep ", " studioOnly}"
+    else if (local.laptop or false) && (local.homeVpn or null) != null then
+      throw "The MacBook must omit homeVpn. The home tunnel belongs to the mini."
     else
       local;
 in
@@ -38,9 +40,21 @@ rec {
       };
     };
   forTravelSetup =
-    studio: reference:
+    studio: reference: laptop:
     let
-      travel = forTravel studio;
+      # A laptop starts from the Studio's common settings. Never copy a
+      # desktop's tunnel identity or power overrides onto it.
+      travel =
+        if laptop then
+          builtins.removeAttrs (forTravel studio) [
+            "homeVpn"
+            "power"
+          ]
+          // {
+            laptop = true;
+          }
+        else
+          forTravel studio;
     in
     if
       builtins.match "op://[a-z0-9]{26}/[a-z0-9]{26}/access-token" reference == null

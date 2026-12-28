@@ -21,7 +21,8 @@ let
   startOnPowerConnect = local.power.startOnPowerConnect or false;
   wanted = if startOnPowerConnect then "1" else "0";
 in
-{
+# Leave the MacBook's battery, idle sleep and wake policies to macOS.
+lib.mkIf (!(local.laptop or false)) {
   # This machine stays awake and comes back by itself. It hosts long-running
   # work and is administered remotely, so an unattended sleep is an outage.
   power = {

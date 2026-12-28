@@ -50,10 +50,7 @@ pub fn start(tell: impl Fn(&'static str, &'static str) + Clone + Send + 'static)
         ("account", Box::new(account)),
         ("chrome", Box::new(chrome)),
         ("chatgpt", Box::new(chatgpt)),
-        (
-            "computer",
-            Box::new(|| recording("com.openai.sky.CUAService")),
-        ),
+        ("computer", Box::new(computer)),
         // What modules/home/passwords.nix sets.
         (
             "autofill",
@@ -120,6 +117,29 @@ fn recording(client: &str) -> Word {
         ),
     )?;
     Some(if allowed == "2" { "done" } else { "todo" })
+}
+
+/// ChatGPT may see the screen, and may also work while the Mac is locked, as one with
+/// nobody in front of it is. For that its "Locked use" adds a rule of its own to those
+/// by which macOS unlocks the screen.
+fn computer() -> Word {
+    let seeing = recording("com.openai.sky.CUAService")?;
+    if seeing != "done" {
+        return Some(seeing);
+    }
+    let unlock = output(Command::new("/usr/bin/security").args([
+        "authorizationdb",
+        "read",
+        "system.login.screensaver",
+    ]))?;
+    let rules = String::from_utf8_lossy(&unlock.stdout);
+    unlock.status.success().then(|| {
+        if rules.contains("com.openai.sky.CUAService.AuthorizationPlugin") {
+            "done"
+        } else {
+            "locked"
+        }
+    })
 }
 
 /// The list with the microphone is closed even to root. But macOS logs each answer it

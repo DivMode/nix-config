@@ -658,8 +658,12 @@ const LEFT = {
   },
   computer: {
     name: "Allow Computer Use", app: "System Settings",
-    steps: [["Turn on *ChatGPT Computer Use* or *Codex Computer Use*"]],
+    steps: [
+      ["Turn on *ChatGPT Computer Use* or *Codex Computer Use*", "locked"],
+      ["In ChatGPT's settings, click *Computer Use* and turn on *Locked use*"],
+    ],
     note: "Missing? Drag the app selected in Finder into Screen Recording. The main ChatGPT switch is separate.",
+    locked: { app: "ChatGPT", note: "ChatGPT can then work on this Mac while it is locked." },
   },
 };
 // What setup itself turned on or off (modules/home/passwords.nix), and what to do

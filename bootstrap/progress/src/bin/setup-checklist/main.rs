@@ -248,10 +248,10 @@ impl App {
                     self.follow();
                 }
                 Some(("open", id)) => {
-                    if let Some((_, place)) = self.place(id) {
-                        let computer = id == "computer";
+                    if let Some((app, place)) = self.place(id) {
+                        let helper = id == "computer" && app == places::SETTINGS;
                         std::thread::spawn(move || {
-                            if computer {
+                            if helper {
                                 places::show_computer_use();
                             }
                             Command::new("/usr/bin/open").arg(place).status()

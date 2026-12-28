@@ -325,6 +325,9 @@ After an automatic setup, a small window shows what is left of this and
   selects the helper in Finder and opens Screen Recording. If you have no checklist,
   add `~/Applications/ChatGPT Computer Use.app` in **System Settings → Privacy &
   Security → Screen & System Audio Recording**.
+  Then turn on **Locked use** in ChatGPT under **Settings → Computer Use**. [Without
+  it](https://learn.chatgpt.com/docs/computer-use#locked-use) ChatGPT can't use the
+  apps of a Mac that is locked, as one with nobody in front of it is.
 
 On a Mac enrolled in Apple Business, the **Local application permissions**
 profile approves Karabiner's background items, driver extension and

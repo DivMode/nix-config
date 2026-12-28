@@ -135,6 +135,8 @@ Don't create the account. Leave the Mac on that screen and tell an agent.
 10. Click **Open** beside **Allow Computer Use**. Turn on **ChatGPT Computer Use**
     (also called **Codex Computer Use**) in Screen Recording. If the helper is missing,
     drag the app selected in Finder into the list. The main ChatGPT switch is separate.
+    Then click **Open ChatGPT**, click **Computer Use** in its settings and turn on
+    **Locked use**. Without it, ChatGPT can't use the Mac while the screen is locked.
 
 To use the Mac before setup is done, click **Set up in the background**. Some apps
 and settings will still be missing. Closing the window stops nothing: click its icon

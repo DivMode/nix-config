@@ -10,7 +10,7 @@ use std::process::Command;
 /// Between the window and the app beside it, and the edges of the screen.
 pub const GAP: f64 = 12.0;
 
-const SETTINGS: &str = "com.apple.systempreferences";
+pub const SETTINGS: &str = "com.apple.systempreferences";
 
 /// Reveal the real app for dragging into Screen Recording, even before it has asked.
 pub fn show_computer_use() {
@@ -44,6 +44,9 @@ pub fn show_computer_use() {
 /// the last answer of its check.
 pub fn place(id: &str, word: Option<&str>) -> Option<(&'static str, &'static str)> {
     Some(match id {
+        // Its Computer Use page is one click further. ChatGPT 26.1218 has that page, but
+        // not in the list of those that a link may open.
+        "computer" if word == Some("locked") => ("com.openai.codex", "codex://settings"),
         "shottr" | "computer" => (
             SETTINGS,
             "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",

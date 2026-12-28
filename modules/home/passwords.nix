@@ -1,5 +1,6 @@
-# The switches in System Settings > General > AutoFill & Passwords: AutoFill on,
-# and under "AutoFill from" Apple's Passwords off and 1Password on.
+# All of System Settings > General > AutoFill & Passwords: AutoFill on, under
+# "AutoFill from" Apple's Passwords off and 1Password on, "Delete After Use" on, and
+# "Set Up Codes In" 1Password.
 # ../darwin/chrome-policy.nix turns off Chrome's own password manager. AutoFill
 # needs the owner signed in to 1Password.
 { lib, ... }:
@@ -23,6 +24,18 @@ in
     # "Passwords", Apple's own.
     AutoFillFromiCloudKeychain = false;
   };
+
+  # "Set Up Codes In": the app that opens a link or QR code for verification codes.
+  # That page's one LaunchServices entitlement is to change the handler of this
+  # scheme (codesign, macOS 27.3.1), which had gone back to Passwords after the
+  # 1Password switch was turned off by hand.
+  nixConfig.defaultURLHandlers.otpauth = "com.1password.1password";
+
+  # "Delete After Use": Messages and Mail delete a code once AutoFill has used it.
+  # Undocumented. With the switch on, both domains hold the key. Messages' framework
+  # names it for both, and which one macOS reads is not known.
+  targets.darwin.defaults."com.apple.onetimepasscodes".DeleteVerificationCodes = true;
+  targets.darwin.defaults."com.apple.MobileSMS".DeleteVerificationCodes = true;
 
   # `defaults import` succeeds even when macOS refuses the write, as it does on a
   # Mac without the profile's SystemPolicyAppData (./shottr.nix), so read it back.

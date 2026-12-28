@@ -337,6 +337,10 @@ in
       "1password"
       "1password-cli"
     ]
+    # The mini reads the monitor's identity through the D6000S but fails DisplayPort
+    # link training even at 1.62 Gb/s (kernel log, 2026-12-27). DisplayLink
+    # can drive the dock's HDMI output over its working USB 3 connection.
+    ++ lib.optional (host == "travel-mac" && !(local.laptop or false)) "displaylink"
     # Left off the travel Mac by its owner (2026-12-23): it has 16 GB of memory,
     # and the work happens on the Studio.
     ++ lib.optionals (host == "example-mac") [

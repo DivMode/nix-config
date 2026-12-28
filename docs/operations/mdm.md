@@ -5,7 +5,7 @@ profile to each [enrolled Mac](../setup/abm.md#set-up-a-mac) through its built-i
 management. Review the [privacy policy](../../modules/darwin/mdm/privacy.nix)
 before enrollment.
 
-Both profiles give every app this repository installs the same 19 services,
+Both profiles give the apps they cover the same 19 services,
 including Full Disk Access, Accessibility and access to personal data. Those
 are all the services Apple lets a profile allow without naming a second app.
 The signed launch agent parent and the T3 launcher get them too, and on the
@@ -24,6 +24,13 @@ installs no app. Four programs get no permissions because nothing stable
 identifies them: Herdr Server, Playwright's headless browser, the Gmail app
 Chrome creates and the setup window are signed ad hoc. Gmail's notifications
 are still enabled.
+
+On the mini, DisplayLink Manager drives the Dell dock's HDMI output over USB.
+The cask lists its signed identity, but neither profile grants it access.
+Enable Screen Recording for DisplayLink Manager once and quit and
+reopen it. For the first unlock after a restart, use the mini's HDMI port
+if the dock stays blank. [DisplayLink cannot run at the FileVault unlock
+screen](https://support.displaylink.com/knowledgebase/articles/2026656-displaylink-displays-don-t-work-before-sign-in).
 
 Both profiles allow just one Apple Events pairing. The T3 launcher can
 send events to ChatGPT's computer-use service.

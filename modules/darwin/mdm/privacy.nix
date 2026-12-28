@@ -13,10 +13,12 @@ let
   displayName = "Local application permissions";
   apps = import ./apps.nix { inherit lib; };
   inherit (apps) client developerID;
+  # The mini uses DisplayLink only for USB video. Keep its signature check in
+  # homebrew.nix without giving it Full Disk Access on every Mac.
   # Cloudflare One runs only on the travel Mac. Its alert style and background
   # jobs are added there below.
   shared =
-    lib.filter (app: app != null) (lib.attrValues apps.casks)
+    lib.filter (app: app != null) (lib.attrValues (removeAttrs apps.casks [ "displaylink" ]))
     ++ lib.attrValues (removeAttrs apps.others [ "warp" ]);
   installed = shared ++ [ apps.others.warp ];
   # A grant checks who signed an app's main program, not the files beside it, so

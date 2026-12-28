@@ -27,13 +27,13 @@ in
 
   # "Set Up Codes In": the app that opens a link or QR code for verification codes.
   # That page's one LaunchServices entitlement is to change the handler of this
-  # scheme (codesign, macOS 27.3.1), which had gone back to Passwords after the
-  # 1Password switch was turned off by hand.
+  # scheme (codesign, macOS 27.3.1). It stayed on Passwords while 1Password was on
+  # as a provider, so that switch doesn't cover it.
   nixConfig.defaultURLHandlers.otpauth = "com.1password.1password";
 
   # "Delete After Use": Messages and Mail delete a code once AutoFill has used it.
-  # Undocumented. With the switch on, both domains hold the key. Messages' framework
-  # names it for both, and which one macOS reads is not known.
+  # Undocumented. With the switch on, both domains hold the key (macOS 27.3.1), and
+  # which one macOS reads is not known.
   targets.darwin.defaults."com.apple.onetimepasscodes".DeleteVerificationCodes = true;
   targets.darwin.defaults."com.apple.MobileSMS".DeleteVerificationCodes = true;
 

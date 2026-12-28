@@ -1,14 +1,19 @@
 # Set up a Mac
 
-Do the four parts in order. Finish one before you start the next.
+**Which one is your Mac?**
 
-**Don't create an account on the new Mac until you have clicked Enroll on it.**
-If you do, it starts without your settings and apps, and you will probably have
-to [erase it and start again](#if-the-mac-has-been-reset).
+- **Configurator has already said Mac Added for it, today or long ago, and you want to
+  erase it or it is erased:** go to [If the Mac has been reset](#if-the-mac-has-been-reset).
+- **It is new, and Configurator has never added it:** do the four parts below in order.
+  Finish one before you start the next.
+
+**Don't create an account on the Mac until you have clicked Enroll on it.** If you do,
+it starts without your settings and apps, and you will probably have to erase it and
+start again.
 
 | Part | Where | What you do | Finished when |
 | --- | --- | --- | --- |
-| [1](#part-1-add-the-mac-with-your-iphone) | Mac and iPhone | Add the Mac | The iPhone says **Mac Added** and you have shut the Mac down |
+| [1](#part-1-add-the-mac-with-your-iphone) | Mac and iPhone | Add the Mac | The iPhone says **Mac Added**. The Mac is off, or waits at **Restart** |
 | [2](#part-2-put-the-mac-on-the-list) | iPhone only | Assign the Mac and put it on the list | The iPhone shows **Built-in device management** and the Mac on the list |
 | [3](#part-3-turn-the-mac-on-and-click-enroll) | Mac only | Click **Enroll**, then create your account | You see the desktop |
 | [4](#part-4-wait-then-answer-the-last-questions) | Mac, sometimes the iPhone | Wait, then answer the last questions | You have signed in to T3 Code, Claude and your Apple Account |
@@ -73,20 +78,23 @@ If one is missing, leave the Mac alone and tell an agent what you see.
 ## Part 3: Turn the Mac on and click Enroll
 
 1. Turn the Mac on. If you left it at **Restart**, click that now.
-2. Choose **English** and **United States**. Connect to Wi-Fi if it asks.
-3. Wait for the **Remote Management** screen. Click **Enroll**.
+2. Go through Apple's screens with the table below. They can come in any order, and you
+   won't see all of them.
+3. When **Remote Management** appears, click **Enroll**. Then go on with the table until
+   you see the desktop.
 
 **Does it ask you to create an account, and you haven't clicked Enroll? Stop.**
 Don't create the account. Leave the Mac on that screen and tell an agent.
 
-After **Enroll**, Apple can show these screens:
-
 | Screen | What to do |
 | --- | --- |
 | Language, keyboard or dictation | English (US) and the U.S. keyboard |
-| Transfer your data | Choose **Set up as new** |
+| Country or region | United States |
+| Wi-Fi | Connect. Never skip this: without internet, **Enroll** can't appear |
+| Transfer your data | Choose **Set up as new**. Don't choose your iPhone or another Mac |
 | Accessibility | Skip it. If the Mac keeps talking, press Command-F5 |
-| Create a Mac account | In **Account name**, type the short name from the Studio: the name of its home folder. A different name stops setup. **Full name** doesn't matter |
+| **Remote Management** | Click **Enroll** |
+| Create a Mac account | **Only after Enroll.** In **Account name**, type the short name from the Studio: the name of its home folder. A different name stops setup. **Full name** doesn't matter |
 | Location Services | Tick **Enable Location Services on this Mac**, then click **Continue** |
 | Time zone | Click **Continue** |
 | Terms | Agree |
@@ -120,7 +128,7 @@ in the Dock to bring it back.
 
 | What you see | What to do |
 | --- | --- |
-| You created an account but never clicked **Enroll** | Do Part 2, then [erase the Mac](#if-the-mac-has-been-reset) |
+| You created an account but never clicked **Enroll** | Go to [If the Mac has been reset](#if-the-mac-has-been-reset) |
 | No setup window, or **Waiting for Apple** | Do step 2 of Part 4. Don't erase the Mac. If that doesn't help, tell an agent |
 | Setup shows an error, or nothing changes for five minutes | Read what the window says. It usually carries on by itself |
 | **Setup can't fix this by itself** | Tell an agent what the window says |
@@ -145,14 +153,21 @@ find it, don't approve. Tell an agent.**
 
 ## If the Mac has been reset
 
-This also covers a Mac that you want to erase. Skip Part 1: Apple remembers the Mac.
+This also covers a Mac that you want to erase. Skip Part 1: Apple remembers the Mac, so
+you don't need Configurator.
 
-1. **iPhone:** do Part 2 first. If the Mac is already on the list, only check both
-   things at the end of that part.
-2. **Mac:** open **System Settings**, **General**, **Transfer or Reset**, then **Erase
-   All Content and Settings**. This deletes everything on it. Skip this step if the
-   Mac is already erased.
-3. **Mac:** do Part 3, then Part 4.
+1. **iPhone:** do [Part 2](#part-2-put-the-mac-on-the-list) first. If the Mac is already
+   on the list, only check both things at the end of that part. **Don't erase the Mac
+   until both are there.**
+2. **Mac:** already erased? Go to step 5. If not, copy anything you want to keep to
+   another place. The next step deletes everything on this Mac.
+3. **Mac:** open **System Settings**, **General**, **Transfer or Reset**, then **Erase
+   All Content and Settings**. Follow what it asks.
+4. **Mac:** it restarts by itself. If it asks for Wi-Fi, connect. It can restart once
+   more.
+5. **Mac:** when it asks for your language, do
+   [Part 3](#part-3-turn-the-mac-on-and-click-enroll) from step 2. **Don't create an
+   account before you click Enroll.** Then do Part 4.
 
 ## If a Mac is lost or stolen
 

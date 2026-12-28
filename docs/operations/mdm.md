@@ -26,9 +26,10 @@ Chrome creates and the setup window are signed ad hoc. Gmail's notifications
 are still enabled.
 
 On the mini, DisplayLink Manager drives the Dell dock's HDMI output over USB.
-The cask lists its signed identity, but neither profile grants it access.
-Enable Screen Recording for DisplayLink Manager once and quit and
-reopen it. For the first unlock after a restart, use the mini's HDMI port
+The app list records its signature, but neither profile grants it access.
+Enable Screen Recording for DisplayLink Manager once. macOS may ask for
+administrator authentication. Choose **Quit & Reopen**. The mini opens
+the app at login. For the first unlock after a restart, use the mini's HDMI port
 if the dock stays blank. [DisplayLink cannot run at the FileVault unlock
 screen](https://support.displaylink.com/knowledgebase/articles/2026656-displaylink-displays-don-t-work-before-sign-in).
 

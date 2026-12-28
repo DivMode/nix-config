@@ -151,7 +151,8 @@ procedures are in [`docs/operations/rebuild.md`](docs/operations/rebuild.md).
 
 macOS and third-party security controls require these one-time interactive steps:
 
-- nothing for 1Password: everything reads it through Connect, set up by the wizard;
+- sign in to the 1Password app, which macOS and Chrome fill passwords and passkeys
+  from. Scripts and agents read 1Password through Connect, set up by the wizard;
 - complete the Karabiner and LinearMouse approvals;
 - disable Raycast's native Hyper Key;
 - verify Git identity and a signed test commit before publishing;

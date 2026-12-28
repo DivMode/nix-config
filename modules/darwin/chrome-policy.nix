@@ -53,6 +53,20 @@ rec {
     # crash data is sent to Google. Users won't be able to change this setting."
     MetricsReportingEnabled = false;
 
+    # The owner's password manager is 1Password, so Chrome's own is off. Chrome then
+    # saves no new passwords or passkeys in it; ones it already holds still work
+    # (policy_definitions/PasswordManager/PasswordManagerEnabled.yaml, and
+    # PasswordManagerPasskeysEnabled.yaml, which then needs no value of its own).
+    # Mandatory, although Chrome also takes it as a recommendation: a value set
+    # in Chrome's own settings would outrank that (see ./chrome.nix).
+    PasswordManagerEnabled = false;
+
+    # Without this Chrome may send a new passkey straight to iCloud Keychain
+    # (policy_definitions/Miscellaneous/CreatePasskeysInICloudKeychain.yaml).
+    # False only changes the default: Chrome can still list iCloud Keychain.
+    # ../home/passwords.nix turns off Apple's own provider in macOS.
+    CreatePasskeysInICloudKeychain = false;
+
     WebAppInstallForceList = [
       {
         # The URL Chromium itself maps the old Gmail Chrome App to for policy

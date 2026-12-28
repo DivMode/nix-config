@@ -68,7 +68,9 @@ Do all of this on your iPhone. Don't touch the Mac. The website never says
 8. Tap **Save new changes**.
 9. Open the list again and check that the new Mac is on it.
 
-**Stop. Go to Part 3 only when your iPhone shows both of these:**
+**Stop. Check both things below. If you came from [the reset
+instructions](#if-the-mac-has-been-reset), return there and do step 2. Otherwise, go to
+Part 3.**
 
 - In **Inventory**, the new Mac has **Built-in device management**.
 - In **nix-config travel-mac**, the new Mac is under **Devices**.
@@ -159,8 +161,9 @@ you don't need Configurator.
 1. **iPhone:** do [Part 2](#part-2-put-the-mac-on-the-list) first. If the Mac is already
    on the list, only check both things at the end of that part. **Don't erase the Mac
    until both are there.**
-2. **Mac:** already erased? Go to step 5. If not, copy anything you want to keep to
-   another place. The next step deletes everything on this Mac.
+2. **Mac:** if it hasn't been erased, copy everything you want to keep somewhere else.
+   The next step deletes everything on this Mac. Eject and unplug any external drive
+   named `Data`. If the Mac is already erased, go to step 5.
 3. **Mac:** open **System Settings**, **General**, **Transfer or Reset**, then **Erase
    All Content and Settings**. Follow what it asks.
 4. **Mac:** it restarts by itself. If it asks for Wi-Fi, connect. It can restart once

@@ -330,6 +330,8 @@ After an automatic setup, a small window shows what is left of this and
   ([how](../../modules/darwin/computer-use.nix)). Both are in ChatGPT under
   **Settings → Computer Use**. **Open** leads there if one is off after recording is
   allowed.
+  The apps in use here are on its **Always-allowed apps** list by themselves, so ChatGPT
+  does not ask for each one. On a Mac without enrollment it asks once per app.
 
 On a Mac enrolled in Apple Business, the **Local application permissions**
 profile approves Karabiner's background items, driver extension and

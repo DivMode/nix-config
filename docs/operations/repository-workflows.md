@@ -27,10 +27,13 @@ trackers. The backlog count stays unknown until the audit. A full health
 run can use many agent turns. All nine share two workflow agent slots.
 There are no schedules or event triggers.
 
-New runs use GPT-6.3 Astra with Ultra reasoning and Fast mode for investigation,
-independent review, grouping and approved implementation. They keep that
-selection even if the initiating chat changes models. Earlier workflow versions
-retain their original agents, quota fallback and queue order for replay.
+Every new agent uses the shared GPT-6.3 Astra defaults for investigation,
+independent review, grouping and approved implementation. These select
+Extra High reasoning at normal speed, even if the initiating chat runs faster.
+Existing turns keep their settings. Runs in progress reuse recorded results
+and retain their step names, retry conditions and queue order. A legacy
+review step ending in `-antigravity` uses that name to find earlier results.
+Its next fresh agent receives the same Astra settings as a new run.
 New shipping briefs end with the current target for work and review. It
 supersedes any older model or fallback named in the local template.
 

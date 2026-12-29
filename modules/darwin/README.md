@@ -246,7 +246,7 @@ Claude, Codex and Antigravity, pinned to this Mac's launchers (`claude`, `codex`
 `agy`) so T3 threads keep the managed hooks and guards. It enables all three
 and lets T3 read their usage limits. T3 requires locking each whole instance
 to grant usage access, so users cannot edit or remove them in Settings.
-New threads default to GPT-6.3 Astra with Ultra reasoning and Fast mode.
+New threads default to GPT-6.3 Astra with Extra High reasoning at normal speed.
 Astra is also the sole default favorite. When either policy default changes,
 activation updates the corresponding saved setting if absent or equal to
 the previous default. T3 watches that file, so the new defaults reach a

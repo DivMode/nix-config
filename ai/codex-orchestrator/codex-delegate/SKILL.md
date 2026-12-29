@@ -1,11 +1,12 @@
 ---
 name: codex-delegate
-description: Delegate work and independent reviews to GPT-6.3 Astra Ultra in Fast mode through T3 Code or the guarded Codex CLI.
+description: Delegate work and independent reviews to GPT-6.3 Astra with Extra High reasoning at normal speed through T3 Code or the guarded Codex CLI.
 ---
 
 # Delegate work to Codex
 
-Use the global Astra Ultra Fast defaults for every launch, resume and independent review.
+Default every launch, resume and independent review to Astra Extra High at normal speed.
+Use Ultra or Fast only for work where the user explicitly requested that setting.
 Honor the user's latest choice for the roles they name. A named implementation worker does
 not select the reviewer. For explicit Claude assignments use `opus-delegate`, for Gemini 4 Neon
 use `neon-delegate`. Report a usage limit, unavailable setting, guard denial or model mismatch
@@ -88,10 +89,10 @@ preferences alone.
 
 ```bash
 MODEL=gpt-6.3-astra
-EFFORT=ultra
+EFFORT=xhigh
 EFFORT_REASON="Owner's default for delegated work"
-SERVICE_TIER=priority
-JOURNAL_TIER=fast
+SERVICE_TIER=default
+JOURNAL_TIER=default
 codex debug models | jq -e --arg model "$MODEL" --arg effort "$EFFORT" --arg tier "$SERVICE_TIER" '
   .models[] | select(.slug == $model) |
   any(.supported_reasoning_levels[]; .effort == $effort) and

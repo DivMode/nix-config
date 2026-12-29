@@ -1,35 +1,25 @@
 ---
 name: codex-delegate
-description: Delegate to Codex through T3 Code or the guarded CLI, and by default for delegated work and independent reviews outside T3 Code. Fast requires an explicit request.
+description: Delegate work and independent reviews to GPT-6.3 Astra Ultra in Fast mode through T3 Code or the guarded Codex CLI.
 ---
 
 # Delegate work to Codex
 
-Outside T3 Code, use Codex for delegated implementation, including generic requests for
-"sub-agents". In T3 Code the default worker is Claude Opus 5.6: use Codex there only when the
-owner names it or the provider before it is out of usage.
-Follow the user's latest choice for the work they name. For Claude workers use `opus-delegate`,
-for Gemini 4 Neon use `neon-delegate`. A named implementation worker does not select the reviewer.
-Use the active client's own tools. If the selected provider is out of usage, or it, its effort or its tier is
-unavailable, send the same brief at once to the next one and never stop the piece for it. Work in
-T3: Opus, Astra `xhigh`, Neon; outside T3: Astra, Opus, Neon. Reviews: Neon, Astra `high`, Opus,
-starting from Astra outside T3.
-Start at standard speed. Only an explicit Fast request enables Fast for the rest of this
-session until the user turns it off. Apply the current choice to every launch, resume and review.
-Leave interactive preferences alone.
+Use the global Astra Ultra Fast defaults for every launch, resume and independent review.
+Honor the user's latest choice for the roles they name. A named implementation worker does
+not select the reviewer. For explicit Claude assignments use `opus-delegate`, for Gemini 4 Neon
+use `neon-delegate`. Report a usage limit, unavailable setting, guard denial or model mismatch
+and stop that piece. Never bypass a guard or switch settings on your own.
 
 ## In T3 Code
 
 Call `orchestrator_capabilities` before the first `delegate_task` in the thread. Confirm the
-provider, model and selected options. Unless the owner overrides it, the Codex worker target is
-`target: { providerInstanceId: "codex", model: "gpt-6.3-astra", options: { reasoningEffort: "xhigh", serviceTier: "default" } }`.
-A usage limit or an unavailable option moves the
-brief on as above. Report a guard denial or a model mismatch and stop that piece; never bypass a guard.
+provider, model and selected options. Use `runtimeMode: "full-access"` and the global instructions'
+target for both workers and reviewers unless the owner overrides that role.
 Use [assignment.md](assignment.md) for the brief, including the repository rules,
 scope, checks, the pushed branch it must leave, and the prohibition on pull requests, merges or deploys.
 T3 creates a writing child's worktree with `isolation: "worktree"` from the parent commit.
-Uncommitted edits stay out. Review with Gemini 4 Neon `high` unless
-the owner names another reviewer. For each independent review start a new `delegate_task` with
+Uncommitted edits stay out. For each independent review start a new `delegate_task` with
 `role: "review"`, a read-only brief and the original requirement and actual final diff, including
 untracked files. Use shared isolation to inspect the original working tree when needed.
 Follow T3's returned `next` and verify the worktree, scope, HEAD, diff and checks yourself.
@@ -37,11 +27,7 @@ The CLI guard and journal below apply only to the CLI route. Do not launch a CLI
 
 ## In Claude Code outside T3
 
-The remainder of this skill applies only outside T3. Use only GPT-6.3 Astra
-(`gpt-6.3-astra`) for Codex. Choose `medium` only for simple, well-specified, low-risk
-work. Default to `high` for everything else and always use `high` for reviews.
-A usage limit or an unavailable option moves the brief on at once as above (from Astra, next
-is Opus through `opus-delegate`). Never stop or wait for the reset.
+The remainder of this skill applies only to the guarded CLI route outside T3.
 
 This policy takes precedence over the plugin's `workflow` and `orchestrate` defaults. Before
 the first CLI dispatch read `${CLAUDE_PLUGIN_ROOT}/skills/orchestrate/SKILL.md`,
@@ -85,7 +71,7 @@ widens product scope, introduces architecture, or decides unrelated improvements
   many as there are genuinely independent pieces. See "Running several jobs at once" below.
 - No `planning` or `planning_review` agents.
 - After acceptance, independently review the final diff before integrating it, as in Accept.
-  Use a fresh Codex reviewer by default, moving on as above when it is out of usage.
+  Use a fresh Codex reviewer by default.
 - For each piece: one implementation execution, then Claude's verification. At most one targeted correction, by
   resuming the same session. If it still fails, stop and bring the unresolved issue back for a fresh
   decision. Never loop.
@@ -95,15 +81,21 @@ widens product scope, introduces architecture, or decides unrelated improvements
 
 ## CLI worker settings
 
-Set `EFFORT` and `EFFORT_REASON` for each execution, including corrections and reviews.
-Use the chosen effort in both the command and the journal. Record the reason and actual tier.
-For simple, well-specified, low-risk work, set `EFFORT=medium`. Check support once per
-selected effort per session. Add `-c 'service_tier="fast"'` only while Fast mode is on.
+Set these values for each execution, including corrections and reviews. Check support once
+per selection per session. The CLI catalog calls Fast `priority` and the journal calls it
+`fast`. For an explicit override, update the command and journal together. Leave interactive
+preferences alone.
 
 ```bash
-EFFORT=high
-EFFORT_REASON="Default for work spanning multiple components"
-codex debug models | jq -e --arg effort "$EFFORT" '.models[] | select(.slug=="gpt-6.3-astra") | .supported_reasoning_levels[].effort | select(.==$effort)'
+MODEL=gpt-6.3-astra
+EFFORT=ultra
+EFFORT_REASON="Owner's default for delegated work"
+SERVICE_TIER=priority
+JOURNAL_TIER=fast
+codex debug models | jq -e --arg model "$MODEL" --arg effort "$EFFORT" --arg tier "$SERVICE_TIER" '
+  .models[] | select(.slug == $model) |
+  any(.supported_reasoning_levels[]; .effort == $effort) and
+  ($tier == "default" or any(.service_tiers[]?; .id == $tier))'
 ```
 
 ## Before dispatch
@@ -133,12 +125,11 @@ codex debug models | jq -e --arg effort "$EFFORT" '.models[] | select(.slug=="gp
    too. Every launch attempt gets a new `execution-NN` directory: the runner creates
    `events.jsonl` exclusively and refuses one that exists (`could not create events file …
    File exists`), so a relaunch after a failed start is the next number, never a reuse. Before
-   launch, append the execution (the helper captures worktree HEAD and branch). Change
-   `--service-tier default` to `--service-tier fast` only in Fast mode.
+   launch, append the execution (the helper captures worktree HEAD and branch).
 
    ```bash
    "$JOURNAL" execution --run-dir "$RUN_DIR" --agent codex-impl-01 --execution execution-01 \
-     --task task-01 --role implementation --model gpt-6.3-astra --effort "$EFFORT" --service-tier default \
+     --task task-01 --role implementation --model "$MODEL" --effort "$EFFORT" --service-tier "$JOURNAL_TIER" \
      --effort-reason "$EFFORT_REASON" --worktree "$WORKTREE" --baseline-tree "$BASE_TREE" \
      --prompt "$EXECUTION_DIR/prompt.md" --events "$EXECUTION_DIR/events.jsonl" \
      --handoff "$EXECUTION_DIR/handoff.md"
@@ -159,7 +150,7 @@ gtimeout --foreground --signal=TERM --kill-after=60s 45m \
     --label codex-impl-01 --repo "$REPO" --role implementation \
     --events "$EXECUTION_DIR/events.jsonl" --prompt "$EXECUTION_DIR/prompt.md" \
   -- codex exec --json --output-last-message "$EXECUTION_DIR/handoff.md" \
-     -m gpt-6.3-astra -c "model_reasoning_effort=\"$EFFORT\"" -c agents.max_threads=1 \
+     -m "$MODEL" -c "model_reasoning_effort=\"$EFFORT\"" -c "service_tier=\"$SERVICE_TIER\"" -c agents.max_threads=1 \
      -s danger-full-access -c approval_policy=never \
      -C "$WORKTREE" -
 ```
@@ -220,7 +211,7 @@ Use parallel workers only when a large job splits into independent pieces.
   Every record's fields are in `${CLAUDE_PLUGIN_ROOT}/docs/orchestration-contract.md`.
 - Correction: the one allowed correction resumes the same session as the next `execution-NN` under
   the same agent, with its own `prompt.md`, `execution` entry, and scope baseline. Apply the current
-  CLI settings, including `-c 'service_tier="fast"'` only in Fast mode. Never use `--last`.
+  CLI settings, including the selected service tier. Never use `--last`.
   `codex exec resume` rejects `-s` and `-C` (`error:
   unexpected argument '-s' found`), and upstream's resume example in `monitoring.md` does not carry
   the guard, so use this one: the sandbox goes in as `-c`, and `env -C` makes the worktree its
@@ -236,7 +227,7 @@ Use parallel workers only when a large job splits into independent pieces.
       --label codex-impl-01 --repo "$REPO" --role implementation \
       --events "$EXECUTION_DIR/events.jsonl" --prompt "$EXECUTION_DIR/prompt.md" \
     -- codex exec resume --json --output-last-message "$EXECUTION_DIR/handoff.md" \
-       -m gpt-6.3-astra -c "model_reasoning_effort=\"$EFFORT\"" -c agents.max_threads=1 \
+       -m "$MODEL" -c "model_reasoning_effort=\"$EFFORT\"" -c "service_tier=\"$SERVICE_TIER\"" -c agents.max_threads=1 \
        -c 'sandbox_mode="danger-full-access"' -c approval_policy=never \
        "$SESSION_ID" -
   ```
@@ -275,9 +266,9 @@ Use parallel workers only when a large job splits into independent pieces.
    path and actual final diff, including new untracked files. Omit the implementation handoff and
    your conclusions. For the default Codex review, use the dispatch above in the reviewed worktree
    with a new `codex-review-NN` agent and session, `--role review` in the journal and runner,
-   and `-s read-only` in place of `-s danger-full-access`. Set `EFFORT=high` and
-   `EFFORT_REASON="Independent review"` even after a medium implementation. Keep the current
-   Fast setting. Never resume an implementation or previous review session for this gate.
+   and `-s read-only` in place of `-s danger-full-access`. Use the CLI worker defaults above with
+   `EFFORT_REASON="Independent review"` unless the user overrides the reviewer settings.
+   Never resume an implementation or previous review session for this gate.
 
    Record each applicable review as a `verify` entry using the helper above. Resolve material
    findings and repeat the review after any correction, fix after review, or combination of

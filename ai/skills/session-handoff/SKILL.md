@@ -65,7 +65,7 @@ Follow the `herdr` skill. In short:
 
 1. Confirm `HERDR_ENV=1`. Without Herdr, give the user the one-line prompt to paste into a new session in the repository root, and stop here.
 2. Inspect the caller's geometry with `herdr pane layout --pane "$HERDR_PANE_ID"`. Split right if the pane is wide, down if it is narrow or tall, using `--no-focus` and `--cwd <repository root>`.
-3. Start the agent in the new pane with `herdr agent start <task-name> --kind claude --pane <new pane>`, unless the user asked for another kind.
+3. Start the agent in the new pane with `herdr agent start <task-name> --kind codex --pane <new pane>`, unless the user asked for another kind.
 4. Send the first prompt with `herdr agent prompt <task-name> "..."`. The prompt names the handoff path, says to carry it out in order, names the first action explicitly, and says to act and then report. It also carries the closing instruction below, with this session's pane ID (`$HERDR_PANE_ID`) and agent name filled in.
 5. Wait about 15 seconds, then `herdr agent get <task-name>`.
 

@@ -28,11 +28,9 @@ which playbook steps never apply here.
   Waiting section covers launched threads' best-effort `notifyOnCompletion`
   and the one bounded fallback an armed goal needs.
 - Call `orchestrator_capabilities` before the first dispatch in the thread.
-  Set the role explicitly and use the global instructions' targets. A usage limit,
-  quota or unavailable provider, effort or tier moves the same brief at once to
-  the next one they list; never stop the piece for it. Check `executedModel`.
-  Report a guard denial or model mismatch and stop that piece; never bypass the
-  guard or lower the effort.
+  Set the role explicitly and use the global instructions' target. Check
+  `executedModel`. Report a usage limit, missing option, guard denial or model
+  mismatch and stop that piece. Never bypass the guard or silently substitute.
 - Include the extra safeguards from `neon-delegate` in every Neon brief, including
   reviews. Neon lacks the push, heavy-command and `op` hooks. Follow
   `opus-delegate` for Claude work.
@@ -55,7 +53,7 @@ the route. Serialize work on the same file.
 - Before merging or reporting completion, independently review the final diff.
   Start a fresh `delegate_task` with `role: "review"` and the read-only
   template at `~/.config/nix-config/ai/t3-references/review.md`.
-  Use the Gemini 4 Neon review target unless the owner overrides that role.
+  Use the global target unless the owner overrides that role.
   Give it the final diff including untracked files, the original requirement
   and the worktree's absolute path. A new worktree omits uncommitted edits.
   Repeat the review after a correction, a fix after review, or a combination

@@ -53,10 +53,11 @@ renaming, or deletion.
 
 `~/.codex/config.toml` remains application-owned mutable state and a normal
 writable file. Home Manager uses a comment-preserving, atomic merge adapter to
-reassert only the default model and effort, prompt history, the managed shell environment,
-and the generic approval, sandbox, and app defaults; every unknown
-key and table remains Codex-owned. The exact managed input and MCP metadata are
-generated separately under `~/.config/nix-config/ai/` for inspection.
+reassert only the default model, effort and service tier, prompt history,
+the managed shell environment, and the generic approval, sandbox, and app
+defaults. Every unknown key and table remains Codex-owned. The exact managed
+input and MCP metadata are generated separately under `~/.config/nix-config/ai/`
+for inspection.
 Immutable instructions, skills, and agents remain Home Manager-owned.
 
 Declaring the Ghostty and Herdr packages makes the software rebuildable.

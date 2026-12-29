@@ -18,9 +18,8 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/agy-run.sh" ask --model <model-id> "<prompt>
   `gemini-4-neon-high` by default, `gemini-4-neon-xhigh` for hard reviews and debugging,
   `gemini-4-neon-medium` for quick questions. Never omit `--model`: agy would fall back to
   whatever its TUI last selected. An unlisted id fails with exit 1 and a model list rather than
-  substituting another model; report that and never silently pick another agy model. Moving the
-  brief to another provider when Neon is out of usage is right: a review goes to Astra `high`,
-  then Opus.
+  substituting another model. Report unavailable models and usage limits without switching
+  providers unless the owner asks.
 - Sign-in is the owner's Google account (keychain), not an API key. Never set `GEMINI_API_KEY`,
   `AGY_ADC_AUTH` or Cloud credentials for these calls; that would move usage onto metered billing.
 - Always add `--output-format json --print-timeout <limit>`. The result is one JSON object:
@@ -77,4 +76,4 @@ For a bounded implementation or investigation Neon should carry out itself:
 
 4. Verify the work yourself: read the real diff in the worktree, run the checks, compare against
    the acceptance criteria. Before integrating, have a fresh Codex reviewer read the final diff
-   unless the user names another reviewer (Codex out of usage: Opus).
+   unless the user names another reviewer.

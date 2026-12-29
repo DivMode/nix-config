@@ -4,6 +4,14 @@
   # AGENTS.md.
   instructions = ./global-AGENTS.md;
 
+  # Codex's bundled model catalog lists priority as Astra's Fast tier.
+  # T3 and the CLI use the same values with different option names.
+  codexDefaults = {
+    model = "gpt-6.3-astra";
+    reasoningEffort = "ultra";
+    serviceTier = "priority";
+  };
+
   agents = {
     implementation = {
       description = "Implement a bounded change and verify it without expanding scope.";
@@ -50,9 +58,7 @@
   # tool Codex does not have. Linked under ~/.claude/skills beside the shared
   # ones above.
   claudeSkills = {
-    # Claude workers: the default for implementation in T3 Code, and explicit
-    # requests elsewhere, where codexOrchestrator.delegateSkill is the default
-    # for delegation and independent reviews.
+    # Claude workers when the owner names Claude or Opus.
     opus-delegate = ./claude-skills/opus-delegate;
     # Delegation to Gemini 4 Neon, when the owner names Neon: T3 Code's
     # delegate_task on the Antigravity provider, or the agy CLI elsewhere.

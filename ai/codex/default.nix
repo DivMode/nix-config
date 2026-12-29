@@ -2,29 +2,14 @@
 let
   shell = import ../../lib/shell.nix { inherit pkgs; };
   python = pkgs.python3.withPackages (pythonPackages: [ pythonPackages.tomlkit ]);
+  ai = import ../default.nix;
 
   managedPreferences = {
-    # The default model and effort for the Codex desktop app and CLI. On every
-    # activation merge-config.py writes both keys into ~/.codex/config.toml
-    # (merge_table updates each declared leaf that differs), so a different
-    # choice stored there returns to these values at the next rebuild. Change
-    # the default in this file, not in the app. Keys not declared here are
-    # carried through untouched. The owner moved it from gpt-6.2-sol at xhigh
-    # on 2026-12-21.
-    #
-    # Never "ultra": `codex debug models` describes it as "Maximum reasoning
-    # with automatic task delegation", meaning Codex starts its own helper
-    # agents unasked. That is not wanted as everyday behavior.
-    #
-    # Effort is NOT independent of the model: cheaper models stop lower
-    # (gpt-6-luna at max, gpt-5.5 at xhigh), and Codex rejects a stored effort
-    # its model does not support. So the model is declared beside it, as the
-    # owner's default: "6.3 Astra, medium", by the owner's decision on
-    # 2026-12-21, replacing "6.2 Sol, extra high". `codex debug models` lists
-    # medium among gpt-6.3-astra's supported efforts, and as its default.
-    # Delegated Codex workers are unaffected: they pass their effort explicitly.
-    model = "gpt-6.3-astra";
-    model_reasoning_effort = "medium";
+    # merge-config.py restores these defaults on activation. Keep them together
+    # because supported efforts and tiers depend on the model (codex debug models).
+    inherit (ai.codexDefaults) model;
+    model_reasoning_effort = ai.codexDefaults.reasoningEffort;
+    service_tier = ai.codexDefaults.serviceTier;
 
     # A byte cap can discard prompts well before six months. Codex's
     # enforce_history_limit returns without trimming for zero, so this
@@ -47,7 +32,7 @@ let
     shell_environment_policy.set = {
       OP_BIOMETRIC_UNLOCK_ENABLED = "false";
     }
-    // (import ../default.nix).shellGuard.environment;
+    // ai.shellGuard.environment;
 
     apps._default = {
       approvals_reviewer = "auto_review";

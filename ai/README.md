@@ -382,25 +382,17 @@ Deleting that directory cannot disarm the rule.
 
 ### Codex delegation (codex-orchestrator)
 
-An explicit worker choice applies only to the role named. In T3 the default
-lead and implementation model is Claude Opus 5.6 at `xhigh`. A fresh Gemini 4
-Neon reviewer runs at `high`. Guard denials and model mismatches stop that
-piece; a usage limit or an unavailable provider, effort or tier moves the same
-brief to the next provider: in T3 in the order `global-AGENTS.md` gives,
-elsewhere in the order `codex-delegate` gives. Outside T3, Codex defaults to
-`high` with `medium` available for simple low-risk work, and fresh Codex reviews
-run at `high`.
+New sessions, workers and fresh independent reviewers default to GPT-6.3
+Astra with Ultra reasoning and Fast mode. An explicit choice applies only
+to the role named. Agents report unavailable options and usage limits
+without silently changing providers or settings.
 
-When Codex is named or reached by fallback, T3 Code uses `delegate_task` with
-provider `codex`, the selected `reasoningEffort` and `serviceTier: "default"`.
-An explicit Fast request selects `"priority"` until turned off or the session
-ends, including resumes and reviews.
-Delegation leaves the interactive model and effort unchanged.
-
-Outside T3, Claude Code uses the pinned `codex-orchestrator` plugin and the
-local `/codex-orchestrator:codex-delegate` skill. Dispatch and resume pass
-`-m gpt-6.3-astra` and the selected `model_reasoning_effort` via `-c`, adding
-`-c 'service_tier="fast"'` only in Fast mode. The plugin uses the uv-backed
+T3 Code uses `delegate_task` with provider `codex`, `reasoningEffort: "ultra"`
+and `serviceTier: "priority"`. Outside T3, Codex uses native agents and
+Claude Code uses the pinned `codex-orchestrator` plugin and the local
+`/codex-orchestrator:codex-delegate` skill. CLI dispatch and resume pass
+the selected model, effort and service tier explicitly. The journal records
+the `priority` tier as `fast`. The plugin uses the uv-backed
 `python3` launcher in `modules/home/development.nix`. The local CLI route
 includes a journal, a `codex-scope` post-run check and a `codex-guard` hook
 against commits, pushes, shipping and deploys. T3 children need those limits
@@ -412,7 +404,6 @@ in their brief and the coordinator checks their work directly.
 worktree, single-correction, and acceptance discipline, with the Agent tool as
 the mechanism instead of a runner, journal, and guard hook. Claude picks the
 model, effort, and agent type per piece when the owner names Claude or Opus.
-In T3 Code it is the default worker, at the target in `global-AGENTS.md`.
 All three delegation skills write their briefs
 from `delegation/assignment.md`, copied beside each `SKILL.md`, so they cannot
 drift.
@@ -474,7 +465,8 @@ across every project. An excerpt:
 
 ```toml
 model = "gpt-6.3-astra"
-model_reasoning_effort = "medium"
+model_reasoning_effort = "ultra"
+service_tier = "priority"
 approval_policy = "never"
 approvals_reviewer = "auto_review"
 sandbox_mode = "danger-full-access"
@@ -506,8 +498,9 @@ renamed over the live path. Identical bytes are not rewritten; an otherwise
 current file with broader permissions is tightened to `0600` without changing
 its contents or modification time.
 
-The document includes the default model and reasoning effort, so a rebuild
-returns Codex to the declared default. Everything outside the document remains
+The document includes the model, reasoning effort and service tier from
+`codexDefaults` in `ai/default.nix`. A rebuild restores these defaults.
+Everything outside the document remains
 application-owned mutable state: desktop choices, update timestamps, plugins and marketplaces, project
 trust, generated MCP launch paths, and client-specific metadata. The public
 repository never imports or commits the live file, because it can contain

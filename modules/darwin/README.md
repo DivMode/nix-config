@@ -241,18 +241,18 @@ until their process restarts.
 
 `t3code.nix` writes T3 Code's machine policy,
 `/Library/Application Support/T3Code/policy.json`, which the app reads at
-startup (restart it after a change). It turns telemetry off and allows only
+startup. It turns telemetry off and allows only
 Claude, Codex and Antigravity, pinned to this Mac's launchers (`claude`, `codex`,
 `agy`) so T3 threads keep the managed hooks and guards. It enables all three
 and lets T3 read their usage limits. T3 requires locking each whole instance
 to grant usage access, so users cannot edit or remove them in Settings.
-New threads default to Claude Opus 5.6 at xhigh effort, which is also the sole
-favorite. When the policy changes, activation updates a saved default model or
-favorite only if it matches the previous one exactly. T3 watches that saved
-file, so a default carried forward this way reaches a running server without a
-restart. These defaults, thread preferences and the dismissed GitHub
-star prompt are unlocked. Activation refuses to overwrite a policy it did not
-write. Processes T3 Code starts cannot reach the local network until T3 Code
+New threads default to GPT-6.3 Astra with Ultra reasoning and Fast mode.
+Astra is also the sole default favorite. When either policy default changes,
+activation updates the corresponding saved setting if absent or equal to
+the previous default. T3 watches that file, so the new defaults reach a
+running server without a restart. These defaults, thread preferences and the
+dismissed GitHub star prompt are unlocked. Activation refuses to overwrite
+a policy it did not write. Processes T3 Code starts cannot reach the local network until T3 Code
 is allowed under Privacy & Security → Local Network (measured 2026-11-25: a
 LAN `nc` from a T3 thread failed while the same command from a terminal
 succeeded); the Connect signer needs that for commits.

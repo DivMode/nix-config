@@ -113,7 +113,16 @@ let
         locked = true;
       };
       settings.snoozeLimitedThreads = unlocked true;
-      settings.autoResumeLimitedThreads = unlocked true;
+      # Off, T3's own default. On, T3 tells threads that a usage limit stopped
+      # to continue once the limit resets, unless they are settled or
+      # archived. That includes delegated ones whose brief has gone to the
+      # next provider: on 2026-12-29 about 300 superseded Neon reviews
+      # restarted together, most of them workflow steps, used up the new
+      # quota, and those that failed were due again at the next reset. A
+      # thread that should continue by itself has its own "Resume at reset"
+      # button. Turning this off does not cancel a restart that is already
+      # due; settling the thread does.
+      settings.autoResumeLimitedThreads = unlocked false;
       settings.sidebarAutoSettleKeepPullRequests = unlocked true;
       settings.githubStarPromptDismissed = unlocked true;
       # Keep agents on the regular browser instead of T3's shared browser.
@@ -169,13 +178,19 @@ let
   # T3 v0.1.15's serverSettings.ts watches settings.json and gives saved
   # choices precedence over unlocked defaults. Carry a saved copy of the old
   # default model or favorite forward, whole, only when the policy changes.
-  # Apply retention to the running server too, without restarting its agents.
+  # Apply retention to the running server too, without restarting its agents,
+  # and once, when the policy stops resuming limited threads, that as well.
+  # T3 has no settings file until a setting is saved, and notices a new one.
   # deleteOldToolCalls defaults to false in 0.1.18. Reset an opt-in here
   # since 0.1.17 rejects that key in machine policy.
   migrateDefault = shell.writeShellApplication {
     name = "migrate-t3code-default";
     text = ''
       file="$HOME/.t3/userdata/settings.json"
+      if [[ -d "''${file%/*}" && ! -e "$file" && ! -L "$file" ]]; then
+        # Never over a file T3 saves in the meantime.
+        (umask 077 && set -o noclobber && echo '{}' > "$file") 2> /dev/null || true
+      fi
       if [[ ! -f "$file" || -L "$file" ]]; then exit 0; fi
       ${import ../../lib/t3-settings.nix {
         inherit pkgs;
@@ -188,6 +203,8 @@ let
               then .[$key] = $new[0].settings[$key].value else . end
             ) |
             .usageHistoryRetentionDays = $new[0].settings.usageHistoryRetentionDays.value |
+            if $old[0].settings.autoResumeLimitedThreads.value == true
+            then .autoResumeLimitedThreads = $new[0].settings.autoResumeLimitedThreads.value else . end |
             if $new[0].settings.workflowsEnabled.value == true and .workflowsEnabled == null
             then .workflowsEnabled = true else . end |
             if .deleteOldToolCalls == true then .deleteOldToolCalls = false else . end |

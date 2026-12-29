@@ -83,6 +83,8 @@ async function baselines(repo: string) {
         AND json_type(w.result_json,'$.incomplete')='false'
         AND json_extract(w.result_json,'$.groupingError') IS NULL
         AND (json_extract(w.result_json,'$.recoverRun') IS NULL OR original.run_id IS NOT NULL)
+        -- Legacy recovery lost the original range. A second recovery cannot prove it.
+        AND json_extract(original.result_json,'$.recoverRun') IS NULL
         AND json_extract(s.value,'$.topic') IN ('test-quality','repository-audit')
         AND json_array_length(s.value,'$.gaps')=0
         AND json_extract(s.value,'$.checked')=json_extract(s.value,'$.items')

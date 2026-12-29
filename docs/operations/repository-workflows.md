@@ -68,6 +68,8 @@ Read-only file and test audits automatically compare against an ancestor
 covered by a completed report for that checkout and topic. The first audit
 is full. A delta advances coverage only when its starting commit was already
 covered. Inventories, partial reports and unrelated branches do not count.
+Recovering a recovery can lose the original range in older reports, so
+only a direct recovery of the original audit can advance coverage.
 Combined health selects each file topic independently. The remaining topics
 retain their full scope, including all CI definitions.
 

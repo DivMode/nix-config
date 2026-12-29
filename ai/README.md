@@ -383,12 +383,12 @@ Deleting that directory cannot disarm the rule.
 ### Codex delegation (codex-orchestrator)
 
 New sessions, workers and fresh independent reviewers default to GPT-6.3
-Astra with Ultra reasoning and Fast mode. An explicit choice applies only
-to the role named. Agents report unavailable options and usage limits
+Astra with Extra High reasoning at normal speed. Ultra and Fast each require
+an explicit request for that work. Agents report unavailable options and usage limits
 without silently changing providers or settings.
 
-T3 Code uses `delegate_task` with provider `codex`, `reasoningEffort: "ultra"`
-and `serviceTier: "priority"`. Outside T3, Codex uses native agents and
+T3 Code uses `delegate_task` with provider `codex`, `reasoningEffort: "xhigh"`
+and `serviceTier: "default"`. Outside T3, Codex uses native agents and
 Claude Code uses the pinned `codex-orchestrator` plugin and the local
 `/codex-orchestrator:codex-delegate` skill. CLI dispatch and resume pass
 the selected model, effort and service tier explicitly. The journal records
@@ -465,8 +465,8 @@ across every project. An excerpt:
 
 ```toml
 model = "gpt-6.3-astra"
-model_reasoning_effort = "ultra"
-service_tier = "priority"
+model_reasoning_effort = "xhigh"
+service_tier = "default"
 approval_policy = "never"
 approvals_reviewer = "auto_review"
 sandbox_mode = "danger-full-access"

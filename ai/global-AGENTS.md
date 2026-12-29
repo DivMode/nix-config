@@ -30,12 +30,13 @@ Code, on more than one Mac. I read outcomes, not code or option lists.
 
 ## Delegating and shipping
 
-- Use GPT-6.3 Astra Ultra in Fast mode for all sessions, work and reviews.
-  A workflow's final model settings supersede older template defaults.
-  My explicit choices win for the roles I name. Report unavailable settings
-  or usage limits without switching models or lowering settings on your own.
+- Default every session, delegation and independent review to GPT-6.3 Astra
+  with Extra High reasoning at normal speed. Use Ultra or Fast only when I
+  explicitly request it, and only for the work I specify. My choices override
+  workflow and template defaults. Report unavailable settings or usage limits
+  without switching models or lowering settings on your own.
 - In T3 Code use `delegate_task` with `runtimeMode: "full-access"` and
-  `target: { providerInstanceId: "codex", model: "gpt-6.3-astra", options: { reasoningEffort: "ultra", serviceTier: "priority" } }`.
+  `target: { providerInstanceId: "codex", model: "gpt-6.3-astra", options: { reasoningEffort: "xhigh", serviceTier: "default" } }`.
 - Outside T3, use Codex's native agents with these settings. In Claude Code
   use the `codex-delegate` skill.
 - Every change gets a fresh, independent review of its final diff against my

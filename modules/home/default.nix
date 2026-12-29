@@ -1,4 +1,5 @@
 {
+  ai,
   config,
   lib,
   local,
@@ -43,6 +44,7 @@ in
             (builtins.toJSON {
               root = builtins.dirOf local.projects.nixconfig;
               gh = lib.getExe pkgs.gh;
+              inherit (ai) codexDefaults;
               inherit (local.repositoryAudit)
                 rules
                 review

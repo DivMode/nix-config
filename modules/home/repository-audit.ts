@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { promisify } from "node:util";
 
-const { root, gh, rules, tasks, review, group, ship } = @config@;
+const { root, gh, rules, tasks, review, group, ship, codexDefaults } = @config@;
 const execute = promisify(execFile);
 const strings = Schema.Array(Schema.String);
 const indices = Schema.Array(Schema.Number);
@@ -23,30 +23,27 @@ const verdicts = Schema.Struct({ verdicts: Schema.Array(Schema.Struct({
 const groups = Schema.Struct({ groups: Schema.Array(Schema.Struct({
   sources: indices, summary: Schema.String, impact: level, risk: level,
 })) });
-// Pin the model to the workflow version. Replays must keep the original
-// step names, queue acquisitions and review attempts across default changes.
-const astra = (effort: "xhigh" | "ultra", ...options: { id: string; value: string }[]) => ({
-  instanceId: "codex", model: "gpt-6.3-astra", options: [{ id: "reasoningEffort", value: effort }, ...options],
-});
-type AuditModel = ReturnType<typeof astra>;
-const v4 = astra("ultra");
-const extraHigh = astra("xhigh");
-const ultraFast = astra("ultra", { id: "serviceTier", value: "priority" });
-const neon = { instanceId: "antigravity", model: "gemini-4-neon",
-  options: [{ id: "thought_level", value: "high" }] };
+const { model: modelName, ...modelOptions } = codexDefaults;
+const model = {
+  instanceId: "codex", model: modelName,
+  options: Object.entries(modelOptions).map(([id, value]) => ({ id, value })),
+};
 
-const investigate = Effect.fn(function* (name: string, options: any, model: AuditModel, reviewing = false) {
-  const attempt = (selection: AuditModel) => {
-    const task = T3.agent.try(`${name}-${selection.instanceId}`, { ...options, model: selection });
+// T3 journals agent starts by run, step name and attempt. Keep those names
+// and queue positions on replay. Only new launches read the current defaults.
+type Journal = "v4" | "legacy-review" | "current";
+const investigate = Effect.fn(function* (name: string, options: any, journal: Journal, reviewing = false) {
+  const attempt = (suffix: string) => {
+    const task = T3.agent.try(`${name}-${suffix}`, { ...options, model });
     // v4 journaled a queue step for every attempt. Keep that order on replay.
-    return model === v4 ? T3.within("repository-agents", { limit: 2 }, task) : task;
+    return journal === "v4" ? T3.within("repository-agents", { limit: 2 }, task) : task;
   };
-  if (!reviewing || model === ultraFast) return yield* attempt(model);
-  // Only legacy runs review on Neon and retry quota failures on Astra.
-  const result = yield* attempt(neon);
+  if (!reviewing || journal === "current") return yield* attempt("codex");
+  // Earlier reviews recorded these two suffixes for the first try and the quota retry.
+  const result = yield* attempt("antigravity");
   if (result.outcome === "failed" && (/quota|usage limit|rate limit|out of credits/i.test(result.reason) ||
-    (model !== v4 && /\b429\b|resource_exhausted|too many requests|out of usage/i.test(result.reason))))
-    return yield* attempt(model);
+    (journal !== "v4" && /\b429\b|resource_exhausted|too many requests|out of usage/i.test(result.reason))))
+    return yield* attempt("codex");
   return result;
 });
 
@@ -203,13 +200,13 @@ function requests<T>(items: T[], brief: (batch: T[]) => string) {
 }
 
 const assess = Effect.fn(function* (topic: Topic, batch: Item[], n: number, context: any) {
-  const { project, commit, metrics, model } = context;
+  const { project, commit, metrics, journal } = context;
   const options = { project, runtimeMode: "full-access", interactionMode: "plan", timeout: "1 hour" };
   const brief = (task: string, data: unknown[]) => [rules, task,
     JSON.stringify({ topic, commit, metrics, items: indexed(data) })].join("\n");
   const reader = yield* investigate(`${topic}-read-${n}`, {
     ...options, brief: brief(tasks[topic], batch), returns: investigation,
-  }, model);
+  }, journal);
   const missing = (reason: string) => batch.map(({ label }) => ({ label, reason }));
   if (reader.outcome === "failed")
     return { baseline: "", checked: 0, gaps: missing(reader.reason), reviewed: [] };
@@ -233,7 +230,7 @@ const assess = Effect.fn(function* (topic: Topic, batch: Item[], n: number, cont
       ? { outcome: "failed", reason: "Review item exceeds the message budget" }
       : yield* investigate(`${topic}-review-${n}-${part}`, {
           ...options, brief: message, returns: verdicts,
-        }, model, true);
+        }, journal, true);
     if (check.outcome === "failed" || !complete(check.value.verdicts.map(v => v.index), rows.length)) {
       const reason = check.outcome === "failed" ? check.reason : `Invalid verdicts in batch ${n}/${part}`;
       gaps.push({ label: `${topic} review ${n}/${part}`, reason });
@@ -248,7 +245,7 @@ const assess = Effect.fn(function* (topic: Topic, batch: Item[], n: number, cont
   return { baseline, checked, gaps, reviewed };
 });
 
-const summarize = Effect.fn(function* (project: string, commit: string, records: any[], model: AuditModel, prior: any[] = []) {
+const summarize = Effect.fn(function* (project: string, commit: string, records: any[], prior: any[] = []) {
   const brief = (rows: any[]) => [rules, group,
     JSON.stringify({ commit, items: indexed(rows) })].join("\n");
   const parts = requests(records, brief);
@@ -299,7 +296,7 @@ async function unchanged(item: Item) {
 
 // An audit never reaches this path. Even in ship mode only the selected
 // recommendation can proceed. Expired or withdrawn questions grant nothing.
-const act = Effect.fn(function* (project: string, commit: string, runId: string, findings: any[], model: AuditModel) {
+const act = Effect.fn(function* (project: string, commit: string, runId: string, findings: any[]) {
   const choice = yield* T3.ask("selection", {
     title: "Choose one reviewed change to ship or one tracker item to close",
     choices: ["Report only", ...findings.map((f, i) => ({
@@ -347,19 +344,14 @@ const act = Effect.fn(function* (project: string, commit: string, runId: string,
     return `origin/${branch}`;
   }));
   if (base.outcome !== "done") return "Could not resolve the remote default branch";
-  const brief = [ship, JSON.stringify({ commit, runId, finding })];
   // Older private templates also choose a reviewer and a quota fallback.
-  // Override just that routing for new runs. Keep replayed briefs byte-for-byte.
-  if (model === ultraFast) {
-    brief.push(JSON.stringify({
-      overrideEarlierModelInstructions: {
-        roles: ["work", "independent review"],
-        target: { providerInstanceId: model.instanceId, model: model.model,
-          options: Object.fromEntries(model.options.map(({ id, value }) => [id, value])) },
-        allowFallback: false,
-      },
-    }));
-  }
+  const brief = [ship, JSON.stringify({ commit, runId, finding }), JSON.stringify({
+    overrideEarlierModelInstructions: {
+      roles: ["work", "independent review"],
+      target: { providerInstanceId: model.instanceId, model: modelName, options: modelOptions },
+      allowFallback: false,
+    },
+  })];
   const result = yield* T3.within("repository-agents", { limit: 2 }, T3.agent.try("ship-codex", {
     project, model, runtimeMode: "full-access", interactionMode: "default",
     workspace: { type: "worktree", baseRef: base.value, startFromOrigin: true },
@@ -370,7 +362,7 @@ const act = Effect.fn(function* (project: string, commit: string, runId: string,
   return result.outcome === "done" ? result.value : { status: "blocked", evidence: result.reason };
 });
 
-function register(workflow: Topic | "repository-health", version: number, model: AuditModel) {
+function register(workflow: Topic | "repository-health", version: number, journal: Journal) {
   T3.workflow(workflow, {
     version, concurrency: 1, resumeAfter: [],
     payload: Schema.Struct({
@@ -389,7 +381,7 @@ function register(workflow: Topic | "repository-health", version: number, model:
       const { commit, files, sections, ungrouped, findings } = JSON.parse(saved);
       const label = `${workflow} · recovered · ${repo} @ ${commit.slice(0, 10)}`;
       yield* T3.title(label);
-      const summary = yield* summarize(project, commit, ungrouped, model, findings);
+      const summary = yield* summarize(project, commit, ungrouped, findings);
       const incomplete = !!summary.groupingError || sections.some(s => s.gaps.length > 0);
       if (incomplete) yield* T3.title(`Incomplete · ${label}`);
       return { repo, commit, files, sections, recoverRun, incomplete, ...summary };
@@ -453,8 +445,8 @@ function register(workflow: Topic | "repository-health", version: number, model:
       // Queue steps are numbered by acquisition order. Reserve one per batch
       // so review and fallback timing cannot reorder them on replay.
       const results = yield* Effect.all(work.map((batch, n) => {
-        const task = assess(topic, batch, n, { project, commit, model, metrics: usesHistory ? metrics : undefined });
-        return model === v4 ? task : T3.within("repository-agents", { limit: 2 }, task);
+        const task = assess(topic, batch, n, { project, commit, journal, metrics: usesHistory ? metrics : undefined });
+        return journal === "v4" ? task : T3.within("repository-agents", { limit: 2 }, task);
       }), { concurrency: 2 });
       const reviewed = results.flatMap(r => r.reviewed);
       const missing = results.flatMap(r => r.gaps);
@@ -467,19 +459,20 @@ function register(workflow: Topic | "repository-health", version: number, model:
         rejectedReasons: reviewed.filter(v => v.status === "rejected") });
       confirmed.push(...reviewed.filter(v => v.status === "confirmed"));
     }
-    const summary = yield* summarize(project, commit, confirmed, model);
+    const summary = yield* summarize(project, commit, confirmed);
     const incomplete = !!summary.groupingError || sections.some(s => s.gaps.length > 0);
     if (incomplete) yield* T3.title(`Incomplete · ${label}`);
     const report = { ...inventory, sections, incomplete, ...summary };
     if (incomplete || mode !== "ship" || !summary.findings?.length) return report;
-    return { ...report, action: yield* act(project, commit, run.id, summary.findings, model) };
+    return { ...report, action: yield* act(project, commit, run.id, summary.findings) };
   }));
 }
 
-register("repository-health", 4, v4);
-register("test-quality", 4, v4);
+register("repository-health", 4, "v4");
+register("test-quality", 4, "v4");
 for (const workflow of [...topics, "repository-health"] as const) {
-  const previousVersion = workflow === "repository-audit" ? 6 : 5;
-  register(workflow, previousVersion, extraHigh);
-  register(workflow, previousVersion + 1, ultraFast);
+  const legacyVersion = workflow === "repository-audit" ? 6 : 5;
+  register(workflow, legacyVersion, "legacy-review");
+  register(workflow, legacyVersion + 1, "current");
+  register(workflow, legacyVersion + 2, "current");
 }

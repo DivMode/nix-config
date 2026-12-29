@@ -4,12 +4,11 @@
   # AGENTS.md.
   instructions = ./global-AGENTS.md;
 
-  # Codex's bundled model catalog lists priority as Astra's Fast tier.
-  # T3 and the CLI use the same values with different option names.
+  # Set the tier explicitly so a saved Fast selection cannot carry over.
   codexDefaults = {
     model = "gpt-6.3-astra";
-    reasoningEffort = "ultra";
-    serviceTier = "priority";
+    reasoningEffort = "xhigh";
+    serviceTier = "default";
   };
 
   agents = {

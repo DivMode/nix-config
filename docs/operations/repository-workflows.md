@@ -2,29 +2,33 @@
 
 On the Studio, open **Workflows** in T3 Code and start one of the following
 with a registered checkout name, for example `{"repo":"nix-config"}`.
-The default is a read-only audit of the local committed HEAD. Check the
-reported commit before acting on an old checkout. Uncommitted edits and
-other worktrees are outside the snapshot. Supply `revision` with a full commit
-ID to use a fetched revision without switching the checkout.
+The default is read-only. File audits and combined health use the fetched
+default branch (`origin/HEAD`, falling back to `origin/main`) when available.
+Other workflows and checkouts without either reference use local HEAD.
+Fetch first or supply `revision` with
+a full commit ID. The workflow never switches branches or reads local edits.
 
 | Workflow | What it checks |
 | --- | --- |
 | `compute-usage` | Build contention, agent tool latency, retries and wasted work |
 | `runtime-performance` | Startup, rendering, memory, network, storage and background work |
 | `agent-evals` | Recurring failures and reproducible regression cases for existing runners |
-| `repository-audit` | Every tracked file, including tests, for bugs and unnecessary code |
+| `repository-audit` | Tracked files, including tests, for bugs and unnecessary code |
 | `app-costs` | Database, API, job, storage and traffic costs |
 | `backlog-triage` | Open issues and PRs, protecting items updated within seven days |
 | `test-quality` | Test files matched by name, regressions, flaky checks and redundant coverage |
 | `ci-performance` | Pipeline definitions, queues, critical paths and runner time |
 | `repository-health` | All eight assessments at one commit, with a single ranked report |
+| `repository-inventory` | Preview a workflow's scope immediately, even while that audit runs |
+| `repository-recovery` | Finish grouping saved records independently of the original audit queue |
 
 ## Start small
 
-Use `{"repo":"nix-config","mode":"inventory"}` to preview the number of
-investigation batches without launching agents or querying history or
-trackers. The backlog count stays unknown until the audit. A full health
-run can use many agent turns. All nine share two workflow agent slots.
+Start `repository-inventory` with `{"repo":"nix-config","workflow":"test-quality"}`.
+It uses the same planner as `mode: "inventory"` on the audit itself, with
+its own queue. Both read prior report metadata without launching agents or
+querying tool history or trackers. The backlog count stays unknown until the
+audit. All investigations, reviews and grouping share two agent slots.
 There are no schedules or event triggers.
 
 Every new agent uses the shared GPT-6.3 Astra defaults for investigation,
@@ -60,11 +64,27 @@ potentially incomplete.
 
 ## Continue a large audit
 
-Use `since` with the full commit from a previous file or test report for a
-read-only audit of changed files. The result lists changed paths, including
-deletions. Only files present at the new revision can be checked. A change
-to a dependency can invalidate an older finding in an unchanged file, so
-recheck the affected behavior before acting. For a full audit omit `since`.
+Read-only file and test audits automatically compare against an ancestor
+covered by a completed report for that checkout and topic. The first audit
+is full. A delta advances coverage only when its starting commit was already
+covered. Inventories, partial reports and unrelated branches do not count.
+Recovering a recovery can lose the original range in older reports, so
+only a direct recovery of the original audit can advance coverage.
+Combined health selects each file topic independently. The remaining topics
+retain their full scope, including all CI definitions.
+
+Use `full: true` to recheck every file, or `since` with a full commit ID for
+an explicit range on a standalone read-only file or test audit. Shipping
+always uses a full pass. The result lists changed paths including deletions
+for standalone audits. Only files present at the new revision can be checked.
+Recheck behavior affected by dependency changes even when a test is unchanged.
+
+Repository audits check every Gradle wrapper JAR, including unchanged files.
+Test and CI scans apply the same check to wrappers matching their file rules.
+They report `artifacts` separately from reviewed source. A known
+[published wrapper digest](https://gradle.org/release-checksums/)
+verifies the exact bytes without executing them. An unknown wrapper leaves
+a gap and blocks shipping. Check the published digest before adding a version.
 
 Each grouping step fits at most 40 records and budgets 90,000 characters
 including instructions. The report ranks the combined groups. Related
@@ -78,8 +98,11 @@ start the unfinished topics individually with a new key for each and the
 same `revision` if the results should cover the original commit. A partial
 topic starts from the beginning. Each standalone run has its own report.
 
-For an older completed run with an `ungrouped` result, start
-the same workflow with `repo` and `recoverRun` set to the original run ID.
+For a completed report with `sections` and `ungrouped` records attached
+to individual items, start `repository-recovery`
+with the checkout in `repo`, the original workflow name in `workflow`
+and the original run ID in `recoverRun`. This leaves the original workflow's
+run slot free for the next audit. Older in-flight runs keep their step order.
 Recovery reads only the prior report for that checkout and workflow and
 groups it at its original revision. It cannot ship. An oversized record
 stays in `ungrouped` with its evidence. The other batches continue and the

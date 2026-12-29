@@ -33,8 +33,9 @@ audit. There are no schedules or event triggers.
 Up to two runs of each workflow can proceed at once. Each audit processes
 up to four batches in parallel. Investigations, independent reviews, grouping
 and approved implementation share eight agent slots across all workflows.
-One batch holds its slot through review. Slots go to waiting work in queue
-order, so two audits can each use four without reserving slots for a repo.
+One batch holds its slot through review. Two audits can each use four slots,
+with no reservation per repo. T3 admits new requests in order, giving
+resumed runs priority when reclaiming their slots.
 Membrake manages local memory pressure separately.
 
 Existing reservations keep their previous limits until released. A run

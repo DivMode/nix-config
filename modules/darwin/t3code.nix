@@ -113,12 +113,14 @@ let
         locked = true;
       };
       settings.snoozeLimitedThreads = unlocked true;
-      # Off, T3's own default. On, T3 tells every thread a usage limit stopped
-      # to continue once the limit resets, delegated ones included, though
-      # their brief has long gone to the next provider. On 2026-12-29 about 20
-      # finished Neon reviews restarted together, used up the new quota and
-      # were due again at each reset. A thread that should continue by itself
-      # has its own "Resume at reset" button.
+      # Off, T3's own default. On, T3 tells threads that a usage limit stopped
+      # to continue once the limit resets, unless they are settled or
+      # archived. That includes delegated ones whose brief has gone to the
+      # next provider: on 2026-12-29 about 20 superseded Neon reviews
+      # restarted together, used up the new quota and were due again at the
+      # next reset. A thread that should continue by itself has its own
+      # "Resume at reset" button. Turning this off does not cancel a restart
+      # that is already due; settling the thread does.
       settings.autoResumeLimitedThreads = unlocked false;
       settings.sidebarAutoSettleKeepPullRequests = unlocked true;
       settings.githubStarPromptDismissed = unlocked true;
@@ -177,12 +179,17 @@ let
   # default model or favorite forward, whole, only when the policy changes.
   # Apply retention to the running server too, without restarting its agents,
   # and once, when the policy stops resuming limited threads, that as well.
+  # T3 has no settings file until a setting is saved, and notices a new one.
   # deleteOldToolCalls defaults to false in 0.1.18. Reset an opt-in here
   # since 0.1.17 rejects that key in machine policy.
   migrateDefault = shell.writeShellApplication {
     name = "migrate-t3code-default";
     text = ''
       file="$HOME/.t3/userdata/settings.json"
+      if [[ -d "''${file%/*}" && ! -e "$file" && ! -L "$file" ]]; then
+        # Never over a file T3 saves in the meantime.
+        (set -o noclobber && echo '{}' > "$file") 2> /dev/null || true
+      fi
       if [[ ! -f "$file" || -L "$file" ]]; then exit 0; fi
       ${import ../../lib/t3-settings.nix {
         inherit pkgs;

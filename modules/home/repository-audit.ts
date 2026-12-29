@@ -23,22 +23,29 @@ const verdicts = Schema.Struct({ verdicts: Schema.Array(Schema.Struct({
 const groups = Schema.Struct({ groups: Schema.Array(Schema.Struct({
   sources: indices, summary: Schema.String, impact: level, risk: level,
 })) });
-const astra = (effort: "xhigh" | "ultra") => ({ instanceId: "codex", model: "gpt-6.3-astra",
-  options: [{ id: "reasoningEffort", value: effort }] });
+// Pin the model to the workflow version. Replays must keep the original
+// step names, queue acquisitions and review attempts across default changes.
+const astra = (effort: "xhigh" | "ultra", ...options: { id: string; value: string }[]) => ({
+  instanceId: "codex", model: "gpt-6.3-astra", options: [{ id: "reasoningEffort", value: effort }, ...options],
+});
+type AuditModel = ReturnType<typeof astra>;
+const v4 = astra("ultra");
 const extraHigh = astra("xhigh");
-const previous = astra("ultra");
+const ultraFast = astra("ultra", { id: "serviceTier", value: "priority" });
 const neon = { instanceId: "antigravity", model: "gemini-4-neon",
   options: [{ id: "thought_level", value: "high" }] };
 
-const investigate = Effect.fn(function* (name: string, options: any, model: typeof extraHigh, reviewing = false) {
-  const attempt = (selection: typeof model) => {
+const investigate = Effect.fn(function* (name: string, options: any, model: AuditModel, reviewing = false) {
+  const attempt = (selection: AuditModel) => {
     const task = T3.agent.try(`${name}-${selection.instanceId}`, { ...options, model: selection });
     // v4 journaled a queue step for every attempt. Keep that order on replay.
-    return model === previous ? T3.within("repository-agents", { limit: 2 }, task) : task;
+    return model === v4 ? T3.within("repository-agents", { limit: 2 }, task) : task;
   };
-  const result = yield* attempt(reviewing ? neon : model);
-  if (reviewing && result.outcome === "failed" && (/quota|usage limit|rate limit|out of credits/i.test(result.reason) ||
-    (model !== previous && /\b429\b|resource_exhausted|too many requests|out of usage/i.test(result.reason))))
+  if (!reviewing || model === ultraFast) return yield* attempt(model);
+  // Only legacy runs review on Neon and retry quota failures on Astra.
+  const result = yield* attempt(neon);
+  if (result.outcome === "failed" && (/quota|usage limit|rate limit|out of credits/i.test(result.reason) ||
+    (model !== v4 && /\b429\b|resource_exhausted|too many requests|out of usage/i.test(result.reason))))
     return yield* attempt(model);
   return result;
 });
@@ -241,7 +248,7 @@ const assess = Effect.fn(function* (topic: Topic, batch: Item[], n: number, cont
   return { baseline, checked, gaps, reviewed };
 });
 
-const summarize = Effect.fn(function* (project: string, commit: string, records: any[], model: typeof extraHigh, prior: any[] = []) {
+const summarize = Effect.fn(function* (project: string, commit: string, records: any[], model: AuditModel, prior: any[] = []) {
   const brief = (rows: any[]) => [rules, group,
     JSON.stringify({ commit, items: indexed(rows) })].join("\n");
   const parts = requests(records, brief);
@@ -292,7 +299,7 @@ async function unchanged(item: Item) {
 
 // An audit never reaches this path. Even in ship mode only the selected
 // recommendation can proceed. Expired or withdrawn questions grant nothing.
-const act = Effect.fn(function* (project: string, commit: string, runId: string, findings: any[], model: typeof extraHigh) {
+const act = Effect.fn(function* (project: string, commit: string, runId: string, findings: any[], model: AuditModel) {
   const choice = yield* T3.ask("selection", {
     title: "Choose one reviewed change to ship or one tracker item to close",
     choices: ["Report only", ...findings.map((f, i) => ({
@@ -340,17 +347,30 @@ const act = Effect.fn(function* (project: string, commit: string, runId: string,
     return `origin/${branch}`;
   }));
   if (base.outcome !== "done") return "Could not resolve the remote default branch";
+  const brief = [ship, JSON.stringify({ commit, runId, finding })];
+  // Older private templates also choose a reviewer and a quota fallback.
+  // Override just that routing for new runs. Keep replayed briefs byte-for-byte.
+  if (model === ultraFast) {
+    brief.push(JSON.stringify({
+      overrideEarlierModelInstructions: {
+        roles: ["work", "independent review"],
+        target: { providerInstanceId: model.instanceId, model: model.model,
+          options: Object.fromEntries(model.options.map(({ id, value }) => [id, value])) },
+        allowFallback: false,
+      },
+    }));
+  }
   const result = yield* T3.within("repository-agents", { limit: 2 }, T3.agent.try("ship-codex", {
     project, model, runtimeMode: "full-access", interactionMode: "default",
     workspace: { type: "worktree", baseRef: base.value, startFromOrigin: true },
     quiet: "1 hour", timeout: "4 hours",
-    brief: [ship, JSON.stringify({ commit, runId, finding })].join("\n"),
+    brief: brief.join("\n"),
     returns: Schema.Struct({ status: Schema.Literals(["merged", "blocked"]), evidence: Schema.String }),
   }));
   return result.outcome === "done" ? result.value : { status: "blocked", evidence: result.reason };
 });
 
-function register(workflow: Topic | "repository-health", version: number, model = extraHigh) {
+function register(workflow: Topic | "repository-health", version: number, model: AuditModel) {
   T3.workflow(workflow, {
     version, concurrency: 1, resumeAfter: [],
     payload: Schema.Struct({
@@ -434,7 +454,7 @@ function register(workflow: Topic | "repository-health", version: number, model 
       // so review and fallback timing cannot reorder them on replay.
       const results = yield* Effect.all(work.map((batch, n) => {
         const task = assess(topic, batch, n, { project, commit, model, metrics: usesHistory ? metrics : undefined });
-        return model === previous ? task : T3.within("repository-agents", { limit: 2 }, task);
+        return model === v4 ? task : T3.within("repository-agents", { limit: 2 }, task);
       }), { concurrency: 2 });
       const reviewed = results.flatMap(r => r.reviewed);
       const missing = results.flatMap(r => r.gaps);
@@ -456,8 +476,10 @@ function register(workflow: Topic | "repository-health", version: number, model 
   }));
 }
 
-// Retain the in-flight v4 audits with their original model and queue steps.
-register("repository-health", 4, previous);
-register("test-quality", 4, previous);
-for (const workflow of [...topics, "repository-health"] as const)
-  register(workflow, workflow === "repository-audit" ? 6 : 5);
+register("repository-health", 4, v4);
+register("test-quality", 4, v4);
+for (const workflow of [...topics, "repository-health"] as const) {
+  const previousVersion = workflow === "repository-audit" ? 6 : 5;
+  register(workflow, previousVersion, extraHigh);
+  register(workflow, previousVersion + 1, ultraFast);
+}

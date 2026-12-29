@@ -1,4 +1,5 @@
 {
+  ai,
   lib,
   local,
   pkgs,
@@ -64,12 +65,16 @@ let
       settings."providerInstances.codex" = managedInstance "codex";
       settings."providerInstances.antigravity" = managedInstance "antigravity";
       settings.defaultModelSelection = unlocked {
-        instanceId = "claudeAgent";
-        model = "claude-opus-5-6";
+        instanceId = "codex";
+        inherit (ai.codexDefaults) model;
         options = [
           {
-            id = "effort";
-            value = "xhigh";
+            id = "reasoningEffort";
+            value = ai.codexDefaults.reasoningEffort;
+          }
+          {
+            id = "serviceTier";
+            value = ai.codexDefaults.serviceTier;
           }
         ];
       };
@@ -77,8 +82,8 @@ let
       # model list agents read before they delegate (orchestrator_capabilities).
       settings.favorites = unlocked [
         {
-          provider = "claudeAgent";
-          model = "claude-opus-5-6";
+          provider = "codex";
+          inherit (ai.codexDefaults) model;
         }
       ];
       # T3 starts a thread in its default runtime mode, full access, unless a
@@ -176,8 +181,9 @@ let
   receipt = "${directory}/.nix-config-policy.sha256";
 
   # T3 v0.1.15's serverSettings.ts watches settings.json and gives saved
-  # choices precedence over unlocked defaults. Carry a saved copy of the old
-  # default model or favorite forward, whole, only when the policy changes.
+  # choices precedence over unlocked defaults. When the policy default changes,
+  # carry it to the running server even if it has no saved copy. Leave custom
+  # choices alone.
   # Apply retention to the running server too, without restarting its agents,
   # and once, when the policy stops resuming limited threads, that as well.
   # T3 has no settings file until a setting is saved, and notices a new one.
@@ -199,8 +205,9 @@ let
             . as $saved |
             reduce ("defaultModelSelection", "favorites") as $key (.;
               $old[0].settings[$key].value as $previous |
-              if $previous != null and .[$key] == $previous
-              then .[$key] = $new[0].settings[$key].value else . end
+              $new[0].settings[$key].value as $desired |
+              if $previous != $desired and (.[$key] == null or .[$key] == $previous)
+              then .[$key] = $desired else . end
             ) |
             .usageHistoryRetentionDays = $new[0].settings.usageHistoryRetentionDays.value |
             if $old[0].settings.autoResumeLimitedThreads.value == true

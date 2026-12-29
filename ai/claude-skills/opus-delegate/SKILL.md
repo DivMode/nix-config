@@ -1,17 +1,15 @@
 ---
 name: opus-delegate
-description: Delegate implementation, debugging, review or research to Claude workers, by default for implementation in T3 Code and elsewhere when the user names Opus or Claude for that work.
+description: Delegate implementation, debugging, review or research to Claude workers when the user names Opus or Claude for that role.
 ---
 
 # Delegate work from the Opus coordinator to Claude sub-agents
 
-Use the active client's native tools. In T3 Code use `delegate_task` with the worker target in the
-global instructions (Claude Opus 5.6 `xhigh`), not the routing table below, unless the owner names
-another model. Outside T3, use the Agent tool and `SendMessage` as described below. A named model
-takes precedence over the Claude routing table. When the selected provider is out of usage, or it,
-its effort or tier is unavailable, the same brief goes at once to the next one (work: Opus, Astra
-`xhigh`, Neon); outside T3 this skill takes every piece Astra would have taken when Codex is out of
-usage.
+For an explicit Claude assignment in T3 Code, use `delegate_task` with `runtimeMode: "full-access"`,
+provider `claudeAgent`, model `claude-opus-5-6` and `effort: "xhigh"` unless the owner specifies
+another Claude model or effort. Outside T3, use the Agent tool and `SendMessage` as described below.
+A named model takes precedence over the Claude routing table. Report unavailable settings or
+usage limits without switching providers. Other roles keep the global defaults.
 
 ## Delegate or do it yourself
 
@@ -139,8 +137,8 @@ piece still fails, stop and bring the unresolved issue back for a fresh decision
    Account for every exception before going further.
 3. Read the actual diff, new untracked files included. Evaluate every acceptance criterion by
    observation and run the verification commands yourself.
-4. Get a fresh independent review before integrating or reporting completion (T3: Neon `high`, then
-   Astra `high`, then Opus; elsewhere `codex-delegate`). Give the reviewer the actual final diff,
+4. Get a fresh independent review before integrating or reporting completion. Use the global
+   review target unless the owner names another reviewer. Give the reviewer the actual final diff,
    new untracked files, original requirement and worktree's absolute path. Repeat after a correction,
    a fix after review or a combination of pieces.
 5. Integrate only within the authorized scope, following the repository's signing and PR rules, and

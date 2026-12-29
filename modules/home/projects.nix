@@ -67,27 +67,20 @@ let
   # fine, or `my project`, which is not.
   malformed = builtins.filter (n: builtins.match "[a-zA-Z_][a-zA-Z0-9_-]*" n == null) names;
 
-  # One function per project: change directory, then start Claude Code there.
-  #
-  # `claude` is called by NAME, deliberately, not by store path: on PATH
-  # it is the launcher that ./ai wraps with `--plugin-dir` to load plugins, and a
-  # hard-coded launcher path would silently bypass that wrapping.
-  #
-  # `"$@"` forwards arguments, so `<name> -c` continues that project's last
-  # conversation and `<name> -p "..."` runs one non-interactively.
-  #
-  # The `cd` is not undone on exit. That is the point: leaving the shell in the
-  # project directory makes the bare name double as a jump when Claude Code is
-  # closed immediately.
+  # Stay in the project on exit. Translate the existing shortcuts before
+  # invoking the managed launcher: Codex uses -c for config and -p for profile.
   projectFunction = name: path: ''
     ${name}() {
       cd ${escapeShellArg path} || return 1
-      command claude --dangerously-skip-permissions "$@"
+      case "''${1-}" in
+        -c|--continue) shift; command codex resume --last "$@" ;;
+        -p|--print) shift; command codex exec "$@" ;;
+        *) command codex "$@" ;;
+      esac
     }
   '';
 
-  # Jump without starting an agent. The bare project name always launches
-  # Claude Code, so this is the way to simply be in the directory.
+  # Jump without starting an agent.
   jumpFunction = ''
     p() {
       case "$1" in

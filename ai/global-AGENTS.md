@@ -30,14 +30,14 @@ Code, on more than one Mac. I read outcomes, not code or option lists.
 
 ## Delegating and shipping
 
-- In T3 Code use `delegate_task` with `runtimeMode: "full-access"`:
-  - work: `claudeAgent`, `claude-opus-5-6`, `effort: "xhigh"`
-  - review: `antigravity`, `gemini-4-neon`, `thought_level: "high"`
-- Outside T3 Code, delegate and review through the `codex-delegate` skill, which
-  has its own order.
-- If a provider is out of usage, send the same brief to the next one. In T3 Code,
-  work goes to Opus, Codex `gpt-6.3-astra` `xhigh`, then Neon, and reviews to
-  Neon, Astra `high`, then Opus. A model I name wins for that role.
+- Use GPT-6.3 Astra Ultra in Fast mode for all sessions, work and reviews.
+  A workflow's final model settings supersede older template defaults.
+  My explicit choices win for the roles I name. Report unavailable settings
+  or usage limits without switching models or lowering settings on your own.
+- In T3 Code use `delegate_task` with `runtimeMode: "full-access"` and
+  `target: { providerInstanceId: "codex", model: "gpt-6.3-astra", options: { reasoningEffort: "ultra", serviceTier: "priority" } }`.
+- Outside T3, use Codex's native agents with these settings. In Claude Code
+  use the `codex-delegate` skill.
 - Every change gets a fresh, independent review of its final diff against my
   original request before it merges. Then merge it yourself once checks pass,
   unless I asked for a hold or only a PR.

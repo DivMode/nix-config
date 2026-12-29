@@ -1,6 +1,6 @@
 ---
 name: neon-delegate
-description: Use Gemini 4 Neon for independent T3 reviews by default and for explicitly named work.
+description: Use Gemini 4 Neon for work or independent reviews when the user names Neon for that role.
 ---
 
 # Delegate work to Gemini 4 Neon
@@ -52,8 +52,7 @@ line which way each piece went and why.
 
 When T3 Code's orchestrator tools are in the session, this is the mechanism. Call
 `orchestrator_capabilities` once per thread first and confirm the `antigravity` provider lists
-`gemini-4-neon`; if it does not, say so and send the brief to the next provider (a review goes to
-Astra `high`, then Opus).
+`gemini-4-neon`. If it is unavailable, report that and stop the piece.
 
 1. **For implementation**, `isolation: "worktree"` makes the child's checkout from this thread's
    own commit (observed: a child started at the coordinator checkout's HEAD, not at `main`);
@@ -102,9 +101,8 @@ A correction resumes the same conversation with `--conversation <conversation_id
 
 ## When Neon cannot run
 
-Surface the provider's error verbatim with its kind and never retry Neon blindly. Out of usage, or with
-Neon, its effort or tier unavailable, send the same brief at once to the next provider (a review
-goes to Astra `high`, then Opus); never stop the piece waiting for Neon. Seen so far:
+Surface the provider's error verbatim with its kind. Never retry Neon blindly or switch providers
+without the owner's instruction. Seen so far:
 
 - **Account eligibility** (2026-12-07): every call, through T3 and the CLI, failed with "Your
   current account is not eligible for Antigravity. Verify your account to continue", plus a Google
@@ -128,8 +126,8 @@ As in `opus-delegate`, the child's report is claims, not evidence.
    before going further.
 3. Read the actual diff, new untracked files included, against every acceptance criterion, and run
    the verification commands yourself.
-4. Get a fresh independent review after the last edit, from a new Neon thread in T3 or
-   `codex-delegate` elsewhere. Give it the final diff including untracked files, the original
+4. Get a fresh independent review after the last edit. Use the global review target unless
+   the owner names another reviewer. Give it the final diff including untracked files, the original
    requirement and the worktree's absolute path.
 5. Integrate only within the authorized scope, following the repository's signing and PR rules, and
    merge the reviewed head once its checks pass. Cleanup requires separate authority.

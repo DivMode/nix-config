@@ -27,15 +27,18 @@ trackers. The backlog count stays unknown until the audit. A full health
 run can use many agent turns. All nine share two workflow agent slots.
 There are no schedules or event triggers.
 
-New runs use GPT-6.3 Astra at Extra High for investigation, grouping
-and approved implementation. Changing the model or effort in the chat
-that started the run leaves its workflow settings unchanged.
+New runs use GPT-6.3 Astra with Ultra reasoning and Fast mode for investigation,
+independent review, grouping and approved implementation. They keep that
+selection even if the initiating chat changes models. Earlier workflow versions
+retain their original agents, quota fallback and queue order for replay.
+New shipping briefs end with the current target for work and review. It
+supersedes any older model or fallback named in the local template.
 
 Open the run in **Workflows** to see what each thread is doing. The server
 records the inventory first. The combined assessment then visits the topics
 in table order. Each batch starts a fresh investigation thread. If it finds
-candidates, separate Neon threads challenge them. On a quota error a fresh
-Astra Extra High thread takes the review. No step falls back to Opus.
+candidates, separate Astra threads challenge them. A failed review leaves
+a gap and marks its findings uncertain. New runs never switch providers.
 Grouping threads combine confirmed evidence into the report. A run waiting
 on an agent or a free slot continues automatically, even after the chat ends.
 

@@ -29,6 +29,7 @@ let
     activate-system = "Nix setup at startup";
     agy-update = "Antigravity update";
     baredeck-unifi-key = "BareDeck UniFi key";
+    chatgpt-allow-apps = "ChatGPT allowed apps";
     cli-proxy-api = "CLIProxyAPI";
     cpa-manager-plus = "CPA Manager Plus";
     disable-external-spotlight = "Spotlight off for external drives";

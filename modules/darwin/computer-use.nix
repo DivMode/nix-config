@@ -81,6 +81,8 @@ let
       "TextEdit"
     ];
 
+  container = "Library/Group Containers/2DC432GLL2.com.openai.sky.CUAService";
+
   # ChatGPT keeps what its owner allowed in the same file, so this only adds to it.
   # ChatGPT reads it again when it changes (26.1218: `approvedBundleIdentifiers` in
   # app.asar and `persistentApprovalsModificationDate` in SkyComputerUseClient).
@@ -97,19 +99,21 @@ let
         echo >&2 "No Full Disk Access, so ChatGPT's list of allowed apps stays as it is."
         exit
       fi
-      # macOS makes the folder when ChatGPT first starts, whole within 2 ms on
-      # 2026-12-28, and that starts this job again.
-      support="$HOME/Library/Group Containers/2DC432GLL2.com.openai.sky.CUAService/Library/Application Support"
+      # macOS makes this when ChatGPT first starts, and that starts this job again.
+      support="$HOME/${container}/Library/Application Support"
       if [[ ! -d $support ]]; then exit; fi
-      list="$support/Software/ComputerUseAppApprovals.json"
       mkdir -p "$support/Software"
-      if [[ ! -s $list ]]; then echo '{}' > "$list"; fi
-      cp "$list" "$list.old"
-      jq --slurpfile allowed ${pkgs.writeText "chatgpt-allowed-apps.json" (builtins.toJSON allowed)} \
-        '.approvedBundleIdentifiers |= (. // [] | . + ($allowed[0] - .))' "$list.old" > "$list.new"
+      list="$support/Software/ComputerUseAppApprovals.json"
+      before=$(cat "$list" 2> /dev/null || true)
+      jq --null-input --slurpfile allowed ${pkgs.writeText "chatgpt-allowed-apps.json" (builtins.toJSON allowed)} \
+        '[inputs][0] // {} | .approvedBundleIdentifiers |= (. // [] | . + ($allowed[0] - .))' \
+        <<< "$before" > "$list.new"
       # ChatGPT has no lock to take. If it wrote in between, its version stays.
-      if cmp -s "$list" "$list.old" && ! cmp -s "$list" "$list.new"; then mv "$list.new" "$list"; fi
-      rm -f "$list.old" "$list.new"
+      if [[ $(cat "$list.new") != "$before" && $(cat "$list" 2> /dev/null || true) == "$before" ]]; then
+        mv "$list.new" "$list"
+      else
+        rm "$list.new"
+      fi
     '';
   };
 in
@@ -121,15 +125,19 @@ in
       || echo >&2 "warning: turn on Locked use in ChatGPT under Settings > Computer Use"
   '';
 
-  # At login, after a rebuild that changes the list, and when an app gets its first
-  # folder of this kind, as ChatGPT does on a new Mac. ./agent-launcher.nix gives it Full
-  # Disk Access on an enrolled Mac.
+  # At login, after a rebuild that changes the list, and when ChatGPT gets its folder on a
+  # new Mac. ./agent-launcher.nix gives it Full Disk Access on an enrolled Mac.
   home-manager.users.${local.user}.launchd.agents.chatgpt-allow-apps = {
     enable = true;
     config = {
       ProgramArguments = [ (lib.getExe allowApps) ];
       RunAtLoad = true;
-      WatchPaths = [ "${local.homeDirectory}/Library/Group Containers" ];
+      # The first file in there, 1 ms before the rest, and unchanged since (2026-12-28).
+      # Not a folder: launchd also reports what changes deep inside one, so on
+      # 2026-12-28 this job started itself again every 12 seconds.
+      WatchPaths = [
+        "${local.homeDirectory}/${container}/.com.apple.containermanagerd.metadata.plist"
+      ];
       ProcessType = "Background";
       StandardErrorPath = "${local.homeDirectory}/Library/Logs/chatgpt-allow-apps.log";
     };

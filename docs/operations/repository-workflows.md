@@ -35,9 +35,10 @@ Inspect gaps, uncertain claims and supporting evidence in the run result.
 Coverage is agent-reported. Plan mode and read-only instructions guide
 full-access agents without providing OS isolation.
 
-Compute and evals sample up to 1,000 completed runs evenly by position over
+Compute and evals sample up to 1,000 finished runs, including failures, evenly by position over
 190 days. The aggregates separate the last 30 days from the older sample
-and give both the eligible count and the sampled count. Summed durations can overlap. They
+and give both the eligible count and the sampled count for each period.
+Summed durations can overlap. They
 do not measure CPU use. No command text, tool arguments or transcripts
 are copied from the database. Missing metrics are flagged. T3 0.1.17
 exposes only a first page per tracker. A full page of 100 is flagged as
@@ -61,8 +62,9 @@ If a grouping agent fails, resume the paused run. Earlier batches stay in
 the journal. For an older completed run with an `ungrouped` result, start
 the same workflow with `repo` and `recoverRun` set to the original run ID.
 Recovery reads only the prior report for that checkout and workflow and
-groups it at its original revision. It cannot ship. A single oversized
-record stops grouping and needs a smaller source finding.
+groups it at its original revision. It cannot ship. An oversized record
+stays in `ungrouped` with its evidence. The other batches continue and the
+report is marked incomplete. Recovery keeps any groups already finished.
 
 ## Act on a finding
 

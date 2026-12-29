@@ -61,7 +61,7 @@ async function snapshot(project: string, revision?: string, since?: string) {
   const commit = (await git("rev-parse", "--verify", (revision ?? "HEAD") + "^{commit}")).trim();
   const files = (await git("ls-tree", "-rzl", commit)).split("\0").slice(0, -1);
   const changes = since
-    ? (await git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "-z", since, commit, "--")).split("\0").slice(0, -1)
+    ? (await git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "-z", since + "^{commit}", commit, "--")).split("\0").slice(0, -1)
     : [];
   return { commit, files, changes, now: Date.now() };
 }
@@ -76,11 +76,12 @@ async function recover(workflow: string, repo: string, id: string) {
         AND json_extract(result_json,'$.repo')='${repo}'`],
     { timeout: 20000, maxBuffer: 64 * 1024 * 1024 });
   if (!stdout) throw new Error("No completed report for this workflow and repository");
-  const { commit, files, sections, ungrouped } = JSON.parse(stdout);
-  if (!fullCommit.test(commit) || !Array.isArray(sections) || !ungrouped?.length ||
-      !ungrouped.every(r => r.status === "confirmed" && r.item?.label))
+  const { commit, files, sections, ungrouped, findings } = JSON.parse(stdout);
+  if (!fullCommit.test(commit) || !Array.isArray(sections) || !sections.every(s => Array.isArray(s?.gaps)) ||
+      !Array.isArray(ungrouped) || !ungrouped.length || !ungrouped.every(r => r?.status === "confirmed" && r.item?.label) ||
+      (findings !== undefined && !Array.isArray(findings)))
     throw new Error("Expected a report with ungrouped confirmed records");
-  return JSON.stringify({ commit, files, sections, ungrouped });
+  return JSON.stringify({ commit, files, sections, ungrouped, findings });
 }
 
 // T3 0.1.17 stores timing fields in the turn item. Only aggregate counters leave
@@ -89,7 +90,8 @@ async function history(project: string) {
   const path = Buffer.from(project).toString("hex");
   const query = `
     WITH eligible AS MATERIALIZED (
-      SELECT r.run_id, r.completed_at,
+      SELECT r.run_id, CASE WHEN r.completed_at >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-30 days')
+        THEN 'last 30 days' ELSE '31 to 190 days ago' END period,
         row_number() OVER (ORDER BY r.completed_at DESC, r.run_id) - 1 AS n,
         count(*) OVER () AS total
       FROM orchestration_v2_projection_runs r
@@ -99,8 +101,7 @@ async function history(project: string) {
         AND p.deleted_at IS NULL AND t.deleted_at IS NULL
         AND r.completed_at >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-190 days')
     ), recent AS MATERIALIZED (
-      SELECT run_id, CASE WHEN completed_at >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-30 days')
-        THEN 'last 30 days' ELSE '31 to 190 days ago' END period
+      SELECT run_id, period
       FROM eligible WHERE n = 0 OR n * 1000 / total > (n - 1) * 1000 / total
     ), calls AS MATERIALIZED (
       SELECT period, run_id, thread_id, status,
@@ -119,8 +120,8 @@ async function history(project: string) {
       SELECT *, row_number() OVER (PARTITION BY period, category ORDER BY seconds NULLS LAST) position,
         count(seconds) OVER (PARTITION BY period, category) timed FROM calls
     )
-    SELECT period, category, (SELECT count(*) FROM eligible) eligibleRuns190d,
-      (SELECT count(*) FROM recent) sampleRuns190d, count(*) calls,
+    SELECT period, category, (SELECT count(*) FROM eligible WHERE period = ranked.period) eligibleRuns,
+      (SELECT count(*) FROM recent WHERE period = ranked.period) sampleRuns, count(*) calls,
       sum(status='failed') failures, count(DISTINCT CASE WHEN status='failed' THEN run_id END) affectedRuns,
       count(DISTINCT CASE WHEN status='failed' THEN thread_id END) affectedThreads,
       timed, round(sum(seconds), 1) cumulativeSeconds,
@@ -235,20 +236,24 @@ const assess = Effect.fn(function* (topic: Topic, batch: Item[], n: number, cont
   return { baseline, checked, gaps, reviewed };
 });
 
-const summarize = Effect.fn(function* (project: string, commit: string, records: any[]) {
+const summarize = Effect.fn(function* (project: string, commit: string, records: any[], legacy: boolean, prior: any[] = []) {
   const brief = (rows: any[]) => [rules, group,
     JSON.stringify({ commit, items: indexed(rows) })].join("\n");
   const parts = requests(records, brief);
-  const findings = [];
+  const findings = [...prior];
+  const ungrouped = [];
   for (const [part, rows] of parts.entries()) {
     const message = brief(rows);
-    if (message.length > messageBudget)
-      return yield* T3.stop(`Incomplete report: oversized source in batch ${part + 1}`);
+    if (message.length > messageBudget) {
+      if (legacy) return yield* T3.stop(`Incomplete report: oversized source in batch ${part + 1}`);
+      ungrouped.push(...rows);
+      continue;
+    }
     // Use a durable agent, not agent.try. Resume retries only the failed
     // batch. A local index must name exactly one record from this batch.
     const returns = groups.check(Schema.makeFilter(({ groups }) =>
-      groups.every(g => g.sources.length > 0) &&
-      complete(groups.flatMap(g => g.sources), rows.length)));
+      (groups.every(g => g.sources.length > 0) && complete(groups.flatMap(g => g.sources), rows.length)) ||
+      (!legacy && `Use every index 0 through ${rows.length - 1} exactly once across nonempty source lists.`)));
     const { value } = yield* T3.within("repository-agents", { limit: 2 },
       T3.agent(`deduplicate-${part}`, {
         project, runtimeMode: "full-access", interactionMode: "plan", timeout: "1 hour",
@@ -259,7 +264,8 @@ const summarize = Effect.fn(function* (project: string, commit: string, records:
   }
   const rank = { high: 3, medium: 2, low: 1 };
   findings.sort((a, b) => rank[b.impact] - rank[a.impact] || rank[a.risk] - rank[b.risk]);
-  return { findings, groupingBatches: parts.length };
+  return { findings, groupingBatches: parts.length - ungrouped.length,
+    ...(ungrouped.length ? { ungrouped, groupingError: "Individual sources exceeded the grouping budget" } : {}) };
 });
 
 // T3 0.1.17's issue and PR services cache even detail reads. Verify activity
@@ -356,11 +362,11 @@ function register(workflow: Topic | "repository-health", version: number, legacy
         return yield* T3.stop("Recovery requires only the checkout and original run ID.");
       const saved = yield* T3.step("recover", { returns: Schema.String },
         Effect.tryPromise(() => recover(workflow, repo, recoverRun)));
-      const { commit, files, sections, ungrouped } = JSON.parse(saved);
+      const { commit, files, sections, ungrouped, findings } = JSON.parse(saved);
       const label = `${workflow} · recovered · ${repo} @ ${commit.slice(0, 10)}`;
       yield* T3.title(label);
-      const summary = yield* summarize(project, commit, ungrouped);
-      const incomplete = sections.some(s => s.gaps.length > 0);
+      const summary = yield* summarize(project, commit, ungrouped, legacy, findings);
+      const incomplete = !!summary.groupingError || sections.some(s => s.gaps.length > 0);
       if (incomplete) yield* T3.title(`Incomplete · ${label}`);
       return { repo, commit, files, sections, recoverRun, incomplete, ...summary };
     }
@@ -433,8 +439,8 @@ function register(workflow: Topic | "repository-health", version: number, legacy
         rejectedReasons: reviewed.filter(v => v.status === "rejected") });
       confirmed.push(...reviewed.filter(v => v.status === "confirmed"));
     }
-    const summary = yield* summarize(project, commit, confirmed);
-    const incomplete = sections.some(s => s.gaps.length > 0);
+    const summary = yield* summarize(project, commit, confirmed, legacy);
+    const incomplete = !!summary.groupingError || sections.some(s => s.gaps.length > 0);
     if (incomplete) yield* T3.title(`Incomplete · ${label}`);
     const report = { ...inventory, sections, incomplete, ...summary };
     if (incomplete || mode !== "ship" || !summary.findings?.length) return report;

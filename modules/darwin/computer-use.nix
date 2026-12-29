@@ -13,7 +13,7 @@
 # ChatGPT also asks before it first uses an app, except in a chat with full access,
 # which is the default here (../../ai/codex). So that no chat waits for an answer, the
 # apps in use here are on its "Always-allowed apps" list, by the owner's decision on
-# 2026-12-28. One removed there is back after the next login.
+# 2026-12-28. One removed there comes back, at the next login at the latest.
 {
   lib,
   local,
@@ -97,15 +97,19 @@ let
         echo >&2 "No Full Disk Access, so ChatGPT's list of allowed apps stays as it is."
         exit
       fi
-      # macOS makes the folder when ChatGPT first needs it.
+      # macOS makes the folder when ChatGPT first starts, whole within 2 ms on
+      # 2026-12-28, and that starts this job again.
       support="$HOME/Library/Group Containers/2DC432GLL2.com.openai.sky.CUAService/Library/Application Support"
-      until [[ -d $support ]]; do sleep 10; done
+      if [[ ! -d $support ]]; then exit; fi
       list="$support/Software/ComputerUseAppApprovals.json"
       mkdir -p "$support/Software"
       if [[ ! -s $list ]]; then echo '{}' > "$list"; fi
+      cp "$list" "$list.old"
       jq --slurpfile allowed ${pkgs.writeText "chatgpt-allowed-apps.json" (builtins.toJSON allowed)} \
-        '.approvedBundleIdentifiers |= (. // [] | . + ($allowed[0] - .))' "$list" > "$list.new"
-      if cmp -s "$list" "$list.new"; then rm "$list.new"; else mv "$list.new" "$list"; fi
+        '.approvedBundleIdentifiers |= (. // [] | . + ($allowed[0] - .))' "$list.old" > "$list.new"
+      # ChatGPT has no lock to take. If it wrote in between, its version stays.
+      if cmp -s "$list" "$list.old" && ! cmp -s "$list" "$list.new"; then mv "$list.new" "$list"; fi
+      rm -f "$list.old" "$list.new"
     '';
   };
 in
@@ -117,13 +121,15 @@ in
       || echo >&2 "warning: turn on Locked use in ChatGPT under Settings > Computer Use"
   '';
 
-  # At login, and after a rebuild that changes the list. ./agent-launcher.nix gives it
-  # Full Disk Access on an enrolled Mac.
+  # At login, after a rebuild that changes the list, and when an app gets its first
+  # folder of this kind, as ChatGPT does on a new Mac. ./agent-launcher.nix gives it Full
+  # Disk Access on an enrolled Mac.
   home-manager.users.${local.user}.launchd.agents.chatgpt-allow-apps = {
     enable = true;
     config = {
       ProgramArguments = [ (lib.getExe allowApps) ];
       RunAtLoad = true;
+      WatchPaths = [ "${local.homeDirectory}/Library/Group Containers" ];
       ProcessType = "Background";
       StandardErrorPath = "${local.homeDirectory}/Library/Logs/chatgpt-allow-apps.log";
     };

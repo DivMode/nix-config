@@ -25,7 +25,7 @@ let
     "user agent org.nix-community.home.mount-network-shares" =
       "An SMB mount drops silently on sleep, server reboot or Wi-Fi loss.";
     "user agent org.nix-community.home.prune-caches" =
-      "Nightly build-cache pruning bounds disk use. Nothing else triggers it.";
+      "Nightly cleanup and hourly low-space checks on the Studio. Build caches can fill the disk between nights.";
     "user agent org.nix-community.home.volume-watch" =
       "macOS reports nothing when files on the external drive stop opening.";
   };

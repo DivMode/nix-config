@@ -73,6 +73,10 @@ that volume ([how to end that](volume-watch.md)). `agentScratch` in
 - `prune-caches` clears `~/.agent-scratch` every night: a session with over 1 GB
   once it is idle for a day, everything else after a week. It skips sessions that
   still run, links, and what it cannot read.
+- At 15 minutes past each hour on the Studio the same job checks free space
+  on the cache volume. Below 256 GiB it clears Cargo build output with no
+  file written for a day, skipping open or locked profiles. It leaves checkouts
+  and session files alone between nightly runs. See `~/Library/Logs/prune-caches.log`.
 - The agent still works in a checkout on the external volume, so its reads of
   the checkout wait during a stall.
 

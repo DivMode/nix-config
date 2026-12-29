@@ -22,7 +22,7 @@
   };
 
   # Project directories. Each attribute name becomes a Zsh function that changes
-  # into the directory and starts Claude Code there, plus an entry in the `p`
+  # into the directory and starts Codex there, plus an entry in the `p`
   # jump function. Private repository names belong here rather than in the
   # public modules, which is why this file is ignored by Git.
   #

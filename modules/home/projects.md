@@ -2,9 +2,19 @@
 
 `local.nix` declares a `projects` attribute set mapping a name to an absolute
 directory. Each entry generates a Zsh function that changes into the directory
-and starts Claude Code there with permissions bypassed, and an entry in the `p`
-jump function, which changes directory without starting anything. `p` has
-completion over the same names.
+and starts Codex with the [managed defaults](../../ai/codex/default.nix).
+The shell stays in the directory when the session ends.
+
+| Command | Result |
+| --- | --- |
+| `<name>` | Start an interactive Codex session. |
+| `<name> -c` | Resume the last Codex session for this directory. |
+| `<name> -p "prompt"` | Run a single prompt through `codex exec`. |
+| `p <name>` | Change directory without starting an agent. Tab completion lists the same names. |
+
+The first argument also accepts `--continue` and `--print`. Use `--config` and
+`--profile` for Codex options that share those short flags. To continue an
+older Claude conversation, use `p <name>` followed by `claude -c`.
 
 Project names are machine identity, not configuration. They live in the
 git-ignored `local.nix` for the same reason the Git identity and the 1Password
@@ -25,9 +35,8 @@ command this configuration depends on, and that every name is a valid shell
 function name. A project called `git` fails the build instead of silently
 breaking the shell.
 
-`claude` is invoked by name inside the functions, never by store path.
-`modules/home/ai` wraps the launcher with `--plugin-dir`; a hard-coded launcher
-path would bypass that wrapping.
+The functions call the `codex` launcher on PATH. It uses the CLI bundled with
+ChatGPT and picks up changes when the application updates.
 
 ## Why these are not the alias collection terminal.md rejects
 
@@ -39,10 +48,10 @@ flags from a command that would otherwise show them. The moment an entry here
 starts meaning "and also run the deploy", it belongs in that project's
 `justfile` instead.
 
-## Bypassed permissions
+## Explicit Claude sessions
 
-`claudeSettings` sets `permissions.defaultMode = "bypassPermissions"`, so every
-session starts with prompts off, not only the launchers. `cc`, `ccr`, and `ccc`
+`claudeSettings` sets `permissions.defaultMode = "bypassPermissions"`, so Claude
+sessions start with prompts off. `cc`, `ccr`, and `ccc`
 are declared in `modules/home/ai/default.nix` beside the client they launch, and
 still pass `--dangerously-skip-permissions` explicitly. That is not redundant:
 the user settings file is the lowest-precedence scope, so a repository declaring

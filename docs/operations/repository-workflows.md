@@ -27,10 +27,18 @@ trackers. The backlog count stays unknown until the audit. A full health
 run can use many agent turns. All nine share two workflow agent slots.
 There are no schedules or event triggers.
 
-GPT-6.3 Astra at Ultra investigates each batch, groups confirmed issues
-by root cause and handles approved implementation. A fresh Neon thread
-challenges each batch of candidates. If Neon hits its quota, a separate
-Astra Ultra thread reviews that batch. No step falls back to Opus.
+New runs use GPT-6.3 Astra at Extra High for investigation, grouping
+and approved implementation. Changing the model or effort in the chat
+that started the run leaves its workflow settings unchanged.
+
+Open the run in **Workflows** to see what each thread is doing. The server
+records the inventory first. The combined assessment then visits the topics
+in table order. Each batch starts a fresh investigation thread. If it finds
+candidates, separate Neon threads challenge them. On a quota error a fresh
+Astra Extra High thread takes the review. No step falls back to Opus.
+Grouping threads combine confirmed evidence into the report. A run waiting
+on an agent or a free slot continues automatically, even after the chat ends.
+
 Inspect gaps, uncertain claims and supporting evidence in the run result.
 Coverage is agent-reported. Plan mode and read-only instructions guide
 full-access agents without providing OS isolation.
@@ -59,7 +67,12 @@ Review gaps mark the report incomplete and block shipping. The result
 retains rejected findings and evidence alongside uncertain ones.
 
 If a grouping agent fails, resume the paused run. Earlier batches stay in
-the journal. For an older completed run with an `ungrouped` result, start
+the journal. Cancellation is final. For a cancelled combined assessment,
+start the unfinished topics individually with a new key for each and the
+same `revision` if the results should cover the original commit. A partial
+topic starts from the beginning. Each standalone run has its own report.
+
+For an older completed run with an `ungrouped` result, start
 the same workflow with `repo` and `recoverRun` set to the original run ID.
 Recovery reads only the prior report for that checkout and workflow and
 groups it at its original revision. It cannot ship. An oversized record

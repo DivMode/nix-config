@@ -28,8 +28,19 @@ Start `repository-inventory` with `{"repo":"nix-config","workflow":"test-quality
 It uses the same planner as `mode: "inventory"` on the audit itself, with
 its own queue. Both read prior report metadata without launching agents or
 querying tool history or trackers. The backlog count stays unknown until the
-audit. All investigations, reviews and grouping share two agent slots.
-There are no schedules or event triggers.
+audit. There are no schedules or event triggers.
+
+Up to two runs of each workflow can proceed at once. Each audit processes
+up to four batches in parallel. Investigations, independent reviews, grouping
+and approved implementation share eight agent slots across all workflows.
+One batch holds its slot through review. Slots go to waiting work in queue
+order, so two audits can each use four without reserving slots for a repo.
+Membrake manages local memory pressure separately.
+
+Existing reservations keep their previous limits until released. A run
+started under a one-run limit can still block a second run of that workflow
+until it ends. Version 4 retains two parallel batches and queues each agent
+attempt separately to preserve its recorded step order.
 
 Every new agent uses the shared GPT-6.3 Astra defaults for investigation,
 independent review, grouping and approved implementation. These select

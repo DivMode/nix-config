@@ -4,7 +4,8 @@ On the Studio, open **Workflows** in T3 Code and start one of the following
 with a registered checkout name, for example `{"repo":"nix-config"}`.
 The default is a read-only audit of the local committed HEAD. Check the
 reported commit before acting on an old checkout. Uncommitted edits and
-other worktrees are outside the snapshot.
+other worktrees are outside the snapshot. Supply `revision` with a full commit
+ID to use a fetched revision without switching the checkout.
 
 | Workflow | What it checks |
 | --- | --- |
@@ -34,12 +35,34 @@ Inspect gaps, uncertain claims and supporting evidence in the run result.
 Coverage is agent-reported. Plan mode and read-only instructions guide
 full-access agents without providing OS isolation.
 
-Compute and evals use local T3 tool timing and failure aggregates for up to
-100 completed runs in the last 30 days. Summed durations can overlap. They
+Compute and evals sample up to 1,000 completed runs evenly by position over
+190 days. The aggregates separate the last 30 days from the older sample
+and give both the eligible count and the sampled count. Summed durations can overlap. They
 do not measure CPU use. No command text, tool arguments or transcripts
 are copied from the database. Missing metrics are flagged. T3 0.1.17
 exposes only a first page per tracker. A full page of 100 is flagged as
 potentially incomplete.
+
+## Continue a large audit
+
+Use `since` with the full commit from a previous file or test report for a
+read-only audit of changed files. The result lists changed paths, including
+deletions. Only files present at the new revision can be checked. A change
+to a dependency can invalidate an older finding in an unchanged file, so
+recheck the affected behavior before acting. For a full audit omit `since`.
+
+Each grouping step fits at most 40 records and budgets 90,000 characters
+including instructions. The report ranks the combined groups. Related
+findings across batches can still overlap. Never add their savings together.
+Review gaps mark the report incomplete and block shipping. The result
+retains rejected findings and evidence alongside uncertain ones.
+
+If a grouping agent fails, resume the paused run. Earlier batches stay in
+the journal. For an older completed run with an `ungrouped` result, start
+the same workflow with `repo` and `recoverRun` set to the original run ID.
+Recovery reads only the prior report for that checkout and workflow and
+groups it at its original revision. It cannot ship. A single oversized
+record stops grouping and needs a smaller source finding.
 
 ## Act on a finding
 

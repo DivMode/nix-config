@@ -104,12 +104,14 @@ let
       if [[ ! -d $support ]]; then exit; fi
       mkdir -p "$support/Software"
       list="$support/Software/ComputerUseAppApprovals.json"
-      before=$(cat "$list" 2> /dev/null || true)
-      jq --null-input --slurpfile allowed ${pkgs.writeText "chatgpt-allowed-apps.json" (builtins.toJSON allowed)} \
-        '[inputs][0] // {} | .approvedBundleIdentifiers |= (. // [] | . + ($allowed[0] - .))' \
-        <<< "$before" > "$list.new"
+      saved() { if [[ -e $list ]]; then cat "$list"; fi; }
+      before=$(saved)
+      jq --null-input --argjson saved "''${before:-null}" \
+        --slurpfile allowed ${pkgs.writeText "chatgpt-allowed-apps.json" (builtins.toJSON allowed)} \
+        '$saved // {} | .approvedBundleIdentifiers |= (. // [] | . + ($allowed[0] - .))' > "$list.new"
       # ChatGPT has no lock to take. If it wrote in between, its version stays.
-      if [[ $(cat "$list.new") != "$before" && $(cat "$list" 2> /dev/null || true) == "$before" ]]; then
+      now=$(saved)
+      if [[ $now == "$before" && $now != "$(cat "$list.new")" ]]; then
         mv "$list.new" "$list"
       else
         rm "$list.new"

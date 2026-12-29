@@ -148,12 +148,12 @@ async function recover(workflow: string, repo: string, id: string) {
 // A matching wrapper is a verified distribution artifact, not reviewed source.
 // https://gradle.org/release-checksums/ lists this wrapper JAR for Gradle 9.9.4.
 const wrapperDigest = "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8";
-async function wrappers(project: string, files: string[]) {
+async function wrappers(project: string, files: string[], topic: Topic) {
   const artifacts = [];
   for (const file of files) {
     const [header, ...path] = file.split("\t");
     const label = path.join("\t");
-    if (!/(^|\/)gradle\/wrapper\/gradle-wrapper\.jar$/.test(label)) continue;
+    if (!/(^|\/)gradle\/wrapper\/gradle-wrapper\.jar$/.test(label) || !inScope(topic, label)) continue;
     const [mode, type, hash, size] = header.split(/\s+/);
     let sha256 = "";
     if (/^100/.test(mode) && type === "blob" && Number(size) <= 1024 * 1024) {
@@ -230,14 +230,20 @@ function batches(items: Item[], limit = 50) {
   return result;
 }
 
+function inScope(topic: Topic, label: string) {
+  if (topic === "test-quality")
+    return /(^|[/.\-_])(tests?|specs?|__tests__|e2e|integration|vitest|playwright)([/.\-_]|$)|(?:Tests?|Spec)\./i.test(label);
+  if (topic === "ci-performance")
+    return /(^|\/)(\.github\/workflows|\.github\/actions|\.circleci|\.gitlab-ci|ci|dagger|Jenkinsfile)([/.\-_]|$)/i.test(label);
+  return topic === "repository-audit";
+}
+
 function plan(topic: Topic, files: Item[], backlog: Item[]) {
   const focus = (...areas: string[]) => areas.map(label => [{ label }]);
   switch (topic) {
     case "repository-audit": return batches(files);
-    case "test-quality": return batches(files.filter(f =>
-      /(^|[/.\-_])(tests?|specs?|__tests__|e2e|integration|vitest|playwright)([/.\-_]|$)|(?:Tests?|Spec)\./i.test(f.label)));
-    case "ci-performance": return [...focus("30-day CI run history"), ...batches(files.filter(f =>
-      /(^|\/)(\.github\/workflows|\.github\/actions|\.circleci|\.gitlab-ci|ci|dagger|Jenkinsfile)([/.\-_]|$)/i.test(f.label)))];
+    case "test-quality": return batches(files.filter(f => inScope(topic, f.label)));
+    case "ci-performance": return [...focus("30-day CI run history"), ...batches(files.filter(f => inScope(topic, f.label)))];
     case "backlog-triage": return batches(backlog, 5);
     case "compute-usage": return focus("CPU, RAM and build contention", "tool latency and retry costs");
     case "agent-evals": return focus("recurring agent failures and regression scenarios");
@@ -515,17 +521,17 @@ function register(name: Workflow | "repository-inventory", version: number, jour
     });
     // Earlier complete reports did not verify wrapper provenance. Check all
     // wrappers at this revision even when their paths are outside the delta.
-    const artifacts = latest && selected.includes("repository-audit")
+    const artifactTopic = workflow === "repository-health" ? "repository-audit" : workflow;
+    const artifacts = latest && (tracked.length || workflow === "ci-performance")
       ? yield* T3.step("wrapper-provenance", {
           returns: Schema.Array(Schema.Struct({ label: Schema.String, sha256: Schema.String, verified: Schema.Boolean })),
-        }, Effect.tryPromise(() => wrappers(project, files)))
+        }, Effect.tryPromise(() => wrappers(project, files, artifactTopic)))
       : [];
     const binary = new Set(artifacts.map(a => a.label));
     const workFor = (topic: Topic, backlog: Item[]) => {
       const range = scopeFor(topic);
       const included = range && new Set(range.changes);
-      const inputs = entries.filter(e => (!included || included.has(e.label)) &&
-        (topic !== "repository-audit" || !binary.has(e.label)));
+      const inputs = entries.filter(e => (!included || included.has(e.label)) && !binary.has(e.label));
       return plan(topic, inputs, backlog);
     };
     const inventory = { repo, commit, files: files.length,
@@ -572,12 +578,12 @@ function register(name: Workflow | "repository-inventory", version: number, jour
       if (usesHistory && metrics === "[]") gaps.push({ label: topic, reason: "No tool history available" });
       const range = scopeFor(topic);
       const work = workFor(topic, backlog);
-      if (topic === "repository-audit") {
+      if (topic === artifactTopic) {
         for (const artifact of artifacts) {
           if (!artifact.verified) gaps.push({ label: artifact.label, reason: "Unverified Gradle wrapper" });
         }
       }
-      if (!work.length && !range && topic !== "backlog-triage" && !(topic === "repository-audit" && artifacts.length))
+      if (!work.length && !range && topic !== "backlog-triage" && !artifacts.some(a => inScope(topic, a.label)))
         gaps.push({ label: topic, reason: "No matching files" });
       // Queue steps are numbered by acquisition order. Reserve one per batch
       // so review and fallback timing cannot reorder them on replay.

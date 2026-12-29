@@ -80,6 +80,7 @@ for standalone audits. Only files present at the new revision can be checked.
 Recheck behavior affected by dependency changes even when a test is unchanged.
 
 Repository audits check every Gradle wrapper JAR, including unchanged files.
+Test and CI scans apply the same check to wrappers matching their file rules.
 They report `artifacts` separately from reviewed source. A known
 [published wrapper digest](https://gradle.org/release-checksums/)
 verifies the exact bytes without executing them. An unknown wrapper leaves
@@ -97,7 +98,8 @@ start the unfinished topics individually with a new key for each and the
 same `revision` if the results should cover the original commit. A partial
 topic starts from the beginning. Each standalone run has its own report.
 
-For a completed run with an `ungrouped` result, start `repository-recovery`
+For a completed report with `sections` and `ungrouped` records attached
+to individual items, start `repository-recovery`
 with the checkout in `repo`, the original workflow name in `workflow`
 and the original run ID in `recoverRun`. This leaves the original workflow's
 run slot free for the next audit. Older in-flight runs keep their step order.

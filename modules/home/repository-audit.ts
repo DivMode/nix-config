@@ -198,7 +198,7 @@ const assess = Effect.fn(function* (topic: Topic, batch: Item[], n: number, cont
   });
   const missing = (reason: string) => batch.map(({ label }) => ({ label, reason }));
   if (reader.outcome === "failed")
-    return { baseline: "", gaps: missing(reader.reason), reviewed: [] };
+    return { baseline: "", checked: 0, gaps: missing(reader.reason), reviewed: [] };
   const { value } = reader;
   const { baseline } = value;
   const valid = complete([...value.checked, ...value.gaps.map(g => g.index)], batch.length);
@@ -208,8 +208,10 @@ const assess = Effect.fn(function* (topic: Topic, batch: Item[], n: number, cont
   const candidates = value.findings.map(({ index, finding }) => ({
     topic, item: valid && value.checked.includes(index) ? batch[index] : null, finding,
   }));
-  if (!candidates.length) return { baseline, gaps, reviewed: [] };
   const checked = batch.length - gaps.length;
+  if (context.legacy && !candidates.length) return { baseline, checked: 0, gaps, reviewed: [] };
+  if (!context.legacy && valid && candidates.some(row => !row.item))
+    gaps.push({ label: `${topic} batch ${n}`, reason: "Finding has no checked source" });
   const reviewed = [];
   const parts = requests(candidates, rows => brief(review, rows));
   for (const [part, rows] of parts.entries()) {
@@ -338,9 +340,9 @@ const act = Effect.fn(function* (project: string, commit: string, runId: string,
   return result.outcome === "done" ? result.value : { status: "blocked", evidence: result.reason };
 });
 
-for (const workflow of [...topics, "repository-health"] as const) {
+function register(workflow: Topic | "repository-health", version: number, legacy = false) {
   T3.workflow(workflow, {
-    version: workflow === "repository-audit" ? 4 : 3, concurrency: 1, resumeAfter: [],
+    version, concurrency: 1, resumeAfter: [],
     payload: Schema.Struct({
       repo: Schema.String, mode: Schema.optional(Schema.Literals(["inventory", "audit", "ship"])),
       revision: Schema.optional(Schema.String), since: Schema.optional(Schema.String),
@@ -419,11 +421,11 @@ for (const workflow of [...topics, "repository-health"] as const) {
       const work = plan(topic, entries, backlog);
       if (!work.length && !since && topic !== "backlog-triage") gaps.push({ label: topic, reason: "No matching files" });
       const results = yield* Effect.all(work.map((batch, n) => assess(topic, batch, n,
-        { project, commit, metrics: usesHistory ? metrics : undefined })), { concurrency: 2 });
+        { project, commit, legacy, metrics: usesHistory ? metrics : undefined })), { concurrency: 2 });
       const reviewed = results.flatMap(r => r.reviewed);
       const missing = results.flatMap(r => r.gaps);
       const items = work.reduce((sum, batch) => sum + batch.length, 0);
-      sections.push({ topic, items, checked: results.reduce((sum, r) => sum + (r.checked ?? 0), 0),
+      sections.push({ topic, items, checked: results.reduce((sum, r) => sum + r.checked, 0),
         gaps: [...gaps, ...missing],
         baselines: results.map(r => r.baseline).filter(Boolean), recent,
         uncertain: reviewed.filter(v => v.status === "uncertain"),
@@ -439,3 +441,9 @@ for (const workflow of [...topics, "repository-health"] as const) {
     return { ...report, action: yield* act(project, commit, run.id, summary.findings) };
   }));
 }
+
+// Keep the original bodies for two in-flight v3 audits until they finish.
+register("ci-performance", 3, true);
+register("test-quality", 3, true);
+for (const workflow of [...topics, "repository-health"] as const)
+  register(workflow, workflow === "repository-audit" ? 5 : 4);

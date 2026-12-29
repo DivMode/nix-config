@@ -139,10 +139,14 @@ let
       unknown=0
       ${lib.optionalString isolated ''
         # Keep a single launchd job so a slow deletion cannot overlap the
-        # nightly run. Catch up on wake if the previous run is over a day old.
+        # nightly run. Catch up on wake if the previous attempt is a day old.
         last="$HOME/Library/Logs/prune-caches.last"
-        if [[ ''${1-} == --scheduled && $(date +%H) != 04 ]] &&
-           [[ ! -e "$last" || -n $(find "$last" -mmin -1440 -print) ]]; then
+        # GNU touch -h cannot create a file. Create it once without clobbering
+        # an existing path, so the first hourly run only checks free space.
+        if [[ ! -e "$last" ]]; then (set -C; : > "$last"); fi
+        [[ -f "$last" && ! -L "$last" ]] || exit 1
+        fresh=$(find "$last" -mmin -1440 -print)
+        if [[ ''${1-} == --scheduled && $(date +%H) != 04 && -n "$fresh" ]]; then
           free_kib() { /bin/df -Pk "$root" | /usr/bin/awk 'NR == 2 {print $4}'; }
           free=$(free_kib)
           reserve=${toString (reserveGiB * 1024 * 1024)}
@@ -172,6 +176,8 @@ let
           echo "$(date -u +%FT%TZ) prune-caches: low space, $free KiB free before, $(free_kib) after, $failed failures"
           exit "$((failed != 0))"
         fi
+        # A failed nightly run must not retry broad deletion every hour.
+        touch -h "$last"
       ''}
       # One entry that cannot be removed must not end the run. Tools leave
       # read-only directories behind (a tmp/ scene store from 2026-10-28 was
@@ -277,7 +283,6 @@ let
       done
       echo "$(date -u +%FT%TZ) prune-caches: deleted $deleted entries untouched for ${toString pruneDays} days (builds and large sessions: ${toString pruneLargeDays}) or built for a deleted worktree, $failed could not be removed, $unknown could not be examined"
       [ "$failed" -eq 0 ]
-      ${lib.optionalString isolated ''touch -h "$last"''}
     '';
   };
 in

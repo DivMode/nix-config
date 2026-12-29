@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
@@ -61,19 +62,64 @@ type Item = { label: string; bytes?: number; updatedAt?: string; kind?: "issue" 
 
 const fullCommit = /^[0-9a-f]{40}$/;
 
-async function snapshot(project: string, revision?: string, since?: string) {
+const fileTopics = ["repository-audit", "test-quality"] as const;
+type FileTopic = typeof fileTopics[number];
+type Scope = { topic: FileTopic; since: string; changes: string[] };
+
+// Only advance from a complete file pass or a chain of deltas rooted in one.
+// An inventory, a failed grouping, or an arbitrary manual range is not coverage.
+async function baselines(repo: string) {
+  const { stdout } = await execute("/usr/bin/sqlite3", ["-readonly", "-init", "/dev/null", "-json",
+    database, `SELECT json_extract(s.value,'$.topic') AS topic,
+        json_extract(w.result_json,'$.commit') AS revision,
+        coalesce(json_extract(s.value,'$.since'), json_extract(w.result_json,'$.since'),
+          json_extract(original.result_json,'$.since')) AS base
+      FROM workflow_runs w
+      LEFT JOIN workflow_runs original ON original.run_id=json_extract(w.result_json,'$.recoverRun')
+      JOIN json_each(w.result_json,'$.sections') s
+      WHERE w.status='completed'
+        AND w.workflow IN ('test-quality','repository-audit','repository-health','repository-recovery')
+        AND json_extract(w.result_json,'$.repo')='${repo}'
+        AND json_type(w.result_json,'$.incomplete')='false'
+        AND json_extract(w.result_json,'$.groupingError') IS NULL
+        AND (json_extract(w.result_json,'$.recoverRun') IS NULL OR original.run_id IS NOT NULL)
+        AND json_extract(s.value,'$.topic') IN ('test-quality','repository-audit')
+        AND json_array_length(s.value,'$.gaps')=0
+        AND json_extract(s.value,'$.checked')=json_extract(s.value,'$.items')
+      ORDER BY w.ended_at`], { timeout: 20000 });
+  const covered = { "test-quality": new Set<string>(), "repository-audit": new Set<string>() };
+  for (const { topic, revision, base } of JSON.parse(stdout || "[]")) {
+    const commits = covered[topic as FileTopic];
+    if (fullCommit.test(revision) && (base === null || commits.has(base))) commits.add(revision);
+  }
+  return covered;
+}
+
+async function snapshot(project: string, revision?: string, since?: string, tracked: FileTopic[] = [], full = false) {
   const git = async (...args: string[]) => (await execute("/usr/bin/git", ["--no-lazy-fetch", ...args],
     { cwd: project, encoding: "utf8", timeout: 30000, maxBuffer: 64 * 1024 * 1024 })).stdout;
   const path = await realpath(project);
   if (path !== join(await realpath(root), basename(project)) ||
       await realpath((await git("rev-parse", "--show-toplevel")).trim()) !== path)
     throw new Error("Expected a repository directly under the checkout directory.");
-  const commit = (await git("rev-parse", "--verify", (revision ?? "HEAD") + "^{commit}")).trim();
+  const head = !revision && tracked.length
+    ? (await git("for-each-ref", "--format=%(objectname)", "refs/remotes/origin/HEAD")).trim()
+    : "";
+  const commit = (await git("rev-parse", "--verify", (revision ?? (head || "HEAD")) + "^{commit}")).trim();
   const files = (await git("ls-tree", "-rzl", commit)).split("\0").slice(0, -1);
-  const changes = since
-    ? (await git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "-z", since + "^{commit}", commit, "--")).split("\0").slice(0, -1)
-    : [];
-  return { commit, files, changes, now: Date.now() };
+  const changed = async (base: string) => (await git("diff", "--no-ext-diff", "--no-textconv", "--no-renames",
+    "--name-only", "-z", base + "^{commit}", commit, "--")).split("\0").slice(0, -1);
+  const scopes: Scope[] = [];
+  if (tracked.length && !full && !since) {
+    const covered = await baselines(basename(project));
+    const history = tracked.some(topic => covered[topic].size)
+      ? (await git("rev-list", "--topo-order", commit)).split("\n") : [];
+    for (const topic of tracked) {
+      const base = history.find(id => covered[topic].has(id));
+      if (base) scopes.push({ topic, since: base, changes: await changed(base) });
+    }
+  }
+  return { commit, files, changes: since ? await changed(since) : [], now: Date.now(), scopes };
 }
 
 const database = join(homedir(), ".t3/userdata/statev2.sqlite");
@@ -86,12 +132,33 @@ async function recover(workflow: string, repo: string, id: string) {
         AND json_extract(result_json,'$.repo')='${repo}'`],
     { timeout: 20000, maxBuffer: 64 * 1024 * 1024 });
   if (!stdout) throw new Error("No completed report for this workflow and repository");
-  const { commit, files, sections, ungrouped, findings } = JSON.parse(stdout);
+  const { commit, files, sections, ungrouped, findings, since, changes, artifacts } = JSON.parse(stdout);
   if (!fullCommit.test(commit) || !Array.isArray(sections) || !sections.every(s => Array.isArray(s?.gaps)) ||
       !Array.isArray(ungrouped) || !ungrouped.length || !ungrouped.every(r => r?.status === "confirmed" && r.item?.label) ||
       (findings !== undefined && !Array.isArray(findings)))
     throw new Error("Expected a report with ungrouped confirmed records");
-  return JSON.stringify({ commit, files, sections, ungrouped, findings });
+  return JSON.stringify({ commit, files, sections, ungrouped, findings, since, changes, artifacts });
+}
+
+// A matching wrapper is a verified distribution artifact, not reviewed source.
+// https://gradle.org/release-checksums/ lists this wrapper JAR for Gradle 9.9.4.
+const wrapperDigest = "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8";
+async function wrappers(project: string, files: string[]) {
+  const artifacts = [];
+  for (const file of files) {
+    const [header, ...path] = file.split("\t");
+    const label = path.join("\t");
+    if (!/(^|\/)gradle\/wrapper\/gradle-wrapper\.jar$/.test(label)) continue;
+    const [mode, type, hash, size] = header.split(/\s+/);
+    let sha256 = "";
+    if (/^100/.test(mode) && type === "blob" && Number(size) <= 1024 * 1024) {
+      const { stdout } = await execute("/usr/bin/git", ["--no-lazy-fetch", "cat-file", "blob", hash],
+        { cwd: project, encoding: "buffer", timeout: 15000 });
+      sha256 = createHash("sha256").update(stdout).digest("hex");
+    }
+    artifacts.push({ label, sha256, verified: sha256 === wrapperDigest });
+  }
+  return artifacts;
 }
 
 // T3 0.1.17 stores timing fields in the turn item. Only aggregate counters leave
@@ -362,49 +429,108 @@ const act = Effect.fn(function* (project: string, commit: string, runId: string,
   return result.outcome === "done" ? result.value : { status: "blocked", evidence: result.reason };
 });
 
-function register(workflow: Topic | "repository-health", version: number, journal: Journal) {
-  T3.workflow(workflow, {
+type Workflow = Topic | "repository-health";
+const validRepo = /^[\w-][\w.-]*$/;
+const restoreReport = Effect.fn(function* (workflow: Workflow | "repository-recovery", repo: string, recoverRun: string) {
+  if (!validRepo.test(repo) || !/^[a-f0-9]{32}$/.test(recoverRun))
+    return yield* T3.stop("Use a checkout name and original run ID.");
+  const saved = yield* T3.step("recover", { returns: Schema.String },
+    Effect.tryPromise(() => recover(workflow, repo, recoverRun)));
+  const { ungrouped, findings, ...inventory } = JSON.parse(saved);
+  const { commit, sections } = inventory;
+  const label = `${workflow} · recovered · ${repo} @ ${commit.slice(0, 10)}`;
+  yield* T3.title(label);
+  const summary = yield* summarize(join(root, repo), commit, ungrouped, findings);
+  const incomplete = !!summary.groupingError || sections.some(s => s.gaps.length > 0);
+  if (incomplete) yield* T3.title(`Incomplete · ${label}`);
+  return { ...inventory, recoverRun, incomplete, ...summary };
+});
+
+// A long grouping pass must not occupy the source workflow's only run slot.
+// Grouping still shares the same two agent slots with investigations.
+T3.workflow("repository-recovery", {
+  version: 1, concurrency: 1, resumeAfter: [],
+  payload: Schema.Struct({
+    repo: Schema.String, recoverRun: Schema.String,
+    workflow: Schema.Literals([...topics, "repository-health", "repository-recovery"] as const),
+  }),
+}, Effect.fn(function* ({ repo, workflow, recoverRun }) {
+  return yield* restoreReport(workflow, repo, recoverRun);
+}));
+
+const target = {
+  repo: Schema.String, revision: Schema.optional(Schema.String),
+  since: Schema.optional(Schema.String), full: Schema.optional(Schema.Boolean),
+};
+
+function register(name: Workflow | "repository-inventory", version: number, journal: Journal, latest = false) {
+  const preview = name === "repository-inventory";
+  T3.workflow(name, {
     version, concurrency: 1, resumeAfter: [],
-    payload: Schema.Struct({
-      repo: Schema.String, mode: Schema.optional(Schema.Literals(["inventory", "audit", "ship"])),
-      revision: Schema.optional(Schema.String), since: Schema.optional(Schema.String),
+    payload: preview ? Schema.Struct({
+      ...target, workflow: Schema.Literals([...topics, "repository-health"] as const),
+    }) : Schema.Struct({
+      ...target, mode: Schema.optional(Schema.Literals(["inventory", "audit", "ship"])),
       recoverRun: Schema.optional(Schema.String),
     }),
-  }, Effect.fn(function* ({ repo, mode = "audit", revision, since, recoverRun }, run) {
-    if (!/^[\w-][\w.-]*$/.test(repo)) return yield* T3.stop("Use a checkout name.");
+  }, Effect.fn(function* (input, run) {
+    const { repo, revision, since, recoverRun, full } = input;
+    const workflow: Workflow = preview ? input.workflow : name;
+    const mode = preview ? "inventory" : input.mode ?? "audit";
+    if (!validRepo.test(repo)) return yield* T3.stop("Use a checkout name.");
     const project = join(root, repo);
     if (recoverRun !== undefined) {
-      if (mode !== "audit" || revision !== undefined || since !== undefined || !/^[a-f0-9]{32}$/.test(recoverRun))
+      if (latest) return yield* T3.stop("Start repository-recovery with repo, workflow and recoverRun.");
+      if (mode !== "audit" || revision !== undefined || since !== undefined)
         return yield* T3.stop("Recovery requires only the checkout and original run ID.");
-      const saved = yield* T3.step("recover", { returns: Schema.String },
-        Effect.tryPromise(() => recover(workflow, repo, recoverRun)));
-      const { commit, files, sections, ungrouped, findings } = JSON.parse(saved);
-      const label = `${workflow} · recovered · ${repo} @ ${commit.slice(0, 10)}`;
-      yield* T3.title(label);
-      const summary = yield* summarize(project, commit, ungrouped, findings);
-      const incomplete = !!summary.groupingError || sections.some(s => s.gaps.length > 0);
-      if (incomplete) yield* T3.title(`Incomplete · ${label}`);
-      return { repo, commit, files, sections, recoverRun, incomplete, ...summary };
+      return yield* restoreReport(workflow, repo, recoverRun);
     }
     if ([revision, since].some(value => value !== undefined && !fullCommit.test(value)))
       return yield* T3.stop("Use full commit IDs.");
-    if (since && (mode === "ship" || !["repository-audit", "test-quality"].includes(workflow)))
+    const selected: readonly Topic[] = workflow === "repository-health" ? topics : [workflow];
+    const tracked = fileTopics.filter(topic => selected.includes(topic));
+    if (since && (mode === "ship" || full || !tracked.length || workflow === "repository-health"))
       return yield* T3.stop("Use a read-only file audit for changes since a commit.");
-    const { commit, files, now, changes } = yield* T3.step("inventory", {
-      returns: Schema.Struct({ commit: Schema.String, files: strings, changes: strings, now: Schema.Number }),
-    }, Effect.tryPromise(() => snapshot(project, revision, since)));
-    const label = `${workflow} · ${mode} · ${repo} @ ${commit.slice(0, 10)}${since ? " since " + since.slice(0, 10) : ""}`;
+    const snapshotData = yield* T3.step("inventory", {
+      returns: Schema.Struct({ commit: Schema.String, files: strings, changes: strings, now: Schema.Number,
+        scopes: Schema.optional(Schema.Array(Schema.Struct({
+          topic: Schema.String, since: Schema.String, changes: strings,
+        }))),
+      }),
+    }, Effect.tryPromise(() => snapshot(project, revision, since, latest ? tracked : [], full || mode === "ship")));
+    const { commit, files, now, changes, scopes = [] } = snapshotData;
+    const scopeFor = (topic: Topic) => since ? { since, changes } : scopes.find(s => s.topic === topic);
+    const scope = workflow === "repository-health" ? undefined : scopeFor(workflow);
+    const suffix = scope ? ` since ${scope.since.slice(0, 10)}` : scopes.length ? " · incremental" : "";
+    const label = `${workflow} · ${mode} · ${repo} @ ${commit.slice(0, 10)}${suffix}`;
     yield* T3.title(label);
-    const changed = new Set(changes);
     const entries = files.map(file => {
       const tab = file.indexOf("\t");
       return { label: file.slice(tab + 1), bytes: Number(file.slice(0, tab).trim().split(/\s+/)[3]) || 0 };
-    }).filter(item => !since || changed.has(item.label));
-    const selected = workflow === "repository-health" ? topics : [workflow];
-    const inventory = { repo, commit, files: files.length, ...(since ? { since, changes } : {}) };
+    });
+    const sourceScope = scopeFor("repository-audit");
+    const changed = sourceScope && new Set(sourceScope.changes);
+    const artifacts = latest && selected.includes("repository-audit")
+      ? yield* T3.step("wrapper-provenance", {
+          returns: Schema.Array(Schema.Struct({ label: Schema.String, sha256: Schema.String, verified: Schema.Boolean })),
+        }, Effect.tryPromise(() => wrappers(project, files.filter((_, i) =>
+          !changed || changed.has(entries[i].label)))))
+      : [];
+    const binary = new Set(artifacts.map(a => a.label));
+    const workFor = (topic: Topic, backlog: Item[]) => {
+      const range = scopeFor(topic);
+      const included = range && new Set(range.changes);
+      const inputs = entries.filter(e => (!included || included.has(e.label)) &&
+        (topic !== "repository-audit" || !binary.has(e.label)));
+      return plan(topic, inputs, backlog);
+    };
+    const inventory = { repo, commit, files: files.length,
+      ...(scope ? { since: scope.since, changes: scope.changes } : {}),
+      ...(preview ? { workflow } : {}),
+      ...(artifacts.length ? { artifacts } : {}) };
     if (mode === "inventory") {
-      const planned = selected.map(topic => ({ topic,
-        batches: topic === "backlog-triage" ? null : plan(topic, entries, []).length }));
+      const planned = selected.map(topic => ({ topic, ...(workflow === "repository-health" ? scopeFor(topic) : {}),
+        batches: topic === "backlog-triage" ? null : workFor(topic, []).length }));
       const batches = planned.reduce((total, row) => total + (row.batches ?? 0), 0);
       return { ...inventory, batches, planned };
     }
@@ -440,8 +566,15 @@ function register(workflow: Topic | "repository-health", version: number, journa
         metrics = data.outcome === "done" ? data.value : "[]";
       }
       if (usesHistory && metrics === "[]") gaps.push({ label: topic, reason: "No tool history available" });
-      const work = plan(topic, entries, backlog);
-      if (!work.length && !since && topic !== "backlog-triage") gaps.push({ label: topic, reason: "No matching files" });
+      const range = scopeFor(topic);
+      const work = workFor(topic, backlog);
+      if (topic === "repository-audit") {
+        for (const artifact of artifacts) {
+          if (!artifact.verified) gaps.push({ label: artifact.label, reason: "Unverified Gradle wrapper" });
+        }
+      }
+      if (!work.length && !range && topic !== "backlog-triage" && !(topic === "repository-audit" && artifacts.length))
+        gaps.push({ label: topic, reason: "No matching files" });
       // Queue steps are numbered by acquisition order. Reserve one per batch
       // so review and fallback timing cannot reorder them on replay.
       const results = yield* Effect.all(work.map((batch, n) => {
@@ -451,7 +584,8 @@ function register(workflow: Topic | "repository-health", version: number, journa
       const reviewed = results.flatMap(r => r.reviewed);
       const missing = results.flatMap(r => r.gaps);
       const items = work.reduce((sum, batch) => sum + batch.length, 0);
-      sections.push({ topic, items, checked: results.reduce((sum, r) => sum + r.checked, 0),
+      sections.push({ topic, items, ...(range ? { since: range.since } : {}),
+        checked: results.reduce((sum, r) => sum + r.checked, 0),
         gaps: [...gaps, ...missing],
         baselines: results.map(r => r.baseline).filter(Boolean), recent,
         uncertain: reviewed.filter(v => v.status === "uncertain"),
@@ -468,6 +602,8 @@ function register(workflow: Topic | "repository-health", version: number, journa
   }));
 }
 
+// Preview without waiting behind the audit whose scope is being checked.
+register("repository-inventory", 1, "current", true);
 register("repository-health", 4, "v4");
 register("test-quality", 4, "v4");
 for (const workflow of [...topics, "repository-health"] as const) {
@@ -475,4 +611,5 @@ for (const workflow of [...topics, "repository-health"] as const) {
   register(workflow, legacyVersion, "legacy-review");
   register(workflow, legacyVersion + 1, "current");
   register(workflow, legacyVersion + 2, "current");
+  register(workflow, legacyVersion + 3, "current", true);
 }

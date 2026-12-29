@@ -116,11 +116,12 @@ let
       # Off, T3's own default. On, T3 tells threads that a usage limit stopped
       # to continue once the limit resets, unless they are settled or
       # archived. That includes delegated ones whose brief has gone to the
-      # next provider: on 2026-12-29 about 20 superseded Neon reviews
-      # restarted together, used up the new quota and were due again at the
-      # next reset. A thread that should continue by itself has its own
-      # "Resume at reset" button. Turning this off does not cancel a restart
-      # that is already due; settling the thread does.
+      # next provider: on 2026-12-29 about 300 superseded Neon reviews
+      # restarted together, most of them workflow steps, used up the new
+      # quota, and those that failed were due again at the next reset. A
+      # thread that should continue by itself has its own "Resume at reset"
+      # button. Turning this off does not cancel a restart that is already
+      # due; settling the thread does.
       settings.autoResumeLimitedThreads = unlocked false;
       settings.sidebarAutoSettleKeepPullRequests = unlocked true;
       settings.githubStarPromptDismissed = unlocked true;
@@ -188,7 +189,7 @@ let
       file="$HOME/.t3/userdata/settings.json"
       if [[ -d "''${file%/*}" && ! -e "$file" && ! -L "$file" ]]; then
         # Never over a file T3 saves in the meantime.
-        (set -o noclobber && echo '{}' > "$file") 2> /dev/null || true
+        (umask 077 && set -o noclobber && echo '{}' > "$file") 2> /dev/null || true
       fi
       if [[ ! -f "$file" || -L "$file" ]]; then exit 0; fi
       ${import ../../lib/t3-settings.nix {

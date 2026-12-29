@@ -113,7 +113,13 @@ let
         locked = true;
       };
       settings.snoozeLimitedThreads = unlocked true;
-      settings.autoResumeLimitedThreads = unlocked true;
+      # Off, T3's own default. On, T3 tells every thread a usage limit stopped
+      # to continue once the limit resets, delegated ones included, though
+      # their brief has long gone to the next provider. On 2026-12-29 about 20
+      # finished Neon reviews restarted together, used up the new quota and
+      # were due again at each reset. A thread that should continue by itself
+      # has its own "Resume at reset" button.
+      settings.autoResumeLimitedThreads = unlocked false;
       settings.sidebarAutoSettleKeepPullRequests = unlocked true;
       settings.githubStarPromptDismissed = unlocked true;
       # Keep agents on the regular browser instead of T3's shared browser.
@@ -169,7 +175,8 @@ let
   # T3 v0.1.15's serverSettings.ts watches settings.json and gives saved
   # choices precedence over unlocked defaults. Carry a saved copy of the old
   # default model or favorite forward, whole, only when the policy changes.
-  # Apply retention to the running server too, without restarting its agents.
+  # Apply retention to the running server too, without restarting its agents,
+  # and once, when the policy stops resuming limited threads, that as well.
   # deleteOldToolCalls defaults to false in 0.1.18. Reset an opt-in here
   # since 0.1.17 rejects that key in machine policy.
   migrateDefault = shell.writeShellApplication {
@@ -188,6 +195,8 @@ let
               then .[$key] = $new[0].settings[$key].value else . end
             ) |
             .usageHistoryRetentionDays = $new[0].settings.usageHistoryRetentionDays.value |
+            if $old[0].settings.autoResumeLimitedThreads.value == true
+            then .autoResumeLimitedThreads = $new[0].settings.autoResumeLimitedThreads.value else . end |
             if $new[0].settings.workflowsEnabled.value == true and .workflowsEnabled == null
             then .workflowsEnabled = true else . end |
             if .deleteOldToolCalls == true then .deleteOldToolCalls = false else . end |

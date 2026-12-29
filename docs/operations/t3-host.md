@@ -230,7 +230,7 @@ session resumes is up to its runtime (`canResumeAfterRestart`,
 reason to stop a server under active work. On this host
 `~/.t3/userdata/settings.json` has no value for it and the machine policy
 does not set it, so the default, on, applies (2026-12-12).
-`autoResumeLimitedThreads`, set by the machine policy
+`autoResumeLimitedThreads`, turned off by the machine policy
 (`modules/darwin/t3code.nix`), is about usage limits, not restarts.
 
 ## The `t3` commands on this Mac

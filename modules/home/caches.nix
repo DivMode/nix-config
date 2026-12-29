@@ -154,10 +154,9 @@ let
           # Only Cargo's marked, hashed build directories. Reads can keep
           # them past the nightly cutoff. Skip open files and take Cargo's
           # locks without waiting. Keep the locks and all user checkouts.
-          open=$(/usr/sbin/lsof -nP -F n | /usr/bin/awk -v root="n$root/rust/" 'index($0, root) == 1')
           shopt -s nullglob
           for profile in "$root"/rust/??/??????????????/{debug,release}; do
-            [[ -d "$profile" && "$open" != *"n$profile"* ]] || continue
+            [[ -d "$profile" ]] || continue
             (
               cd -P "$profile" || exit 1
               [[ "$PWD" == "$profile" && -f ../CACHEDIR.TAG ]] || exit 0
@@ -168,6 +167,16 @@ let
               for fd in 7 8 9; do /usr/bin/lockf -s -t 0 "$fd" || exit 0; done
               recent=$(find . -xdev \( -name .git -o -type f -mtime -1 \) -print -quit) || exit 1
               [[ -z "$recent" ]] || exit 0
+              # A runner can start without Cargo while another profile is
+              # being pruned. Check now, excluding our own cwd and locks.
+              owner=$BASHPID
+              open=$(
+                cd / || exit 1
+                exec 7<&- 8<&- 9<&-
+                /usr/sbin/lsof -nP -F n -p "^$owner" |
+                  /usr/bin/awk -v root="n$profile" 'index($0, root) == 1'
+              ) || exit 1
+              [[ -z "$open" ]] || exit 0
               find . -xdev -mindepth 1 ! -path './.cargo*-lock' -delete || exit 1
             ) || failed=$((failed + 1))
             remaining=$(free_kib)

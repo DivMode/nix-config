@@ -102,10 +102,13 @@ async function snapshot(project: string, revision?: string, since?: string, trac
   if (path !== join(await realpath(root), basename(project)) ||
       await realpath((await git("rev-parse", "--show-toplevel")).trim()) !== path)
     throw new Error("Expected a repository directly under the checkout directory.");
-  const head = !revision && tracked.length
-    ? (await git("for-each-ref", "--format=%(objectname)", "refs/remotes/origin/HEAD")).trim()
-    : "";
-  const commit = (await git("rev-parse", "--verify", (revision ?? (head || "HEAD")) + "^{commit}")).trim();
+  let target = revision ?? "HEAD";
+  if (!revision && tracked.length) {
+    const candidates = ["refs/remotes/origin/HEAD", "refs/remotes/origin/main"];
+    const refs = (await git("for-each-ref", "--format=%(refname)", ...candidates)).split("\n");
+    target = candidates.find(ref => refs.includes(ref)) ?? "HEAD";
+  }
+  const commit = (await git("rev-parse", "--verify", target + "^{commit}")).trim();
   const files = (await git("ls-tree", "-rzl", commit)).split("\0").slice(0, -1);
   const changed = async (base: string) => (await git("diff", "--no-ext-diff", "--no-textconv", "--no-renames",
     "--name-only", "-z", base + "^{commit}", commit, "--")).split("\0").slice(0, -1);
@@ -443,7 +446,7 @@ const restoreReport = Effect.fn(function* (workflow: Workflow | "repository-reco
   const summary = yield* summarize(join(root, repo), commit, ungrouped, findings);
   const incomplete = !!summary.groupingError || sections.some(s => s.gaps.length > 0);
   if (incomplete) yield* T3.title(`Incomplete · ${label}`);
-  return { ...inventory, recoverRun, incomplete, ...summary };
+  return { repo, ...inventory, recoverRun, incomplete, ...summary };
 });
 
 // A long grouping pass must not occupy the source workflow's only run slot.
@@ -508,13 +511,12 @@ function register(name: Workflow | "repository-inventory", version: number, jour
       const tab = file.indexOf("\t");
       return { label: file.slice(tab + 1), bytes: Number(file.slice(0, tab).trim().split(/\s+/)[3]) || 0 };
     });
-    const sourceScope = scopeFor("repository-audit");
-    const changed = sourceScope && new Set(sourceScope.changes);
+    // Earlier complete reports did not verify wrapper provenance. Check all
+    // wrappers at this revision even when their paths are outside the delta.
     const artifacts = latest && selected.includes("repository-audit")
       ? yield* T3.step("wrapper-provenance", {
           returns: Schema.Array(Schema.Struct({ label: Schema.String, sha256: Schema.String, verified: Schema.Boolean })),
-        }, Effect.tryPromise(() => wrappers(project, files.filter((_, i) =>
-          !changed || changed.has(entries[i].label)))))
+        }, Effect.tryPromise(() => wrappers(project, files)))
       : [];
     const binary = new Set(artifacts.map(a => a.label));
     const workFor = (topic: Topic, backlog: Item[]) => {

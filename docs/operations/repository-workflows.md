@@ -3,8 +3,9 @@
 On the Studio, open **Workflows** in T3 Code and start one of the following
 with a registered checkout name, for example `{"repo":"nix-config"}`.
 The default is read-only. File audits and combined health use the fetched
-default branch (`origin/HEAD`) when available. Other workflows and checkouts
-without that reference use local HEAD. Fetch first or supply `revision` with
+default branch (`origin/HEAD`, falling back to `origin/main`) when available.
+Other workflows and checkouts without either reference use local HEAD.
+Fetch first or supply `revision` with
 a full commit ID. The workflow never switches branches or reads local edits.
 
 | Workflow | What it checks |
@@ -76,8 +77,9 @@ always uses a full pass. The result lists changed paths including deletions
 for standalone audits. Only files present at the new revision can be checked.
 Recheck behavior affected by dependency changes even when a test is unchanged.
 
-Repository audits report Gradle wrapper JARs under `artifacts` separately
-from reviewed source. A known [published wrapper digest](https://gradle.org/release-checksums/)
+Repository audits check every Gradle wrapper JAR, including unchanged files.
+They report `artifacts` separately from reviewed source. A known
+[published wrapper digest](https://gradle.org/release-checksums/)
 verifies the exact bytes without executing them. An unknown wrapper leaves
 a gap and blocks shipping. Check the published digest before adding a version.
 

@@ -116,6 +116,10 @@ let
   pruneDays = 7;
   pruneLargeDays = 3;
   pruneLargeScratchDays = 1;
+  # On 2026-12-29 the Studio had under 200 MiB free after its nightly
+  # cleanup. Over 200 GiB of per-workspace builds had no file written
+  # in a day. Check between nightly runs while there is still room to build.
+  reserveGiB = 256;
   pruneCaches = shell.writeShellApplication {
     name = "prune-caches";
     runtimeInputs = [
@@ -133,6 +137,57 @@ let
       # directories hold unreadable leftovers of tests, which remove() handles.
       strict=
       unknown=0
+      ${lib.optionalString isolated ''
+        # Keep a single launchd job so a slow deletion cannot overlap the
+        # nightly run. Catch up on wake if the previous attempt is a day old.
+        last="$HOME/Library/Logs/prune-caches.last"
+        # GNU touch -h cannot create a file. Create it once without clobbering
+        # an existing path, so the first hourly run only checks free space.
+        if [[ ! -e "$last" ]]; then (set -C; : > "$last"); fi
+        [[ -f "$last" && ! -L "$last" ]] || exit 1
+        fresh=$(find "$last" -mmin -1440 -print)
+        if [[ ''${1-} == --scheduled && $(date +%H) != 04 && -n "$fresh" ]]; then
+          free_kib() { /bin/df -Pk "$root" | /usr/bin/awk 'NR == 2 {print $4}'; }
+          free=$(free_kib)
+          reserve=${toString (reserveGiB * 1024 * 1024)}
+          [[ "$free" =~ ^[0-9]+$ && "$free" -lt "$reserve" ]] || exit 0
+          # Only Cargo's marked, hashed build directories. Reads can keep
+          # them past the nightly cutoff. Skip open files and take Cargo's
+          # locks without waiting. Keep the locks and all user checkouts.
+          shopt -s nullglob
+          for profile in "$root"/rust/??/??????????????/{debug,release}; do
+            [[ -d "$profile" ]] || continue
+            (
+              cd -P "$profile" || exit 1
+              [[ "$PWD" == "$profile" && -f ../CACHEDIR.TAG ]] || exit 0
+              for lock in .cargo-lock .cargo-build-lock .cargo-artifact-lock; do
+                [[ -f "$lock" && ! -L "$lock" ]] || exit 0
+              done
+              exec 7<.cargo-lock 8<.cargo-build-lock 9<.cargo-artifact-lock
+              for fd in 7 8 9; do /usr/bin/lockf -s -t 0 "$fd" || exit 0; done
+              recent=$(find . -xdev \( -name .git -o -type f -mtime -1 \) -print -quit) || exit 1
+              [[ -z "$recent" ]] || exit 0
+              # A runner can start without Cargo while another profile is
+              # being pruned. Check now, excluding our own cwd and locks.
+              owner=$BASHPID
+              open=$(
+                cd / || exit 1
+                exec 7<&- 8<&- 9<&-
+                /usr/sbin/lsof -nP -F n -p "^$owner" |
+                  /usr/bin/awk -v root="n$profile" 'index($0, root) == 1'
+              ) || exit 1
+              [[ -z "$open" ]] || exit 0
+              find . -xdev -mindepth 1 ! -path './.cargo*-lock' -delete || exit 1
+            ) || failed=$((failed + 1))
+            remaining=$(free_kib)
+            [[ "$remaining" =~ ^[0-9]+$ && "$remaining" -lt "$reserve" ]] || break
+          done
+          echo "$(date -u +%FT%TZ) prune-caches: low space, $free KiB free before, $(free_kib) after, $failed failures"
+          exit "$((failed != 0))"
+        fi
+        # A failed nightly run must not retry broad deletion every hour.
+        touch -h "$last"
+      ''}
       # One entry that cannot be removed must not end the run. Tools leave
       # read-only directories behind (a tmp/ scene store from 2026-10-28 was
       # mode 0555), where `rm -rf` cannot unlink the files; the failure then
@@ -450,12 +505,9 @@ in
     launchd.agents.prune-caches = {
       enable = true;
       config = {
-        ProgramArguments = [ (lib.getExe pruneCaches) ];
+        ProgramArguments = [ (lib.getExe pruneCaches) ] ++ lib.optional isolated "--scheduled";
         StartCalendarInterval = [
-          {
-            Hour = 4;
-            Minute = 15;
-          }
+          ({ Minute = 15; } // lib.optionalAttrs (!isolated) { Hour = 4; })
         ];
         ProcessType = "Background";
         LowPriorityIO = true;

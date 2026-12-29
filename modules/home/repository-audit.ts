@@ -30,6 +30,11 @@ const model = {
   options: Object.entries(modelOptions).map(([id, value]) => ({ id, value })),
 };
 
+// T3 honors the smallest limit held in a named pool, across all versions.
+// Keep every agent on the same budget and leave room for a second audit.
+const agentPool = { limit: 8 };
+const runsPerWorkflow = 2;
+
 // T3 journals agent starts by run, step name and attempt. Keep those names
 // and queue positions on replay. Only new launches read the current defaults.
 type Journal = "v4" | "legacy-review" | "current";
@@ -37,7 +42,7 @@ const investigate = Effect.fn(function* (name: string, options: any, journal: Jo
   const attempt = (suffix: string) => {
     const task = T3.agent.try(`${name}-${suffix}`, { ...options, model });
     // v4 journaled a queue step for every attempt. Keep that order on replay.
-    return journal === "v4" ? T3.within("repository-agents", { limit: 2 }, task) : task;
+    return journal === "v4" ? T3.within("repository-agents", agentPool, task) : task;
   };
   if (!reviewing || journal === "current") return yield* attempt("codex");
   // Earlier reviews recorded these two suffixes for the first try and the quota retry.
@@ -340,7 +345,7 @@ const summarize = Effect.fn(function* (project: string, commit: string, records:
     const returns = groups.check(Schema.makeFilter(({ groups }) =>
       (groups.every(g => g.sources.length > 0) && complete(groups.flatMap(g => g.sources), rows.length)) ||
       `Use every index 0 through ${rows.length - 1} exactly once across nonempty source lists.`));
-    const { value } = yield* T3.within("repository-agents", { limit: 2 },
+    const { value } = yield* T3.within("repository-agents", agentPool,
       T3.agent(`deduplicate-${part}`, {
         project, runtimeMode: "full-access", interactionMode: "plan", timeout: "1 hour",
         model, brief: message, returns,
@@ -430,7 +435,7 @@ const act = Effect.fn(function* (project: string, commit: string, runId: string,
       allowFallback: false,
     },
   })];
-  const result = yield* T3.within("repository-agents", { limit: 2 }, T3.agent.try("ship-codex", {
+  const result = yield* T3.within("repository-agents", agentPool, T3.agent.try("ship-codex", {
     project, model, runtimeMode: "full-access", interactionMode: "default",
     workspace: { type: "worktree", baseRef: base.value, startFromOrigin: true },
     quiet: "1 hour", timeout: "4 hours",
@@ -457,10 +462,9 @@ const restoreReport = Effect.fn(function* (workflow: Workflow | "repository-reco
   return { repo, ...inventory, recoverRun, incomplete, ...summary };
 });
 
-// A long grouping pass must not occupy the source workflow's only run slot.
-// Grouping still shares the same two agent slots with investigations.
+// Recovery has its own run queue but shares the agent pool with investigations.
 T3.workflow("repository-recovery", {
-  version: 1, concurrency: 1, resumeAfter: [],
+  version: 1, concurrency: runsPerWorkflow, resumeAfter: [],
   payload: Schema.Struct({
     repo: Schema.String, recoverRun: Schema.String,
     workflow: Schema.Literals([...topics, "repository-health", "repository-recovery"] as const),
@@ -477,7 +481,7 @@ const target = {
 function register(name: Workflow | "repository-inventory", version: number, journal: Journal, latest = false) {
   const preview = name === "repository-inventory";
   T3.workflow(name, {
-    version, concurrency: 1, resumeAfter: [],
+    version, concurrency: runsPerWorkflow, resumeAfter: [],
     payload: preview ? Schema.Struct({
       ...target, workflow: Schema.Literals([...topics, "repository-health"] as const),
     }) : Schema.Struct({
@@ -586,11 +590,12 @@ function register(name: Workflow | "repository-inventory", version: number, jour
       if (!work.length && !range && topic !== "backlog-triage" && !artifacts.some(a => inScope(topic, a.label)))
         gaps.push({ label: topic, reason: "No matching files" });
       // Queue steps are numbered by acquisition order. Reserve one per batch
-      // so review and fallback timing cannot reorder them on replay.
+      // so review and fallback timing cannot reorder them on replay. Keep
+      // v4 at its original width because it reserved a place per attempt.
       const results = yield* Effect.all(work.map((batch, n) => {
         const task = assess(topic, batch, n, { project, commit, journal, metrics: usesHistory ? metrics : undefined });
-        return journal === "v4" ? task : T3.within("repository-agents", { limit: 2 }, task);
-      }), { concurrency: 2 });
+        return journal === "v4" ? task : T3.within("repository-agents", agentPool, task);
+      }), { concurrency: journal === "v4" ? 2 : 4 });
       const reviewed = results.flatMap(r => r.reviewed);
       const missing = results.flatMap(r => r.gaps);
       const items = work.reduce((sum, batch) => sum + batch.length, 0);
@@ -622,4 +627,5 @@ for (const workflow of [...topics, "repository-health"] as const) {
   register(workflow, legacyVersion + 1, "current");
   register(workflow, legacyVersion + 2, "current");
   register(workflow, legacyVersion + 3, "current", true);
+  register(workflow, legacyVersion + 4, "current", true);
 }

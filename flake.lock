@@ -409,6 +409,22 @@
         "type": "github"
       }
     },
+    "no-slop-design": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1790325978,
+        "narHash": "sha256-rEJXGyd4SAjrhLmHYMGOUme1Xu8+bWZGYAvOLK1Nq10=",
+        "owner": "agshinrajabov",
+        "repo": "no-slop-design",
+        "rev": "ae2ecc20970ff982a7f2cc7b145d859e1df9ef21",
+        "type": "github"
+      },
+      "original": {
+        "owner": "agshinrajabov",
+        "repo": "no-slop-design",
+        "type": "github"
+      }
+    },
     "pstack-src": {
       "flake": false,
       "locked": {
@@ -447,12 +463,14 @@
         "nix-darwin": "nix-darwin",
         "nix-homebrew": "nix-homebrew",
         "nixpkgs": "nixpkgs_2",
+        "no-slop-design": "no-slop-design",
         "pstack-src": "pstack-src",
         "swift-concurrency-skill": "swift-concurrency-skill",
         "swift-testing-skill": "swift-testing-skill",
         "swiftui-skill": "swiftui-skill",
         "t3-pstack-src": "t3-pstack-src",
-        "tstack-src": "tstack-src"
+        "tstack-src": "tstack-src",
+        "ui-ux-pro-max": "ui-ux-pro-max"
       }
     },
     "swift-concurrency-skill": {
@@ -549,6 +567,22 @@
         "owner": "t3dotgg",
         "repo": "tstack",
         "rev": "b4260d887cf22bd26617cdf86847138577d46414",
+        "type": "github"
+      }
+    },
+    "ui-ux-pro-max": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1798517212,
+        "narHash": "sha256-CTQB1BVaTt/uPpJT8320ix2qXW3zMXqBUeQYaJrzVw0=",
+        "owner": "nextlevelbuilder",
+        "repo": "ui-ux-pro-max-skill",
+        "rev": "c5bf3c9af7498dd38ffc0cf74b3c244208d42ea6",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nextlevelbuilder",
+        "repo": "ui-ux-pro-max-skill",
         "type": "github"
       }
     }

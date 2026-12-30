@@ -148,7 +148,14 @@ let
     }
   ) iosSkills;
 
-  # Impeccable's Claude Code skill directory, with its engine binary beside
+  # Both clients can use these trees directly, including the local search
+  # data. Only ui-ux-pro-max is wanted from its multi-skill repository.
+  designSkills = {
+    no-slop-design = inputs.no-slop-design.outPath;
+    ui-ux-pro-max = "${inputs.ui-ux-pro-max}/.claude/skills/ui-ux-pro-max";
+  };
+
+  # Each client's Impeccable skill directory, with its engine binary beside
   # it. The skill's scripts/impeccable launcher runs
   # scripts/bin/<os>-<arch>/impeccable when that binary reports the version in
   # scripts/VERSION, and otherwise downloads one into ~/.impeccable on first
@@ -157,8 +164,9 @@ let
   # launcher verifies its own download against), means nothing is fetched at
   # run time and an `update.sh impeccable` moves the binary with the skill.
   impeccableSkill =
+    client:
     let
-      source = "${inputs.impeccable}/.claude/skills/impeccable";
+      source = "${inputs.impeccable}/${client}/skills/impeccable";
       version = lib.trim (builtins.readFile "${source}/scripts/VERSION");
       platform = pkgs.stdenv.hostPlatform;
       target = "${if platform.isDarwin then "darwin" else "linux"}-${
@@ -641,8 +649,9 @@ in
         // ai.claudeSkills
         // anthropicClaudeSkills
         // iosSkills
+        // designSkills
         // {
-          impeccable = impeccableSkill;
+          impeccable = impeccableSkill ".claude";
           alchemy-domain = alchemyDomainSkill;
         };
     };
@@ -811,6 +820,10 @@ in
       // mattPocockCodexSkills
       // gcxCodexSkills
       // iosCodexSkills
+      # As with sharedCodexSkills, link the directory to keep SKILL.md a regular file.
+      // mapAttrs' (name: source: nameValuePair ".codex/skills/${name}" { inherit source; }) (
+        designSkills // { impeccable = impeccableSkill ".agents"; }
+      )
       // {
         ".codex/skills/alchemy-domain-skill".source = alchemyDomainSkill;
       }

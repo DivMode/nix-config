@@ -1,5 +1,6 @@
 {
   ai,
+  host,
   lib,
   local,
   pkgs,
@@ -55,7 +56,15 @@ let
   workflows = lib.optionalAttrs (local ? repositoryAudit) {
     settings.workflowsEnabled = unlocked true;
   };
-  policyJSON = base: builtins.toJSON (lib.recursiveUpdate base workflows);
+  # T3 0.1.18 checks merge status, thread activity and terminals. Its
+  # default retention rule would discard ignored files such as .env.
+  # Leave per-project opt-outs available.
+  cleanup = lib.optionalAttrs (host == "example-mac") {
+    settings."storageCleanup.worktreeOnMerge" = unlocked true;
+    settings."storageCleanup.worktreeKeepWhen" = unlocked "any-local-files";
+  };
+  policyJSON =
+    base: builtins.toJSON (lib.recursiveUpdate (lib.recursiveUpdate base workflows) cleanup);
   policy = pkgs.writeText "t3code-policy.json" (
     # Keep host-only settings out of the shared defaults.
     policyJSON {
@@ -214,6 +223,11 @@ let
             then .autoResumeLimitedThreads = $new[0].settings.autoResumeLimitedThreads.value else . end |
             if $new[0].settings.workflowsEnabled.value == true and .workflowsEnabled == null
             then .workflowsEnabled = true else . end |
+            if $new[0].settings["storageCleanup.worktreeOnMerge"].value == true
+              and .storageCleanup.worktreeOnMerge == null
+            then .storageCleanup.worktreeKeepWhen = $new[0].settings["storageCleanup.worktreeKeepWhen"].value |
+              .storageCleanup.worktreeOnMerge = true
+            else . end |
             if .deleteOldToolCalls == true then .deleteOldToolCalls = false else . end |
             select(. != $saved)
           '

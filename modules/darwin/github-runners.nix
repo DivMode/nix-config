@@ -137,10 +137,49 @@ let
     /bin/chmod 0750 ${memoryRoot}
   '';
 
+  # Deleting a job inside APFS leaves the sparse image at its high-water
+  # mark. hdiutil(1) warns that a power loss during compact can damage a
+  # SPARSE image. Compact a same-volume clone and publish it only on success.
+  compactImage = shell.writeShellScript "compact-github-runner-image" ''
+    set -euo pipefail
+    image=$1
+    detached() {
+      [[ -f $image && ! -L $image && $(/usr/bin/stat -f %l "$image") == 1 ]] || return 1
+      /usr/bin/hdiutil info -plist | /usr/bin/plutil -convert json -o - - |
+        ${getExe pkgs.jq} -e --arg image "$image" '
+          (.images | type == "array") and all(.images[];
+            (."image-path" | ascii_downcase) != ($image | ascii_downcase))' >/dev/null
+    }
+    # An image can be attached without a mount point. Also leave space for
+    # a full 64 GiB copy if cloning falls back to copying, plus 16 GiB.
+    detached
+    free=$(/bin/df -Pk "$image" | /usr/bin/awk 'NR == 2 {print $4}')
+    (( free >= 80 * 1024 * 1024 ))
+    original=$(/usr/bin/stat -f '%d:%i:%z:%m:%c' "$image")
+    scratch=$(/usr/bin/mktemp -d "''${image%/*}/.compact.XXXXXXXX")
+    copy="$scratch/work.sparseimage"
+    trap 'if [[ -f $copy ]]; then /bin/unlink "$copy"; fi; /bin/rmdir "$scratch"' EXIT
+    /bin/cp -cp "$image" "$copy"
+    /usr/bin/hdiutil compact -stdinpass "$copy" </dev/null >&2
+    before=$(/usr/bin/stat -f %b "$image")
+    after=$(/usr/bin/stat -f %b "$copy")
+    if (( after > 0 && after < before )); then
+      detached
+      [[ $(/usr/bin/stat -f '%d:%i:%z:%m:%c' "$image") == "$original" ]]
+      /bin/mv -f "$copy" "$image"
+      echo "GitHub runner storage: reclaimed $(( (before - after) / 2048 )) MiB from $image" >&2
+    fi
+  '';
+
+  # Serialize activation and StartOnMount before taking the mount snapshot.
+  mountStorage = shell.writeShellScript "mount-github-runner-storage" ''
+    exec /usr/bin/lockf -k /var/run/github-runner-storage.lock ${mountSlots} "$@"
+  '';
+
   # Root only. A user mount with owners made Disk Arbitration request
   # interactive authorization (storagekitd, 2026-12-20). Attach just the
   # device, then use the system mount helper directly, outside any login.
-  mountStorage = shell.writeShellScript "mount-github-runner-storage" ''
+  mountSlots = shell.writeShellScript "mount-github-runner-slots" ''
     ${requireData}
     [[ $EUID == 0 ]] || refuse "only root may mount runner storage"
     mode=$1
@@ -153,7 +192,7 @@ let
       refuse "${storage} must be a directory on ${volume}"
     # Arguments: image, mount point, volume name, size.
     mountImage() {
-      local image=$1 point=$2 device entries
+      local image=$1 point=$2 device entries blocks
       [[ ! -L $image && ! -L $point ]] || refuse "symlink at $image or $point"
       if [[ "$mounts" != *" on $point ("* ]]; then
         if [[ -e $point ]]; then
@@ -169,6 +208,13 @@ let
           /usr/bin/hdiutil create -type SPARSE -size "$4" -fs APFS -volname "$3" "$image"
         fi
         [[ -f $image && -r $image && -w $image ]] || refuse "missing or inaccessible $image"
+        # 48 GiB allocated (stat counts 512-byte blocks), 75% of a slot.
+        # Never take a mounted slot offline to compact it.
+        blocks=$(/usr/bin/stat -f %b "$image")
+        if (( blocks >= 48 * 1024 * 2048 )); then
+          ${compactImage} "$image" ||
+            echo "GitHub runner storage: skipped compaction of $image, continuing with original" >&2
+        fi
         # A GPT image has both a physical store and a synthesized disk.
         # Select the single APFS volume, never a partition by disk number.
         device=$(/usr/bin/hdiutil attach -nomount -plist -stdinpass "$image" </dev/null |

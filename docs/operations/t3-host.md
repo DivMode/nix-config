@@ -237,6 +237,15 @@ does not set it, so the default, on, applies (2026-12-12).
 `autoResumeLimitedThreads`, turned off by the machine policy
 (`modules/darwin/t3code.nix`), is about usage limits, not restarts.
 
+## Worktree storage
+
+On the Studio, T3's **Delete merged worktrees** is on by default. T3 checks
+the pull request and branch, pending work, running threads and open T3
+terminals. **Any local files** protects edits, untracked files and ignored
+files such as `.env`. T3 can still remove `node_modules`. A project can
+opt out. This policy adds no time limit and only covers worktrees T3
+manages. Manually created Git worktrees still need separate review.
+
 ## The `t3` commands on this Mac
 
 - `~/.t3/bin/t3`: written by the desktop app. It runs the app's bundled

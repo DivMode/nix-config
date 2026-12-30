@@ -122,8 +122,17 @@ daemon `org.nixos.github-runner-storage` mount it at
 parent directory, so the mounts sit beside Data to keep the rest of the
 external disk private. The images on Data hold all the job files. The daemon
 runs at boot and on mount events, so Data can arrive late. Only activation
-creates the images. See `/var/log/github-runners/storage.log` for mount
-errors.
+creates the images.
+
+Deleting a job frees space inside its image. Before mounting a slot with
+at least 48 GiB allocated on Data, the storage job or activation compacts
+an APFS clone with `hdiutil compact`. It needs 80 GiB free on Data for
+working space. It replaces the original only if the copy shrank and the
+original is still detached and unchanged. A failure leaves the original
+available for mounting. Activation and the storage job take the same lock.
+Neither detaches a running slot. A boot with several large slots can take
+longer. See `/var/log/github-runners/storage.log` for compaction and mount
+messages from the daemon.
 
 One diskimages-helper thread serves all I/O of an image, one synchronous read
 or write at a time, so one image per slot keeps one slot's burst from

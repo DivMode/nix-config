@@ -89,6 +89,15 @@
       flake = false;
     };
 
+    no-slop-design = {
+      url = "github:agshinrajabov/no-slop-design";
+      flake = false;
+    };
+    ui-ux-pro-max = {
+      url = "github:nextlevelbuilder/ui-ux-pro-max-skill";
+      flake = false;
+    };
+
     # Alchemy, pinned to the release tag of the @alchemy.run/domain version the
     # projects install, for the alchemy-domain skill that package ships
     # (packages/domain/skills/alchemy-domain). The tag, not main: the skill

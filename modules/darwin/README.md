@@ -239,6 +239,14 @@ with TERM, then KILL (`kickstart -k` is refused under SIP), at most 12 times a
 day. FSEvents clients that were running at the restart stop receiving events
 until their process restarts.
 
+`launchd-ports-guard.nix` works around a leak in System Settings: while its Login
+Items pane is open, launchd's Mach ports grow until launchd can start nothing
+and the Mac panics, as on 2026-12-30. A root launch daemon counts them every
+ten minutes into `/var/db/launchd-ports-guard/guard.log`. Normal is 5,000 and
+the table holds 305,834. Past 50,000 it saves the list beside the log (the last
+five are kept) and ends the pane, nothing else. If the count still rises after
+that, a dialog tells the owner.
+
 `t3code.nix` writes T3 Code's machine policy,
 `/Library/Application Support/T3Code/policy.json`, which the app reads at
 startup. It turns telemetry off and allows only

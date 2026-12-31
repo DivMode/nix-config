@@ -102,6 +102,10 @@
   # (http://127.0.0.1:8000/admin), so the browser extension fills the login.
   onePassword.omlxApiKeyReference = "op://ExampleVault/dddddddddddddddddddddddddd/password";
 
+  # The connector token of the Cloudflare Tunnel that leads to the speech
+  # server (modules/home/speech-server.nix). Omit to run neither.
+  # onePassword.speechTunnelTokenReference = "op://ExampleVault/Speech tunnel/credential";
+
   # Optional Apple Business API item (no field suffix). Omit or set to null
   # to leave the integration dormant even on a host that enables it.
   # onePassword.appleBusinessApiReference = "op://ExampleVault/Apple Business API";

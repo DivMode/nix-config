@@ -115,14 +115,21 @@ surplus slot it retires idle JIT registrations and lets busy jobs finish.
 
 Each slot is a sparse image,
 `/Volumes/Data/github-runners/work-mac-<slot>.sparseimage`. Activation
-creates it once, and it grows with use up to 64 GiB. Activation and the root
-daemon `org.nixos.github-runner-storage` mount it at
+creates it once, and it grows with use up to 64 GiB. Activation and the login
+agent `org.nix-community.home.github-runner-storage` mount it at
 `/Volumes/RunnerSlots/mac-<slot>` with ownership enabled, `nosuid` and
 `nodev`. Only root can write `/Volumes/RunnerSlots`. The listener lists every
 parent directory, so the mounts sit beside Data to keep the rest of the
-external disk private. The images on Data hold all the job files. The daemon
-runs at boot and on mount events, so Data can arrive late. Only activation
+external disk private. The images on Data hold all the job files. The agent
+runs at login and on mount events, so Data can arrive late. Only activation
 creates the images.
+
+The agent mounts as root through the owner's passwordless sudo. It is not a
+root daemon because macOS refuses a daemon the files on Data after a restart
+(2026-12-30). Activation from T3 Code hid that, because T3 Code has the
+permission. The agent uses the one of
+[nix-agent-launcher](../setup/new-mac.md#launch-agents-on-an-unattended-mac).
+So after a restart the runners come back once the owner's account is logged in.
 
 Deleting a job frees space inside its image. Before mounting a slot with
 at least 48 GiB allocated on Data, the storage job or activation compacts
@@ -131,8 +138,8 @@ working space. It replaces the original only if the copy shrank and the
 original is still detached and unchanged. A failure leaves the original
 available for mounting. Activation and the storage job take the same lock.
 Neither detaches a running slot. A boot with several large slots can take
-longer. See `/var/log/github-runners/storage.log` for compaction and mount
-messages from the daemon.
+longer. See `~/Library/Logs/github-runner-storage.log` for compaction and mount
+messages from the agent.
 
 One diskimages-helper thread serves all I/O of an image, one synchronous read
 or write at a time, so one image per slot keeps one slot's burst from
@@ -141,14 +148,14 @@ during a gate on 2026-12-20, against 0.14 ms for reads on Data on the same
 disk. The kernel cannot attach an image stored on the external disk, and
 macOS privacy protection refuses the slots on a plain APFS volume there.
 
-The login agent and slot daemons only check storage. They cannot mount
-it or request administrator authorization. The slots get no additional
-access to the rest of Data. Activation and startup require an external
-APFS mount at `/Volumes/Data` and check the image backing each job volume.
+The supervisor and the slot daemons only check storage and never mount it.
+The slots get no additional access to the rest of Data. Activation and startup
+require an external APFS mount at `/Volumes/Data` and check the image backing
+each job volume.
 The storage job attaches the images when Data mounts. If an attach fails,
-launchd runs it again a minute later until every slot is mounted. One slot's failure does not stop
-the others from mounting, and the supervisor needs only the declared
-slots. Until then, launchd retries the runners on its own.
+launchd runs it again a minute later until every slot is mounted. One slot's
+failure does not stop the others from mounting, and the supervisor needs only
+the declared slots. Until then, launchd retries the runners on its own.
 
 `/Volumes/RunnerSlots/mac-<slot>` is the slot's `HOME`, its `RUNNER_ROOT` and
 the physical work folder its JIT config names, with the runner's `_temp` and

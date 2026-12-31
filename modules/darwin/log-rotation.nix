@@ -41,6 +41,12 @@ let
     lib.filterAttrs (name: agent: lib.hasPrefix "release-socket-" name && agent.enable) agents
   );
 
+  # The job that mounts the CI runners' disks (./github-runners.nix). While a
+  # mount keeps failing it logs every minute, and each try opens the log anew.
+  runnerStorageLogs = lib.optional (
+    agents ? github-runner-storage
+  ) agents.github-runner-storage.config.StandardErrorPath;
+
   # The travel Mac's tunnel home (./home-vpn.nix). Its key job logs a line for each
   # failed try, one a minute while 1Password cannot be reached.
   homeVpnKeyLogs = lib.optional (agents ? home-vpn-key) agents.home-vpn-key.config.StandardErrorPath;
@@ -69,6 +75,7 @@ in
       ]
       ++ ciRunnerLogs
       ++ releaseSocketLogs
+      ++ runnerStorageLogs
       ++ homeVpnKeyLogs
     )
     + lib.concatMapStrings (log: "${log}  root:wheel  644  3  1024  *  N\n") homeVpnLogs;

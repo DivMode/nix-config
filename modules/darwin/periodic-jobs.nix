@@ -18,6 +18,8 @@ let
       "fseventsd's runaway heap (FB25046068) raises no event before it exhausts swap.";
     "system daemon org.nixos.fseventsd-guard-evidence" =
       "Saves the evidence the guard requests, on the guard's minute.";
+    "system daemon org.nixos.launchd-ports-guard" =
+      "launchd reports a full port table only when it can no longer start anything.";
     "system daemon org.nixos.nix-gc" =
       "Weekly Nix store collection bounds the store. Nothing else triggers it.";
     "user agent org.nix-community.home.agy-update" =

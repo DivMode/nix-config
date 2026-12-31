@@ -68,19 +68,20 @@ let
 
       # The first answer takes 13 seconds: the model loads and prepares the GPU.
       # This asks for it now, so that no call waits for it. A server that can't
-      # answer stops, and launchd starts it again.
+      # answer may also not stop when asked, so its process group is killed, and
+      # launchd starts it again.
       /usr/bin/say --output-file "$state/warm-up.wav" --data-format LEI16@8000 "Hello, this is a test."
       { curl --fail --silent --show-error --output /dev/null \
         --max-time 60 --retry 60 --retry-delay 2 --retry-max-time 180 --retry-all-errors \
         --form "file=@$state/warm-up.wav" --form model=${model} --form language=ko \
         --form word_timestamps=true --form response_format=verbose_json \
         "http://127.0.0.1:${toString port}/v1/audio/transcriptions" ||
-        kill "$$"; } &
+        kill -KILL -- "-$$"; } &
 
       # Started this way it takes no WebSockets, which any web page could open.
       # Its standard output can hold transcripts.
       exec "''${run[@]}" uvicorn mlx_audio.server:app --host 127.0.0.1 --port ${toString port} \
-        --ws none >/dev/null
+        --loop asyncio --ws none >/dev/null
     '';
   };
 

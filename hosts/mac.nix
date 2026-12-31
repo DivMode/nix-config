@@ -95,6 +95,7 @@ in
       ../modules/home/ci-runner-vm.nix
       ../modules/home/omlx.nix
       ../modules/home/orbstack.nix
+      ../modules/home/speech-server.nix
     ];
   };
 }

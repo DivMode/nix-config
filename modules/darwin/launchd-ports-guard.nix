@@ -68,20 +68,34 @@ let
       say "ended the Login Items pane, pid $pid: ports $before -> $ports"
     done
 
+    # Ending the pane was enough. The next time is a new episode.
+    if ((ports < limit)); then
+      rm -f episode
+      exit 0
+    fi
+
     # The owner hears of it only if the count still rises after that: first by
     # 1,000 (it varies by 40), then at each half more, five times at most.
     if [[ ! -e episode ]]; then
       echo $((ports + 1000)) > episode
       exit 0
     fi
-    read -r mark < episode || mark=0
+    # A crash can leave the file empty.
+    mark=$(cat episode)
+    [[ $mark =~ ^[1-9][0-9]*$ ]] || mark=0
     ((ports > mark)) || exit 0
-    echo $((ports * 3 / 2)) > episode
     # Only some ports show which program they lead to. The pane's do, every
     # second one. A small number says nothing: runningboardd always has 360.
     most=$(lsmp -p 1 2>/dev/null | sed -nE 's/^0x.* \([0-9]+\) (.+)$/\1/p' | grep -vxF launchd | sort | uniq -c | sort -rn |
       awk 'NR == 1 && $1 > 10000 { $1 = ""; print substr($0, 2) }')
+    # A dialog needs the owner's session. Until there is one, the mark stays and
+    # each check tries again.
+    if [[ $(stat -f %Su /dev/console) != "$user" ]]; then
+      say "still rising, but $user is not logged in: ports=$ports most=$most"
+      exit 0
+    fi
     say "still rising, telling $user: ports=$ports most=$most"
+    echo $((ports * 3 / 2)) > episode
     launchctl asuser "$(id -u "$user")" sudo -n --user="$user" /usr/bin/osascript -e 'on run argv' \
       -e 'display dialog (item 1 of argv) with title (item 2 of argv) buttons {"OK"} default button "OK" with icon caution' \
       -e 'end run' \
@@ -93,10 +107,12 @@ let
 in
 {
   launchd.daemons.launchd-ports-guard.serviceConfig = {
+    # KILL, for the whole group: TERM would end the shell, and with it timeout,
+    # but not a command that ignores it, and the next check would run beside it.
     ProgramArguments = launchd.ifStoreMounted [
       "${pkgs.coreutils}/bin/timeout"
-      "-k"
-      "5"
+      "-s"
+      "KILL"
       "300"
       "${guard}"
     ];

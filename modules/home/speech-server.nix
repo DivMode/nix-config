@@ -33,9 +33,15 @@ let
     runtimeInputs = [
       pkgs.coreutils
       pkgs.curl
+      pkgs.findutils
       pkgs.uv
     ];
     text = ''
+      # The server writes each request's audio to /tmp and deletes it afterwards.
+      # Only this user may read it, and what a crash left behind goes now.
+      umask 077
+      find /private/tmp -maxdepth 1 -type f -user "$UID" -name '[0-9]*.[0-9]*_*.wav' -delete
+
       state=${lib.escapeShellArg state}
       mkdir -p "$state/models"
       cd "$state/models"
@@ -55,18 +61,22 @@ let
       fi
 
       # A request names its model, and an unknown name would be downloaded and
-      # loaded. Offline, only the folder above can be. No web page may call it.
-      export HF_HUB_OFFLINE=1 MLX_AUDIO_ALLOWED_ORIGINS=http://127.0.0.1:${toString port}
+      # loaded. Offline, only a folder on this Mac can be.
+      export HF_HUB_OFFLINE=1
 
       # The first answer takes 13 seconds: the model loads and prepares the GPU.
-      # This asks for it now, so that no call waits for it.
+      # This asks for it now, so that no call waits for it. A server that can't
+      # answer stops, and launchd starts it again.
       /usr/bin/say --output-file "$state/warm-up.wav" --data-format LEI16@8000 "Hello, this is a test."
-      curl --silent --show-error --output /dev/null --retry 60 --retry-delay 2 --retry-all-errors \
+      { curl --fail --silent --show-error --output /dev/null --retry 60 --retry-delay 2 --retry-all-errors \
         --form "file=@$state/warm-up.wav" --form model=${model} --form language=ko \
         --form word_timestamps=true --form response_format=verbose_json \
-        "http://127.0.0.1:${toString port}/v1/audio/transcriptions" &
+        "http://127.0.0.1:${toString port}/v1/audio/transcriptions" ||
+        kill "$$"; } &
 
-      exec "''${run[@]}" mlx_audio.server --host 127.0.0.1 --port ${toString port} --log-dir "$state/logs"
+      # No web page may call it. Its standard output can hold transcripts.
+      exec "''${run[@]}" mlx_audio.server --host 127.0.0.1 --port ${toString port} \
+        --allowed-origins http://127.0.0.1:${toString port} --log-dir "$state/logs" >/dev/null
     '';
   };
 
@@ -98,6 +108,13 @@ let
   };
 in
 {
+  assertions = [
+    {
+      assertion = tunnelToken == null || builtins.match "op://[^/]+/[^/]+/[^/?]+" tunnelToken != null;
+      message = "local.onePassword.speechTunnelTokenReference must be an op://vault/item/field URI, never the token itself. A literal value here would be copied into the world-readable Nix store.";
+    }
+  ];
+
   launchd.agents = lib.mkIf (tunnelToken != null) {
     speech-server = agent serve;
     speech-tunnel = agent connect;

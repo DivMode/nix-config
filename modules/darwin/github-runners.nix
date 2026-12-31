@@ -7,7 +7,6 @@
 }:
 let
   shell = import ../../lib/shell.nix { inherit pkgs; };
-  inherit (import ../../lib/launchd.nix) waitForStore;
   inherit (lib) escapeShellArg getExe getExe';
 
   # Self-hosted GitHub Actions runners for one private repository, declared in
@@ -176,9 +175,15 @@ let
     exec /usr/bin/lockf -k /var/run/github-runner-storage.lock ${mountSlots} "$@"
   '';
 
+  # What the login agent below starts: root through ./sudo.nix's rule, for a
+  # script in the store, which only root can change.
+  attachStorage = shell.writeShellScript "attach-github-runner-storage" ''
+    exec /usr/bin/sudo -n -H ${mountStorage} attach
+  '';
+
   # Root only. A user mount with owners made Disk Arbitration request
   # interactive authorization (storagekitd, 2026-12-20). Attach just the
-  # device, then use the system mount helper directly, outside any login.
+  # device, then use the system mount helper directly, as root.
   mountSlots = shell.writeShellScript "mount-github-runner-slots" ''
     ${requireData}
     [[ $EUID == 0 ]] || refuse "only root may mount runner storage"
@@ -460,62 +465,46 @@ lib.mkIf (cfg != null) {
   # Membrake (./membrake.nix) now guards memory. Four concurrent database
   # gates in the Interactive class lagged the desktop at load 62 on 30
   # cores on 2026-11-03, before the disk and memory limits.
-  launchd.daemons =
-    lib.mapAttrs' (
-      _: slot:
-      lib.nameValuePair "github-runner-${slot.name}" {
-        environment = rec {
-          HOME = slot.root;
-          RUNNER_ROOT = slot.root;
-          # No TMPDIR: jobs keep the internal /private/tmp. Test PostgreSQL
-          # data under TMPDIR on the image took 3.6-4.2 s to set up instead of
-          # 1.5-2.3 s, and every database lane timed out (2026-12-20). A job
-          # step that writes a lot of short-lived data sets TMPDIR to
-          # CI_MEMORY_TMPDIR (startSlot) itself. Large builds would fill it.
-          RUNNER_TEMP = "${slot.root}/_temp";
-          RUNNER_TOOL_CACHE = "${slot.root}/_tool";
-          AGENT_TOOLSDIRECTORY = RUNNER_TOOL_CACHE;
-        };
-        serviceConfig = {
-          # Keep the plist identical across runner closure changes so
-          # nix-darwin leaves in-flight jobs alone.
-          # wait4path rechecks on mount events. nix-darwin's activation-scripts.nix
-          # loads daemons before updating /run/current-system, so wait for the Nix
-          # volume and let KeepAlive retry if the launcher is still absent.
-          ProgramArguments = [
-            "/bin/sh"
-            "-c"
-            ''/bin/wait4path /nix/var/nix && exec ${slotLauncherPath} "$0"''
-            slot.dir
-          ];
-          UserName = user;
-          KeepAlive = true;
-          ProcessType = "Interactive";
-          RunAtLoad = true;
-          # The slot exits after every job, so launchd's throttle paces normal
-          # turnover: keep it short. A failed listener already waits
-          # FAILURE_BACKOFF (60 s) in the slot before it exits.
-          ThrottleInterval = 5;
-          StandardErrorPath = "${slot.logDir}/launchd-stderr.log";
-          StandardOutPath = "${slot.logDir}/launchd-stdout.log";
-        };
-      }
-    ) slots
-    // {
-      # No resident process. The job also runs when Data arrives after boot.
-      github-runner-storage.serviceConfig = {
-        ProgramArguments = waitForStore [
-          "${mountStorage}"
-          "attach"
-        ];
-        RunAtLoad = true;
-        StartOnMount = true;
-        # Retry only after a failed attach; a successful run stays stopped.
-        KeepAlive.SuccessfulExit = false;
-        ThrottleInterval = 60;
-        StandardErrorPath = "${logRoot}/storage.log";
+  launchd.daemons = lib.mapAttrs' (
+    _: slot:
+    lib.nameValuePair "github-runner-${slot.name}" {
+      environment = rec {
+        HOME = slot.root;
+        RUNNER_ROOT = slot.root;
+        # No TMPDIR: jobs keep the internal /private/tmp. Test PostgreSQL
+        # data under TMPDIR on the image took 3.6-4.2 s to set up instead of
+        # 1.5-2.3 s, and every database lane timed out (2026-12-20). A job
+        # step that writes a lot of short-lived data sets TMPDIR to
+        # CI_MEMORY_TMPDIR (startSlot) itself. Large builds would fill it.
+        RUNNER_TEMP = "${slot.root}/_temp";
+        RUNNER_TOOL_CACHE = "${slot.root}/_tool";
+        AGENT_TOOLSDIRECTORY = RUNNER_TOOL_CACHE;
       };
-    };
+      serviceConfig = {
+        # Keep the plist identical across runner closure changes so
+        # nix-darwin leaves in-flight jobs alone.
+        # wait4path rechecks on mount events. nix-darwin's activation-scripts.nix
+        # loads daemons before updating /run/current-system, so wait for the Nix
+        # volume and let KeepAlive retry if the launcher is still absent.
+        ProgramArguments = [
+          "/bin/sh"
+          "-c"
+          ''/bin/wait4path /nix/var/nix && exec ${slotLauncherPath} "$0"''
+          slot.dir
+        ];
+        UserName = user;
+        KeepAlive = true;
+        ProcessType = "Interactive";
+        RunAtLoad = true;
+        # The slot exits after every job, so launchd's throttle paces normal
+        # turnover: keep it short. A failed listener already waits
+        # FAILURE_BACKOFF (60 s) in the slot before it exits.
+        ThrottleInterval = 5;
+        StandardErrorPath = "${slot.logDir}/launchd-stderr.log";
+        StandardOutPath = "${slot.logDir}/launchd-stdout.log";
+      };
+    }
+  ) slots;
 
   home-manager.users.${local.user} =
     { config, ... }:
@@ -523,6 +512,26 @@ lib.mkIf (cfg != null) {
       log = "${config.home.homeDirectory}/Library/Logs/${agentName}.log";
     in
     {
+      # Mounts the slots at login, and when Data arrives later. An agent, not a
+      # daemon: after a restart macOS refused a root daemon the images
+      # (sandboxd, 2026-12-30: "rejected approval request from bash for
+      # kTCCServiceSystemPolicyRemovableVolumes"). An agent runs under
+      # nix-agent-launcher (./agent-launcher.nix), which has that permission in
+      # the owner's session. macOS holds the launcher responsible for its root
+      # child too: under sudo, that child could open an image (2026-12-30).
+      launchd.agents.github-runner-storage = {
+        enable = true;
+        config = {
+          ProgramArguments = [ "${attachStorage}" ];
+          RunAtLoad = true;
+          StartOnMount = true;
+          # Retry only after a failed attach; a successful run stays stopped.
+          KeepAlive.SuccessfulExit = false;
+          ThrottleInterval = 60;
+          StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/github-runner-storage.log";
+        };
+      };
+
       # An agent, not a daemon: it needs the owner's gh login from the login
       # keychain, and a daemon would start no sooner after a restart
       # (../home/ci-runner-vm.nix, beside its runnerConfig).

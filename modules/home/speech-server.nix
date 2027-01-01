@@ -71,7 +71,8 @@ let
       # because macOS compresses the memory of an idle model while builds need
       # room: after 3 quiet minutes an answer took 2.7 seconds, and the app waits
       # 1.5. A server that can't answer may also not stop when asked, so its
-      # process group is killed, and launchd starts it again.
+      # process group is killed, and launchd starts it again. "0" is that group.
+      # Its number is not $$, because the launcher leads it.
       /usr/bin/say --output-file "$state/warm-up.wav" --data-format LEI16@8000 "Hello, this is a test."
       ask() {
         curl --fail --silent --show-error --output /dev/null \
@@ -80,7 +81,7 @@ let
           --form word_timestamps=true --form response_format=verbose_json \
           "http://127.0.0.1:${toString port}/v1/audio/transcriptions"
       }
-      { while ask; do sleep 10; done; kill -KILL -- "-$$"; } &
+      { while ask; do sleep 10; done; kill -KILL 0; } &
 
       # Started this way it takes no WebSockets, which any web page could open.
       # Its standard output can hold transcripts.

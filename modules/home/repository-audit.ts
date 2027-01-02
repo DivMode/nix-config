@@ -29,6 +29,11 @@ const model = {
   instanceId: "codex", model: modelName,
   options: Object.entries(modelOptions).map(([id, value]) => ({ id, value })),
 };
+// Only for read-only runs started with `opus: true`. Nothing falls back to or from it.
+const opusModel = {
+  instanceId: "claudeAgent", model: "claude-opus-5-6",
+  options: [{ id: "effort", value: "xhigh" }, { id: "ultracode", value: false }],
+};
 
 // T3 honors the smallest limit held in a named pool, across all versions.
 // Keep every agent on the same budget and leave room for a second audit.
@@ -37,8 +42,14 @@ const runsPerWorkflow = 2;
 
 // T3 journals agent starts by run, step name and attempt. Keep those names
 // and queue positions on replay. Only new launches read the current defaults.
-type Journal = "v4" | "legacy-review" | "current";
+type Journal = "v4" | "legacy-review" | "current" | "opus";
 const investigate = Effect.fn(function* (name: string, options: any, journal: Journal, reviewing = false) {
+  // Unlike agent.try, a failed agent pauses the run here. Resuming retries only
+  // unfinished batches, so a usage limit cannot mark the rest as missed.
+  if (journal === "opus") {
+    const { value } = yield* T3.agent(`${name}-opus`, { ...options, model: opusModel });
+    return { outcome: "done", value };
+  }
   const attempt = (suffix: string) => {
     const task = T3.agent.try(`${name}-${suffix}`, { ...options, model });
     // v4 journaled a queue step for every attempt. Keep that order on replay.
@@ -151,8 +162,12 @@ async function recover(workflow: string, repo: string, id: string) {
 }
 
 // A matching wrapper is a verified distribution artifact, not reviewed source.
-// https://gradle.org/release-checksums/ lists this wrapper JAR for Gradle 9.9.4.
-const wrapperDigest = "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8";
+// The digest proves only that Gradle published the JAR, not that it belongs to
+// the version in gradle-wrapper.properties. https://gradle.org/release-checksums/
+const wrapperDigests = [
+  "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8", // 9.9.0 to 9.9.4
+  "497c8c2a7e5031f6aa847f88104aa80a93532ec32ee17bdb8d1d2f67a194a9c7", // 9.5.0 to 9.6.1
+];
 async function wrappers(project: string, files: string[], topic: Topic) {
   const artifacts = [];
   for (const file of files) {
@@ -166,7 +181,7 @@ async function wrappers(project: string, files: string[], topic: Topic) {
         { cwd: project, encoding: "buffer", timeout: 15000 });
       sha256 = createHash("sha256").update(stdout).digest("hex");
     }
-    artifacts.push({ label, sha256, verified: sha256 === wrapperDigest });
+    artifacts.push({ label, sha256, verified: wrapperDigests.includes(sha256) });
   }
   return artifacts;
 }
@@ -328,7 +343,7 @@ const assess = Effect.fn(function* (topic: Topic, batch: Item[], n: number, cont
   return { baseline, checked, gaps, reviewed };
 });
 
-const summarize = Effect.fn(function* (project: string, commit: string, records: any[], prior: any[] = []) {
+const summarize = Effect.fn(function* (project: string, commit: string, records: any[], prior: any[] = [], agentModel = model) {
   const brief = (rows: any[]) => [rules, group,
     JSON.stringify({ commit, items: indexed(rows) })].join("\n");
   const parts = requests(records, brief);
@@ -348,7 +363,7 @@ const summarize = Effect.fn(function* (project: string, commit: string, records:
     const { value } = yield* T3.within("repository-agents", agentPool,
       T3.agent(`deduplicate-${part}`, {
         project, runtimeMode: "full-access", interactionMode: "plan", timeout: "1 hour",
-        model, brief: message, returns,
+        model: agentModel, brief: message, returns,
       }));
     for (const g of value.groups)
       findings.push({ ...g, sources: g.sources.map(i => rows[i]) });
@@ -478,7 +493,7 @@ const target = {
   since: Schema.optional(Schema.String), full: Schema.optional(Schema.Boolean),
 };
 
-function register(name: Workflow | "repository-inventory", version: number, journal: Journal, latest = false) {
+function register(name: Workflow | "repository-inventory", version: number, journal: Journal, latest = false, opusOption = false) {
   const preview = name === "repository-inventory";
   T3.workflow(name, {
     version, concurrency: runsPerWorkflow, resumeAfter: [],
@@ -487,9 +502,10 @@ function register(name: Workflow | "repository-inventory", version: number, jour
     }) : Schema.Struct({
       ...target, mode: Schema.optional(Schema.Literals(["inventory", "audit", "ship"])),
       recoverRun: Schema.optional(Schema.String),
+      ...(opusOption ? { opus: Schema.optional(Schema.Boolean) } : {}),
     }),
   }, Effect.fn(function* (input, run) {
-    const { repo, revision, since, recoverRun, full } = input;
+    const { repo, revision, since, recoverRun, full, opus } = input;
     const workflow: Workflow = preview ? input.workflow : name;
     const mode = preview ? "inventory" : input.mode ?? "audit";
     if (!validRepo.test(repo)) return yield* T3.stop("Use a checkout name.");
@@ -500,6 +516,7 @@ function register(name: Workflow | "repository-inventory", version: number, jour
         return yield* T3.stop("Recovery requires only the checkout and original run ID.");
       return yield* restoreReport(workflow, repo, recoverRun);
     }
+    if (opus && mode === "ship") return yield* T3.stop("Opus runs are read-only. Ship without opus.");
     if ([revision, since].some(value => value !== undefined && !fullCommit.test(value)))
       return yield* T3.stop("Use full commit IDs.");
     const selected: readonly Topic[] = workflow === "repository-health" ? topics : [workflow];
@@ -593,7 +610,8 @@ function register(name: Workflow | "repository-inventory", version: number, jour
       // so review and fallback timing cannot reorder them on replay. Keep
       // v4 at its original width because it reserved a place per attempt.
       const results = yield* Effect.all(work.map((batch, n) => {
-        const task = assess(topic, batch, n, { project, commit, journal, metrics: usesHistory ? metrics : undefined });
+        const task = assess(topic, batch, n, { project, commit, journal: opus ? "opus" : journal,
+          metrics: usesHistory ? metrics : undefined });
         return journal === "v4" ? task : T3.within("repository-agents", agentPool, task);
       }), { concurrency: journal === "v4" ? 2 : 4 });
       const reviewed = results.flatMap(r => r.reviewed);
@@ -608,7 +626,7 @@ function register(name: Workflow | "repository-inventory", version: number, jour
         rejectedReasons: reviewed.filter(v => v.status === "rejected") });
       confirmed.push(...reviewed.filter(v => v.status === "confirmed"));
     }
-    const summary = yield* summarize(project, commit, confirmed);
+    const summary = yield* summarize(project, commit, confirmed, [], opus ? opusModel : model);
     const incomplete = !!summary.groupingError || sections.some(s => s.gaps.length > 0);
     if (incomplete) yield* T3.title(`Incomplete · ${label}`);
     const report = { ...inventory, sections, incomplete, ...summary };
@@ -628,4 +646,5 @@ for (const workflow of [...topics, "repository-health"] as const) {
   register(workflow, legacyVersion + 2, "current");
   register(workflow, legacyVersion + 3, "current", true);
   register(workflow, legacyVersion + 4, "current", true);
+  register(workflow, legacyVersion + 5, "current", true, true);
 }

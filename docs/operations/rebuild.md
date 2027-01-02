@@ -31,10 +31,16 @@ from the clean checkout.
 ```
 
 That is the activation path, for people and for agents alike. It sets
-`NIX_CONFIG_LOCAL` and `SUDO_ASKPASS` and calls `sudo -A`, so the password is
-collected in a native dialog rather than from a controlling terminal — which is
-why it works from an editor-hosted or automated shell that has no TTY. It also
-installs the repository's Git hooks before building.
+`NIX_CONFIG_LOCAL` and never asks for a password, so it also works from an
+editor-hosted or automated shell that has no TTY. The sudoers entry in
+`modules/darwin/sudo.nix` lets its `sudo -n` through. If that entry is not in
+effect, the rebuild stops before it builds. It also installs the repository's
+Git hooks before building.
+
+No generation manages `/etc/sudo.conf`, and an assertion in the same module
+keeps it that way: macOS stops an activation with a dialog when that file
+changes. The first activation that drops the file from an older generation
+removes its link, which can show that dialog one last time.
 
 Rebuilds and `nixup` share a per-user lock covering pin changes, checks, build,
 activation and verification. Rebuild refuses staged, unstaged or untracked
@@ -249,8 +255,8 @@ recorded just before the live ancestor check. The guard refuses a busy
 activation lock or a changed target. The script invokes it as follows.
 
 ```sh
-/usr/bin/sudo -A \
-  --preserve-env=NIX_CONFIG_LOCAL,NIX_CONFIG_REVISION,SUDO_ASKPASS \
+/usr/bin/sudo -n \
+  --preserve-env=NIX_CONFIG_LOCAL,NIX_CONFIG_REVISION,NIX_CONFIG_UNATTENDED \
   /run/current-system/sw/bin/darwin-rebuild --expect-live "$live_system" switch --impure \
   --flake "path:${switchSource}#${host}" 9>&-
 ```

@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
 #
-# Activate this host's configuration, prompting for the password in a GUI
-# dialog rather than on a terminal.
+# Activate this host's configuration. It never asks for a password: every sudo
+# here passes by the entry in modules/darwin/sudo.nix or fails.
 #
-# This is the same command documented in docs/operations/rebuild.md, wrapped so
-# it can be started from a shell with no controlling terminal. It never calls
+# This is the command documented in docs/operations/rebuild.md. It never calls
 # the 1Password CLI or the desktop application: the local.nix backup is saved
 # through Connect. First-time setup belongs to setup-mac.sh.
 
@@ -47,7 +46,6 @@ if [[ -n "${BAREDECK_TESTED_REV:-}" ]]; then
 else
   export NIX_CONFIG_LOCAL="$local_file"
 fi
-preserve=NIX_CONFIG_LOCAL,NIX_CONFIG_REVISION
 if [[ $host == travel-mac ]]; then
   configured=$(nix eval --impure --raw --expr '
     let local = import (builtins.toPath (builtins.getEnv "NIX_CONFIG_LOCAL"));
@@ -56,15 +54,6 @@ if [[ $host == travel-mac ]]; then
     echo "error: local.nix belongs to a different kind of travel Mac. Check the laptop setting." >&2
     exit 1
   fi
-fi
-if [[ ${NIX_CONFIG_UNATTENDED:-} == 1 ]]; then
-  unset SUDO_ASKPASS
-  sudo_mode=-n
-  preserve+=,NIX_CONFIG_UNATTENDED
-else
-  export SUDO_ASKPASS="$repository/scripts/sudo-askpass.sh"
-  sudo_mode=-A
-  preserve+=,SUDO_ASKPASS
 fi
 
 if [[ -n "${NIX_CONFIG_SETUP_BOOTSTRAP:-}" ]]; then
@@ -129,14 +118,14 @@ fi
 if [[ -e /run/current-system/etc/nix-config/activation-guard ]]; then
   # The guard checks the pre-build generation under its own lock. Close fd 9
   # so a sudo front-end that outlives its command cannot stall rebuilds (#423).
-  /usr/bin/sudo "$sudo_mode" \
-    --preserve-env="$preserve" \
+  /usr/bin/sudo -n \
+    --preserve-env=NIX_CONFIG_LOCAL,NIX_CONFIG_REVISION,NIX_CONFIG_UNATTENDED \
     /run/current-system/sw/bin/darwin-rebuild --expect-live "$live_system" switch --impure \
     --flake "path:${switchSource}#${host}" 9>&-
 else
   # Until the guard is installed, keep fd 9 in sudo to exclude old rebuilds.
-  /usr/bin/sudo "$sudo_mode" \
-    --preserve-env="$preserve" \
+  /usr/bin/sudo -n \
+    --preserve-env=NIX_CONFIG_LOCAL,NIX_CONFIG_REVISION,NIX_CONFIG_UNATTENDED \
     /run/current-system/sw/bin/darwin-rebuild switch --impure \
     --flake "path:${switchSource}#${host}"
 fi

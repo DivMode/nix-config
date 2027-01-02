@@ -592,8 +592,7 @@ fn take_failure(options: &Options) -> Option<(u64, String)> {
     Some((since.parse().ok()?, error.to_owned()))
 }
 
-/// `display dialog` in a process of its own: the way this repository already
-/// asks for a password (../askpass.nix). It needs no permission, where a
+/// `display dialog` in a process of its own. It needs no permission, where a
 /// notification would first have to ask for one.
 fn dialog(options: &Options, report: &Report, buttons: &[&str]) -> io::Result<Child> {
     let script = format!(

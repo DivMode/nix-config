@@ -16,8 +16,10 @@ verbatim technical values.
 
 We replayed the first 100 test recordings in
 [Tech Sentences](https://huggingface.co/datasets/danielrosehill/Tech-Sentences/tree/8c5be2aa9dfcff973d377e21596fced4ceb61b80)
-in metadata order. One person recorded these 11 minutes of speech on a phone.
-The clips include 167 labeled technical terms. The median clip lasts 5.46 seconds.
+in metadata order. One speaker recorded 80 clips on a OnePlus Nord 3 5G
+and 20 on a ThinkPad E15 Gen 3, using each device's internal microphone.
+The 11 minutes of speech include 167 labeled technical terms. The median
+clip lasts 5.46 seconds.
 
 | Speech model | Full prompts / 100 | Terms / 167 | Median time |
 | --- | ---: | ---: | ---: |
@@ -31,8 +33,11 @@ The clips include 167 labeled technical terms. The median clip lasts 5.46 second
 | Parakeet Unified English 0.6B | 46 | 124 | 71 ms |
 | Canary-Qwen 2.5B | 44 | 129 | 161 ms |
 
-Cohere matched ten prompts that Voxtral Small missed. Voxtral Small matched
-five that Cohere missed. A different speaker could change the ranking.
+On the **80 phone recordings alone**, Cohere and Voxtral Small were nearly
+tied on whole prompts (53 and 52). Voxtral Small matched more technical
+terms (123 of 138 versus 113), but its median response took 1,052 ms versus
+109 ms for Cohere. That speed difference favors Cohere for everyday mobile
+dictation. A different voice or an iPhone microphone could change the ranking.
 
 A whole prompt matches when the output and the reference have the same
 letters and digits in order, ignoring case. Terms count once per label when

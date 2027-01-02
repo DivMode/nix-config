@@ -56,15 +56,18 @@ let
   workflows = lib.optionalAttrs (local ? repositoryAudit) {
     settings.workflowsEnabled = unlocked true;
   };
-  # T3 0.1.18 checks merge status, thread activity and terminals. Its
-  # default retention rule would discard ignored files such as .env.
-  # Leave per-project opt-outs available.
-  cleanup = lib.optionalAttrs (host == "example-mac") {
+  studio = lib.optionalAttrs (host == "example-mac") {
+    # T3 0.1.18 checks merge status, thread activity and terminals. Its
+    # default retention rule would discard ignored files such as .env.
+    # Leave per-project opt-outs available.
     settings."storageCleanup.worktreeOnMerge" = unlocked true;
     settings."storageCleanup.worktreeKeepWhen" = unlocked "any-local-files";
+    # T3 manages its own model downloads. Clients that dictate through
+    # this host share the model, but grant transcript cleanup separately.
+    settings.speechModelId = unlocked "handy-computer/cohere-transcribe-2.0-gguf";
   };
   policyJSON =
-    base: builtins.toJSON (lib.recursiveUpdate (lib.recursiveUpdate base workflows) cleanup);
+    base: builtins.toJSON (lib.recursiveUpdate (lib.recursiveUpdate base workflows) studio);
   policy = pkgs.writeText "t3code-policy.json" (
     # Keep host-only settings out of the shared defaults.
     policyJSON {
@@ -212,7 +215,7 @@ let
         transform = ''
           --slurpfile old ${lib.escapeShellArg target} --slurpfile new ${policy} '
             . as $saved |
-            reduce ("defaultModelSelection", "favorites") as $key (.;
+            reduce ("defaultModelSelection", "favorites", "speechModelId") as $key (.;
               $old[0].settings[$key].value as $previous |
               $new[0].settings[$key].value as $desired |
               if $previous != $desired and (.[$key] == null or .[$key] == $previous)

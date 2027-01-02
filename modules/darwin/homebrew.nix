@@ -5,7 +5,6 @@
   lib,
   local,
   pkgs,
-  sudoAskpass,
   unattended,
   ...
 }:
@@ -192,7 +191,7 @@ in
       # and only one program can own the device. Elgato's app is still the only
       # way to update the MK.2's firmware. When that is needed, add
       # "elgato-stream-deck" here (an auto_updates cask whose .pkg installs
-      # under the SUDO_ASKPASS that extraEnv below passes to brew), activate,
+      # through the entry in ./sudo.nix), activate,
       # quit BareDeck from its menu bar icon,
       # update the firmware in Elgato's app, then remove the cask again and
       # activate. Homebrew's "uninstall" cleanup removes the app and, with it,
@@ -293,9 +292,7 @@ in
       #
       # 1. It is a `pkg` cask ("Acrobat/Acrobat DC Installer.pkg"), not an app
       #    bundle. Homebrew hands that to macOS's installer, which needs root.
-      #    scripts/rebuild.sh already activates under sudo with SUDO_ASKPASS, so
-      #    the first install may surface a dialog rather than completing
-      #    silently. That is the installer asking, not a fault in this config.
+      #    The entry in ./sudo.nix gives it that without a question.
       # 2. It declares `sha256 :no_check` and downloads from trials.adobe.com,
       #    so the artefact behind the pinned version string can change without
       #    the tap moving. This is the one cask here whose bytes the lock does
@@ -377,38 +374,32 @@ in
       # this only suppresses an implicit `brew update`.
       autoUpdate = false;
 
-      # Let a pkg cask's privileged installer ask for the password.
+      # Make a pkg cask's privileged installer fail rather than ask.
       #
       # A `pkg` cask — karabiner-elements, adobe-acrobat-pro —
       # is installed by handing the payload to /usr/sbin/installer under sudo,
-      # unconditionally (Homebrew's cask/artifact/pkg.rb). Activation reaches
-      # Homebrew through nix-darwin's `#!/usr/bin/env -i` script and then
-      # `sudo --preserve-env=PATH`, so it arrives with no controlling terminal
-      # AND no SUDO_ASKPASS. Homebrew adds sudo's -A flag only when it can see
-      # that variable, so without this every pkg cask fails identically:
+      # unconditionally (Homebrew's cask/artifact/pkg.rb). The NOPASSWD:SETENV
+      # entry in ./sudo.nix is what lets it through without a password; SETENV
+      # matters because Homebrew's sudo_prefix always passes -E, which sudoers
+      # refuses on an entry without that tag.
       #
-      #   sudo: a terminal is required to read the password
+      # Without that entry, sudo would ask on the terminal a rebuild was typed
+      # in. Homebrew passes sudo's -A when it sees SUDO_ASKPASS
+      # (Library/Homebrew/system_command.rb), and sudo then asks this program
+      # instead of the terminal. It only fails. Measured on 2027-01-01 with
+      # `sudo -A -k -v`, which needs a password in spite of the entry (exit 1):
       #
-      # Measured here on 2026-08-31, when karabiner-elements and
-      # adobe-acrobat-pro both failed that way and `brew bundle` returned
-      # non-zero, which under the activation script's `set -e` aborted the
-      # switch with the generation half-applied. That also corrects the note in
-      # scripts/rebuild.sh recording a silent exit 0 from the 2026-08-21
-      # logi-options+ failure: on these versions it is not silent, it stops the
-      # rebuild.
+      #   sudo: no password was provided
+      #   sudo: a password is required
       #
-      # extraEnv is what makes this reachable. Its values are written literally
-      # into the activation command line rather than inherited, so unlike an
-      # exported variable they survive `env -i` and the --preserve-env
-      # whitelist. ./sudo.nix's sudo.conf entry is NOT sufficient on its own:
-      # that path is consulted only when -A is passed.
+      # A failed cask makes `brew bundle` return non-zero, which under the
+      # activation script's `set -e` aborts the switch with the generation
+      # half-applied (2026-08-31). So scripts/rebuild.sh checks the entry first.
       #
-      # Be clear about what this buys on its own. It does not make activation
-      # unattended — it converts a hard failure into a password dialog. What
-      # keeps that dialog from being drawn is the NOPASSWD:SETENV entry in
-      # ./sudo.nix; SETENV matters because the same sudo_prefix always passes
-      # -E, which sudoers refuses on an entry without that tag.
-      extraEnv.SUDO_ASKPASS = lib.mkIf (!unattended) "${sudoAskpass}";
+      # It has to be extraEnv: its values are written literally into the
+      # activation command line, so unlike an exported variable they survive
+      # nix-darwin's `env -i` and the --preserve-env whitelist.
+      extraEnv.SUDO_ASKPASS = lib.mkIf (!unattended) "/usr/bin/false";
       extraEnv.NONINTERACTIVE = lib.mkIf unattended "1";
 
       # Give activation's brew the same user configuration directory as the

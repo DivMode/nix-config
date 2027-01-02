@@ -10,7 +10,6 @@ in
     ./agent-hooks.nix
     ./agent-launcher.nix
     ./apple-business
-    ./askpass.nix
     ./authorization-rights.nix
     ./chrome.nix
     ./computer-use.nix

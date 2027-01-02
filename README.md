@@ -124,9 +124,10 @@ nix build --no-link --impure .#darwinConfigurations.example-mac.system
 
 `scripts/rebuild.sh` builds first, then calls the system's guarded
 `darwin-rebuild`. The sudoers rule in `modules/darwin/sudo.nix` allows this
-account to run any command as root without a password. The first switch on
-a wiped machine still uses the askpass dialog. Do not hand-assemble the
-`darwin-rebuild switch` command.
+account to run any command as root without a password. Only a manual first
+switch on a wiped machine, which installs that rule, needs the password: setup
+asks for it once in Terminal. Do not hand-assemble the `darwin-rebuild switch`
+command.
 
 To move the pinned inputs forward and apply the result in one step, type
 `nixup` (a shell alias for `scripts/update.sh`; arguments pass through):

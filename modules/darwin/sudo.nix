@@ -1,60 +1,30 @@
+{ config, local, ... }:
 {
-  lib,
-  local,
-  unattended,
-  sudoAskpass,
-  ...
-}:
-{
-  # An askpass helper sudo can find without the environment.
+  # Never manage /etc/sudo.conf, in any mode.
   #
-  # READ THIS BEFORE REACHING FOR IT AGAIN. On its own it does NOT make
-  # unattended cask installs work, which is what it was added for on
-  # 2026-08-21. Measured that day, in a shell with no controlling terminal:
+  # It used to name an askpass helper, in ordinary generations only, so every
+  # change between an ordinary and an unattended generation added or removed it.
+  # macOS guards that file, from root too: on 2027-01-01 an ordinary rebuild on
+  # top of an unattended one stopped at
+  # `ln -s /etc/static/sudo.conf /etc/sudo.conf` behind a system administration
+  # dialog.
   #
-  #   sudo /usr/bin/true        FAILED  "a terminal is required to read the password"
-  #   sudo -A /usr/bin/true     SUCCESS
-  #
-  # sudo(8) describes the sudo.conf askpass path underneath the -A option, and
-  # that is precisely how it behaves: the helper is consulted only when -A is
-  # passed, NOT merely because no terminal is available.
-  #
-  # The old note here stopped at "Homebrew starts its installer as
-  # `sudo -E PATH=... --`, with no -A, so it never reaches this", and concluded
-  # the case was closed. It was half the story. Homebrew decides whether to pass
-  # -A by looking at its OWN environment — Library/Homebrew/system_command.rb:
-  #
-  #   askpass_flags = ENV.key?("SUDO_ASKPASS") ? ["-A"] : []
-  #
-  # so Homebrew omits -A only because SUDO_ASKPASS is absent by the time it
-  # runs, stripped by nix-darwin's `env -i` activation shebang and then by
-  # `sudo --preserve-env=PATH`. Putting the variable back where Homebrew can see
-  # it is therefore enough, and ./homebrew.nix does that through
-  # `onActivation.extraEnv`, whose values are written literally into the
-  # activation command line rather than inherited. Confirmed on 2026-08-31 by
-  # the failure this fixed: adobe-acrobat-pro aborted with
-  # `/usr/bin/sudo -u root -E ... -- /usr/sbin/installer`, no -A present.
-  #
-  # This still grants nothing and still is not unattended: sudo demands the
-  # correct password either way. It only decides WHERE the prompt is drawn when
-  # there is no terminal to draw it in, which turns a hard activation failure
-  # into a dialog somebody can answer. A rebuild that installs or upgrades a
-  # pkg cask will block on that dialog.
-  #
-  # That dialog is then removed by the NOPASSWD entry below. This paragraph
-  # used to weigh a scoped entry against a blanket one; the entry is blanket
-  # now, and the argument for that lives where it is declared.
-  environment.etc = lib.mkIf (!unattended) {
-    "sudo.conf".text = ''
-      # Path to askpass helper program
-      Path askpass ${sudoAskpass}
-    '';
-  };
+  # Nothing needs the file. sudo reads the helper in it only under -A, when
+  # SUDO_ASKPASS is unset, and once the entry below is installed, no sudo here
+  # may ask for a password: it passes by that entry or it fails.
+  # scripts/rebuild.sh uses `sudo -n`, and ./homebrew.nix gives Homebrew's own
+  # sudo a helper that always fails.
+  assertions = [
+    {
+      assertion = !(config.environment.etc ? "sudo.conf");
+      message = "Do not manage /etc/sudo.conf: macOS stops the activation with a dialog when it changes. See modules/darwin/sudo.nix.";
+    }
+  ];
 
   # Passwordless sudo, to root, for any command this account runs.
   #
   # scripts/rebuild.sh runs the system's guarded darwin-rebuild under
-  # `sudo -A --preserve-env=...` (the original 2026-08-14 request: agent-driven
+  # `sudo -n --preserve-env=...` (the original 2026-08-14 request: agent-driven
   # activation must not stall on a human at the machine). Homebrew, nested
   # inside that activation, runs every privileged cask step of its own --
   # /usr/sbin/installer for a pkg, and on uninstall or upgrade the vendor's

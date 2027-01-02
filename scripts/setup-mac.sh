@@ -195,7 +195,6 @@ TOTAL_MINUTES=16
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 unattended=false
-sudo_mode=-A
 # How Nix reports what it does. The setup window reads its events.
 nix_steps=()
 # The account to prepare this Mac for, while it does not exist yet. Root then
@@ -213,7 +212,6 @@ if [[ ${1:-} == --unattended || -n $before_login ]]; then
   /usr/bin/sudo -n /bin/bash /Library/Management/nix-config/bootstrap.sh --check
   unattended=true
   nix_steps=(-v --log-format internal-json)
-  sudo_mode=-n
   unset SUDO_ASKPASS
   export NIX_CONFIG_UNATTENDED=1
   exec 3<&0 </dev/null
@@ -258,7 +256,7 @@ run_switch() {
     if [[ -e /run/current-system/etc/nix-config/activation-guard ]]; then
       switch_args=(--expect-live "$(readlink /run/current-system)" "${switch_args[@]}")
     fi
-    sudo "$sudo_mode" --preserve-env=NIX_CONFIG_LOCAL,NIX_CONFIG_REVISION,NIX_CONFIG_SETUP_BOOTSTRAP,NIX_CONFIG_UNATTENDED \
+    sudo -n --preserve-env=NIX_CONFIG_LOCAL,NIX_CONFIG_REVISION,NIX_CONFIG_SETUP_BOOTSTRAP,NIX_CONFIG_UNATTENDED \
       /run/current-system/sw/bin/darwin-rebuild "${switch_args[@]}"
   else
     root_nix run "${flake%#*}#darwin-rebuild" -- switch --impure --flake "$flake" "$@"

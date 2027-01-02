@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Refuse to activate unless passwordless sudo is in effect, before any sudo
-# call can draw a password dialog. modules/darwin/sudo.nix declares it, and
+# Refuse to activate unless passwordless sudo is in effect, before a switch
+# that could only fail half-way. modules/darwin/sudo.nix declares it, and
 # agents' root reads (sudo -n) depend on it, so a broken entry must stop the
-# next rebuild loudly rather than surface later as a failed read or a prompt.
+# next rebuild loudly rather than surface later as a failed read.
 # The argument replaces sudo only in scripts/require-passwordless-sudo-test.sh.
 set -euo pipefail
 

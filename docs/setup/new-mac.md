@@ -315,9 +315,9 @@ After an automatic setup, a small window shows what is left of this and
   it and telemetry in Shottr's settings.
 - Allow FluidVoice to use the microphone. No profile can approve that either. Its
   window opens next: click **Set up** beside **Microphone**, then **Allow**.
-  Its two models, 1.3 GB together, arrive by themselves during setup
-  ([how](../../modules/home/fluidvoice-models.nix)). If one is missing, log in
-  again, or click **Download** or **Activate** beside it.
+  [Setup downloads](../../modules/home/fluidvoice-models.nix) Cohere Transcribe 2
+  for English dictation and Fluid 1.1 Ripple for cleanup (about 2 GB together).
+  If one is missing, log in again, or click **Download** or **Activate** beside it.
 - Sign in to Claude, which T3 Code asks for, to your Apple Account with **Find My
   Mac** on, to Chrome and to ChatGPT.
 - Allow **ChatGPT Computer Use** (also called **Codex Computer Use**) to record the

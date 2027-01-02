@@ -5,9 +5,8 @@
 # switch for a download at launch, OnboardingFIPendingDownload, takes the model
 # the app recommends for the hardware, not the chosen one.
 #
-# They come from the same public server and end up in the same places, byte for
-# byte, as after that click (compared with the Studio's, 2026-12-23). A model that
-# is there already belongs to the app. One deleted in the app comes back at the next
+# Both come from FluidVoice's model server. A model that is there already
+# belongs to the app. One deleted in the app comes back at the next
 # login for as long as this file names it; Ripple then needs a click on Activate.
 # Ripple's licence allows use in FluidVoice only and no copies elsewhere, so the
 # models stay out of the Nix store and its cache.
@@ -35,7 +34,7 @@ let
     ];
     text = ''
       cd "$HOME/Library/Application Support"
-      speech=FluidAudio/Models/fluid-parakeet-pro-coreml
+      speech=FluidAudio/Models/cohere-asr-v2-2b-metal-q4b16
       cleanup=FluidIntelligence/Models
       record=$cleanup/.fluid-model-releases/fluid-1.1-ripple.json
       # One fixed folder, so that a run which was cut off leaves nothing behind.
@@ -84,12 +83,11 @@ let
         fi
       fi
 
-      # Fluid Speech Pro: ParakeetSpeechModelCatalog.swift names the archive, and
-      # ParakeetArchiveDownloader.swift writes its hash beside the files. The app never
-      # updates this model, so when the catalog names a newer one, change both here.
+      # CohereV2SpeechModelCatalog.swift (1.6.16) prefers the standalone Metal
+      # archive for a fresh install. Fast mode needs no second Core ML download.
       if [[ ! -e $speech ]]; then
-        sum=f7af24d8352757b088dd18d150dfbbd2adf37f1d5013ebb036674f507a794333
-        fetch parakeet/fluid-pro/1.0.0/fluid-parakeet-pro-coreml.tar $sum "$work/speech.tar"
+        sum=88de6eb5c6004f30535e8c1b4d3e5c5f58e3b90d15d8a68c55a05f2e628580a6
+        fetch "cohere/v2/''${speech##*/}.tar" $sum "$work/speech.tar"
         /usr/bin/tar -xf "$work/speech.tar" -C "$work"
         printf %s $sum > "$work/''${speech##*/}/.fluidvoice-archive-sha256"
         mkdir -p "''${speech%/*}"

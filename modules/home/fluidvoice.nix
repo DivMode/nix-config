@@ -77,12 +77,9 @@ in
   # stock. The cask is declared in modules/darwin/homebrew.nix; this is the
   # other half.
   #
-  # Every value below was READ BACK from ~/Library/Preferences/com.FluidApp.app
-  # with plutil rather than guessed, and every one of them is a plain bool,
-  # string, integer or real, or a dictionary of strings or string lists — so none
-  # is exposed to the Defaults-library JSON encoding that cost a day in
-  # mouse.nix. Anything stored as CFData is deliberately absent; see the hotkey
-  # note below and fluidvoice.md.
+  # Check these values with plutil or FluidVoice's SettingsStore. They are
+  # plain scalars or dictionaries of strings and string lists. CFData needs
+  # separate handling, as described below and in fluidvoice.md.
   #
   # Home Manager applies these with `defaults import`, which MERGES rather than
   # replaces. Verified on 2026-08-27 against the LinearMouse domain, which this
@@ -115,15 +112,12 @@ in
     SelectedDictationPromptID = "__FLUID_1__";
 
     # ── Model and provider ───────────────────────────────────────────────
-    # The owner's choice, read back on 2026-12-22 after they picked both in the
-    # app: Fluid Speech Pro turns speech into text and Fluid 1.1 Ripple cleans
-    # it up. Both run on-device, which is the reason this application is here
-    # rather than a hosted dictation service. Until then this file still named
-    # Parakeet TDT v2, so the next rebuild would have undone the choice.
-    #
-    # The models themselves are the app's downloads. On a new Mac
-    # ./fluidvoice-models.nix fetches both during setup.
-    SelectedSpeechModel = "fluid-parakeet-pro";
+    # Full Cohere Transcribe 2 matched the most short English coding prompts
+    # in docs/research/2027-01-01-english-coding-dictation.md. FluidVoice 1.6.16
+    # calls the 2B model "cohere-v2". Pin English to skip language detection.
+    # ./fluidvoice-models.nix downloads it and Ripple for on-device cleanup.
+    SelectedSpeechModel = "cohere-v2";
+    SelectedCohereV2Language = "en";
     SelectedProviderID = "fluid-1";
     FluidIntelligenceSelectedModelID = "fluid-1.1-ripple";
     # The app stores the cleanup model a second time per provider, under both

@@ -43,9 +43,10 @@ started under a one-run limit can still block a second run of that workflow
 until it ends. Version 4 retains two parallel batches and queues each agent
 attempt separately to preserve its recorded step order.
 
-Every new agent uses the shared GPT-6.3 Astra defaults for investigation,
-independent review, grouping and approved implementation. These select
-Extra High reasoning at normal speed, even if the initiating chat runs faster.
+Unless a run [asks for Opus](#run-on-opus), every new agent uses the shared
+GPT-6.3 Astra defaults for investigation, independent review, grouping and
+approved implementation. These select Extra High reasoning at normal speed,
+even if the initiating chat runs faster.
 Existing turns keep their settings. Runs in progress reuse recorded results
 and retain their step names, retry conditions and queue order. A legacy
 review step ending in `-antigravity` uses that name to find earlier results.
@@ -56,8 +57,9 @@ supersedes any older model or fallback named in the local template.
 Open the run in **Workflows** to see what each thread is doing. The server
 records the inventory first. The combined assessment then visits the topics
 in table order. Each batch starts a fresh investigation thread. If it finds
-candidates, separate Astra threads challenge them. A failed review leaves
-a gap and marks its findings uncertain. New runs never switch providers.
+candidates, separate threads on the same model challenge them. On Astra, a
+failed review leaves a gap and marks its findings uncertain. New runs never
+switch providers.
 Grouping threads combine confirmed evidence into the report. A run waiting
 on an agent or a free slot continues automatically, even after the chat ends.
 
@@ -73,6 +75,22 @@ do not measure CPU use. No command text, tool arguments or transcripts
 are copied from the database. Missing metrics are flagged. T3 0.1.17
 exposes only a first page per tracker. A full page of 100 is flagged as
 potentially incomplete.
+
+## Run on Opus
+
+Add `"opus":true` to start any assessment, or `repository-health`, on Claude
+Opus 5.6 with Extra High reasoning at normal speed, for example
+`{"repo":"nix-config","opus":true}`. Investigation, independent review and
+grouping then all use Opus. Nothing falls back to another model. The choice
+belongs to that run and changes no default.
+
+A failed Opus agent pauses the run instead of leaving a gap. Resume it once
+the cause is gone, such as a usage limit. Finished batches stay in the
+journal and only unfinished ones run again. Up to four batches run at once,
+and each one that failed can pause the run again, so resume until it continues.
+
+Opus runs are read-only: `opus` with `"mode":"ship"` stops before any work.
+`repository-recovery` has no Opus option. It ignores the field and uses Astra.
 
 ## Continue a large audit
 
@@ -95,7 +113,10 @@ Repository audits check every Gradle wrapper JAR, including unchanged files.
 Test and CI scans apply the same check to wrappers matching their file rules.
 They report `artifacts` separately from reviewed source. A known
 [published wrapper digest](https://gradle.org/release-checksums/)
-verifies the exact bytes without executing them. An unknown wrapper leaves
+verifies the exact bytes without executing them. The known digests are those
+of Gradle 9.5.0 to 9.6.1 and 9.9.0 to 9.9.4. A match proves only that Gradle
+published the JAR. It does not check that the JAR's version matches the
+distribution selected in `gradle-wrapper.properties`. An unknown wrapper leaves
 a gap and blocks shipping. Check the published digest before adding a version.
 
 Each grouping step fits at most 40 records and budgets 90,000 characters

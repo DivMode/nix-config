@@ -62,9 +62,6 @@ let
     # Leave per-project opt-outs available.
     settings."storageCleanup.worktreeOnMerge" = unlocked true;
     settings."storageCleanup.worktreeKeepWhen" = unlocked "any-local-files";
-    # T3 manages its own model downloads. Clients that dictate through
-    # this host share the model, but grant transcript cleanup separately.
-    settings.speechModelId = unlocked "handy-computer/cohere-transcribe-2.0-gguf";
   };
   policyJSON =
     base: builtins.toJSON (lib.recursiveUpdate (lib.recursiveUpdate base workflows) studio);
@@ -76,6 +73,9 @@ let
       settings."providerInstances.claudeAgent" = managedInstance "claudeAgent";
       settings."providerInstances.codex" = managedInstance "codex";
       settings."providerInstances.antigravity" = managedInstance "antigravity";
+      # Use full Cohere Transcribe 2 on every Mac. T3 downloads its own copy
+      # separately from FluidVoice. Each client controls transcript cleanup.
+      settings.speechModelId = unlocked "handy-computer/cohere-transcribe-2.0-gguf";
       settings.defaultModelSelection = unlocked {
         instanceId = "codex";
         inherit (ai.codexDefaults) model;
